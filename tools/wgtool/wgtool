@@ -1,0 +1,10 @@
+#!/bin/sh
+# Wrapper: runs wgtool with the user-local .NET install, rebuilding if sources changed.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+DLL="$HERE/bin/out/wgtool.dll"
+if [ ! -f "$DLL" ] || [ -n "$(find "$HERE/src" "$HERE/vendor" "$HERE/wgtool.csproj" -newer "$DLL" -print -quit)" ]; then
+  LOG="$("$DOTNET_ROOT/dotnet" build "$HERE/wgtool.csproj" -v q -o "$HERE/bin/out" 2>&1)" || { printf '%s\n' "$LOG" >&2; exit 1; }
+fi
+exec "$DOTNET_ROOT/dotnet" "$DLL" "$@"
