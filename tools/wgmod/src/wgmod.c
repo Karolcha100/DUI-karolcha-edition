@@ -445,8 +445,10 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
  * for its colour (0xAARRGGBB; slot 2 = white, or the team colour while hovered / selected).
  *
  * To find the unit behind X: L+0x48 = selection proxy, proxy+8 = the unit's TObjectId. The UI looks units up
- * by that id in the current gameplay logic's unit map (holder = [[0x2022B18]+0x10], holder->vt[1]() = logic,
- * logic+0x2C = map; 0x131B350(map, id) = unit proxy, the same path the selection panel uses). The proxy's
+ * by that id in the gameplay logic's unit map, reached through the in-game selection handler H: its base
+ * constructor (0x98DE00) stores H in the global 0x201DF18 and the logic holder at H+0x15C, and its destructor
+ * clears both. holder->vt[1]() = logic, logic+0x2C = map (exactly the sequence at 0x98E277 and 0x9B4F4D);
+ * 0x131B350(map, id) = unit proxy. The proxy's
  * UI-side modules come from 0x131B2E0(proxy, key): the label module (its +0x48 must be L, which checks the
  * lookup), and the damage module, whose +0x20 is the morale field the morale-number feature packs
  * suppression into. Without that feature the field is the plain 0..3 state, used as a fallback.
@@ -459,7 +461,12 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
 #define LBL_SEL_PROXY   0x048   /* label -> selection proxy */
 #define SELPROXY_ID     0x008   /* selection proxy -> TObjectId */
 #define LBLMOD_LABEL    0x048   /* UI label module -> label */
-#define GAMEPLAY_MGR    0x02022B18  /* TCurrentGameplayLogicIATo3DManager*; +0x10 = logic holder */
+#define SEL_HANDLER     0x0201DF18  /* TSelectionHandlerInGame* while a match is running, else 0 */
+#define HANDLER_HOLDER  0x15C       /* selection handler -> logic holder */
+#define LOGIC_MAP       0x02C       /* logic -> unit map */
+/* Code image of WarGame3.exe: game objects live on the heap, never in here. */
+#define IMAGE_LO        0x00400000u
+#define IMAGE_HI        0x02268000u
 #define MODULE_KEYS     0x02026170  /* +0x3C damage key, +0x174 label key */
 #define KEY_DAMAGE      0x03C
 #define KEY_LABEL       0x174
@@ -497,13 +504,20 @@ static u8 *xmap_get(void *x)
     return 0;
 }
 
+static int heap_ptr(const void *p)
+{
+    return (u32)p >= 0x10000u && ((u32)p < IMAGE_LO || (u32)p >= IMAGE_HI);
+}
+
 static void *unit_map(void)
 {
-    u8 *mgr = *(u8 **)GAMEPLAY_MGR;
-    void **holder = mgr ? *(void ***)(mgr + 0x10) : 0;
-    if (!holder) return 0;
+    u8 *h = *(u8 **)SEL_HANDLER;
+    void **holder = h ? *(void ***)(h + HANDLER_HOLDER) : 0;
+    if (!heap_ptr(holder)) return 0;
     u8 *logic = ((fn_ptr)(*(void ***)holder)[1])(holder);
-    return logic ? *(void **)(logic + 0x2C) : 0;
+    if (!heap_ptr(logic)) return 0;
+    void *map = *(void **)(logic + LOGIC_MAP);
+    return heap_ptr(map) ? map : 0;   /* a pointer into the image means the chain is wrong: stay off */
 }
 
 /* Suppression of the unit behind label holder X, in thousandths of its max; -1 if unknown. */
@@ -639,9 +653,12 @@ static void install_label_colour(void)
     static const u8 c_id[3] = {0x89, 0x41, 0x08};                                  /* mov [ecx+8],eax */
     static const u8 c_lblmod[3] = {0x8B, 0x40, 0x48};                              /* mov eax,[eax+0x48] */
     static const u8 c_state[3] = {0xFF, 0x70, 0x20};                               /* push dword [eax+0x20] */
-    static const u8 c_logic[8] = {0x8B, 0x49, 0x0C, 0x8B, 0x01, 0xFF, 0x60, 0x04}; /* [ecx+0xc]->vt[1]() */
+    static const u8 c_logic[19] = {0x8B, 0x8F, 0x5C, 0x01, 0x00, 0x00, 0x85, 0xC9, 0x75, 0x04, 0x33, 0xC0,
+                                   0xEB, 0x05, 0x8B, 0x01, 0xFF, 0x50, 0x04};    /* [h+0x15c]->vt[1]() */
     static const u8 c_map[4] = {0x8B, 0x41, 0x2C, 0xC3};                           /* mov eax,[ecx+0x2c]; ret */
-    static const u8 c_mgr[8] = {0xA1, 0x18, 0x2B, 0x02, 0x02, 0x8B, 0x40, 0x10};   /* [[0x2022b18]+0x10] */
+    static const u8 c_hset[6] = {0x89, 0x3D, 0x18, 0xDF, 0x01, 0x02};             /* mov [0x201df18],edi */
+    static const u8 c_hhold[6] = {0x89, 0x87, 0x5C, 0x01, 0x00, 0x00};            /* mov [edi+0x15c],eax */
+    static const u8 c_hclr[10] = {0xC7, 0x05, 0x18, 0xDF, 0x01, 0x02, 0, 0, 0, 0}; /* dtor: global = 0 */
     static const u8 c_kdmg[8] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x48, 0x3C};  /* damage key */
     static const u8 c_klbl[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0x74, 0x01, 0x00, 0x00}; /* label key */
     static const u8 c_find[10] = {0x51, 0x56, 0x8B, 0xF1, 0xF7, 0x06, 0xFF, 0xFF, 0xFF, 0x07};  /* UnitMapFind */
@@ -655,8 +672,9 @@ static void install_label_colour(void)
         !bytes_match(0x9B49F1, c_cont, 6) || !bytes_match(0x11B27D8, c_holder, 2) ||
         !bytes_match(0x9B45D1, c_sel, 4) || !bytes_match(0x98E30E, c_id, 3) ||
         !bytes_match(0x9B5016, c_lblmod, 3) || !bytes_match(0x11E0997, c_state, 3) ||
-        !bytes_match(0x93DB30, c_logic, 8) || !bytes_match(0x5C6AA0, c_map, 4) ||
-        !bytes_match(0x135F37D, c_mgr, 8) || !bytes_match(0xB12880, c_kdmg, 8) ||
+        !bytes_match(0x98E277, c_logic, 19) || !bytes_match(0x5C6AA0, c_map, 4) ||
+        !bytes_match(0x98E069, c_hset, 6) || !bytes_match(0x98E057, c_hhold, 6) ||
+        !bytes_match(0x98EDA3, c_hclr, 10) || !bytes_match(0xB12880, c_kdmg, 8) ||
         !bytes_match(0xB17290, c_klbl, 11) || !bytes_match(0x131B350, c_find, 10) ||
         !bytes_match(0x131B2E0, c_module, 8) || !bytes_match(0x11BD8A6, c_slot, 12) ||
         !bytes_match(0x11B97E3, c_name, 6) || !bytes_match(0x11B984E, c_name2, 6) ||

@@ -70,10 +70,11 @@ its colour every time it's drawn. The hooks:
 | `0x9B4930` | label instance: push state to its UI elements | remember which label owns which element holder |
 | `0x11B7A60` | label element holder: colour for an element slot | for the two name slots, tint the game's colour by morale |
 
-To get from a label to its unit's morale, it follows the same lookups the selection panel uses: the label's
-selection proxy holds the unit id, the current gameplay logic's unit map turns that into the UI-side unit, and its
-damage module carries the morale field (packed with suppression by the morale-number hooks). It checks that the
-unit's label module points back at the same label before using the value. Merged labels (several units on one
+To get from a label to its unit's morale, it follows the lookups the game's own selection handler does: the label's
+selection proxy holds the unit id, the unit map (in-game selection handler, global `0x201DF18`, → logic holder
+`+0x15C` → logic → `+0x2C`) turns that into the UI-side unit, and its damage module carries the morale field (packed
+with suppression by the morale-number hooks). It checks that the unit's label module points back at the same label
+before using the value, and gives up on any pointer that lands inside the exe image instead of the heap. Merged labels (several units on one
 label) take the colour of the label's own unit.
 
 None of the features change the simulation, so multiplayer sync shouldn't be affected (untested).
