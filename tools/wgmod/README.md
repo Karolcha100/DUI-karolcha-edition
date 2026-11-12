@@ -14,6 +14,10 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   max suppression, orange at 50 % and red from 75 % (the game's morale thresholds), for every unit you can see.
   It uses the exact suppression published by the morale-number feature; if that feature is disabled it falls back
   to the four morale states. `[labels] morale_colour=0` turns it off.
+- **Instant weapon icons**: the weapons-off order now flips the selected unit's weapon buttons straight away, as
+  clicking a single weapon does, instead of about a second later. Only the icons change: the weapons themselves
+  switch off at the same moment as before (one network turn later, for either method). `[weapons] instant_icons=0`
+  turns it off.
 
 Each feature checks its own patch sites, so a mismatch disables only that feature.
 
@@ -76,6 +80,19 @@ selection proxy holds the unit id, the unit map (in-game selection handler, glob
 with suppression by the morale-number hooks). It checks that the unit's label module points back at the same label
 before using the value, and gives up on any pointer that lands inside the exe image instead of the heap. Merged labels (several units on one
 label) take the colour of the label's own unit.
+
+### Instant weapon icons
+
+Clicking a weapon and the weapons-off order both send the same network action (`0xCFFA10`), so the weapons switch
+at the same time either way: one lockstep turn later. The click just doesn't wait: the button flips its own state
+at once and bumps a pending counter, so the panel's next refresh doesn't overwrite it with the old state. The
+order does neither, so its icons wait for the simulation to report back.
+
+| Address | Function | Change |
+|---|---|---|
+| `0x11CEB15` | weapons-off order: send for one unit (call to `0xCFFA10`) | call a wrapper that sends, then updates that unit's weapon buttons the way a click does |
+| `0x11E0040` | selected-unit panel: update | remember the panel (its weapon components are at `+0x124`) |
+| vtable `0x1A01210[0]` | selected-unit panel: destructor | forget it |
 
 None of the features change the simulation, so multiplayer sync shouldn't be affected (untested).
 Reverse-engineering notes and helper scripts are in `../re/`.
