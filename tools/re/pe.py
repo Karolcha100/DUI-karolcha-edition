@@ -70,7 +70,7 @@ class PE:
             ents.append(v)
         return ents
 
-EXE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'WarGame3.exe')
+EXE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Wargame Red Dragon', 'WarGame3.exe')
 
 if __name__ == '__main__':
     pe = PE(EXE)
