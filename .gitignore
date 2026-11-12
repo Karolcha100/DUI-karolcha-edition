@@ -1,0 +1,10 @@
+# Only the mod tooling is tracked; the game files stay out of the repo.
+/*
+!/.gitignore
+!/tools/
+
+# Build output
+/tools/wgmod/build/
+/tools/wgtool/bin/
+/tools/wgtool/obj/
+__pycache__/
