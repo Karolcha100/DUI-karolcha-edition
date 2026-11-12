@@ -4,6 +4,9 @@
  * Morale number: the selected-unit panel shows the unit's suppression value instead of
  * CALM / WORRIED / SHAKEN / PANICKED, keeping the game's per-state colour.
  *
+ * Airport countdown: planes refitting in the airport panel show the seconds until they're ready instead of
+ * the sliding progress bar (see "Airport refit countdown" below).
+ *
  * How it works (addresses are fixed: the exe has no ASLR):
  *   sim side   TModernWarfareDamageModule (IA)            UI side   selection panel
  *     +0x00C  bridge (IA->UI snapshot publisher)          0x11DE900 SetMoraleState(this, state)
@@ -77,6 +80,7 @@ static void log_hex(const char *label, u32 v)
 
 enum { MODE_RAW = 0, MODE_PERCENT = 1 };
 static int g_mode = MODE_RAW;
+static int g_countdown = 1;   /* [airport] countdown */
 
 static void load_config(HANDLE self)
 {
@@ -89,6 +93,7 @@ static void load_config(HANDLE self)
 
     path[0] = 0; scat(path, g_dir); scat(path, "wgmod.ini");
     g_mode = (int)GetPrivateProfileIntA("morale", "display", MODE_RAW, path);
+    g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
     log_hex("wgmod: morale display mode = ", (u32)g_mode);
 }
 
@@ -127,27 +132,35 @@ static int load_real_version(void)
 static u8 *g_tramp_mem;
 static u32 g_tramp_used;
 
-/* Replace the first 5 bytes at `at` with a jmp to `to`; return a trampoline that runs the original. */
-static void *hook5(u32 at, const u8 expect[5], void *to)
+static int bytes_match(u32 at, const u8 *expect, u32 len)
+{
+    for (u32 i = 0; i < len; i++)
+        if (((const u8 *)at)[i] != expect[i]) { log_hex("wgmod: game build mismatch at ", at); return 0; }
+    return 1;
+}
+
+/* Replace the first `len` bytes at `at` (whole, position-independent instructions, len >= 5) with a jmp
+ * to `to`; return a trampoline that runs those instructions and jumps back. */
+static void *hook(u32 at, const u8 *expect, u32 len, void *to)
 {
     u8 *p = (u8 *)at;
-    for (int i = 0; i < 5; i++)
-        if (p[i] != expect[i]) { log_hex("wgmod: unexpected bytes, not hooking ", at); return 0; }
+    if (len < 5 || len > 16 || !bytes_match(at, expect, len)) return 0;
 
     if (!g_tramp_mem) g_tramp_mem = VirtualAlloc(0, 4096, 0x3000 /*COMMIT|RESERVE*/, 0x40 /*RWX*/);
-    if (!g_tramp_mem) return 0;
+    if (!g_tramp_mem || g_tramp_used + 32 > 4096) return 0;
     u8 *t = g_tramp_mem + g_tramp_used;
-    g_tramp_used += 16;
-    memcpy(t, p, 5);
-    t[5] = 0xE9;
-    *(u32 *)(t + 6) = (at + 5) - (u32)(t + 10);
+    g_tramp_used += 32;
+    memcpy(t, p, len);
+    t[len] = 0xE9;
+    *(u32 *)(t + len + 1) = (at + len) - (u32)(t + len + 5);
 
     u32 old;
-    VirtualProtect(p, 5, 0x40, &old);
+    VirtualProtect(p, len, 0x40, &old);
     p[0] = 0xE9;
     *(u32 *)(p + 1) = (u32)to - (at + 5);
-    VirtualProtect(p, 5, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), p, 5);
+    for (u32 i = 5; i < len; i++) p[i] = 0x90;
+    VirtualProtect(p, len, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, len);
     log_hex("wgmod: hooked ", at);
     return t;
 }
@@ -278,28 +291,190 @@ static void THISCALL hk_set_morale(void *panel, int packed)
 }
 
 /* ------------------------------------------------------------------------------------------------ */
+/* Airport refit countdown                                                                           */
+/*
+ * Sim side, TModernWarfareTeamAirportModule keeps per-plane maps of remaining refuel / rearm / repair
+ * steps (one step per 0.2 s logic tick) and publishes, per plane, ftol(max(steps) * 0.2) = whole
+ * seconds until ready (airport snapshot record +0x10). The airport panel (TUIWargame2InGameHUDAirportMenu)
+ * remembers the first value it saw (T0) and on every snapshot update calls
+ *   0x120AFC0 SetRefitBar(icon, float T0, float done)      done = 1 - remaining / T0
+ * on the plane's TUIWargame2InGameUnitIconComponent, which starts a UI-clock animation that the icon's
+ *   0x120CF90 Draw(icon+8, ctx, ?, ?)
+ * renders as a dark overlay plus a gradient sliding across the icon. That bar is drawn when
+ * state (+0x584) == 3 "refitting" or while the bar animation runs (+0x654 "stopped" flag clear).
+ *
+ * We recover remaining = T0 * (1 - done) from SetRefitBar, and in Draw we hide the bar for that one call,
+ * then paint the number with the same uniform-colour rectangle drawer the bar uses (a 5x7 pixel font, since
+ * the icon has no text widget of its own).
+ */
 
-static void install(void)
+#define ICON_STATE        0x584   /* icon object offsets (the Draw `this` is icon + 8) */
+#define ICON_BAR_STOPPED  0x654
+#define ICON_RECT         (0x14 + 8)          /* x0, y0, x1, y1 */
+#define ICON_BADGE_RECT   0x5D0               /* top-left badge, 31 x 20 at scale 1: gives the HUD scale */
+#define ICON_RENDER       (0xC8 + 8)          /* -> [+4] -> [+0xC] = drawer set, [+0x10] = uniform drawer */
+#define STATE_REFITTING   3
+
+typedef void(THISCALL *fn_set_refit_bar)(void *icon, float t0, float done);
+typedef void(THISCALL *fn_icon_draw)(void *icon8, void *ctx, void *a2, void *a3);
+typedef void(THISCALL *fn_fill_rect)(void *drawer, void *ctx, const float *rect, const u8 *rgba, int layer);
+#define FillRect ((fn_fill_rect)0x010DF610)   /* thiscall(drawer, ctx, rect*, rgba*, -1), ret 0x10 */
+
+#define REFIT_SLOTS 64
+static struct { void *icon; int secs; } g_refit[REFIT_SLOTS];
+
+static int *refit_slot(void *icon, int create)
+{
+    u32 h = ((u32)icon >> 3) * 2654435761u;
+    for (u32 i = 0; i < REFIT_SLOTS; i++) {
+        u32 k = (h + i) & (REFIT_SLOTS - 1);
+        if (g_refit[k].icon == icon) return &g_refit[k].secs;
+        if (g_refit[k].icon == 0) {
+            if (!create) return 0;
+            g_refit[k].icon = icon;
+            return &g_refit[k].secs;
+        }
+    }
+    if (!create) return 0;
+    u32 k = h & (REFIT_SLOTS - 1);   /* full (shouldn't happen: one slot per icon ever created) */
+    g_refit[k].icon = icon;
+    return &g_refit[k].secs;
+}
+
+static fn_set_refit_bar orig_set_refit_bar;
+static void THISCALL hk_set_refit_bar(void *icon, float t0, float done)
+{
+    float rem = t0 * (1.0f - done);
+    int *slot = refit_slot(icon, 1);
+    if (slot) *slot = rem > 0 ? (int)(rem + 0.5f) : 0;
+    orig_set_refit_bar(icon, t0, done);
+}
+
+/* 5x7 digits, one byte per row, bit 4 = leftmost column */
+static const u8 g_font[10][7] = {
+    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
+    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E},
+    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
+    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
+    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
+};
+
+static float snap(float v) { return (float)(int)(v + 0.5f); }
+
+static void draw_countdown(u8 *icon, void *ctx, int secs)
+{
+    u8 *r1 = *(u8 **)(icon + ICON_RENDER);
+    u8 *r2 = r1 ? *(u8 **)(r1 + 4) : 0;
+    u8 *set = r2 ? *(u8 **)(r2 + 0xC) : 0;
+    void *drawer = set ? *(void **)(set + 0x10) : 0;
+    if (!drawer || !ctx) return;
+
+    const float *r = (const float *)(icon + ICON_RECT);
+    const float *badge = (const float *)(icon + ICON_BADGE_RECT);
+    float s = (badge[2] - badge[0]) / 31.0f;
+    if (!(s > 0.25f && s < 8.0f)) s = 1.0f;
+
+    char dig[6];
+    int n = 0;
+    if (secs > 99999) secs = 99999;
+    do { dig[n++] = (char)(secs % 10); secs /= 10; } while (secs && n < 6);
+
+    float px = snap(2.0f * s);
+    if (px < 1.0f) px = 1.0f;
+    float pad = px, gap = px;
+    float w = n * 5 * px + (n - 1) * gap + 2 * pad;
+    float h = 7 * px + 2 * pad;
+    float right = snap(r[2] - 4.0f * s), top = snap(r[1] + 4.0f * s);
+    float left = right - w;
+
+    static const u8 bg[4] = {0, 0, 0, 170}, fg[4] = {255, 255, 255, 255};
+    float box[4] = {left, top, right, top + h};
+    FillRect(drawer, ctx, box, bg, -1);
+
+    for (int i = 0; i < n; i++) {
+        const u8 *g = g_font[(int)dig[n - 1 - i]];
+        float ox = left + pad + i * (5 * px + gap), oy = top + pad;
+        for (int row = 0; row < 7; row++) {
+            int start = -1;
+            for (int c = 0; c <= 5; c++) {   /* one rect per horizontal run of lit pixels */
+                int on = c < 5 && ((g[row] >> (4 - c)) & 1);
+                if (on && start < 0) start = c;
+                if (!on && start >= 0) {
+                    float q[4] = {ox + start * px, oy + row * px, ox + c * px, oy + (row + 1) * px};
+                    FillRect(drawer, ctx, q, fg, -1);
+                    start = -1;
+                }
+            }
+        }
+    }
+}
+
+static fn_icon_draw orig_icon_draw;
+static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
+{
+    u8 *icon = (u8 *)icon8 - 8;
+    int *state = (int *)(icon + ICON_STATE);
+    int *slot = *state == STATE_REFITTING ? refit_slot(icon, 0) : 0;
+    if (!slot || *slot <= 0) { orig_icon_draw(icon8, ctx, a2, a3); return; }
+
+    /* The game publishes whole seconds rounded down; show it rounded up like a countdown (3, 2, 1, ready). */
+    int secs = *slot + 1;
+    u8 stopped = icon[ICON_BAR_STOPPED];
+    *state = 0;
+    icon[ICON_BAR_STOPPED] = 1;
+    orig_icon_draw(icon8, ctx, a2, a3);
+    *state = STATE_REFITTING;
+    icon[ICON_BAR_STOPPED] = stopped;
+
+    draw_countdown(icon, ctx, secs);
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+
+static void install_morale(void)
 {
     static const u8 b_update[5] = {0x51, 0x56, 0x57, 0x8B, 0xF1};   /* push ecx; push esi; push edi; mov esi,ecx */
     static const u8 b_publish[5] = {0x56, 0xFF, 0x74, 0x24, 0x08};  /* push esi; push [esp+8] */
     static const u8 b_setmor[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};   /* push ebp; mov ebp,esp; push -1 */
 
     /* All three or nothing: a half-installed mod would show raw packed values. */
-    const u8 *checks[3] = {b_update, b_publish, b_setmor};
-    const u32 addrs[3] = {0xC95E00, 0xCA04C0, 0x11DE900};
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 5; j++)
-            if (((u8 *)addrs[i])[j] != checks[i][j]) {
-                log_hex("wgmod: game build mismatch at ", addrs[i]);
-                log_s("wgmod: morale number disabled (expected WarGame3.exe build 131544)\n");
-                return;
-            }
-
-    orig_set_morale = (fn_void_int)hook5(0x11DE900, b_setmor, (void *)hk_set_morale);
-    orig_update_morale = (fn_void)hook5(0xC95E00, b_update, (void *)hk_update_morale);
-    orig_publish_all = (fn_void_ptr)hook5(0xCA04C0, b_publish, (void *)hk_publish_all);
+    if (!bytes_match(0xC95E00, b_update, 5) || !bytes_match(0xCA04C0, b_publish, 5) ||
+        !bytes_match(0x11DE900, b_setmor, 5)) {
+        log_s("wgmod: morale number disabled (expected WarGame3.exe build 131544)\n");
+        return;
+    }
+    orig_set_morale = (fn_void_int)hook(0x11DE900, b_setmor, 5, (void *)hk_set_morale);
+    orig_update_morale = (fn_void)hook(0xC95E00, b_update, 5, (void *)hk_update_morale);
+    orig_publish_all = (fn_void_ptr)hook(0xCA04C0, b_publish, 5, (void *)hk_publish_all);
     log_s("wgmod: morale number enabled\n");
+}
+
+static void install_airport(void)
+{
+    if (!g_countdown) { log_s("wgmod: airport countdown off in wgmod.ini\n"); return; }
+
+    static const u8 b_setbar[7] = {0x80, 0xB9, 0x54, 0x06, 0x00, 0x00, 0x00};       /* cmp byte [ecx+0x654],0 */
+    static const u8 b_draw[8] = {0x83, 0xEC, 0x48, 0xA1, 0x18, 0x17, 0xDD, 0x01};   /* sub esp,0x48; mov eax,[cookie] */
+    /* Offsets the hooks rely on, checked where Draw and the panel use them. */
+    static const u8 c_state[9] = {0x8B, 0x87, 0x7C, 0x05, 0x00, 0x00, 0x83, 0xF8, 0x03}; /* mov eax,[edi+0x57c]; cmp eax,3 */
+    static const u8 c_stop[7] = {0x80, 0xBF, 0x4C, 0x06, 0x00, 0x00, 0x00};        /* cmp byte [edi+0x64c],0 */
+    static const u8 c_render[6] = {0x8B, 0x8F, 0xC8, 0x00, 0x00, 0x00};            /* mov ecx,[edi+0xc8] */
+    static const u8 c_chain[9] = {0x8B, 0x41, 0x04, 0x8B, 0x40, 0x0C, 0x8B, 0x50, 0x0C}; /* [ecx+4] -> [+0xc] */
+    static const u8 c_drawer[3] = {0x8B, 0x40, 0x10};                              /* mov eax,[eax+0x10] */
+    static const u8 c_fill[5] = {0xE9, 0x4B, 0x82, 0xFF, 0xFF};                    /* FillRect thunk */
+    static const u8 c_badge[8] = {0xF3, 0x0F, 0x11, 0x96, 0xD0, 0x05, 0x00, 0x00}; /* movss [esi+0x5d0],xmm2 */
+
+    if (!bytes_match(0x120AFC0, b_setbar, 7) || !bytes_match(0x120CF90, b_draw, 8) ||
+        !bytes_match(0x120D248, c_state, 9) || !bytes_match(0x120D253, c_stop, 7) ||
+        !bytes_match(0x120CFB6, c_render, 6) || !bytes_match(0x120CFBC, c_chain, 9) ||
+        !bytes_match(0x120CFCC, c_drawer, 3) || !bytes_match(0x10DF610, c_fill, 5) ||
+        !bytes_match(0x120C5EF, c_badge, 8)) {
+        log_s("wgmod: airport countdown disabled (expected WarGame3.exe build 131544)\n");
+        return;
+    }
+    orig_set_refit_bar = (fn_set_refit_bar)hook(0x120AFC0, b_setbar, 7, (void *)hk_set_refit_bar);
+    orig_icon_draw = (fn_icon_draw)hook(0x120CF90, b_draw, 8, (void *)hk_icon_draw);
+    log_s("wgmod: airport countdown enabled\n");
 }
 
 BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
@@ -309,7 +484,8 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         DisableThreadLibraryCalls(self);
         load_config(self);
         if (!load_real_version()) return 0;
-        install();
+        install_morale();
+        install_airport();
     }
     return 1;
 }

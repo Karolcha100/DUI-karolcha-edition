@@ -7,6 +7,11 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
 
 - **Morale number**: the selected-unit panel shows the unit's suppression value instead of CALM / WORRIED / SHAKEN / PANICKED,
   in the colour the game uses for that state. `wgmod.ini` switches between raw points and a percentage of the unit's max.
+- **Airport countdown**: planes being refuelled / rearmed / repaired in the airport panel show the seconds until they're
+  ready (white digits on a dark box, top-right of the plane icon) instead of the sliding progress bar.
+  The refuel / rearm / repair icons stay. `[airport] countdown=0` in `wgmod.ini` brings the bar back.
+
+Each feature checks its own patch sites, so a mismatch disables only that feature.
 
 ## Build
 
@@ -26,6 +31,8 @@ To uninstall, delete `version.dll` (and remove the launch option).
 
 ## How it works
 
+### Morale number
+
 The simulation keeps each unit's suppression in its damage module (`+0x190`, float), but only publishes
 the 0–3 morale state to the UI. The DLL hooks:
 
@@ -35,5 +42,19 @@ the 0–3 morale state to the UI. The DLL hooks:
 | `0xCA04C0` | damage module: publish all fields to UI snapshot | same, so fresh units show 0 |
 | `0x11DE900` | selection panel: set morale label | let the game set colour + word for the state, then replace the text with the number |
 
-The simulation itself isn't changed, so multiplayer sync shouldn't be affected (untested).
+### Airport countdown
+
+The airport module counts each plane's remaining refuel / rearm / repair steps (one per 0.2 s logic tick) and
+publishes `floor(max(steps) × 0.2)`, the whole seconds until the plane is ready. The airport panel turns that into
+`done = 1 − remaining / first_remaining` and animates a bar with it. The DLL hooks, all on the UI side:
+
+| Address | Function | Change |
+|---|---|---|
+| `0x120AFC0` | plane icon: start refit bar `(T0, done)` | remember `T0 × (1 − done)` = seconds left for that icon |
+| `0x120CF90` | plane icon: draw | while refitting, skip the bar for this call, then draw the number with the game's rectangle drawer (5×7 pixel font) |
+
+The number is the game's value + 1, so it counts down like a timer (3, 2, 1, ready): the game rounds down, and
+otherwise the last second would show 0.
+
+Neither feature changes the simulation, so multiplayer sync shouldn't be affected (untested).
 Reverse-engineering notes and helper scripts are in `../re/`.
