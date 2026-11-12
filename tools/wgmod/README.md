@@ -10,6 +10,10 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
 - **Airport countdown**: planes being refuelled / rearmed / repaired in the airport panel show the seconds until they're
   ready (white digits on a dark box, top-right of the plane icon) instead of the sliding progress bar.
   The refuel / rearm / repair icons stay. `[airport] countdown=0` in `wgmod.ini` brings the bar back.
+- **Label morale colour**: the unit name on battlefield labels blends from its normal colour to yellow at 25 % of
+  max suppression, orange at 50 % and red from 75 % (the game's morale thresholds), for every unit you can see.
+  It uses the exact suppression published by the morale-number feature; if that feature is disabled it falls back
+  to the four morale states. `[labels] morale_colour=0` turns it off.
 
 Each feature checks its own patch sites, so a mismatch disables only that feature.
 
@@ -56,5 +60,21 @@ publishes `floor(max(steps) × 0.2)`, the whole seconds until the plane is ready
 The number is the game's value + 1, so it counts down like a timer (3, 2, 1, ready): the game rounds down, and
 otherwise the last second would show 0.
 
-Neither feature changes the simulation, so multiplayer sync shouldn't be affected (untested).
+### Label morale colour
+
+Battlefield labels are built from `CompanyLabel` UI elements; the name is a text element that asks one function for
+its colour every time it's drawn. The hooks:
+
+| Address | Function | Change |
+|---|---|---|
+| `0x9B4930` | label instance: push state to its UI elements | remember which label owns which element holder |
+| `0x11B7A60` | label element holder: colour for an element slot | for the two name slots, tint the game's colour by morale |
+
+To get from a label to its unit's morale, it follows the same lookups the selection panel uses: the label's
+selection proxy holds the unit id, the current gameplay logic's unit map turns that into the UI-side unit, and its
+damage module carries the morale field (packed with suppression by the morale-number hooks). It checks that the
+unit's label module points back at the same label before using the value. Merged labels (several units on one
+label) take the colour of the label's own unit.
+
+None of the features change the simulation, so multiplayer sync shouldn't be affected (untested).
 Reverse-engineering notes and helper scripts are in `../re/`.

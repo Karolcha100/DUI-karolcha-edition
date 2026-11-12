@@ -7,6 +7,9 @@
  * Airport countdown: planes refitting in the airport panel show the seconds until they're ready instead of
  * the sliding progress bar (see "Airport refit countdown" below).
  *
+ * Label morale colour: the unit name on battlefield labels shifts toward yellow / orange / red as the unit's
+ * suppression rises (see "Battlefield label morale colour" below).
+ *
  * How it works (addresses are fixed: the exe has no ASLR):
  *   sim side   TModernWarfareDamageModule (IA)            UI side   selection panel
  *     +0x00C  bridge (IA->UI snapshot publisher)          0x11DE900 SetMoraleState(this, state)
@@ -81,6 +84,7 @@ static void log_hex(const char *label, u32 v)
 enum { MODE_RAW = 0, MODE_PERCENT = 1 };
 static int g_mode = MODE_RAW;
 static int g_countdown = 1;   /* [airport] countdown */
+static int g_label_colour = 1;   /* [labels] morale_colour */
 
 static void load_config(HANDLE self)
 {
@@ -94,6 +98,7 @@ static void load_config(HANDLE self)
     path[0] = 0; scat(path, g_dir); scat(path, "wgmod.ini");
     g_mode = (int)GetPrivateProfileIntA("morale", "display", MODE_RAW, path);
     g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
+    g_label_colour = (int)GetPrivateProfileIntA("labels", "morale_colour", 1, path);
     log_hex("wgmod: morale display mode = ", (u32)g_mode);
 }
 
@@ -430,6 +435,150 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
 }
 
 /* ------------------------------------------------------------------------------------------------ */
+/* Battlefield label morale colour                                                                   */
+/*
+ * Each unit's battlefield label is a TGfxInstanceCompanyInfoLabel (L). Its vtable update, 0x9B4930, builds
+ * L+0x1D8 = container C on first use, and [C] = X, the CompanyLabel element holder. X owns the name text
+ * elements (CompanyLabel::TTextElement): X+0xC0 (colour slot 2) and X+0xFC (slot 3); 0x11B97E0 sets the name
+ * on both. Every TTextElement draw asks
+ *   0x11B7A60 GetElementColour(X, u32 *out, slot)
+ * for its colour (0xAARRGGBB; slot 2 = white, or the team colour while hovered / selected).
+ *
+ * To find the unit behind X: L+0x48 = selection proxy, proxy+8 = the unit's TObjectId. The UI looks units up
+ * by that id in the current gameplay logic's unit map (holder = [[0x2022B18]+0x10], holder->vt[1]() = logic,
+ * logic+0x2C = map; 0x131B350(map, id) = unit proxy, the same path the selection panel uses). The proxy's
+ * UI-side modules come from 0x131B2E0(proxy, key): the label module (its +0x48 must be L, which checks the
+ * lookup), and the damage module, whose +0x20 is the morale field the morale-number feature packs
+ * suppression into. Without that feature the field is the plain 0..3 state, used as a fallback.
+ *
+ * We remember X -> L in the update hook, then tint slots 2 and 3 in the colour hook. Nothing is called on
+ * the simulation side, so this only reads data the UI already has.
+ */
+
+#define LBL_CONTAINER   0x1D8   /* label -> C; [C] = X */
+#define LBL_SEL_PROXY   0x048   /* label -> selection proxy */
+#define SELPROXY_ID     0x008   /* selection proxy -> TObjectId */
+#define LBLMOD_LABEL    0x048   /* UI label module -> label */
+#define GAMEPLAY_MGR    0x02022B18  /* TCurrentGameplayLogicIATo3DManager*; +0x10 = logic holder */
+#define MODULE_KEYS     0x02026170  /* +0x3C damage key, +0x174 label key */
+#define KEY_DAMAGE      0x03C
+#define KEY_LABEL       0x174
+#define SLOT_NAME       2
+#define SLOT_NAME_ALT   3
+
+typedef void *(THISCALL *fn_ptr_u32)(void *, u32);
+typedef u32 *(THISCALL *fn_label_colour)(void *x, u32 *out, int slot);
+#define UnitMapFind  ((fn_ptr_u32)0x0131B350)  /* (unit map, TObjectId) -> unit proxy */
+#define ProxyModule  ((fn_ptr_u32)0x0131B2E0)  /* (unit proxy, module key) -> UI-side module */
+
+#define XMAP_SIZE 4096
+static struct { void *x; void *lbl; } g_xmap[XMAP_SIZE];
+
+static void xmap_put(void *x, void *lbl)
+{
+    u32 h = ((u32)x >> 4) * 2654435761u;
+    for (u32 i = 0; i < 16; i++) {
+        u32 k = (h + i) & (XMAP_SIZE - 1);
+        if (g_xmap[k].x == x || g_xmap[k].x == 0) { g_xmap[k].x = x; g_xmap[k].lbl = lbl; return; }
+    }
+    u32 k = h & (XMAP_SIZE - 1);   /* crowded: entries of dead labels are the likely losers */
+    g_xmap[k].x = x;
+    g_xmap[k].lbl = lbl;
+}
+
+static u8 *xmap_get(void *x)
+{
+    u32 h = ((u32)x >> 4) * 2654435761u;
+    for (u32 i = 0; i < 16; i++) {
+        u32 k = (h + i) & (XMAP_SIZE - 1);
+        if (g_xmap[k].x == x) return g_xmap[k].lbl;
+        if (g_xmap[k].x == 0) return 0;
+    }
+    return 0;
+}
+
+static void *unit_map(void)
+{
+    u8 *mgr = *(u8 **)GAMEPLAY_MGR;
+    void **holder = mgr ? *(void ***)(mgr + 0x10) : 0;
+    if (!holder) return 0;
+    u8 *logic = ((fn_ptr)(*(void ***)holder)[1])(holder);
+    return logic ? *(void **)(logic + 0x2C) : 0;
+}
+
+/* Suppression of the unit behind label holder X, in thousandths of its max; -1 if unknown. */
+static int label_suppression(void *x)
+{
+    u8 *lbl = xmap_get(x);
+    u8 *c = lbl ? *(u8 **)(lbl + LBL_CONTAINER) : 0;
+    if (!c || *(void **)c != x) return -1;
+    u8 *sel = *(u8 **)(lbl + LBL_SEL_PROXY);
+    void *map = sel ? unit_map() : 0;
+    u8 *unit = map ? UnitMapFind(map, *(u32 *)(sel + SELPROXY_ID)) : 0;
+    if (!unit) return -1;
+
+    u8 *keys = *(u8 **)MODULE_KEYS;
+    u8 *lm = ProxyModule(unit, *(u32 *)(keys + KEY_LABEL));
+    if (!lm || *(u8 **)(lm + LBLMOD_LABEL) != lbl) return -1;
+    u8 *dm = ProxyModule(unit, *(u32 *)(keys + KEY_DAMAGE));
+    if (!dm) return -1;
+
+    u32 p = *(u32 *)(dm + SNAP_STATE);
+    int r;
+    if ((p & 0xC0000000u) == PACK_MARK) {
+        int max = (int)((p >> 17) & 0x1FFF);
+        if (max <= 0) return -1;
+        r = (int)((p >> 2) & 0x7FFF) * 1000 / max;
+    } else if (p <= 3) {
+        r = (int)p * 250;    /* morale feature off: calm / worried / shaken / panicked */
+    } else {
+        return -1;
+    }
+    return r > 1000 ? 1000 : r;
+}
+
+static u32 mix(u32 a, u32 b, int t /* 0..256 */)
+{
+    u32 out = 0;
+    for (int s = 0; s < 24; s += 8) {
+        int ca = (int)((a >> s) & 0xFF), cb = (int)((b >> s) & 0xFF);
+        out |= (u32)(ca + (cb - ca) * t / 256) << s;
+    }
+    return out;
+}
+
+/* Game colour at 0, yellow at 25 % of max (the game's "worried"), orange at 50 %, red from 75 %. */
+static u32 morale_tint(u32 base, int r)
+{
+    static const u32 stop[3] = {0xFFE13C, 0xFF8C1E, 0xFF2D2D};   /* RGB */
+    u32 rgb = base & 0xFFFFFF;
+    if (r >= 750) rgb = stop[2];
+    else if (r >= 500) rgb = mix(stop[1], stop[2], (r - 500) * 256 / 250);
+    else if (r >= 250) rgb = mix(stop[0], stop[1], (r - 250) * 256 / 250);
+    else rgb = mix(rgb, stop[0], r * 256 / 250);
+    return (base & 0xFF000000u) | rgb;
+}
+
+static fn_void orig_label_update;
+static void THISCALL hk_label_update(void *lbl)
+{
+    orig_label_update(lbl);
+    u8 *c = *(u8 **)((u8 *)lbl + LBL_CONTAINER);
+    if (c && *(void **)c) xmap_put(*(void **)c, lbl);
+}
+
+static fn_label_colour orig_label_colour;
+static u32 *THISCALL hk_label_colour(void *x, u32 *out, int slot)
+{
+    u32 *ret = orig_label_colour(x, out, slot);
+    if (slot == SLOT_NAME || slot == SLOT_NAME_ALT) {
+        int r = label_suppression(x);
+        if (r > 0) *out = morale_tint(*out, r);
+    }
+    return ret;
+}
+
+/* ------------------------------------------------------------------------------------------------ */
 
 static void install_morale(void)
 {
@@ -477,6 +626,49 @@ static void install_airport(void)
     log_s("wgmod: airport countdown enabled\n");
 }
 
+static void install_label_colour(void)
+{
+    if (!g_label_colour) { log_s("wgmod: label morale colour off in wgmod.ini\n"); return; }
+
+    static const u8 b_update[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};   /* push ebp; mov ebp,esp; push -1 */
+    static const u8 b_colour[5] = {0x56, 0x8B, 0x74, 0x24, 0x08};   /* push esi; mov esi,[esp+8] */
+    /* Offsets and helpers the hooks rely on, checked where the game itself uses them. */
+    static const u8 c_cont[6] = {0x8B, 0xB7, 0xD8, 0x01, 0x00, 0x00};             /* mov esi,[edi+0x1d8] */
+    static const u8 c_holder[2] = {0x89, 0x0B};                                    /* mov [ebx],ecx: [C] = X */
+    static const u8 c_sel[4] = {0x83, 0x79, 0x48, 0x00};                           /* cmp dword [ecx+0x48],0 */
+    static const u8 c_id[3] = {0x89, 0x41, 0x08};                                  /* mov [ecx+8],eax */
+    static const u8 c_lblmod[3] = {0x8B, 0x40, 0x48};                              /* mov eax,[eax+0x48] */
+    static const u8 c_state[3] = {0xFF, 0x70, 0x20};                               /* push dword [eax+0x20] */
+    static const u8 c_logic[8] = {0x8B, 0x49, 0x0C, 0x8B, 0x01, 0xFF, 0x60, 0x04}; /* [ecx+0xc]->vt[1]() */
+    static const u8 c_map[4] = {0x8B, 0x41, 0x2C, 0xC3};                           /* mov eax,[ecx+0x2c]; ret */
+    static const u8 c_mgr[8] = {0xA1, 0x18, 0x2B, 0x02, 0x02, 0x8B, 0x40, 0x10};   /* [[0x2022b18]+0x10] */
+    static const u8 c_kdmg[8] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x48, 0x3C};  /* damage key */
+    static const u8 c_klbl[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0x74, 0x01, 0x00, 0x00}; /* label key */
+    static const u8 c_find[10] = {0x51, 0x56, 0x8B, 0xF1, 0xF7, 0x06, 0xFF, 0xFF, 0xFF, 0x07};  /* UnitMapFind */
+    static const u8 c_module[8] = {0x51, 0xF7, 0x41, 0x08, 0xFF, 0xFF, 0xFF, 0x07};  /* ProxyModule */
+    static const u8 c_slot[12] = {0xFF, 0xB6, 0xB4, 0x00, 0x00, 0x00, 0x8B, 0x8E, 0xB0, 0x00, 0x00, 0x00}; /* text draw */
+    static const u8 c_name[6] = {0x8B, 0x8E, 0xC0, 0x00, 0x00, 0x00};             /* name element X+0xc0 */
+    static const u8 c_name2[6] = {0x8B, 0x8E, 0xFC, 0x00, 0x00, 0x00};            /* name element X+0xfc */
+    static const u8 c_slot2[2] = {0x6A, 0x02}, c_slot3[2] = {0x6A, 0x03};          /* their colour slots */
+
+    if (!bytes_match(0x9B4930, b_update, 5) || !bytes_match(0x11B7A60, b_colour, 5) ||
+        !bytes_match(0x9B49F1, c_cont, 6) || !bytes_match(0x11B27D8, c_holder, 2) ||
+        !bytes_match(0x9B45D1, c_sel, 4) || !bytes_match(0x98E30E, c_id, 3) ||
+        !bytes_match(0x9B5016, c_lblmod, 3) || !bytes_match(0x11E0997, c_state, 3) ||
+        !bytes_match(0x93DB30, c_logic, 8) || !bytes_match(0x5C6AA0, c_map, 4) ||
+        !bytes_match(0x135F37D, c_mgr, 8) || !bytes_match(0xB12880, c_kdmg, 8) ||
+        !bytes_match(0xB17290, c_klbl, 11) || !bytes_match(0x131B350, c_find, 10) ||
+        !bytes_match(0x131B2E0, c_module, 8) || !bytes_match(0x11BD8A6, c_slot, 12) ||
+        !bytes_match(0x11B97E3, c_name, 6) || !bytes_match(0x11B984E, c_name2, 6) ||
+        !bytes_match(0x11B19C7, c_slot2, 2) || !bytes_match(0x11B2173, c_slot3, 2)) {
+        log_s("wgmod: label morale colour disabled (expected WarGame3.exe build 131544)\n");
+        return;
+    }
+    orig_label_update = (fn_void)hook(0x9B4930, b_update, 5, (void *)hk_label_update);
+    orig_label_colour = (fn_label_colour)hook(0x11B7A60, b_colour, 5, (void *)hk_label_colour);
+    log_s("wgmod: label morale colour enabled\n");
+}
+
 BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
 {
     (void)reserved;
@@ -486,6 +678,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         if (!load_real_version()) return 0;
         install_morale();
         install_airport();
+        install_label_colour();
     }
     return 1;
 }
