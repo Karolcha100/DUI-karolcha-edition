@@ -46,6 +46,7 @@ IMPORT BOOL WINAPI FlushInstructionCache(HANDLE, const void *, u32);
 IMPORT HANDLE WINAPI GetCurrentProcess(void);
 IMPORT u32 WINAPI GetModuleFileNameA(HANDLE, char *, u32);
 IMPORT u32 WINAPI GetPrivateProfileIntA(const char *, const char *, int, const char *);
+IMPORT u32 WINAPI GetPrivateProfileStringA(const char *, const char *, const char *, char *, u32, const char *);
 IMPORT HANDLE WINAPI CreateFileA(const char *, u32, u32, void *, u32, u32, HANDLE);
 IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, u32, u32 *, void *);
 IMPORT BOOL WINAPI CloseHandle(HANDLE);
@@ -106,6 +107,8 @@ static u32 g_los_overlay_opacity = 100;
 static int g_panel_redraw;      /* [panel] redraw (defined with the feature in panel.h) */
 static int g_panel_batch = 1;   /* [panel] batch: one vertex batch per frame instead of one FillRect per rectangle */
 static int g_panel_dump;        /* [panel] dump: log the selected unit's data and the sim ammo state (panel_dump.h) */
+static char g_panel_font[64];   /* [panel] font: TTF next to version.dll for the panel text ("" = built-in) */
+static char g_panel_font_face[64]; /* [panel] font_face: its family name, checked against what GDI picks */
 
 static void load_config(HANDLE self)
 {
@@ -128,6 +131,8 @@ static void load_config(HANDLE self)
     g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 0, path);
     g_panel_batch = (int)GetPrivateProfileIntA("panel", "batch", 1, path);
     g_panel_dump = (int)GetPrivateProfileIntA("panel", "dump", 0, path);
+    GetPrivateProfileStringA("panel", "font", "bombard.ttf", g_panel_font, sizeof g_panel_font, path);
+    GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
     if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))
         g_los_overlay_cells = 512;
     if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 3000;

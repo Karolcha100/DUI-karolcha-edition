@@ -47,6 +47,10 @@ static int bytes_match(u32 a, const u8 *e, u32 n) { (void)a; (void)e; (void)n; r
 static void *hook(u32 a, const u8 *e, u32 n, void *to) { (void)a; (void)e; (void)n; (void)to; return 0; }
 static void QueryPerformanceCounter(long long *t) { *t = 0; }
 static void QueryPerformanceFrequency(long long *t) { *t = 1; }
+#define WINAPI
+typedef void *HANDLE;
+static HANDLE GetModuleHandleA(const char *n) { (void)n; return 0; }
+static void *GetProcAddress(HANDLE h, const char *n) { (void)h; (void)n; return 0; }
 static int g_panel_redraw = 1;
 static int g_panel_batch;
 #define PANEL_NO_GAME
@@ -105,7 +109,7 @@ static void backdrop(void)
 
 static void draw(pdraw *d, float s, const pm_model *m)
 {
-    pd_panel(d, 20, H - 20, m);
+    pd_panel(d, W / 2, H - 20, m);
     (void)s;
 }
 
@@ -152,7 +156,7 @@ static void render(float s, const pm_model *m, const char *path)
 
 static pm_wpn wpn(int on, int rounds, int cap, int left, int n, float reload)
 {
-    pm_wpn w = {1, on, 0, rounds, cap, left, n, reload, 0, 0};
+    pm_wpn w = {1, on, 0, rounds, cap, left, n, reload, 0, 0, reload >= 0 ? (1 - reload) * 8.6f : 0, 0};
     return w;
 }
 
@@ -169,13 +173,13 @@ static pm_unit unit(float hp, float max, int supp, int rank, float xp, float fue
 
 static void fire(pm_unit *u, int col, int hit, float aim)
 {
-    u->w[col].engaged = 1; u->w[col].hit = hit; u->w[col].aim = aim;
+    u->w[col].engaged = 1; u->w[col].hit = hit; u->w[col].aim = aim; u->w[col].aim_s = aim < 1 ? (1 - aim) * 2.2f : 0;
 }
 
 static void samples(void)
 {
-    static const char *const names[] = {"one", "fire", "four", "supply"};
-    for (int k = 0; k < 4; k++) {
+    static const char *const names[] = {"one", "fire", "four", "supply", "ship", "unarmed"};
+    for (int k = 0; k < 6; k++) {
         pm_model m;
         memset(&m, 0, sizeof m);
         strcpy(m.wname[0], "M197 20mm Gatling");
@@ -203,6 +207,23 @@ static void samples(void)
             }
             fire(&m.u[0], 0, 25, 1); fire(&m.u[1], 0, 25, 1); fire(&m.u[2], 0, 29, 1); fire(&m.u[3], 0, 8, 0.4f);
             fire(&m.u[0], 1, 17, 1); fire(&m.u[3], 1, 19, 1);
+            m.u[1].w[1].rounds = 0; m.u[1].w[1].salvo_left = 0;      /* one unit out of this ammo */
+        } else if (k == 4) {
+            m.n = 1;
+            strcpy(m.name, "#command FREMANTLE");
+            m.command = pm_strip_tags(m.name);
+            strcpy(m.wname[0], "Bofor L/60"); strcpy(m.wname[1], "Dual M2 Browning"); strcpy(m.wname[2], "L16A2");
+            m.u[0] = unit(214.5f, 300, 0, 0, 0, 1000);
+            m.u[0].supp = 1134; m.u[0].supp_max = 4000; m.u[0].morale = 1;
+            m.u[0].w[0] = wpn(1, 396, 400, 0, 5, 0.3f);
+            m.u[0].w[1] = wpn(1, 500, 500, 20, 20, -1);
+            m.u[0].w[2] = wpn(1, 50, 50, 5, 5, -1);
+        } else if (k == 5) {
+            m.n = 1;
+            strcpy(m.name, "#command M151A1 CP");
+            m.command = pm_strip_tags(m.name);
+            m.wname[0][0] = m.wname[1][0] = m.wname[2][0] = 0;
+            m.u[0] = unit(4, 4, 0, 2, 0.3f, 971);
         } else {
             m.n = 2;
             strcpy(m.name, "M35 Supply");

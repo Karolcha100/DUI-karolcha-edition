@@ -22,8 +22,8 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
 Each feature checks its own patch sites, so a mismatch disables only that feature.
 
 The **selected-unit panel redesign** is in progress. `[panel] redraw=1` replaces the panel with the new layout
-(see *Panel redraw* below); set it to 0 to keep the game's panel. Its weapon toggles don't take clicks yet: the
-game's own buttons still work, invisibly, where they normally sit.
+(see *Panel redraw* below); set it to 0 to keep the game's panel. For the game's own HUD font, put `bombard.ttf`
+next to `version.dll` (see *Panel font*); without it the panel uses its built-in font.
 
 The **ground line-of-sight overlay** is available with `[los] enabled=1`. Select one ground unit or
 helicopter and hold Alt. Purple shading marks hidden ground; visible ground stays clear. Fire Pos. is
@@ -149,6 +149,33 @@ order does neither, so its icons wait for the simulation to report back.
 
 ### Panel redraw (in progress)
 
+The new panel follows the "fixed frame" mockup: 600 × 82 px at 1× whatever the stack size, centred on the game
+window at the bottom of the game's panel (whose own rectangle is off centre), styled like the game's HUD (olive
+panels, pale green text and borders, weapons as buttons that turn grey when off). Weapons go across the top (name,
+**real** rounds left / full load summed over the stack, the current salvo and its reload countdown with one unit,
+how many units of a stack are empty, *REARM* when all are, an ammo line), units below (type name, then one chip per
+unit with health segments and exact health, morale in four bands with the suppression number, veterancy rank and
+progress, fuel). In combat a fire panel floats above each firing weapon with a row per unit: hit chance, aim bar,
+salvo bar and the time to the next shot (the reload or aim countdown, else the rounds left in the salvo), *EMPTY*
+for a unit out of that ammo. The reload countdown is exact (sim stock); the aim countdown starts from the ammo's aim
+time (`TempsDeVisee`) when aiming is first seen, since the game's panel only gets coarse aim steps. Supply vehicles
+show their supply in the weapons row; unarmed units have no weapons row and no veterancy. Health segments are grouped
+(2, 5, 10... points each) when one per point wouldn't fit. Command units get a CMD tag before the name. Sections
+whose UI module is missing are left out rather than shown as zero (seen for selections with small positive ids, which
+look like unit cards rather than units on the map). Spotted enemy units are untested. The game's weapon icons are
+textures and are left out.
+
+Clicks: the game's own buttons, which the redraw doesn't draw, are moved onto the new panel every frame
+(`src/panel_buttons.h`): the unit info button (looking glass) onto the unit name, the weapon toggles onto the weapon
+columns. The supply toggles (repair / refuel / rearm) and the transported-unit button stay where the game puts them
+for now; `[panel] dump=1` logs the panel's widget tree to map them.
+
+The data comes from `src/panel_model.h` (addresses and fields in its header comment): the UI modules the game's panel
+reads (damage, experience, fuel, supply, weapons), the unit's descriptor modules (name token, health shown at full
+health), the game's localisation lookup for the name, and the sim stocks for real ammo, salvo and reload, found
+through the weapon manager's UI bridge (`0xDAF8F0` is hooked to map bridge → manager). The layout is
+`src/panel_layout.h`, pure drawing from that model.
+
 The selected-unit panel (`TUIWargame2InGameHUDSelectedCompanyInfoPanel`) is laid out in C++, not NDF, so the redesign
 hides it and draws a new one in its place. Its draw, vtable slot 2 at `0x11E3EE0`, runs the panel update `0x11E0040`,
 then (if shown, HUD scale > 0 and drawable) fills a background with the game's rectangle drawer and draws every child
@@ -157,11 +184,24 @@ widget through `0x10C4B90`. The panel's screen rectangle is at `+0x14`, the HUD 
 
 | Address | Function | Change |
 |---|---|---|
-| `0x11E3EE0` | selected-unit panel: draw | run the update so the child widgets keep their data, skip the vanilla drawing, draw ours |
+| `0x11E3EE0` | selected-unit panel: draw | run the update so the child widgets keep their data, skip the vanilla drawing, draw ours, move the vanilla buttons onto it |
 
-Text uses no texture: `fontgen.py` bakes Noto Sans SemiCondensed SemiBold (OFL) into 4-bit coverage bitmaps
-(`src/panel_font.h`, 8 to 28 px), and each horizontal run of equal coverage is one rectangle. The hook logs the panel
-rectangle, scale, clip rectangle and draw time to `wgmod.log`; `[panel] dump=1` also logs what the panel shows.
+Text uses no texture: glyphs are 4-bit coverage bitmaps (8 to 28 px), and each horizontal run of equal coverage is
+one rectangle. The built-in font is Noto Sans SemiCondensed SemiBold (OFL), baked by `fontgen.py` into
+`src/panel_font.h`. The hook logs the panel rectangle, scale, clip rectangle and draw time to `wgmod.log`;
+`[panel] dump=1` also logs what the panel shows.
+
+#### Panel font
+
+The game's HUD font is Bombardier (Apostrophic Labs), `assets\fonts\bombard.ttf` in the game's `Data.dat`. Its
+licence doesn't allow re-releasing it modified, so wgmod doesn't ship it. With `bombard.ttf` next to `version.dll`
+(`[panel] font`, `font_face`), the first panel draw renders it at every size through GDI (`AddFontResourceExA` with
+`FR_PRIVATE`, `GetGlyphOutlineA` with `GGO_GRAY4_BITMAP`; `src/panel_gdifont.h`) and uses it instead; if the file is
+missing or GDI picks another face, the built-in font stays and `wgmod.log` says why. To get the file:
+
+    tools/wgtool/wgtool extract "<game>/Data/WarGame/PC/48574/Data.dat::assets/fonts/bombard.ttf" bombard.ttf
+
+(or download Bombardier from its author's site).
 
 One FillRect per rectangle measured ~3.4 µs each in game (10.6 ms for a 3159-rectangle test pattern): every call
 looks up a layer, a batch manager and a batch, then allocates 4 vertices. With `[panel] batch=1` (default) the
@@ -176,24 +216,9 @@ rectangles are queued and sent as one vertex batch per frame instead, the way Fi
 | `0x96DDF0` | context 4×4 transform, when `[ctx+0x30]` is set | applied to every vertex, as FillRect does |
 
 Vertices are 16 bytes (`x, y, z = 1, colour 0xAARRGGBB`); indices are 16- or 32-bit as the batch says. If a lookup
-The new panel follows the "fixed frame" mockup: 600 × 82 px at 1× whatever the stack size, anchored at the
-bottom-left corner of the game's panel. Weapons go across the top (name, **real** rounds left / full load summed over
-the stack, the current salvo with one unit, *Rearm* when empty, an ammo line), units below (type name, then one chip
-per unit with health segments and exact health, morale in four bands with the suppression number, veterancy rank and
-progress, fuel). In combat a fire panel floats above each firing weapon with a row per unit: hit chance, aim bar,
-salvo bar (reload timer while reloading) and rounds left in the salvo. Supply vehicles show their supply in the
-weapons row. Command units get a CMD tag before the name. Sections whose UI module is missing are left out rather
-than shown as zero (seen for selections with small positive ids, which look like unit cards rather than units on the
-map). Spotted enemy units are untested. The game's weapon icons are textures and are left out.
-
-The data comes from `src/panel_model.h` (addresses and fields in its header comment): the UI modules the game's panel
-reads (damage, experience, fuel, supply, weapons), the unit's descriptor modules (name token, health shown at full
-health), the game's localisation lookup for the name, and the sim stocks for real ammo, salvo and reload, found
-through the weapon manager's UI bridge (`0xDAF8F0` is hooked to map bridge → manager). The layout is
-`src/panel_layout.h`, pure drawing from that model.
-
 fails, the hook logs it and falls back to one FillRect per rectangle. `tests/run-panel.sh` renders the panel from
-sample stacks (one unit, one unit firing, four units firing, supply trucks) at 1× and 1.5× on the host, both ways
+sample stacks (one unit, one unit firing, four units firing, supply trucks, a 300-point ship, an unarmed command
+car) at 1× and 1.5× on the host with the built-in font, both ways
 (the batched one by rasterising the vertex and index buffers), checks they're identical and writes the images to
 `build/panel-*.ppm`.
 

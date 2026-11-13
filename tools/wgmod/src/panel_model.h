@@ -28,7 +28,13 @@
  * Real ammo comes from the sim (see panel_dump.h for the stock S fields): the sim weapon manager M behind the
  * UI weapon data is found through its bridge, which 0xDAF8F0 (hooked) publishes into. A weapon W
  * (M+0x20 turrets, turret +0x20 weapons of 0x70 bytes) has its stock at W+0x6C and its ammunition descriptor
- * at [[W+0x14]+0xC], whose +0xD0 is the time between salvos.
+ * at [[W+0x14]+0xC], whose +0xD0 is the time between salvos and +0x58 the aim time (the descriptor loader registers
+ * the NDF properties by name with their offsets, 0xC2FB3A: TempsDeVisee 0x58, TempsEntreDeuxTirs 0x5C,
+ * TempsEntreDeuxSalves 0xD0).
+ *
+ * Countdowns: the reload countdown is exact (the stock's next-shot time minus the sim clock). The UI only gets the
+ * aim progress in coarse steps, so the aim countdown starts when aiming is first seen, at the ammunition's aim time
+ * times the part of the aim still to do, and runs down with the sim clock.
  */
 
 IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
@@ -211,14 +217,18 @@ static void pm_name(void *map, const u8 *keys, char *out, u32 cap)
 
 static float pm_f(const u8 *p, u32 o) { float f; memcpy(&f, p + o, 4); return f; }
 
-/* Real ammo of one weapon column of one unit from its sim stock; *w0 is the first sim weapon seen. */
-static void pm_real(pm_wpn *o, const u8 *W, float now)
+/* Real ammo of one weapon column of one unit from its sim stock; returns the ammunition's aim time (0: unknown). */
+static float pm_real(pm_wpn *o, const u8 *W, float now)
 {
+    const u8 *mw = readable(W, 0x70) ? *(const u8 *const *)(W + 0x14) : 0;
+    const u8 *A = readable(mw, 0x10) ? *(const u8 *const *)(mw + 0xC) : 0;
+    float aim_time = readable(A, 0xD4) ? pm_f(A, 0x58) : 0;
+    if (!(aim_time > 0 && aim_time < 600)) aim_time = 0;
     const u8 *S = readable(W, 0x70) ? *(const u8 *const *)(W + 0x6C) : 0;
-    if (!readable(S, 0x30)) return;
+    if (!readable(S, 0x30)) return aim_time;
     int res = *(const int *)S, cur = *(const int *)(S + 8), per = *(const int *)(S + 0x10);
     int shots = *(const int *)(S + 0x14), cap = *(const int *)(S + 0x18);
-    if (per <= 0 || shots <= 0 || res < 0 || cur < 0) return;
+    if (per <= 0 || shots <= 0 || res < 0 || cur < 0) return aim_time;
     float ready = pm_f(S, 0x20);
     o->rounds = (res + cur) / per;
     o->cap = cap / per;
@@ -226,23 +236,44 @@ static void pm_real(pm_wpn *o, const u8 *W, float now)
     o->salvo_left = cur / per;
     o->reload = -1;
     if (o->salvo_left == 0 && o->rounds > 0) {
-        float dur = 0;
-        const u8 *mw = *(const u8 *const *)(W + 0x14);
-        const u8 *A = readable(mw, 0x10) ? *(const u8 *const *)(mw + 0xC) : 0;
-        if (readable(A, 0xD4)) dur = pm_f(A, 0xD0);
+        float dur = readable(A, 0xD4) ? pm_f(A, 0xD0) : 0;
         if (now >= 0 && ready > now && dur > 0) {
             float p = 1 - (ready - now) / dur;
             o->reload = p < 0 ? 0 : p > 1 ? 1 : p;
+            o->reload_s = ready - now;
         } else {
             /* reloaded: the next salvo is moved out of the reserve on the next shot */
             o->salvo_left = o->rounds < shots ? o->rounds : shots;
         }
     }
+    return aim_time;
+}
+
+/* Aim countdowns per unit and weapon column: when aiming was first seen, and how much was left then. */
+#define AIM_MAX 16
+static struct { u32 id, col; float t0, left; } g_aim[AIM_MAX];
+static u32 g_aim_next;
+
+static float pm_aim_left(u32 id, u32 col, float aim, float aim_time, float now)
+{
+    u32 k = 0;
+    for (; k < AIM_MAX; k++) if (g_aim[k].id == id && g_aim[k].col == col && g_aim[k].left > 0) break;
+    if (aim >= 1 || aim_time <= 0 || now < 0) {
+        if (k < AIM_MAX) g_aim[k].left = 0;
+        return 0;
+    }
+    if (k == AIM_MAX || now < g_aim[k].t0) {
+        k = k < AIM_MAX ? k : g_aim_next++ % AIM_MAX;
+        g_aim[k].id = id; g_aim[k].col = col; g_aim[k].t0 = now; g_aim[k].left = aim_time * (1 - aim);
+    }
+    float s = g_aim[k].left - (now - g_aim[k].t0);
+    return s > 0 ? s : 0;
 }
 
 static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
 {
     pm_unit *u = &pm->u[slot];
+    float aim_time[PM_COLS] = {0, 0, 0};
     u32 which;
     u8 *m = sim_weapons(slot, wd, &which);
     const u8 *tur = *(const u8 *const *)(wd + 0x20);
@@ -269,7 +300,7 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
             if (!first) continue;   /* weapons of one column share a stock: count it once */
             o->valid = 1;
             o->rounds = -1;
-            pm_real(o, sim_weapon(m, t, w), now);
+            aim_time[c] = pm_real(o, sim_weapon(m, t, w), now);
         }
     }
     for (u32 c = 0; c < PM_COLS; c++) {
@@ -278,6 +309,8 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
         if (o->hit > 100) o->hit = 100;
         if (o->aim < 0) o->aim = 0;
         if (o->aim > 1) o->aim = 1;
+        o->aim_s = o->valid && o->engaged ? pm_aim_left(pm->id[slot], c, o->aim, aim_time[c], now)
+                                          : pm_aim_left(pm->id[slot], c, 1, 0, now);
     }
 }
 
@@ -408,6 +441,7 @@ static int install_panel_model(void)
     static const u8 c_fuel[6] = {0x8B, 0x4E, 0x18, 0x89, 0x48, 0x18};                 /* 0xC73984 */
     static const u8 c_xp[6] = {0x8B, 0x4E, 0x14, 0x89, 0x48, 0x1C};                   /* 0xA96A0C experience +0x1C */
     static const u8 c_dpub[6] = {0x8B, 0x8E, 0xB0, 0x01, 0x00, 0x00};                 /* 0xCA04D8 */
+    static const u8 c_aim[9] = {0x6A, 0x58, 0x6A, 0x00, 0x68, 0xB8, 0x03, 0x9B, 0x01}; /* 0xC2FB3A TempsDeVisee 0x58 */
 
     if (orig_wpn_publish) return 1;
     if (!bytes_match(0xDAF8F0, b_pub, 10) || !bytes_match(0xDAF8FA, c_pub, 3) ||
@@ -421,7 +455,7 @@ static int install_panel_model(void)
         !bytes_match(0x11E0D9A, c_loc, 5) || !bytes_match(0xAFC450, c_find, 6) || !bytes_match(0x586670, c_desc, 4) ||
         !bytes_match(0x11E0CF8, c_hpd, 9) || !bytes_match(0x73D49F, c_res, 8) || !bytes_match(0x504300, c_rel, 6) ||
         !bytes_match(0x732230, c_tdtor, 6) || !bytes_match(0xC73984, c_fuel, 6) || !bytes_match(0xA96A0C, c_xp, 6) ||
-        !bytes_match(0xCA04D8, c_dpub, 6)) {
+        !bytes_match(0xCA04D8, c_dpub, 6) || !bytes_match(0xC2FB3A, c_aim, 9)) {
         log_s("wgmod: panel data disabled (expected WarGame3.exe build 131544)\n");
         return 0;
     }

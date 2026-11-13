@@ -13,9 +13,10 @@
  * With [panel] redraw=1 the hook runs Update, so the children keep their data (and the vanilla buttons keep
  * working, invisibly, where they normally sit), but skips the vanilla background and children and draws our own
  * panel instead: data from panel_model.h, layout from panel_layout.h, text with our own anti-aliased font
- * (src/panel_font.h, one rectangle per run of equal coverage). The panel is anchored at the bottom-left corner of
- * the vanilla rectangle; drawing outside that rectangle is not clipped (tested in game). It logs the rectangle,
- * scale, clip rectangle and the time the model and drawing take.
+ * (src/panel_font.h, one rectangle per run of equal coverage). The panel sits on the vanilla rectangle's bottom
+ * edge, centred on the game window (the vanilla rectangle itself is off centre: 449..1281 on a 1920 px screen);
+ * drawing outside that rectangle is not clipped (tested in game). It logs the rectangle, scale, clip rectangle and
+ * the time the model and drawing take.
  *
  * Rectangles reach the renderer in one of two ways ([panel] batch):
  *   0  one FillRect per rectangle. Measured in game: ~3.4 us each (10.6 ms for the 3159-rectangle test pattern).
@@ -215,12 +216,14 @@ static void pd_frame(pdraw *d, float x0, float y0, float x1, float y1, float t, 
     pd_rect(d, x1 - t, y0 + t, x1, y1 - t, rgba);
 }
 
+#include "panel_gdifont.h"
+
 static const pf_size *pf_pick(float px)
 {
     int p = (int)(px + 0.5f);
     if (p < PF_MIN_PX) p = PF_MIN_PX;
     if (p > PF_MAX_PX) p = PF_MAX_PX;
-    return &pf_sizes[p - PF_MIN_PX];
+    return &g_pf_sizes[p - PF_MIN_PX];
 }
 
 static const pf_glyph *pf_glyph_for(const pf_size *f, char ch)
@@ -240,7 +243,7 @@ static float pd_text(pdraw *d, const pf_size *f, float x, float y, const char *s
         if (g->w && g->h) {
             float gx = snap(x) + g->x, gy = base + g->y;
             u32 stride = (g->w + 1u) / 2u;
-            const u8 *row = pf_data + g->off;
+            const u8 *row = g_pf_data + g->off;
             for (u32 j = 0; j < g->h; j++, row += stride) {
                 u32 i = 0;
                 while (i < g->w) {
@@ -294,6 +297,49 @@ static int install_panel_model(void) { return 1; }
 #endif
 
 static pm_model g_pm;
+#ifndef PANEL_NO_GAME
+#include "panel_buttons.h"
+#else
+static void wb_relocate(u8 *panel) { (void)panel; }
+#endif
+
+/* Horizontal centre of the game window's client area (UI coordinates are window pixels), found once from the
+ * foreground window of this process; the vanilla rectangle's centre until then. */
+typedef void *(WINAPI *fn_wnd0)(void);
+typedef u32(WINAPI *fn_wnd_pid)(void *, u32 *);
+typedef int(WINAPI *fn_wnd_rect)(void *, int *);
+typedef u32(WINAPI *fn_u32_0)(void);
+static void *g_pd_hwnd;
+static u32 g_pd_hwnd_tries;
+
+static float pd_center_x(const float *rect)
+{
+    static fn_wnd0 fg;
+    static fn_wnd_pid wpid;
+    static fn_wnd_rect client;
+    static u32 pid;
+    if (!client) {
+        HANDLE u = GetModuleHandleA("user32.dll"), k = GetModuleHandleA("kernel32.dll");
+        if (!u || !k) return (rect[0] + rect[2]) / 2;
+        fg = (fn_wnd0)GetProcAddress(u, "GetForegroundWindow");
+        wpid = (fn_wnd_pid)GetProcAddress(u, "GetWindowThreadProcessId");
+        client = (fn_wnd_rect)GetProcAddress(u, "GetClientRect");
+        fn_u32_0 getpid = (fn_u32_0)GetProcAddress(k, "GetCurrentProcessId");
+        pid = getpid ? getpid() : 0;
+        if (!fg || !wpid || !client || !pid) { client = 0; return (rect[0] + rect[2]) / 2; }
+    }
+    if (!g_pd_hwnd && g_pd_hwnd_tries++ % 60 == 0) {
+        void *w = fg();
+        u32 p = 0;
+        if (w && wpid(w, &p) && p == pid) g_pd_hwnd = w;
+    }
+    int r[4];
+    if (g_pd_hwnd && client(g_pd_hwnd, r) && r[2] > r[0]) {
+        float cx = (float)(r[0] + r[2]) / 2;
+        if (cx > rect[0] - 2000 && cx < rect[2] + 2000) return cx;
+    }
+    return (rect[0] + rect[2]) / 2;
+}
 
 static void THISCALL hk_panel_draw(void *panel, void *ctx)
 {
@@ -306,6 +352,7 @@ static void THISCALL hk_panel_draw(void *panel, void *ctx)
 
     PanelUpdateFn(panel);
     if (!p[P_SHOWN] || !ctx) return;
+    pf_load_once();
     dump_frame(p);
     u8 *style = *(u8 **)(p + P_STYLE);
     if (!heap_ptr(style)) return;
@@ -327,7 +374,9 @@ static void THISCALL hk_panel_draw(void *panel, void *ctx)
     QueryPerformanceCounter(&t0);
     pdraw d = {drawer, ctx, s, 0};
     g_pb_n = 0;
-    if (pm_collect(p, &g_pm)) pd_panel(&d, rect[0], rect[3], &g_pm);
+    g_pl_hits.shown = 0;
+    if (pm_collect(p, &g_pm)) pd_panel(&d, pd_center_x(rect), rect[3], &g_pm);
+    wb_relocate(p);
     int fail = g_panel_batch ? pb_flush(&d) : 0;
     if (fail) {
         /* 1-2 layer manager / its vtable, 3 material, 4 vertex format, 5 batch manager, 6-8 batch entry / batch /

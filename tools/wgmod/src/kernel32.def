@@ -9,6 +9,7 @@ EXPORTS
     GetCurrentProcess@0
     GetModuleFileNameA@12
     GetPrivateProfileIntA@16
+    GetPrivateProfileStringA@24
     CreateFileA@28
     WriteFile@20
     CloseHandle@4
