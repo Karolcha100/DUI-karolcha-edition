@@ -3,19 +3,23 @@
 #define _GNU_SOURCE
 #include <sys/mman.h>
 #include <ucontext.h>
+#include <stdio.h>
 typedef unsigned int u32;
 typedef unsigned char u8;
 typedef int BOOL;
 typedef void *HANDLE;
 #define WINAPI __attribute__((stdcall))
 #define THISCALL __attribute__((thiscall))
-static int failed, alt;
+static int failed, alt, right_alt;
+static float stealth_distance_scale = .000385f;
+static u8 visibility_module[0x1C0];
 static u32 tick = 1000, counter_step, forward_calls, height_cost = 4;
 static long long counter;
-static int missing_terrain, high_terrain;
+static int missing_terrain, high_terrain, bumpy_terrain, contour_oracle;
 static float minimum_range, distance_multiplier = 1;
 static u8 shooter[0x1A4], shooter_spatial[0xE8], descriptor[0x40], cursor[0x90], selection[0x34];
-static void *manager = (void *)0x1234;
+static u8 world[0x70], viewing_player[0x60];
+static void *manager = world;
 static void *memset(void *d,int c,u32 n) { u8 *p=d; while(n--) *p++=(u8)c; return d; }
 static void *memcpy(void *d,const void *s,u32 n) { u8 *p=d; const u8 *q=s; while(n--) *p++=*q++; return d; }
 static void log_s(const char *s) { (void)s; }
@@ -28,21 +32,26 @@ static void *WINAPI GetProcAddress(HANDLE h,const char *s) { (void)h; (void)s; r
 static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expect; (void)n; (void)to; return 0; }
 static int g_los_overlay;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100;
+static int g_los_profile;
 #include "../src/los.h"
 extern int puts(const char *);
 extern int printf(const char *,...);
 #define CHECK(c) do { if (!(c) && !failed) { failed=__LINE__; printf("Failed line %d: %s\n",__LINE__,#c); } } while(0)
-static short WINAPI key_state(int key) { CHECK(key==0x12); return alt ? (short)0x8000 : 0; }
+static short WINAPI key_state(int key) { CHECK(key==0xA4 || key==0xA5); return (key==0xA5 ? right_alt : alt) ? (short)0x8000 : 0; }
 static float terrain_z(float x,float y)
-{ return 32767.0625f+x*.002f+y*.003f+(high_terrain ? 10000 : 0); }
+{ return 32767.0625f+x*.002f+y*.003f+(high_terrain ? 10000 : 0)+
+    (bumpy_terrain && x > 12 && x < 24 ? 100 : 0); }
 static struct { u32 before; los_mesh_vertex v[256]; u32 after; } vertices;
 static struct { u32 before; u32 v[384]; u32 after; } indices;
 static u32 batch[1], mesh_vtable[3], short_indices, allocated_quads, allocations, commits, emitted;
 static int missing_vertices, excessive_base;
+static int capture_contours;
+static u32 contour_pixels[512*512];
+static void capture_triangle(const los_mesh_vertex *, const los_mesh_vertex *, const los_mesh_vertex *);
 static u8 visited[LOS_OVERLAY_MAX_POINTS];
-static u8 module_descriptor[0xB8], optics[0x80];
+static u8 module_descriptor[0x20C], optics[0x80];
 static void *module_descriptor_ptr = module_descriptor;
-static u32 module_tables[1], table[1], table_vtable[16], optics_array[32];
+static u32 module_tables[2], table[1], table_vtable[16], optics_array[32];
 static u8 relief_enabled = 1, obstacles_enabled = 1;
 static u8 terrain_types[3][0x60];
 static float run_lengths[16];
@@ -63,7 +72,7 @@ static void check_progressive_order(void)
         u32 n = cells/coarse_stride;
         memset(visited,0,count);
         for (u32 i = 0; i < count; i++) {
-            u32 index = los_overlay_grid_index(cells,i);
+            u32 index = los_overlay_grid_index_stride(cells,i,coarse_stride);
             CHECK(index < count);
             if (index >= count) return;
             CHECK(!visited[index]); visited[index] = 1;
@@ -77,7 +86,8 @@ static void check_progressive_order(void)
 static void check_mesh_reduction(void)
 {
     los_overlay_frame *frame = &g_los_overlay_work;
-    frame->header.cells = 512; frame->header.active = 1; frame->header.next = 720+513*513;
+    frame->header.detection.count = LOS_OVERLAY_MAX_RINGS;
+    frame->header.cells = 512; frame->header.active = 1; frame->header.next = los_overlay_decoration_points(frame)+513*513;
     memset(frame->ring,0,sizeof frame->ring);
     for (u32 y = 0; y <= 512; y++) for (u32 x = 0; x <= 512; x++) {
         los_overlay_point *p = &frame->points[y*513+x];
@@ -102,21 +112,21 @@ static void check_mesh_reduction(void)
     /* Only coarse samples available: display a preview instead of waiting for fine samples. */
     for (u32 i = 0; i < LOS_OVERLAY_MAX_POINTS; i++) frame->points[i].state = 0;
     const u32 corners[4] = {0,16,16*513,16*513+16};
-    frame->header.next = 720+33*33;
+    frame->header.next = los_overlay_decoration_points(frame)+33*33;
     for (u32 i = 0; i < 4; i++) frame->points[corners[i]].state = 2;
     los_overlay_cache_mesh(frame); CHECK(g_los_overlay_quad_count == 1);
     frame->points[island].state = 3;
     los_overlay_cache_mesh(frame); CHECK(!g_los_overlay_quad_count);
-    frame->header.next = 720+513*513;
+    frame->header.next = los_overlay_decoration_points(frame)+513*513;
     /* Worst case: every cell crosses a visibility boundary, plus a full ring. */
     for (u32 y = 0; y <= 512; y++) for (u32 x = 0; x <= 512; x++)
         frame->points[y*513+x].state = (x+y)%2 ? 1 : 2;
-    for (u32 i = 0; i < LOS_OVERLAY_RING*2; i++) frame->ring[i].state = 1;
-    los_overlay_cache_mesh(frame); CHECK(g_los_overlay_quad_count == 512*512+LOS_OVERLAY_RING);
+    for (u32 i = 0; i < los_overlay_ring_points(frame); i++) frame->ring[i].state = 1;
+    los_overlay_cache_mesh(frame); CHECK(g_los_overlay_quad_count == 512*512+LOS_OVERLAY_MAX_RINGS*LOS_OVERLAY_RING);
     for (u32 i = 0; i < g_los_overlay_quad_count; i++) {
         const los_overlay_quad *p = &g_los_overlay_quads[i];
-        CHECK(p->a < LOS_OVERLAY_MAX_POINTS+720 && p->b < LOS_OVERLAY_MAX_POINTS+720 &&
-              p->c < LOS_OVERLAY_MAX_POINTS+720 && p->d < LOS_OVERLAY_MAX_POINTS+720);
+        CHECK(p->a < LOS_OVERLAY_MAX_POINTS+los_overlay_ring_points(frame) && p->b < LOS_OVERLAY_MAX_POINTS+los_overlay_ring_points(frame) &&
+              p->c < LOS_OVERLAY_MAX_POINTS+los_overlay_ring_points(frame) && p->d < LOS_OVERLAY_MAX_POINTS+los_overlay_ring_points(frame));
     }
 }
 
@@ -146,10 +156,21 @@ static void THISCALL overlay_commit(void *b, u32 handle)
     if (index_words < 384) CHECK(indices.v[index_words] == 0xCCCCCCCC);
     for (u32 i = 0; i < allocated_quads*4; i++) {
         const los_mesh_vertex *v = &vertices.v[i];
-        CHECK(los_close(v->position[2], terrain_z(v->position[0],v->position[1]) + 26, 0.01f));
+        u32 rgb = v->colour & 0xFFFFFF;
+        int caption = rgb == 0xFF5454 || rgb == 0xFFA845 || rgb == 0x7FFF75 || rgb == 0x75FFFF;
+        float height = terrain_z(v->position[0],v->position[1]);
+        CHECK(los_close(v->position[2],height+26,.02f) ||
+              (v->colour == 0xFFFFFFFF && los_close(v->position[2],height+39,los_units_per_metre()*.02f+.02f)) ||
+              (caption && los_close(v->position[2],height+52,.02f)));
         CHECK(v->u == 13000 && v->v == 0.5f && !v->extrude[0] && !v->extrude[1]);
-        CHECK(v->colour == 0xFFFFC060 || v->colour == 0xFF402060 || v->colour == 0x00402060 ||
-              v->colour == 0x80402060);
+        int weapon = rgb == 0xFFD36A || rgb == 0xC79BFF || rgb == 0x75FFFF;
+        CHECK((weapon && ((v->colour >> 24) == 255 || (v->colour >> 24) == 144)) ||
+              (caption && (v->colour >> 24)%17 == 0) || v->colour == 0xC0202428 ||
+              v->colour == 0xFFFFFFFF || v->colour == 0xAAFF0000 || v->colour == 0x55FF0000);
+    }
+    if (capture_contours) for (u32 i = 0; i < allocated_quads; i++) {
+        const los_mesh_vertex *v = &vertices.v[i*4];
+        capture_triangle(v,v+3,v+1); capture_triangle(v,v+2,v+3);
     }
     if (allocated_quads < 64) CHECK(vertices.v[allocated_quads*4].colour == 0xCCCCCCCC);
     emitted += allocated_quads;
@@ -191,8 +212,316 @@ static void THISCALL ground_cells(void *self,void *out,const float *from,const f
 }
 static int oracle_hidden(float x, float y)
 {
+    if (contour_oracle == 1) return x > 17.25f;
+    if (contour_oracle == 2) return x*x+y*y > 80*80 && x*x+y*y < 160*160;
     return (x > optics_range*.15f && x < optics_range*.45f && y > -optics_range*.5f && y < optics_range*.5f) ||
         y > optics_range*.4f;
+}
+
+static float triangle_area(const los_mesh_vertex *a, const los_mesh_vertex *b, const los_mesh_vertex *c)
+{
+    return ((b->position[0]-a->position[0])*(c->position[1]-a->position[1])-
+            (b->position[1]-a->position[1])*(c->position[0]-a->position[0]))*.5f;
+}
+
+static int triangle_contains(const los_mesh_vertex *a, const los_mesh_vertex *b,
+                              const los_mesh_vertex *c, float x, float y)
+{
+    float area = triangle_area(a,b,c);
+    if (area > -.000001f && area < .000001f) return 0;
+    const los_mesh_vertex *p[3] = {a,b,c};
+    for (u32 i = 0; i < 3; i++) {
+        const float *v = p[i]->position, *w = p[(i+1)%3]->position;
+        float side = (w[0]-v[0])*(y-v[1])-(w[1]-v[1])*(x-v[0]);
+        if ((area < 0 && side > .000001f) || (area > 0 && side < -.000001f)) return 0;
+    }
+    return 1;
+}
+
+/* Orthographic diagnostic image from the production mesh submission buffers.
+ * It verifies topology, not the game's camera, depth or material/shader output. */
+static void capture_triangle(const los_mesh_vertex *a, const los_mesh_vertex *b, const los_mesh_vertex *c)
+{
+    const los_mesh_vertex *v[3] = {a,b,c};
+    int x0 = 511, x1 = 0, y0 = 511, y1 = 0;
+    for (u32 i = 0; i < 3; i++) {
+        int x = (int)((v[i]->position[0]+280)*512/560);
+        int y = (int)((v[i]->position[1]+280)*512/560);
+        if (x < x0) x0 = x; if (x+1 > x1) x1 = x+1;
+        if (y < y0) y0 = y; if (y+1 > y1) y1 = y+1;
+    }
+    if (x0 < 0) x0 = 0; if (x1 > 511) x1 = 511;
+    if (y0 < 0) y0 = 0; if (y1 > 511) y1 = 511;
+    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+        float wx = (x+.5f)*560/512-280, wy = (y+.5f)*560/512-280;
+        if (!triangle_contains(a,b,c,wx,wy)) continue;
+        /* Match a rasterizer's shared-edge ownership so adjacent translucent
+         * triangles do not blend twice along their common diagonal. */
+        int excluded = 0;
+        for (u32 i = 0; i < 3; i++) {
+            const float *p = v[i]->position, *q = v[(i+1)%3]->position;
+            double dx = q[0]-p[0], dy = q[1]-p[1];
+            double side = dx*(wy-p[1])-dy*(wx-p[0]);
+            if (side > -.0000001 && side < .0000001 && !(dy > 0 || (dy == 0 && dx < 0))) excluded = 1;
+        }
+        if (excluded) continue;
+        u32 previous = contour_pixels[y*512+x], result = 0, alpha = a->colour >> 24;
+        for (u32 channel = 0; channel < 24; channel += 8) {
+            u32 value = (((a->colour >> channel) & 255)*alpha+((previous >> channel) & 255)*(255-alpha)+127)/255;
+            result |= value << channel;
+        }
+        contour_pixels[y*512+x] = result;
+    }
+}
+
+static void check_contour_clipping(void)
+{
+    los_overlay_frame *frame = &g_los_overlay_work;
+    memset(&frame->header,0,sizeof frame->header);
+    memset(frame->edge_hash,0,sizeof frame->edge_hash);
+    frame->header.units_per_metre = .02f;
+    const float xy[4][2] = {{0,1},{0,0},{1,1},{1,0}};
+    const los_overlay_quad patch = {0,1,2,3};
+    const u32 triangles[2][3] = {{0,3,1},{0,2,3}};
+    u32 queries = ground_queries;
+    /* Every marching-triangle case, including both saddle orientations. Compare
+     * actual submitted triangles to an independent barycentric visibility field. */
+    for (u32 mask = 0; mask < 16; mask++) {
+        for (u32 i = 0; i < 4; i++) {
+            frame->points[i] = (los_overlay_point){{xy[i][0],xy[i][1],0},(mask & (1u<<i)) ? 2 : 1};
+        }
+        u32 quads = 0;
+        CHECK(los_contour_draw_patch(batch,frame,&patch,0,&quads));
+        float expected_area = 0, area = 0;
+        u32 expected_strokes = 0;
+        for (u32 t = 0; t < 2; t++) {
+            u32 hidden = 0;
+            for (u32 i = 0; i < 3; i++) hidden += frame->points[triangles[t][i]].state == 2;
+            const float areas[4] = {0,.125f,.375f,.5f}; expected_area += areas[hidden];
+            expected_strokes += hidden == 1 || hidden == 2;
+        }
+        for (u32 q = 0; q < quads; q++) {
+            const los_mesh_vertex *v = &g_los_overlay_vertices[q*4];
+            float a = triangle_area(v,v+3,v+1), b = triangle_area(v,v+2,v+3);
+            CHECK(a <= 0 && b <= 0); area -= a+b;
+            for (u32 i = 0; i < 4; i++) CHECK(v[i].colour == 0xAAFF0000);
+        }
+        CHECK(los_close(area,expected_area,.00001f));
+        for (u32 y = 1; y < 50; y++) for (u32 x = 1; x < 50; x++) {
+            float px = x/50.0f, py = y/50.0f, density;
+            if (x+y == 50) continue; /* Shared triangle edge has inclusive coverage. */
+            float h[4];
+            for (u32 i = 0; i < 4; i++) h[i] = frame->points[i].state == 2 ? 1 : 0;
+            if (px+py <= 1) density = h[0]*py+h[1]*(1-px-py)+h[3]*px;
+            else density = h[0]*(1-px)+h[2]*(px+py-1)+h[3]*(1-py);
+            if (los_close(density,.5f,.00001f)) continue;
+            u32 covered = 0;
+            for (u32 q = 0; q < quads; q++) {
+                const los_mesh_vertex *v = &g_los_overlay_vertices[q*4];
+                covered += triangle_contains(v,v+3,v+1,px,py) || triangle_contains(v,v+2,v+3,px,py);
+            }
+            CHECK(covered == (u32)(density > .5f));
+        }
+        quads = 0;
+        CHECK(los_contour_draw_patch(batch,frame,&patch,1,&quads));
+        CHECK(quads == expected_strokes);
+        for (u32 i = 0; i < quads*4; i++) CHECK(g_los_overlay_vertices[i].colour == 0xFFFFFFFF);
+    }
+    /* An absent surface suppresses affected triangles, without manufacturing
+     * a visibility boundary around the hole. */
+    frame->points[0].state = 3;
+    u32 quads = 0;
+    CHECK(los_contour_draw_patch(batch,frame,&patch,0,&quads) && !quads);
+    CHECK(los_contour_draw_patch(batch,frame,&patch,1,&quads) && !quads);
+    CHECK(ground_queries == queries); /* Rendering must never query simulation. */
+    /* A projected outer guard-band cell must not fold into an extra face. */
+    frame->header.cells = 16;
+    const los_overlay_quad outside = {17,0,18,1};
+    frame->points[0].state = frame->points[1].state = 2;
+    frame->points[17] = frame->points[18] = frame->points[0];
+    CHECK(los_contour_draw_patch(batch,frame,&outside,0,&quads) && !quads);
+    /* Stroke colour/width is independent of fill opacity and clipped at radius. */
+    frame->header.radius = 1; g_los_overlay_opacity = 1;
+    los_overlay_point a = {{1,0,0},2}, b = {{0,1,0},2};
+    CHECK(los_contour_stroke(batch,frame,&a,&b,&quads) && quads == 1);
+    for (u32 i = 0; i < 4; i++) {
+        const los_mesh_vertex *v = &g_los_overlay_vertices[i];
+        CHECK(v->colour == 0xFFFFFFFF);
+        CHECK(v->position[0]*v->position[0]+v->position[1]*v->position[1] <= 1.000001f);
+    }
+    g_los_overlay_opacity = 100;
+}
+
+static void check_transition_refinement(void)
+{
+    los_ground_context ground;
+    optics_range = 13000; distance_multiplier = 1;
+    CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
+    los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
+    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,0);
+    los_overlay_frame *frame = &g_los_overlay_work;
+    frame->header.units_per_metre = 1;
+    endpoint_oracle = contour_oracle = 1; bumpy_terrain = 1;
+    terrain_types[2][0x55] = 1; *(float *)(terrain_types[2]+0xC) = 1;
+    u32 a = 8*17+8, b = a+1;
+    los_overlay_sample(frame,a,&ground); los_overlay_sample(frame,b,&ground);
+    CHECK(frame->points[a].state == 1 && frame->points[b].state == 2);
+    CHECK(frame->header.edge_count == 1);
+    los_contour_track(frame,a); los_contour_track(frame,b);
+    CHECK(frame->header.edge_count == 1); /* Shared-edge deduplication. */
+    los_overlay_point coarse, refined, reverse;
+    CHECK(los_contour_crossing(frame,a,b,&coarse) && coarse.position[0] == 16);
+    u32 probes = 0;
+    while (frame->header.edge_next < frame->header.edge_count && probes++ < 8)
+        los_contour_sample(frame,&ground);
+    CHECK(probes == 5 && frame->header.edge_next == 1);
+    CHECK(los_contour_crossing(frame,a,b,&refined) && los_contour_crossing(frame,b,a,&reverse));
+    CHECK(los_close(refined.position[0],17.25f,1));
+    CHECK(refined.position[0] > coarse.position[0]);
+    CHECK(refined.position[0] == reverse.position[0] && refined.position[2] == reverse.position[2]);
+    CHECK(los_close(refined.position[2],terrain_z(refined.position[0],refined.position[1]),.01f));
+    CHECK(refined.position[2] > coarse.position[2]+99); /* Height was queried. */
+    /* A missing transition height invalidates the edge, rather than connecting
+     * geometry across a known gap. Restarting clears records from the old sweep. */
+    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,0);
+    CHECK(!frame->header.edge_count && !frame->header.edge_next);
+    los_overlay_sample(frame,a,&ground); los_overlay_sample(frame,b,&ground);
+    missing_terrain = 1; los_contour_sample(frame,&ground); missing_terrain = 0;
+    CHECK(frame->header.edge_next == 1 && !los_contour_crossing(frame,a,b,&refined));
+    bumpy_terrain = contour_oracle = endpoint_oracle = 0;
+    los_overlay_clear();
+}
+
+static void check_transition_capacity(void)
+{
+    los_overlay_frame *frame = &g_los_overlay_work;
+    memset(&frame->header,0,sizeof frame->header);
+    memset(frame->edge_hash,0,sizeof frame->edge_hash);
+    frame->header.cells = 512;
+    for (u32 y = 0; y <= 512; y++) for (u32 x = 0; x <= 512; x++)
+        frame->points[y*513+x] = (los_overlay_point){{(float)x,(float)y,0},(x+y)%2 ? 1 : 2};
+    for (u32 i = 0; i < LOS_OVERLAY_MAX_POINTS; i++) los_contour_track(frame,i);
+    CHECK(frame->header.edge_count == LOS_CONTOUR_MAX_EDGES && frame->header.edge_overflow);
+    u32 records = 0;
+    for (u32 i = 0; i < LOS_CONTOUR_HASH_SIZE; i++) {
+        CHECK(frame->edge_hash[i] <= LOS_CONTOUR_MAX_EDGES);
+        records += frame->edge_hash[i] != 0;
+    }
+    CHECK(records == LOS_CONTOUR_MAX_EDGES);
+    /* Saturation still renders all sampled topology with midpoint crossings. */
+    u32 a = LOS_OVERLAY_MAX_POINTS-2, b = a+1;
+    CHECK(!frame->edge_hash[los_contour_slot(frame,a,b)]);
+    los_overlay_point point;
+    CHECK(los_contour_crossing(frame,a,b,&point) && point.position[0] == 511.5f);
+}
+
+static void check_terrain_reuse_and_profile(void)
+{
+    los_ground_context ground;
+    CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
+    los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
+    los_detection_profile detection = {LOS_MODE_SPOTTING,2,{128,128}};
+    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection);
+    los_overlay_frame *frame = &g_los_overlay_work;
+    u32 count = los_overlay_point_count(frame), segments = los_overlay_ring_segments(frame);
+    u32 calls = ground_queries;
+    long long before = counter;
+    for (u32 i = 0; i < segments*4; i++) los_overlay_sample(frame,count+i,&ground);
+    CHECK(counter-before == segments*2*height_cost); /* Coincident rings query once. */
+    CHECK(calls == ground_queries); /* Decorations need heights, never LOS. */
+    for (u32 i = 0; i < segments*2; i++) {
+        CHECK(frame->ring[i].state == frame->ring[i+segments*2].state);
+        for (u32 axis = 0; axis < 3; axis++)
+            CHECK(frame->ring[i].position[axis] == frame->ring[i+segments*2].position[axis]);
+    }
+    /* Invalid terrain is also reusable, and cannot leak between sweeps. */
+    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection);
+    missing_terrain = 1; los_overlay_sample(frame,count,&ground);
+    before = counter; los_overlay_sample(frame,count+segments*2,&ground);
+    CHECK(frame->ring[segments*2].state == 3 && before == counter); missing_terrain = 0;
+    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection);
+    los_overlay_sample(frame,count+segments*2,&ground);
+    CHECK(frame->ring[segments*2].state == 1);
+    /* Projected boundary endpoints close a hidden disk without extending it. */
+    for (u32 i = 0; i < count; i++) los_overlay_sample(frame,i,&ground);
+    const los_overlay_point *edge = &frame->points[9*17+16];
+    CHECK(edge->state == 1); /* Unprojected (256,32) was outside the old disk. */
+    float squared = edge->position[0]*edge->position[0]+edge->position[1]*edge->position[1];
+    CHECK(squared <= 256*256 && squared > 255*255);
+    for (u32 i = 0; i < count; i++) {
+        const los_overlay_point *p = &frame->points[i];
+        if (los_overlay_surface(p))
+            CHECK(p->position[0]*p->position[0]+p->position[1]*p->position[1] <= 256*256+.1f);
+    }
+    /* Instrumentation records measured engine work only when explicitly on. */
+    before = counter;
+    long long start = los_profile_begin(); los_profile_end(start,0,0);
+    CHECK(before == counter);
+    g_los_profile = 1;
+    memset(&g_los_profile_query,0,sizeof g_los_profile_query);
+    los_overlay_point point = {{100,0,0},0}; los_overlay_classify(&point,&ground);
+    CHECK(g_los_profile_query.terrain_calls == 1 && g_los_profile_query.terrain_us == height_cost);
+    CHECK(g_los_profile_query.visibility_calls == 1 && g_los_profile_query.visibility_us == 10);
+    /* Exercise maximum-width log formatting under sanitizers. */
+    los_profile_stats largest; memset(&largest,0xFF,sizeof largest);
+    u32 last = tick-1000;
+    los_profile_report("query-complete",&largest,0xFFFFFFFFu,&last);
+    CHECK(last == tick);
+    g_los_profile = 0;
+}
+
+static void check_contour_islands(void)
+{
+    los_ground_context ground;
+    CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
+    los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
+    los_detection_profile detection = {LOS_MODE_SPOTTING,0,{0}};
+    los_overlay_begin(&unit,ground.snapshot,256,64,tick,0,&detection);
+    los_overlay_frame *frame = &g_los_overlay_work;
+    frame->header.units_per_metre = 1;
+    endpoint_oracle = 1; contour_oracle = 2;
+    u32 count = los_overlay_point_count(frame);
+    for (u32 i = 0; i < count; i++) los_overlay_sample(frame,i,&ground);
+    CHECK(frame->header.edge_count && !frame->header.edge_overflow);
+    u32 slots = 0;
+    while (frame->header.edge_next < frame->header.edge_count && slots++ < LOS_CONTOUR_MAX_EDGES*8)
+        los_contour_sample(frame,&ground);
+    CHECK(frame->header.edge_next == frame->header.edge_count);
+    frame->header.next = count; frame->header.complete = frame->header.sampled = 1;
+    alt = 1; right_alt = 0; g_los_authorized_id = unit.id;
+    los_overlay_publish(tick,1);
+    for (u32 i = 0; i < 512*512; i++) contour_pixels[i] = 0x20372B;
+    u32 queries = ground_queries;
+    capture_contours = 1; los_render_overlay(batch); capture_contours = 0;
+    CHECK(queries == ground_queries);
+    u32 red = 0, white = 0;
+    for (u32 y = 0; y < 512; y++) for (u32 x = 0; x < 512; x++) {
+        float wx = (x+.5f)*560/512-280, wy = (y+.5f)*560/512-280;
+        float squared = wx*wx+wy*wy;
+        u32 colour = contour_pixels[y*512+x];
+        red += (colour >> 16) > 100 && colour != 0xFFFFFF;
+        white += colour == 0xFFFFFF;
+        if (squared < 77*77 || squared > 163*163) CHECK(colour == 0x20372B);
+        if (squared > 83*83 && squared < 157*157) CHECK((colour >> 16) > 100);
+    }
+    CHECK(red > 40000 && white > 4000);
+    /* Centre is visible, a nearer ring hidden, then farther ground visible
+     * again. A single blocker distance cannot represent this topology. */
+    FILE *file = fopen("build/los-contours.ppm","wb");
+    CHECK(file != 0);
+    if (file) {
+        fputs("P6\n512 512\n255\n",file);
+        for (int y = 511; y >= 0; y--) {
+            u8 row[512*3];
+            for (u32 x = 0; x < 512; x++) {
+                u32 colour = contour_pixels[y*512+x];
+                row[x*3] = colour >> 16; row[x*3+1] = colour >> 8; row[x*3+2] = colour;
+            }
+            CHECK(fwrite(row,1,sizeof row,file) == sizeof row);
+        }
+        CHECK(!fclose(file));
+    }
+    endpoint_oracle = contour_oracle = 0;
 }
 static void __attribute__((cdecl)) ground_walk(void *scratch,const float *from,const float *to,void *runs,
     int relief,int ground,int zero,int flags,void *extra,void *cells)
@@ -278,7 +607,8 @@ static void update_cursor(void)
 static void check_whole_level_refinement(void)
 {
     los_overlay_frame *frame = &g_los_overlay_work;
-    frame->header.active = 1; frame->header.cells = 128;
+    frame->header.detection.count = 5;
+    frame->header.active = 1; frame->header.cells = 128; frame->header.adaptive = 0;
     memset(frame->ring,0,sizeof frame->ring);
     for (u32 y = 0; y <= 128; y++) for (u32 x = 0; x <= 128; x++) {
         los_overlay_point *p = &frame->points[y*129+x];
@@ -286,21 +616,489 @@ static void check_whole_level_refinement(void)
         p->state = (x+y)%2 ? 1 : 2;
     }
     /* Ready fine points alone must not make individual patches change level. */
-    frame->header.next = 720+33*33; los_overlay_cache_mesh(frame);
+    frame->header.next = los_overlay_decoration_points(frame)+33*33; los_overlay_cache_mesh(frame);
     CHECK(g_los_overlay_quad_count == 32*32);
-    frame->header.next = 720+65*65; los_overlay_cache_mesh(frame);
+    frame->header.next = los_overlay_decoration_points(frame)+65*65; los_overlay_cache_mesh(frame);
     CHECK(g_los_overlay_quad_count == 64*64);
-    frame->header.next = 720+129*129; los_overlay_cache_mesh(frame);
+    frame->header.next = los_overlay_decoration_points(frame)+129*129; los_overlay_cache_mesh(frame);
     CHECK(g_los_overlay_quad_count == 128*128);
+    /* Adaptive sweeps may refine a ready boundary patch without a whole level. */
+    frame->header.next = los_overlay_decoration_points(frame)+33*33; frame->header.adaptive = 1;
+    los_overlay_cache_mesh(frame); CHECK(g_los_overlay_quad_count == 128*128);
+    frame->header.adaptive = 0;
+}
+
+static void check_stationary_refresh(void)
+{
+    u32 sequence = g_los_overlay_published.header.sequence;
+    u32 next = g_los_overlay_published.header.next;
+    /* Advance through live callbacks, so this is a timed refresh, not a gap. */
+    for (u32 i = 0; i < 140 && g_los_overlay_work.header.complete; i++) update_cursor();
+    CHECK(g_los_retain_detail && !g_los_overlay_work.header.complete);
+    /* A refresh taking longer than the render timeout must retain the mesh. */
+    height_cost = 400; g_los_overlay_budget = 1000;
+    for (u32 i = 0; i < 160; i++) {
+        update_cursor();
+        CHECK(g_los_overlay_published.header.complete);
+        CHECK(g_los_overlay_published.header.next == next);
+        CHECK(g_los_overlay_published.header.sequence == sequence);
+        CHECK(tick-g_los_overlay_published.header.tick < 100);
+    }
+    emitted = 0; los_render_overlay(batch); CHECK(emitted >= LOS_OVERLAY_RING);
+    height_cost = 4; g_los_overlay_budget = 3000;
+    for (u32 i = 0; i < 700 && !g_los_overlay_work.header.complete; i++) {
+        update_cursor(); CHECK(g_los_overlay_published.header.complete);
+    }
+    CHECK(g_los_overlay_work.header.complete && g_los_overlay_published.header.complete);
+    CHECK(g_los_overlay_published.header.sequence != sequence);
+}
+
+static void check_adaptive_boundaries(void)
+{
+    los_ground_context context;
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    los_unit unit; los_capture_unit(&unit,shooter,context.snapshot);
+    los_overlay_begin(&unit,context.snapshot,context.range,512,tick,1,0);
+    los_overlay_frame *frame = &g_los_overlay_work;
+    frame->header.adaptive = 1; los_adaptive_begin(frame);
+    u32 coarse = 17*17, count = los_overlay_point_count(frame);
+    for (u32 i = 0; i < coarse; i++)
+        los_overlay_sample(frame,los_overlay_grid_index_stride(512,i,los_overlay_frame_stride(frame)),&context);
+    u32 queries = ground_queries, slots = 0;
+    while (!los_adaptive_sample(frame,&context) && slots < LOS_ADAPTIVE_MAX_PATCHES*5) slots++;
+    CHECK(g_los_adaptive_head == g_los_adaptive_tail);
+    CHECK(g_los_adaptive_tail <= LOS_ADAPTIVE_MAX_PATCHES);
+    CHECK(ground_queries-queries < count/4); /* Sparse work rather than a full moving grid. */
+    u32 sampled = 0, transitions = 0;
+    for (u32 i = 0; i < count; i++) sampled += frame->points[i].state != 0;
+    CHECK(sampled > coarse && sampled < count/4);
+    /* Every oracle boundary along the middle row reaches the configured 14m
+     * equivalent spacing, including both sides of the hidden rectangle. */
+    for (u32 x = 0; x < 512; x++) {
+        float left = frame->header.origin[0]+((float)x/256-1)*frame->header.radius;
+        float right = frame->header.origin[0]+((float)(x+1)/256-1)*frame->header.radius;
+        if (oracle_hidden(left,frame->header.origin[1]) ==
+            oracle_hidden(right,frame->header.origin[1])) continue;
+        const los_overlay_point *a = &frame->points[256*513+x], *b = a+1;
+        CHECK(a->state == (oracle_hidden(left,frame->header.origin[1]) ? 2u : 1u));
+        CHECK(b->state == (oracle_hidden(right,frame->header.origin[1]) ? 2u : 1u));
+        transitions++;
+    }
+    CHECK(transitions == 2);
+    /* Worst case: curved hidden terrain forces every patch to subdivide. The
+     * queue must fit, and duplicate midpoint jobs must not query the engine. */
+    for (u32 y = 0; y <= 512; y++) for (u32 x = 0; x <= 512; x++) {
+        los_overlay_point *p = &frame->points[y*513+x];
+        p->state = 2; p->position[2] = 100.0f*(x*x+y*y);
+    }
+    los_adaptive_begin(frame); queries = ground_queries; slots = 0;
+    while (!los_adaptive_sample(frame,&context) && slots < LOS_ADAPTIVE_MAX_PATCHES*5) slots++;
+    CHECK(g_los_adaptive_head == g_los_adaptive_tail);
+    CHECK(g_los_adaptive_tail == 256*(1+4+16+64+256));
+    CHECK(g_los_adaptive_tail <= LOS_ADAPTIVE_MAX_PATCHES && ground_queries == queries);
+}
+
+static void check_fast_motion(void)
+{
+    distance_multiplier = .35f; optics_range = 260000;
+    endpoint_oracle = 0; run_count = 0; g_los_overlay_budget = 3000;
+    *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 4;
+    float units = los_units_per_metre();
+    u32 worst_age = 0, previews = 0;
+    for (u32 mode = 1; mode <= 2; mode++) for (u32 cadence = 16; cadence <= 50; cadence += 34)
+    for (u32 configured = 510; configured <= 512; configured += 2) {
+        g_los_overlay_cells = configured;
+        alt = mode == 1; right_alt = mode == 2;
+        los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu;
+        u32 sequence = 0, last_start = tick, updates = 0;
+        for (u32 i = 0; i < 120; i++) {
+            /* 432 km/h flight plus a 40m/s climb, with detection/sight changes
+             * exceeding the former 1m restart threshold on every callback. */
+            *(float *)(shooter_spatial+0x30) += units*120*cadence/1000;
+            *(float *)(shooter_spatial+0x38) += units*40*cadence/1000;
+            *(float *)(optics+0x30) = 80+i*.1f;
+            *(float *)(optics+0x34) = 120+i*.1f;
+            optics_range += units*2;
+            tick += cadence-16; update_cursor();
+            const los_overlay_frame *published = &g_los_overlay_published;
+            u32 coarse = published->header.cells/los_overlay_frame_stride(published);
+            if (published->header.next < los_overlay_decoration_points(published)+(coarse+1)*(coarse+1)) continue;
+            CHECK(published->header.adaptive && published->header.cells <= configured);
+            u32 age = tick-published->header.started_tick;
+            if (age > worst_age) worst_age = age;
+            CHECK(age <= (cadence == 16 ? 192u : 300u));
+            if (published->header.sequence != sequence) {
+                CHECK(tick-last_start <= (cadence == 16 ? 192u : 300u));
+                last_start = tick; sequence = published->header.sequence; updates++;
+            }
+            /* Queries stay at frozen positions, never translated terrain. */
+            CHECK(published->header.origin[0] <= *(float *)(shooter_spatial+0x30));
+        }
+        CHECK(updates >= 10); previews += updates;
+    }
+    printf("Fast-flight previews: %u publications, maximum snapshot age %u ms (mock engine)\n",previews,worst_age);
+    *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 2;
+    memset(shooter_spatial+0x30,0,12); *(float *)(shooter_spatial+0x38) = terrain_z(0,0);
+    *(float *)(optics+0x30) = 80; *(float *)(optics+0x34) = 120;
+    optics_range = 260000; alt = 1; right_alt = 0;
+    los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu;
+}
+
+static int text_is(const char *a, const char *b)
+{
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+static void check_identification(void)
+{
+    g_los_overlay_cells = 16;
+    for (u32 mode = 1; mode <= 2; mode++) {
+        alt = mode == 1; right_alt = mode == 2;
+        visibility_module[0x28] = 2; update_cursor();
+        for (u32 i = 0; i < 100 && !g_los_overlay_work.header.complete; i++) update_cursor();
+        CHECK(g_los_authorized_id == 7 && g_los_overlay_published.header.active);
+        emitted = 0; los_render_overlay(batch); CHECK(emitted);
+        u32 snapshots = snapshot_calls, queries = ground_queries;
+        /* Losing identification during exchange contention must suppress even
+         * a complete, otherwise drawable cached frame. */
+        visibility_module[0x28] = 1; g_los_overlay_exchange = 1; update_cursor();
+        CHECK(g_los_overlay_published.header.active && g_los_authorized_id == 0xFFFFFFFFu);
+        g_los_overlay_exchange = 0; emitted = 0; los_render_overlay(batch); CHECK(!emitted);
+        const u8 denied[] = {0,1,3,255};
+        for (u32 i = 0; i < sizeof denied; i++) {
+            visibility_module[0x28] = denied[i]; update_cursor();
+            CHECK(!g_los_overlay_work.header.active && !g_los_overlay_published.header.active);
+            emitted = 0; los_render_overlay(batch); CHECK(!emitted);
+        }
+        CHECK(snapshot_calls == snapshots && ground_queries == queries);
+        /* Another team's identification never authorizes this viewer. */
+        visibility_module[0x28] = 2; *(u32 *)(viewing_player+0x5C) = 1;
+        visibility_module[0x28+16] = 1; update_cursor(); CHECK(!g_los_overlay_work.header.active);
+        visibility_module[0x28+16] = 2; update_cursor(); CHECK(g_los_overlay_work.header.active);
+        *(u32 *)(viewing_player+0x5C) = 24; visibility_module[0x28+24*16] = 2;
+        update_cursor(); CHECK(g_los_overlay_work.header.active);
+        *(u32 *)(viewing_player+0x5C) = 25;
+        update_cursor(); CHECK(!g_los_overlay_work.header.active);
+        *(u32 *)(viewing_player+0x5C) = 0;
+        *(u32 *)(world+0x64) = 0; update_cursor(); CHECK(!g_los_overlay_work.header.active);
+        *(u32 *)(world+0x64) = (u32)viewing_player;
+        *(u32 *)(shooter+0x140) = 0; update_cursor(); CHECK(!g_los_overlay_work.header.active);
+        *(u32 *)(shooter+0x140) = (u32)visibility_module | 1;
+        update_cursor(); CHECK(g_los_overlay_work.header.active);
+        *(u32 *)(shooter+0x140) = (u32)visibility_module;
+    }
+    alt = 1; right_alt = 0; los_overlay_clear();
+}
+
+static void check_detection_modes(void)
+{
+    los_ground_context context;
+    los_detection_profile profile;
+    alt = right_alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE);
+    alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
+    right_alt = 1; CHECK(los_input_mode() == LOS_MODE_EXPOSURE);
+    alt = 0; CHECK(los_input_mode() == LOS_MODE_EXPOSURE);
+    alt = 1; right_alt = 0;
+    endpoint_oracle = 0; run_count = 0; optics_range = 260000;
+    distance_multiplier = .35f; g_los_overlay_cells = 16;
+    *(float *)(optics+0x30) = 80;
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
+    const float expected[5] = {207792.203f,138528.141f,103896.102f,83116.883f,69264.070f};
+    CHECK(profile.count == 5);
+    for (u32 i = 0; i < 5; i++) CHECK(los_close(profile.ranges[i],expected[i],1));
+    CHECK(los_close(profile.ranges[0]/los_units_per_metre(),2797.203f,.01f));
+    CHECK(los_detection_radius(&profile) == profile.ranges[0] && context.range == 260000);
+    const char *const stealth_names[5] = {"Poor","Medium","Good","Very Good","Exceptional"};
+    const char *const optics_names[6] = {"Bad","Poor","Medium","Good","Very Good","Exceptional"};
+    for (u32 i = 0; i < 5; i++) CHECK(text_is(los_detection_label(LOS_MODE_SPOTTING,i),stealth_names[i]));
+    for (u32 i = 0; i < 6; i++) CHECK(text_is(los_detection_label(LOS_MODE_EXPOSURE,i),optics_names[i]));
+    /* Helicopter optics must use their current altitude interpolation. */
+    *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 4;
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    CHECK(context.optical_strength == 110);
+    CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
+    CHECK(los_close(los_detection_radius(&profile),260000,1));
+    /* Low helicopter optics cap the overlay just like ground optics do. */
+    *(float *)(optics+0x34) = 80;
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
+    CHECK(los_close(los_detection_radius(&profile),expected[0],1));
+    *(float *)(optics+0x34) = 120;
+    *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 2;
+    *(float *)(optics+0x30) = 220;
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
+    CHECK(profile.ranges[0] == 260000 && profile.ranges[1] == 260000);
+    minimum_range = 259000;
+    CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
+    CHECK(profile.ranges[4] == 259000); minimum_range = 0;
+    *(float *)(optics+0x30) = 80;
+    /* Exposure needs no optics on the selected unit, even if it is blinded. */
+    u32 saved_optics = optics_array[7]; optics_array[7] = 0; optics_range = 0;
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_EXPOSURE));
+    CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    *(float *)(visibility_module+0x24) = 2*stealth_distance_scale;
+    CHECK(los_detection_prepare(&profile,LOS_MODE_EXPOSURE,shooter,&context));
+    CHECK(profile.count == 6 && context.range == 260000);
+    const float exposure[6] = {51948.051f,77922.078f,103896.102f,155844.156f,220779.219f,260000};
+    for (u32 i = 0; i < 6; i++) CHECK(los_close(profile.ranges[i],exposure[i],1));
+    /* A forest cover bonus and a firing penalty are already combined by the
+     * live visibility module; never apply cover a second time in the overlay. */
+    *(float *)(visibility_module+0x24) = 2*3.75f*stealth_distance_scale;
+    CHECK(los_detection_prepare(&profile,LOS_MODE_EXPOSURE,shooter,&context));
+    CHECK(los_close(profile.ranges[0],13852.814f,1));
+    *(float *)(visibility_module+0x24) = 2*3.75f*stealth_distance_scale/2;
+    CHECK(los_detection_prepare(&profile,LOS_MODE_EXPOSURE,shooter,&context));
+    CHECK(los_close(profile.ranges[0],27705.628f,1));
+    *(float *)(visibility_module+0x24) = 2*stealth_distance_scale;
+    optics_array[7] = saved_optics; optics_range = 260000;
+    los_overlay_clear(); update_cursor();
+    for (u32 i = 0; i < 100 && !g_los_overlay_work.header.complete; i++) update_cursor();
+    CHECK(g_los_overlay_published.header.complete && g_los_overlay_published.header.detection.count == 5);
+    CHECK(los_close(g_los_overlay_work.header.radius,expected[0],1));
+    CHECK(g_los_sweep_range == 260000);
+    for (u32 i = 0; i < los_overlay_ring_points(&g_los_overlay_work); i++) {
+        const los_overlay_point *point = &g_los_overlay_work.ring[i];
+        float x = point->position[0]-g_los_overlay_work.header.origin[0];
+        float y = point->position[1]-g_los_overlay_work.header.origin[1];
+        CHECK(x*x+y*y <= expected[0]*expected[0]+expected[0]);
+    }
+    /* A smaller display disk must not become the starting forest budget.
+     * 260000-20000 still covers this endpoint; 207792-20000 would hide it. */
+    run_count = 1; run_lengths[0] = 20000; run_types[0] = 2;
+    terrain_types[2][0x55] = 1; *(float *)(terrain_types[2]+0xC) = 1;
+    los_overlay_clear(); update_cursor();
+    for (u32 i = 0; i < 100 && !g_los_overlay_work.header.complete; i++) update_cursor();
+    CHECK(g_los_overlay_work.points[8*17+16].state == 1);
+    run_count = 0;
+    /* Switching keys hides the old mode before the query thread catches up. */
+    alt = 0; right_alt = 1; emitted = 0; los_render_overlay(batch); CHECK(!emitted);
+    update_cursor();
+    CHECK(g_los_overlay_published.header.detection.mode == LOS_MODE_EXPOSURE);
+    CHECK(!g_los_overlay_published.header.complete && !g_los_retain_detail);
+    for (u32 i = 0; i < 100 && !g_los_overlay_work.header.complete; i++) update_cursor();
+    CHECK(g_los_overlay_published.header.complete && g_los_overlay_work.header.detection.count == 6);
+    emitted = 0; los_render_overlay(batch); CHECK(emitted >= 6*LOS_OVERLAY_RING);
+    /* Check each sampled circle at its actual radius, including ring wrap. */
+    los_overlay_frame *frame = &g_los_overlay_work;
+    for (u32 ring = 0; ring < 6; ring++) {
+        const los_overlay_point *p = &frame->ring[ring*LOS_OVERLAY_RING*2];
+        CHECK(los_close(p->position[0]-frame->header.origin[0],
+            exposure[ring]-2*los_units_per_metre(),1));
+        CHECK(p->state == 1);
+        for (u32 i = 0; i < 4; i++) {
+            const los_overlay_point *corner = &frame->labels[ring*4+i];
+            CHECK(corner->state == 1);
+            float x = corner->position[0]-frame->header.origin[0];
+            float y = corner->position[1]-frame->header.origin[1];
+            CHECK(x*x+y*y <= exposure[ring]*exposure[ring]);
+        }
+    }
+    u32 queries = ground_queries, snapshots = snapshot_calls, before_labels = emitted;
+    u32 label_quads = 0;
+    CHECK(los_overlay_draw_labels(batch,frame,&label_quads));
+    if (label_quads) CHECK(los_overlay_flush(batch,label_quads));
+    CHECK(emitted > before_labels+6 && queries == ground_queries && snapshots == snapshot_calls);
+    for (u32 i = 0; i < 24; i++) frame->labels[i].state = 3;
+    u32 prior = allocations; label_quads = 0;
+    CHECK(los_overlay_draw_labels(batch,frame,&label_quads) && !label_quads && allocations == prior);
+    /* Cover changes must refresh inner rings even though the outer sight
+     * radius stays fixed, and must not retain obsolete finished geometry. */
+    u32 sequence = frame->header.sequence;
+    *(float *)(visibility_module+0x24) *= 3.75f; update_cursor();
+    CHECK(frame->header.sequence != sequence && !g_los_retain_detail);
+    CHECK(los_close(frame->header.radius,220/(2*3.75f*stealth_distance_scale),1) &&
+          los_close(frame->header.detection.ranges[0],13852.814f,1));
+    *(float *)(visibility_module+0x24) = 0; update_cursor();
+    CHECK(!g_los_overlay_published.header.active);
+    *(float *)(visibility_module+0x24) = 2*stealth_distance_scale;
+    for (u32 mode = 1; mode <= 2; mode++) {
+        alt = mode == 1; right_alt = mode == 2;
+        *(u32 *)(shooter_spatial+0xE4) = 2; update_cursor();
+        *(u32 *)(shooter_spatial+0xE4) = 5; update_cursor();
+        CHECK(!g_los_overlay_published.header.active);
+    }
+    *(u32 *)(shooter_spatial+0xE4) = 2;
+    alt = right_alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
+    /* Fill has uniform red alpha; visibility is clipped geometry. */
+    los_overlay_point hidden = {{0,0,0},2}, clear = {{0,0,0},1};
+    u32 quads = 0; g_los_overlay_opacity = 50;
+    CHECK(los_overlay_add_quad(batch,&hidden,&clear,&hidden,&clear,0,&quads));
+    CHECK(g_los_overlay_vertices[0].colour == 0x55FF0000 && g_los_overlay_vertices[1].colour == 0x55FF0000);
+    for (u32 i = 0; i < 6; i++) {
+        quads = 0;
+        CHECK(los_overlay_add_quad(batch,&clear,&clear,&clear,&clear,
+            los_detection_colour(LOS_MODE_EXPOSURE,i),&quads));
+        const u32 colours[6] = {0xFFFF5454u,0xFFFF5454u,0xFFFFA845u,0xFF7FFF75u,0xFF7FFF75u,0xFF75FFFFu};
+        CHECK(g_los_overlay_vertices[0].colour == colours[i]);
+    }
+    g_los_overlay_opacity = 100;
+}
+
+
+static u8 extra_manager[0x28], extra_turret[0x28], extra_weapons[0xE0];
+static u8 extra_mounted[0x10], extra_ammo[0x84];
+static u32 extra_turrets[1], extra_table[1], extra_vtable[16], extra_modules[32];
+static float front_threshold = .70710678118f;
+static void THISCALL extras_table(void *self, u32 *view, void *extra)
+{ CHECK(self == extra_table && !extra); view[0] = (u32)extra_modules; view[1] = 32; }
+
+static void check_extra_features(void)
+{
+    alt = right_alt = 0;
+    CHECK(!los_controls_state() && !los_input_active());
+    los_toggle_stealth();
+    CHECK(los_controls_state() == LOS_CONTROL_STEALTH && los_input_mode() == LOS_MODE_EXPOSURE);
+    los_toggle_weapons(); los_toggle_front_armor(); los_toggle_optics();
+    CHECK(los_controls_state() == (LOS_CONTROL_OPTICS|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    CHECK(los_input_mode() == LOS_MODE_SPOTTING);
+    los_toggle_optics(); CHECK(!los_input_mode() && los_input_active());
+    los_toggle_stealth(); los_toggle_stealth();
+    CHECK(los_controls_state() == (LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    los_control_toggle(3); CHECK(los_controls_state() == (LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    /* Existing held shortcuts temporarily override the latched detection mode. */
+    los_toggle_optics(); right_alt = 1;
+    CHECK(los_input_mode() == LOS_MODE_EXPOSURE);
+    right_alt = 0; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
+    los_toggle_optics();
+
+    g_los_front_threshold = &front_threshold;
+    *(float *)(shooter_spatial+0xA0) = 1;
+    *(float *)(shooter_spatial+0xB0) = 0;
+    *(u32 *)(module_descriptor+0x208) = 1;
+    module_tables[1] = (u32)extra_table; extra_table[0] = (u32)extra_vtable;
+    extra_vtable[0x3C/4] = (u32)extras_table; extra_modules[7] = (u32)extra_manager;
+    *(u32 *)extra_manager = 0x19BF3A8;
+    *(u32 *)(extra_manager+0x20) = (u32)extra_turrets;
+    *(u32 *)(extra_manager+0x24) = 1; extra_turrets[0] = (u32)extra_turret;
+    *(u32 *)(extra_turret+0x20) = (u32)extra_weapons;
+    *(u32 *)(extra_turret+0x24) = 2;
+    *(u32 *)(extra_weapons+0x14) = *(u32 *)(extra_weapons+0x70+0x14) = (u32)extra_mounted;
+    *(u32 *)(extra_mounted+0xC) = (u32)extra_ammo;
+    *(float *)(extra_ammo+0x6C) = 30000; *(float *)(extra_ammo+0x70) = 1000;
+    *(float *)(extra_ammo+0x74) = 40000;
+    *(float *)(extra_ammo+0x7C) = 50000;
+    los_extras_header h;
+    CHECK(los_extras_prepare(&h,shooter,los_controls_state()));
+    CHECK(h.armor && h.count == 4 && !h.overflow); /* duplicate mounted ammo deduped */
+    CHECK(h.rings[0].radius == 30000 && !h.rings[0].minimum);
+    CHECK(h.rings[1].radius == 1000 && h.rings[1].minimum);
+    CHECK(h.rings[2].category == 1 && h.rings[3].category == 2);
+    CHECK(h.total == LOS_ARMOR_POINTS+4*122 && h.forward[0] == 1 && h.forward[1] == 0);
+    /* Read invalid/missing modules conservatively; never use the optics table. */
+    *(u32 *)(extra_manager+0x24) = 17;
+    los_extras_header invalid;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && !invalid.count);
+    *(u32 *)(extra_manager+0x24) = 1;
+    *(u32 *)(module_descriptor+0x208) = 256;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && !invalid.count);
+    *(u32 *)(module_descriptor+0x208) = 1;
+    *(float *)(extra_ammo+0x70) = 30001;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 2);
+    *(float *)(extra_ammo+0x70) = 1000;
+    memset(&invalid,0,sizeof invalid);
+    for (u32 i = 0; i < LOS_WEAPON_MAX_RINGS+10; i++) los_weapon_add_ring(&invalid,(float)i+1,0,0);
+    CHECK(invalid.count == LOS_WEAPON_MAX_RINGS && invalid.overflow);
+
+    los_extras_frame *f = &g_los_extras_work;
+    f->header = h;
+    for (u32 i = 0; i < h.total; i++) los_extras_sample(f,i);
+    /* Both boundaries are +/-45 degrees from hull +X. A turret rotation does
+     * not enter this capture path. Slope/scale in the hull axis normalizes out. */
+    float x = f->points[0].position[0]-h.origin[0], y = f->points[0].position[1]-h.origin[1];
+    CHECK(x > 0 && y < 0 && los_close(x,-y,.01f));
+    CHECK(los_close(f->points[48].position[0]-h.origin[0],
+                    f->points[48].position[1]-h.origin[1],.01f));
+    /* The weapon ring is not capped by the existing 13,000-unit optics limit. */
+    CHECK(los_close(f->points[LOS_ARMOR_POINTS].position[0]-h.origin[0],30000-h.units*2,.1f));
+    *(float *)(shooter_spatial+0xA0) = 0;
+    *(float *)(shooter_spatial+0xB0) = .5f;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR) && invalid.armor);
+    f->header = invalid; los_extras_sample(f,24);
+    CHECK(los_close(f->points[24].position[0],h.origin[0],.01f) && f->points[24].position[1] > h.origin[1]);
+    front_threshold = .5f;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR));
+    f->header = invalid; los_extras_sample(f,0);
+    CHECK(los_close(f->points[0].position[0]-h.origin[0],(250*h.units-2*h.units)*.5f,.02f));
+    front_threshold = .70710678118f;
+    *(u32 *)(shooter_spatial+0xE4) = 4;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR) && !invalid.armor && !invalid.total);
+    *(u32 *)(shooter_spatial+0xE4) = 2;
+    *(float *)(shooter_spatial+0xA0) = 1; *(float *)(shooter_spatial+0xB0) = 0;
+    front_threshold = 2;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR) && !invalid.armor);
+    front_threshold = .70710678118f;
+    missing_terrain = 1; f->header = h; los_extras_sample(f,0); CHECK(f->points[0].state == 3);
+    missing_terrain = 0;
+
+    /* Fully exercise the cursor -> bounded producer -> owned renderer path
+     * with no Alt and no optics mode. Rotation updates without a LOS sweep. */
+    memset(&f->header,0,sizeof f->header);
+    *(u32 *)(selection+0x30) = 1; static u32 selected_unit; selected_unit = (u32)shooter;
+    *(u32 *)(selection+0x2C) = (u32)&selected_unit; cursor[0x70] = 1;
+    u32 queries = ground_queries, snapshots = snapshot_calls;
+    for (u32 i = 0; i < 10; i++) { tick += 10; los_update(cursor); }
+    CHECK(f->header.next == f->header.total && f->header.armor);
+    CHECK(!g_los_overlay_work.header.active && ground_queries == queries && snapshot_calls == snapshots);
+    emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60*3+30);
+    los_toggle_weapons(); emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    tick += 10; los_update(cursor);
+    CHECK(f->header.armor && !f->header.count && f->header.next == LOS_ARMOR_POINTS);
+    *(float *)(shooter_spatial+0xA0) = 0; *(float *)(shooter_spatial+0xB0) = 1;
+    tick += 10; los_update(cursor);
+    CHECK(f->header.forward[1] == 1 && f->header.next == LOS_ARMOR_POINTS);
+    emitted = 0; los_render_extras(batch); CHECK(emitted == 40);
+    tick += 251; emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    /* Turning in place is independent of optics preparation; identification
+     * still hides previously published geometry if publication loses its lock. */
+    visibility_module[0x28] = 1; g_los_extras_exchange = 1;
+    los_update(cursor); emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    g_los_extras_exchange = 0; emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    visibility_module[0x28] = 2;
+    *(u32 *)(selection+0x30) = 2; los_update(cursor);
+    CHECK(g_los_extras_authorized_id == 0xFFFFFFFFu);
+    *(u32 *)(selection+0x30) = 1;
+    /* Slow terrain keeps the extra producer under its time/slot budget. */
+    los_toggle_weapons(); height_cost = 400;
+    long long before = counter;
+    tick += 10; los_update(cursor);
+    CHECK(counter-before <= g_los_overlay_budget+400 && f->header.next < f->header.total);
+    height_cost = 4;
+    los_toggle_weapons(); los_toggle_front_armor();
+    CHECK(!los_controls_state() && !los_input_active());
+    memset(shooter_spatial+0x30,0,12);
+    los_toggle_optics(); tick += 10; los_update(cursor);
+    CHECK(g_los_overlay_work.header.active && g_los_overlay_work.header.detection.mode == LOS_MODE_SPOTTING);
+    los_toggle_stealth(); tick += 10; los_update(cursor);
+    CHECK(g_los_overlay_work.header.active && g_los_overlay_work.header.detection.mode == LOS_MODE_EXPOSURE);
+    CHECK(los_controls_state() == LOS_CONTROL_STEALTH);
+    los_toggle_front_armor();
+    float visibility = *(float *)(visibility_module+0x24);
+    *(float *)(visibility_module+0x24) = 0; tick += 10; los_update(cursor);
+    CHECK(!g_los_overlay_work.header.active && g_los_extras_authorized_id == 7);
+    emitted = 0; los_render_extras(batch); CHECK(emitted == 40);
+    *(float *)(visibility_module+0x24) = visibility;
+    los_toggle_front_armor();
+    los_toggle_stealth(); los_update(cursor); CHECK(!g_los_overlay_work.header.active);
+    alt = 1;
 }
 
 static int los_test_main(void)
 {
     g_los_overlay = alt = 1;
+    g_los_stealth_distance_scale = &stealth_distance_scale;
+    *(u32 *)(shooter+0x140) = (u32)visibility_module;
+    *(float *)(visibility_module+0x24) = 2*stealth_distance_scale;
+    *(float *)(optics+0x30) = 80;
+    *(float *)(optics+0x34) = 120;
     g_los_distance_multiplier = &distance_multiplier;
     g_los_overlay_minimum_range = &minimum_range;
     g_los_key_state = key_state; g_los_frequency = 1000000;
     g_los_terrain_manager = &manager;
+    *(u32 *)(world+0x64) = (u32)viewing_player;
+    visibility_module[0x28] = 2;
     *(u32 *)(shooter+0xE4) = (u32)shooter_spatial;
     *(u32 *)(shooter_spatial+4) = (u32)descriptor;
     *(u32 *)(cursor+0x3C) = (u32)selection;
@@ -324,8 +1122,9 @@ static int los_test_main(void)
     g_los_type = ground_type; g_los_type_blocks = ground_blocks; g_los_forest_cost = ground_forest;
     g_los_map_add = ground_map_add; g_los_map_cleanup = ground_map_cleanup;
     g_los_vector_free = ground_free; g_los_allocator = ground_allocator; g_los_allocator_free = ground_allocator_free;
+    check_extra_features();
     los_ground_context context;
-    CHECK(los_ground_prepare(&context,shooter,0) && context.range == 13000 && context.eye[2] == 520);
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) && context.range == 13000 && context.eye[2] == 520);
     float endpoint[3] = {1000,0,0}, offset[3] = {0,0,520}; u8 blocked;
     CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 13000 && !blocked);
     context.obstacles = 0; terrain_hit = 1;
@@ -354,14 +1153,14 @@ static int los_test_main(void)
     los_ground_test(&context,endpoint,offset,&blocked);
     CHECK(frees == 5 && allocator_frees == 1); use_heap_vectors = 0;
     *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 4;
-    CHECK(los_ground_prepare(&context,shooter,0) && context.forest == 0.75f);
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) && context.forest == 0.75f);
     CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 12840);
-    *(u32 *)(shooter_spatial+0xE4) = 5; CHECK(!los_ground_prepare(&context,shooter,0));
+    *(u32 *)(shooter_spatial+0xE4) = 5; CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
     *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 2;
-    optics_array[7] = 0; CHECK(!los_ground_prepare(&context,shooter,0)); optics_array[7] = (u32)optics;
-    optics_range = 0; CHECK(!los_ground_prepare(&context,shooter,0)); optics_range = 13000;
+    optics_array[7] = 0; CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING)); optics_array[7] = (u32)optics;
+    optics_range = 0; CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING)); optics_range = 13000;
     optics_range = 0; minimum_range = 200;
-    CHECK(los_ground_prepare(&context,shooter,0) && context.range == 200);
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) && context.range == 200);
     optics_range = 13000; minimum_range = 0;
     run_count = 0; terrain_types[1][0x55] = terrain_types[1][0x56] = 0;
     *(float *)(shooter_spatial+0x38) = terrain_z(0,0);
@@ -375,14 +1174,19 @@ static int los_test_main(void)
         *(float *)(shooter_spatial+0x30) += 1; /* .038m per update: accumulated motion must be detected. */
         update_cursor();
         if (g_los_overlay_work.header.complete) first_complete++;
-        if (g_los_overlay_published.header.active && g_los_overlay_published.header.next > 720) published_id = g_los_overlay_published.header.shooter_id;
+        if (g_los_overlay_published.header.active && g_los_overlay_published.header.next > los_overlay_decoration_points(&g_los_overlay_published)) published_id = g_los_overlay_published.header.shooter_id;
     }
-    CHECK(first_complete > 1 && published_id == 7 && g_los_overlay_work.header.cells == 64 && forward_calls >= 200);
+    CHECK(first_complete > 1 && published_id == 7 && g_los_overlay_work.header.cells == 128 &&
+          g_los_overlay_work.header.adaptive && forward_calls >= 200);
     CHECK(g_los_overlay_work.header.origin[0] > 50 && ground_queries > 1000);
-    /* Stop: restore the configured fine mesh, retain coarse geometry while it fills. */
-    for (u32 i = 0; i < 700 && (i < 30 || !g_los_overlay_work.header.complete); i++) update_cursor();
-    CHECK(g_los_overlay_work.header.cells == 128 && g_los_overlay_work.header.complete);
+    /* Stop: sample the full configured grid, retaining geometry while it fills. */
+    for (u32 i = 0; i < 700 && (i < 30 || !g_los_overlay_work.header.complete); i++) {
+        update_cursor(); CHECK(g_los_overlay_published.header.active);
+    }
+    CHECK(g_los_overlay_work.header.cells == 128 && g_los_overlay_work.header.complete &&
+          !g_los_overlay_work.header.adaptive);
     CHECK(los_close(g_los_overlay_work.header.origin[0],200,0.1f));
+    check_stationary_refresh();
     alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
     alt = 1; update_cursor(); *(u32 *)(selection+0x30) = 2;
     update_cursor(); CHECK(!g_los_overlay_published.header.active); *(u32 *)(selection+0x30) = 1;
@@ -419,9 +1223,9 @@ static int los_test_main(void)
     CHECK(los_close(optics_range/los_units_per_metre(),3500,.01f));
     alt = 1; g_los_overlay_cells = 64;
     los_overlay_clear(); update_cursor();
-    CHECK(g_los_overlay_work.header.radius == 260000);
+    CHECK(los_close(g_los_overlay_work.header.radius,207792.203f,1));
     optics_range = 312000; update_cursor();
-    CHECK(g_los_overlay_work.header.radius == 312000);
+    CHECK(los_close(g_los_overlay_work.header.radius,207792.203f,1));
     distance_multiplier = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
     distance_multiplier = 1; optics_range = 13000;
     /* Query budget remains bounded when terrain calls become expensive. */
@@ -469,6 +1273,15 @@ static int los_test_main(void)
     CHECK(visible && hidden);
     short_indices=1; emitted=0; los_render_overlay(batch);
     CHECK(emitted>LOS_OVERLAY_RING && allocations==commits);
+    check_adaptive_boundaries();
+    check_fast_motion();
+    check_identification();
+    check_detection_modes();
+    check_transition_refinement();
+    check_terrain_reuse_and_profile();
+    check_contour_clipping();
+    check_transition_capacity();
+    check_contour_islands();
 
     if (failed) { printf("LOS regression tests FAILED at line %d\n",failed); return 1; }
     puts("LOS regression tests passed"); return 0;

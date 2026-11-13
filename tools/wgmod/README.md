@@ -26,21 +26,94 @@ The **selected-unit panel redesign** is in progress. `[panel] redraw=1` replaces
 next to `version.dll` (see *Panel font*); without it the panel uses its built-in font.
 
 The **ground line-of-sight overlay** is available with `[los] enabled=1`. Select one ground unit or
-helicopter and hold Alt. Purple shading marks hidden ground; visible ground stays clear. Fire Pos. is
-not required. The orange ring follows the unit's live ground sight limit, including optics, sight
-modifiers and helicopter altitude, before hills and forests shorten it. It is not a weapon range ring
-or a guarantee of detecting concealed enemies. Release Alt to hide it.
+helicopter and hold either Alt key. The viewing team must have identified the unit; merely spotted,
+unidentified enemies cannot activate either tool. Translucent red fill marks hidden ground; visible
+ground stays clear, with an explicit white contour between them. Fire Pos. is not required.
+Planes do not activate either tool.
+
+- **Left Alt — spotting:** the selected unit's live optics against open-ground enemy stealth
+  1 (Poor), 1.5 (Medium), 2 (Good), 2.5 (Very Good), and 3 (Exceptional), with one ring per tier.
+- **Right Alt — exposure:** enemy optics 40 (Bad), 60 (Poor), 80 (Medium), 120 (Good), 170 (Very Good),
+  and 220 (Exceptional) against the selected unit's live stealth, including current cover and firing
+  modifiers, with one ring per tier. These reference enemies have stock ground sight (3500 tactical
+  metres at the stock distance multiplier); the selected unit's own optics do not limit this tool.
+
+Rings use the stock UI palette: Bad/Poor red, Medium orange, Good/Very Good green, Exceptional blue.
+Each has a small ground-aligned category label on a dark background; labels occupy different angles
+so coincident rings remain distinguishable. They mark detection limits before intervening terrain/forests;
+use the red terrain overlay alongside those rings. Equal distances share a ring location and reuse
+terrain heights within a sweep. Left Alt
+stops at the maximum detection distance against Poor (1) stealth, capped by the live ground/helicopter
+sight limit. Right Alt stops at its outermost reference detection distance, capped by stock ground sight.
+The shading, ring widths and labels all stay inside the resulting disk. Right Alt takes precedence if
+both keys are held. Release both to hide the overlay when no persistent mode is selected.
+A mode, optics, or cover change refreshes the corresponding rings.
+
+Four future button callbacks are implemented in `src/los_controls.h`, with **no panel buttons or new
+key bindings attached**. All start off. They require `[los] enabled=1` and an identified single selection.
+
+| Callback | Behavior |
+| --- | --- |
+| `los_toggle_stealth()` | Latches exposure mode, using the selected unit's live stealth. Turns optics mode off. |
+| `los_toggle_optics()` | Latches spotting mode, using the selected unit's live optics. Turns stealth mode off. |
+| `los_toggle_weapons()` | Independently toggles mounted weapon range envelopes. |
+| `los_toggle_front_armor()` | Independently toggles the hull's front armor sector. |
+
+Calling an active toggle again switches it off. `los_controls_state()` exposes the four `LOS_CONTROL_*`
+bits for future button highlights. Held Alt shortcuts temporarily override the persistent detection mode;
+releasing them restores it. Weapon ranges and the cone can coexist with either detection mode or work alone.
+
+Weapon rings show ground (gold), helicopter (cyan), and aircraft (violet) maximum ranges; dim dashed
+rings mark positive minimum ranges. Identical envelopes of the same category are merged. These are
+mounted ammunition limits, including disabled, empty, and reloading weapons; they do not promise a
+valid shot or account for target armor, obstruction or turret traverse. Ranges remain independent of the
+optics disk. The bounded renderer supports 96 distinct category/radius/minimum entries (excess entries
+are omitted), using 60 segments per ring. Terrain heights are sampled progressively.
+
+The white armor outline extends 250 tactical metres as a visual cue. Its opening reads the live armor
+threshold: stock data gives 90° total, ±45° about **hull facing**. Its extent does not represent an armor
+range. It follows hull rotation through a separate producer, without waiting for the LOS sweep. The cone
+applies to ground/ship spatial kinds; helicopters and aircraft omit it. Weapon rings also work for aircraft.
+These new overlays share identification/selection gating, terrain sampling and the existing query time
+budget. Their static terrain is refreshed every two seconds; moving snapshots freeze for at most 100ms
+after initial geometry is available. Native Windows validation of the new layouts and appearance is pending.
 
 The default stationary grid has 512 cells across the diameter, about 14m spacing for 3500m sight.
-A coarse preview refines progressively. Moving units use a 64-cell grid that refreshes repeatedly;
-after 400ms without movement the finer grid returns. Each sweep freezes its sight point for consistent
-queries, and the previous result stays visible during refresh. This introduces a sampling delay while
-moving. Terrain vertices stay at their actual world coordinates. Heights and visibility between
-samples are interpolated; coarse triangles can cross steep relief before refinement arrives.
+A coarse preview refines progressively. Moving sweeps start with a 16-cell lattice and 60-segment
+rings, then refine visibility boundaries and curved hidden terrain toward the configured spacing.
+Moving grids use the largest power of two no greater than `cells`. A usable preview publishes immediately;
+refinement stops when the snapshot is at least 100ms old, then the next callback starts from the latest
+position. Preview sampling itself can take longer on expensive terrain. Small optics/altitude changes
+are adopted on the next sweep instead of continually restarting an unfinished helicopter preview.
+Features falling between the initial probes can still be missed while moving. After 400ms without
+movement, every endpoint of the configured grid is sampled and rings return to 360 segments. Finished
+stationary detail stays visible during the two-second refresh cycle. Each sweep freezes its sight point
+for consistent queries. Terrain vertices stay at their actual world coordinates. Heights and visibility
+between probes are approximate, including the four interpolated terrain corners of each label; coarse triangles
+can cross steep relief before refinement arrives. Boundary cells use projected terrain endpoints
+to close the disk without extending beyond the detection radius.
 
-`[los]` exposes only `enabled`, `cells` (even 16..512), `opacity` (1..100), and `budget_us` (1000..10000).
+The contour renderer replaces the previous interpolated white shading. Each terrain triangle is
+clipped into a uniformly coloured hidden polygon; clear vertices no longer produce a wide alpha
+gradient. White strokes are four tactical metres wide and draw above the fill. Shared finest-grid
+transitions receive terrain and visibility queries, targeting a one-metre bracket with at most eight
+probes per edge. These jobs share the callback budget and 512-slot cap with grid sampling; moving
+snapshots still stop refinement at 100ms once a preview exists. Coarser previews use midpoint
+crossings. A bounded 16,384-edge cache also falls back to midpoint crossings when full. Fill opacity
+and border colour are independent. All sampled interior islands survive the completed mesh; features
+between probes can still be missed. This is a Wargame implementation informed by the WARNO notes,
+with Wargame terrain/forest rules; it does not establish WARNO-equivalent calculations or speed.
+
+`[los]` exposes `enabled`, `cells` (even 16..512), `opacity` (1..100), `budget_us` (1000..10000),
+and optional `profile` (0/1). Opacity scales the red fill's alpha 170; strokes and detection rings
+retain their own colours.
 The default 3000us query budget and 512-slot cap apply per cursor update; one engine call can exceed
-the budget. `cells=256` trades stationary detail for faster refinement. Sight determines the radius.
+the budget. `cells=256` trades stationary detail for faster refinement. Detection determines the
+displayed radius; engine sight still supplies the forest-cost budget. `profile=1` logs measured
+terrain/visibility call time, frame-copy time, mesh preparation, submission, first-preview latency
+and transition-cache saturation. Query lines report the current sweep; render lines accumulate
+since the previous report. Each thread logs at most once per second. Measurements include timer
+overhead. Use these in game to assess latency; local mock timings cannot establish game performance.
 
 The game helpers supply terrain, obstacle, forest and optics calculations. Query work runs after the
 existing IA cursor callback. An independently owned render task consumes copied geometry, with no
@@ -48,7 +121,8 @@ simulation queries or pointers on the render thread. The tactical UI proxy remov
 freeing resources. Code fingerprints disable the feature if the expected game code does not match.
 
 The earlier Fire Pos. overlay was tested successfully on native Windows. Alt-only activation and
-moving-unit updates have local regression coverage; native Windows validation is still pending.
+moving-unit updates, ring labels, identification gating and the new contour renderer have local
+regression coverage; native Windows performance and visual validation are still pending.
 The ground target's sight offset uses the stock game data (0,0,520 engine units); data mods changing
 that offset require a corresponding code change. The old probes, test shapes, tracing and compatibility
 modes have been removed.
@@ -66,10 +140,19 @@ The source INI leaves the overlay disabled by default.
 
 `sh tests/run-los.sh` runs the current query, producer, mesh and task-lifecycle regression checks.
 They cover hills and cover/forest costs, ground/helicopter optics, minimum range, engine allocation
-cleanup, slow movement and stopping, Alt/selection clears, query budgets, missing terrain, live sight
+cleanup, slow movement and stopping, refreshes longer than the render timeout, sparse boundary
+refinement and worst-case queue bounds, left/right Alt switching and precedence, selection/plane clears, all detection tiers, live cover/noise,
+clipped red fill, independent white contours, every cell classification including saddle cases,
+queried transition heights and edge deduplication/saturation, missing transition terrain,
+coincident-circle terrain reuse, profiling counters, disk-edge projection,
+category captions/colours, 432km/h climbing flight at 16/50ms callback intervals,
+per-viewer identification and denial during exchange contention, query budgets, missing terrain, live sight
 radius and tactical conversion, progressive enumeration for every supported grid size, full-density
 visibility against a separate oracle, conservative mesh reduction, both index formats and allocation
-bounds, contention/staleness, and render-task ownership. The Linux harness uses a below-4GB stack for
+bounds, contention/staleness, and render-task ownership. It writes `build/los-contours.ppm`, an
+orthographic rasterization of submitted mesh buffers for visible/hidden/visible terrain islands.
+This image checks geometry, not the game's shader, camera or depth behavior.
+The Linux harness uses a below-4GB stack for
 the game's 32-bit pointer fields. Mocks do not establish native Windows ABI or game safety.
 
 ## Install (Windows)
@@ -79,7 +162,7 @@ the game's 32-bit pointer fields. Mocks do not establish native Windows ABI or g
 3. Launch normally. `wgmod.log` appears next to the exe. No launch options are required.
 
 Alternatively, extract `build/wgmod.zip` and copy both files beside `WarGame3.exe`; its INI enables
-the overlay. Select one unit and hold Alt. No Fire Pos. command or special launch option is needed.
+the overlay. Select one ground unit/helicopter and hold left or right Alt. No Fire Pos. command or special launch option is needed.
 To uninstall, remove the copied `version.dll` (or restore your backup).
 
 ## Install (Steam + Proton)
@@ -229,10 +312,17 @@ Reverse-engineering notes and helper scripts are in `../re/`.
 
 The implementation and decoded engine addresses are documented in [the LOS notes](../re/los-notes.md).
 The entry point is `src/los.h`; it installs the cursor and UI task-lifecycle hooks. Ground queries,
-sampling, mesh submission and task ownership are kept in separate headers. The runtime keeps bounded
-failure logs and setup messages; experimental traces and per-sweep profiling are absent.
+sampling, transition refinement/clipping, mesh submission and task ownership are kept in separate
+headers. The runtime keeps bounded failure logs and setup messages. Optional `profile=1` adds
+rate-limited timing summaries; normal use leaves profiling off.
 
 The render callback reschedules its task every frame, including while Alt is released. The initial
 Alt-only implementation omitted this: its task could run once before Alt was pressed, then stop even
 as query frames were published. The lifecycle regression now covers delayed Alt presses, repeated
 release/press cycles and cancellation of queued callbacks on proxy destruction.
+
+When the overlay stays invisible, check `wgmod.log` from the game folder. `LOS enabled` confirms only
+installation. Runtime diagnostics v1 logs each milestone or waiting reason once per launch: cursor
+callback, Alt detection, single-unit selection, terrain sampling, frame publication, tactical proxy
+update, render-task registration/callback and mesh submission. Missing milestones locate the stalled
+stage; a waiting line may describe a temporary state, so also check for later successful milestones.

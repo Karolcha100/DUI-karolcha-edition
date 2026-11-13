@@ -1,0 +1,48 @@
+/* Uses the same mesh submission and render lock as the LOS consumer. */
+static los_extras_frame g_los_extras_render;
+
+static u32 los_weapon_ring_colour(const los_weapon_ring *ring)
+{
+    static const u32 rgb[3] = {0x00FFD36Au,0x0075FFFFu,0x00C79BFFu};
+    return (ring->minimum ? 0x90000000u : 0xFF000000u) | rgb[ring->category];
+}
+
+static int los_extras_draw_strip(void *batch, const los_extras_frame *frame,
+                                 u32 start, u32 pairs, u32 colour, int dashed, u32 *quads)
+{
+    for (u32 i = 0; i+1 < pairs && start+(i+2)*2 <= frame->header.next; i++) {
+        if (dashed && (i & 1)) continue;
+        const los_overlay_point *p = &frame->points[start+i*2];
+        if (p[0].state != 1 || p[1].state != 1 || p[2].state != 1 || p[3].state != 1) continue;
+        if (!los_overlay_add_quad(batch,&p[0],&p[1],&p[2],&p[3],colour,quads)) return 0;
+    }
+    return 1;
+}
+
+static void los_render_extras(void *batch)
+{
+    if (!__sync_bool_compare_and_swap(&g_los_overlay_render_busy,0,1)) return;
+    if (!__sync_bool_compare_and_swap(&g_los_extras_exchange,0,1)) goto done;
+    los_extras_frame *frame = &g_los_extras_render;
+    los_overlay_copy(&frame->header,&g_los_extras_published.header,sizeof frame->header);
+    los_overlay_copy(frame->points,g_los_extras_published.points,frame->header.next*sizeof frame->points[0]);
+    __sync_lock_release(&g_los_extras_exchange);
+    const los_extras_header *h = &frame->header;
+    u32 flags = los_controls_state() & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);
+    if (!flags || h->flags != flags || h->id != g_los_extras_authorized_id ||
+        GetTickCount()-h->tick > 250) goto done;
+    u32 quads = 0;
+    if (h->armor) {
+        if (!los_extras_draw_strip(batch,frame,0,25,0xFFFFFFFFu,0,&quads) ||
+            !los_extras_draw_strip(batch,frame,50,9,0xFFFFFFFFu,0,&quads) ||
+            !los_extras_draw_strip(batch,frame,68,9,0xFFFFFFFFu,0,&quads)) goto done;
+    }
+    for (u32 i = 0; i < h->count; i++) {
+        u32 start = (h->armor ? LOS_ARMOR_POINTS : 0)+i*(LOS_EXTRA_SEGMENTS+1)*2;
+        if (!los_extras_draw_strip(batch,frame,start,LOS_EXTRA_SEGMENTS+1,
+                los_weapon_ring_colour(&h->rings[i]),h->rings[i].minimum,&quads)) goto done;
+    }
+    if (quads) los_overlay_flush(batch,quads);
+done:
+    __sync_lock_release(&g_los_overlay_render_busy);
+}

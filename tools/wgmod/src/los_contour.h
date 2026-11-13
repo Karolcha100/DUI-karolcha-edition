@@ -1,0 +1,74 @@
+/* Producer-owned bisection jobs, using the same frozen sight context and budget
+ * as the lattice. Shared edges are queried once and copied as values to render.
+ * No nearest-blocker silhouette: every sampled visible/hidden island survives. */
+static float g_los_contour_bounds[LOS_CONTOUR_MAX_EDGES][2];
+static u8 g_los_contour_rounds[LOS_CONTOUR_MAX_EDGES];
+
+static u32 los_contour_slot(const los_overlay_frame *frame, u32 a, u32 b)
+{
+    u32 slot = ((a * 0x9E3779B1u) ^ (b * 0x85EBCA77u)) & (LOS_CONTOUR_HASH_SIZE-1);
+    while (frame->edge_hash[slot]) {
+        const los_contour_edge *edge = &frame->edges[frame->edge_hash[slot]-1];
+        if (edge->a == a && edge->b == b) break;
+        slot = (slot+1) & (LOS_CONTOUR_HASH_SIZE-1);
+    }
+    return slot;
+}
+
+static void los_contour_track_edge(los_overlay_frame *frame, u32 a, u32 b)
+{
+    if (a > b) { u32 swap = a; a = b; b = swap; }
+    const los_overlay_point *pa = &frame->points[a], *pb = &frame->points[b];
+    if (!((pa->state == 1 && pb->state == 2) || (pa->state == 2 && pb->state == 1))) return;
+    u32 slot = los_contour_slot(frame,a,b);
+    if (frame->edge_hash[slot]) return;
+    if (frame->header.edge_count == LOS_CONTOUR_MAX_EDGES) {
+        frame->header.edge_overflow = 1; return;
+    }
+    u32 index = frame->header.edge_count++;
+    frame->edges[index] = (los_contour_edge){a,b,.5f,(pa->position[2]+pb->position[2])*.5f};
+    frame->edge_hash[slot] = index+1;
+    g_los_contour_bounds[index][0] = 0;
+    g_los_contour_bounds[index][1] = 1;
+    g_los_contour_rounds[index] = 0;
+}
+
+static void los_contour_track(los_overlay_frame *frame, u32 index)
+{
+    u32 stride = frame->header.cells+1, x = index%stride, y = index/stride;
+    /* The mesh uses the top-left to bottom-right diagonal. Check both ends as
+     * progressive/adaptive enumeration can visit them in either order. */
+    if (x) los_contour_track_edge(frame,index-1,index);
+    if (x+1 < stride) los_contour_track_edge(frame,index,index+1);
+    if (y) los_contour_track_edge(frame,index-stride,index);
+    if (y+1 < stride) los_contour_track_edge(frame,index,index+stride);
+    if (x && y+1 < stride) los_contour_track_edge(frame,index,index+stride-1);
+    if (y && x+1 < stride) los_contour_track_edge(frame,index-stride+1,index);
+}
+
+/* One job slot makes at most one terrain/visibility query. Termination tolerance
+ * is one tactical metre or eight probes, whichever comes first. Bisection finds
+ * one bracketed transition; sub-grid alternating features still need grid probes. */
+static void los_contour_sample(los_overlay_frame *frame, const los_ground_context *ground)
+{
+    if (frame->header.edge_next == frame->header.edge_count) return;
+    u32 index = frame->header.edge_next;
+    los_contour_edge *edge = &frame->edges[index];
+    const los_overlay_point *a = &frame->points[edge->a], *b = &frame->points[edge->b];
+    float *bounds = g_los_contour_bounds[index], fraction = (bounds[0]+bounds[1])*.5f;
+    los_overlay_point point;
+    for (u32 axis = 0; axis < 3; axis++)
+        point.position[axis] = a->position[axis]+(b->position[axis]-a->position[axis])*fraction;
+    los_overlay_classify(&point,ground);
+    if (point.state == 3) {
+        edge->fraction = -1; /* A known terrain hole must not be filled over. */
+        frame->header.edge_next++; return;
+    }
+    edge->fraction = fraction;
+    edge->height = point.position[2];
+    bounds[point.state == a->state ? 0 : 1] = fraction;
+    float dx = b->position[0]-a->position[0], dy = b->position[1]-a->position[1];
+    float span = bounds[1]-bounds[0], tolerance = frame->header.units_per_metre;
+    if (++g_los_contour_rounds[index] == 8 || span*span*(dx*dx+dy*dy) <= tolerance*tolerance)
+        frame->header.edge_next++;
+}

@@ -10,6 +10,40 @@ typedef struct {
 static fn_cursor_feedback orig_cursor_feedback;
 static fn_key_state g_los_key_state;
 static long long g_los_frequency;
+enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
+#include "los_controls.h"
+static u32 los_input_mode(void)
+{
+    /* Right Alt wins if both are down. Do not use generic VK_MENU: it loses
+     * the distinction between the two tools (and includes AltGr). */
+    if (g_los_key_state(0xA5) & 0x8000) return LOS_MODE_EXPOSURE;
+    if (g_los_key_state(0xA4) & 0x8000) return LOS_MODE_SPOTTING;
+    u32 controls = los_controls_state();
+    if (controls & LOS_CONTROL_STEALTH) return LOS_MODE_EXPOSURE;
+    if (controls & LOS_CONTROL_OPTICS) return LOS_MODE_SPOTTING;
+    return LOS_MODE_NONE;
+}
+
+static int los_input_active(void)
+{ return los_input_mode() || (los_controls_state() & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR)); }
+
+/* One line per runtime milestone/reason, shared safely by query and render threads.
+ * Hook installation alone does not establish that either callback is running. */
+enum {
+    LOS_DIAG_CURSOR, LOS_DIAG_ALT, LOS_DIAG_INACTIVE, LOS_DIAG_SELECTION,
+    LOS_DIAG_SELECTED, LOS_DIAG_QUERY, LOS_DIAG_RING, LOS_DIAG_PUBLISHED,
+    LOS_DIAG_PROXY, LOS_DIAG_MANAGER, LOS_DIAG_RESOURCE, LOS_DIAG_TASK,
+    LOS_DIAG_TASK_FAILED, LOS_DIAG_RENDER, LOS_DIAG_RENDER_ALT,
+    LOS_DIAG_BATCH, LOS_DIAG_FRAME, LOS_DIAG_EMPTY, LOS_DIAG_SUBMITTED,
+    LOS_DIAG_ALLOCATION, LOS_DIAG_IDENTIFICATION
+};
+static volatile u32 g_los_diagnostics;
+static void los_log_once(u32 stage, const char *message)
+{
+    u32 bit = 1u << stage;
+    if (!(g_los_diagnostics & bit) && !(__sync_fetch_and_or(&g_los_diagnostics,bit) & bit))
+        log_s(message);
+}
 
 /* Cursor distances first divide by 26 (BDE937), then the tactical proxy applies
  * GD's MultiplicateurMetreRTSVersDistanceFeedbackTactique (BD7607). The live
@@ -47,24 +81,33 @@ static void los_capture_unit(los_unit *out, u8 *unit, const float *position_over
 typedef u8 (THISCALL *fn_los_terrain)(void *, const float *, const float *, float *, int);
 static fn_los_terrain g_los_terrain = (fn_los_terrain)0xBAED80;
 static void **g_los_terrain_manager = (void **)0x201D31C;
+#include "los_profile.h"
 
 static int los_ground_height(float x, float y, float *height)
 {
     /* BAED80 converts XYZ to XZY internally. Keep game coordinates here. */
     float from[3] = {x,y,1000000}, to[3] = {x,y,-1000000}, hit[3];
-    if (!los_finite(x) || !los_finite(y) || !*g_los_terrain_manager ||
-        !g_los_terrain(*g_los_terrain_manager,from,to,hit,0) ||
+    if (!los_finite(x) || !los_finite(y) || !*g_los_terrain_manager) return 0;
+    long long start = los_profile_begin();
+    int found = g_los_terrain(*g_los_terrain_manager,from,to,hit,0);
+    los_profile_end(start,&g_los_profile_query.terrain_us,&g_los_profile_query.terrain_calls);
+    if (!found ||
         !los_close(hit[0],x,2) || !los_close(hit[1],y,2) || !los_finite(hit[2])) return 0;
     *height = hit[2];
     return 1;
 }
 
+#include "los_selection.h"
 #include "los_overlay.h"
+#include "los_contour.h"
+#include "los_adaptive.h"
+#include "los_extras.h"
 #include "los_update.h"
 #include "los_mesh.h"
 
 static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, void *position, int flag)
 {
+    if (g_los_overlay) los_log_once(LOS_DIAG_CURSOR,"wgmod: LOS cursor callback reached\n");
     /* Reentrant/competing calls forward normally and never touch the producer. */
     if (!g_los_overlay || !__sync_bool_compare_and_swap(&g_los_overlay_worker,0,1)) {
         orig_cursor_feedback(cursor,event,order,position,flag); return;
@@ -89,6 +132,11 @@ static void install_los(void)
         {0xB3B860,0x743,0x7B5BE5AAu}, {0xBDE0D0,0x24D,0x70079FADu},
         {0xB91FC2,0x10,0xF02D4954u}, {0xBD7607,0x20,0x3286B4CAu},
         {0xBAF300,0x19A,0x76DE387Du}, {0xBAF220,0xCB,0x326B7FCFu},
+        {0xBA9DF0,0x34,0x4736A88Bu}, {0xBB0DCE,0x1C,0x1693863Du},
+        {0x70AC20,0x4,0xA0F7EE44u}, {0xBD5A40,0x26,0x82B5D782u},
+        {0xBA9AE0,0x8A,0x8F97A0B5u}, {0xBA6C60,0x300,0x523E6356u},
+        {0x11E0339,0x26,0x2150027Eu},
+        {0xCAAAD0,0x2DE,0x4F67E7D4u}, {0xB91654,0x10,0xEBE92D0Cu},
         {0xB97A20,0x8F,0xBA5104CCu}, {0xBAED80,0xD1,0x399755F7u},
         {0xBAEE60,0xB1,0x59A30DFEu}, {0x1308E30,0x2D9,0xAF79F7A2u},
         {0xA72D10,0x35,0x7AE3EA01u}, {0xBB12B0,0x120,0x1E75EBF0u},
@@ -101,7 +149,12 @@ static void install_los(void)
         {0x1308160,0x20E,0x2F8D8EC7u}, {0x588D00,0x40,0x2C7A2E40u},
         {0x58D630,0x40,0xDE56FAF9u}, {0x1305390,0x34,0x9A6AB12Au},
         {0x58E490,0x49,0x45A7C8F6u},
-        {0x1304F50,0x24,0x0A4313E8u}, {0x1304F80,0x40,0xE893B81Au}
+        {0x1304F50,0x24,0x0A4313E8u}, {0x1304F80,0x40,0xE893B81Au},
+        /* Weapon module lookup/layout, ammunition properties and hull sector. */
+        {0xA80670,0x1C,0xC5046CB6u}, {0xDA0225,0x38,0xDD9AEE07u},
+        {0xDAF925,0x20,0x75C4F904u}, {0xC2F81D,0x79,0x73D41E8Eu},
+        {0xB51F70,0xB0,0x6524A5E0u}, {0xB54BE3,0x21,0x8BFC900Bu},
+        {0xCBA3C3,0x67,0x8B321400u}, {0xC84320,0x5D,0xAECE2C8Bu}
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (los_code_hash(guards[i].address,guards[i].length) != guards[i].hash) {
@@ -118,5 +171,9 @@ static void install_los(void)
     orig_cursor_feedback = (fn_cursor_feedback)hook(0xBDE0D0,prologue,5,(void *)hk_cursor_feedback);
     if (!orig_cursor_feedback) { g_los_overlay = 0; return; }
     install_los_render_task();
-    if (g_los_overlay) log_s("wgmod: LOS enabled; select one ground unit/helicopter and hold Alt\n");
+    if (g_los_overlay) {
+        log_s("wgmod: LOS enabled; left Alt = spotting, right Alt = exposure; ground units/helicopters only\n");
+        log_s("wgmod: LOS contour renderer; red = hidden, white = visibility boundary\n");
+        log_s("wgmod: LOS runtime diagnostics v1 (each milestone/reason logged once)\n");
+    }
 }

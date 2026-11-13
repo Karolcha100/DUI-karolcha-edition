@@ -33,7 +33,9 @@
  *      rectangles) and allocates vertices in chunks. Other callers (0x10E1484) allocate variable counts too.
  */
 
+#ifndef PF_FIRST
 #include "panel_font.h"
+#endif
 
 #define PANEL_DRAW      0x011E3EE0
 #define P_RECT          0x14

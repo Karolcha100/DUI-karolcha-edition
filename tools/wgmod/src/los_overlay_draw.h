@@ -4,12 +4,13 @@ static los_overlay_frame g_los_overlay_render;
 static los_mesh_vertex g_los_overlay_vertices[64 * 4];
 static volatile u32 g_los_overlay_render_busy;
 typedef struct { u32 a,b,c,d; } los_overlay_quad;
-static los_overlay_quad g_los_overlay_quads[LOS_OVERLAY_MAX_CELLS * LOS_OVERLAY_MAX_CELLS + LOS_OVERLAY_RING];
+static los_overlay_quad g_los_overlay_quads[LOS_OVERLAY_MAX_CELLS * LOS_OVERLAY_MAX_CELLS + LOS_OVERLAY_MAX_RINGS * LOS_OVERLAY_RING];
 static u32 g_los_overlay_quad_count;
 static u32 g_los_overlay_cache_sequence;
 
 static int los_overlay_flush(void *batch, u32 quads)
 {
+    long long start = los_profile_begin();
     u32 *vtable = (u32 *)(*(u32 *)batch);
     los_mesh_allocation allocation;
     memset(&allocation, 0, sizeof allocation);
@@ -21,19 +22,21 @@ static int los_overlay_flush(void *batch, u32 quads)
         for (u32 i = 0; i < quads; i++) los_mesh_quad_indices(&allocation, i);
     }
     ((fn_los_mesh_commit)vtable[2])(batch, allocation.handle);
+    los_profile_end(start,&g_los_profile_render.submit_us,0);
+    los_log_once(valid ? LOS_DIAG_SUBMITTED : LOS_DIAG_ALLOCATION,valid ?
+        "wgmod: LOS mesh geometry submitted\n" : "wgmod: LOS waiting: mesh allocation missing buffers or index space\n");
     return valid;
 }
 
 static int los_overlay_add_quad(void *batch, const los_overlay_point *a, const los_overlay_point *b,
                                 const los_overlay_point *c, const los_overlay_point *d,
-                                int ring, u32 *quads)
+                                u32 ring_colour, u32 *quads)
 {
     const los_overlay_point *points[4] = {a,b,c,d};
     for (u32 i = 0; i < 4; i++) {
         const los_overlay_point *point = points[i];
-        u32 alpha = (g_los_overlay_opacity * 255 + 50) / 100;
-        u32 colour = ring ? 0xFFFFC060u :
-            (point->state == 2 ? alpha << 24 : 0) | 0x00402060u;
+        u32 alpha = (g_los_overlay_opacity * 170 + 50) / 100;
+        u32 colour = ring_colour ? ring_colour : (alpha << 24) | 0x00FF0000u;
         los_mesh_point(&g_los_overlay_vertices[*quads * 4 + i], point->position[0],
                        point->position[1], point->position[2] + 26, colour);
     }
@@ -45,6 +48,9 @@ static int los_overlay_add_quad(void *batch, const los_overlay_point *a, const l
 
 static int los_overlay_surface(const los_overlay_point *point)
 { return point->state == 1 || point->state == 2; }
+
+#include "los_labels_draw.h"
+#include "los_contour_draw.h"
 
 static void los_overlay_cache_quad(u32 a, u32 b, u32 c, u32 d)
 {
@@ -86,11 +92,12 @@ static void los_overlay_cache_patch(const los_overlay_frame *frame, u32 x, u32 y
             if (state == 2) los_overlay_cache_quad(a,b,c,d);
             return;
         }
-        /* Switch a coarse face to four children only after their shared midpoints
-         * have been sampled. Missing surfaces count as sampled but remain undrawn. */
+        /* Dense sweeps change whole levels together. Adaptive moving sweeps
+         * refine individual patches once all five shared midpoints are ready. */
         u32 finer_cells = frame->header.cells / half;
-        int whole_level_ready = frame->header.next >= LOS_OVERLAY_RING*2+(finer_cells+1)*(finer_cells+1);
-        if (whole_level_ready && frame->points[b+half].state && frame->points[a+half].state &&
+        int whole_level_ready = frame->header.next >= los_overlay_decoration_points(frame)+(finer_cells+1)*(finer_cells+1);
+        if ((frame->header.adaptive || whole_level_ready) &&
+            frame->points[b+half].state && frame->points[a+half].state &&
             frame->points[b+half*stride].state && frame->points[d+half*stride].state &&
             frame->points[b+half*stride+half].state) {
             los_overlay_cache_patch(frame,x,y,half);
@@ -115,12 +122,15 @@ static void los_overlay_cache_mesh(const los_overlay_frame *frame)
 {
     g_los_overlay_quad_count = 0;
     if (!frame->header.active) return;
-    u32 step = los_overlay_coarse_stride(frame->header.cells);
+    u32 step = los_overlay_frame_stride(frame);
     for (u32 y = 0; y < frame->header.cells; y += step)
         for (u32 x = 0; x < frame->header.cells; x += step)
             los_overlay_cache_patch(frame,x,y,step);
-    for (u32 i = 0; i < LOS_OVERLAY_RING; i++) {
-        u32 a = i*2, c = ((i+1)%LOS_OVERLAY_RING)*2;
+    u32 segments = los_overlay_ring_segments(frame);
+    for (u32 ring = 0; ring < frame->header.detection.count; ring++)
+    for (u32 i = 0; i < segments; i++) {
+        u32 base = ring*segments*2;
+        u32 a = base+i*2, c = base+((i+1)%segments)*2;
         if (los_overlay_surface(&frame->ring[a]) && los_overlay_surface(&frame->ring[a+1]) &&
             los_overlay_surface(&frame->ring[c]) && los_overlay_surface(&frame->ring[c+1]))
             los_overlay_cache_quad(LOS_OVERLAY_MAX_POINTS+a, LOS_OVERLAY_MAX_POINTS+a+1,
@@ -140,6 +150,7 @@ static void los_render_overlay(void *batch)
     if (!__sync_bool_compare_and_swap(&g_los_overlay_exchange, 0, 1)) {
         __sync_lock_release(&g_los_overlay_render_busy); return;
     }
+    long long copy_start = los_profile_begin();
     int changed = g_los_overlay_render.header.sequence != g_los_overlay_published.header.sequence;
     if (changed) {
         los_overlay_copy(&g_los_overlay_render.header, &g_los_overlay_published.header, sizeof(los_overlay_header));
@@ -147,25 +158,60 @@ static void los_render_overlay(void *batch)
             los_overlay_copy(g_los_overlay_render.points, g_los_overlay_published.points,
                    los_overlay_point_count(&g_los_overlay_render) * sizeof(los_overlay_point));
             los_overlay_copy(g_los_overlay_render.ring, g_los_overlay_published.ring, sizeof g_los_overlay_render.ring);
+            los_overlay_copy(g_los_overlay_render.labels, g_los_overlay_published.labels, sizeof g_los_overlay_render.labels);
+            los_overlay_copy(g_los_overlay_render.edges, g_los_overlay_published.edges,
+                             g_los_overlay_render.header.edge_count * sizeof(los_contour_edge));
+            los_overlay_copy(g_los_overlay_render.edge_hash, g_los_overlay_published.edge_hash,
+                             sizeof g_los_overlay_render.edge_hash);
         }
     } else g_los_overlay_render.header.tick = g_los_overlay_published.header.tick;
     __sync_lock_release(&g_los_overlay_exchange);
+    los_profile_end(copy_start,&g_los_profile_render.copy_us,0);
     const los_overlay_frame *frame = &g_los_overlay_render;
-    if (!frame->header.active || GetTickCount() - frame->header.tick > 2000) goto done;
+    if (!frame->header.active || frame->header.shooter_id != g_los_authorized_id ||
+        frame->header.detection.mode != los_input_mode() || GetTickCount() - frame->header.tick > 2000) goto done;
+    los_log_once(LOS_DIAG_FRAME,"wgmod: LOS render received active frame\n");
     /* Rebuild outside the exchange lock. Cache only value indices into our own
      * copied frame; no game resources or pointers survive the render callback. */
     if (g_los_overlay_cache_sequence != frame->header.sequence) {
+        long long mesh_start = los_profile_begin();
         los_overlay_cache_mesh(frame);
+        los_profile_end(mesh_start,&g_los_profile_render.mesh_us,0);
         g_los_overlay_cache_sequence = frame->header.sequence;
     }
+    long long draw_start = los_profile_begin();
+    u32 submit_before = g_los_profile_render.submit_us;
     u32 quads = 0;
+    if (!g_los_overlay_quad_count && frame->header.next >= los_overlay_ring_points(frame))
+        los_log_once(LOS_DIAG_EMPTY,"wgmod: LOS waiting: sampled mesh contains no drawable surfaces\n");
     for (u32 i = 0; i < g_los_overlay_quad_count; i++) {
         const los_overlay_quad *q = &g_los_overlay_quads[i];
+        if (q->a < LOS_OVERLAY_MAX_POINTS) {
+            if (!los_contour_draw_patch(batch,frame,q,0,&quads)) goto done;
+            continue;
+        }
         if (!los_overlay_add_quad(batch, los_overlay_mesh_point(frame,q->a), los_overlay_mesh_point(frame,q->b),
                                   los_overlay_mesh_point(frame,q->c), los_overlay_mesh_point(frame,q->d),
-                                  q->a >= LOS_OVERLAY_MAX_POINTS, &quads)) goto done;
+                                  los_detection_colour(frame->header.detection.mode,
+                                      (q->a-LOS_OVERLAY_MAX_POINTS)/(los_overlay_ring_segments(frame)*2)), &quads)) goto done;
+    }
+    /* Stroke after every fill so adjacent hidden faces cannot paint over it. */
+    for (u32 i = 0; i < g_los_overlay_quad_count; i++) {
+        const los_overlay_quad *q = &g_los_overlay_quads[i];
+        if (q->a < LOS_OVERLAY_MAX_POINTS && !los_contour_draw_patch(batch,frame,q,1,&quads)) goto done;
     }
     if (quads && !los_overlay_flush(batch, quads)) goto done;
+    quads = 0;
+    if (!los_overlay_draw_labels(batch,frame,&quads)) goto done;
+    if (quads) los_overlay_flush(batch,quads);
+    u32 draw_us = los_profile_end(draw_start,0,&g_los_profile_render.chunks);
+    u32 submit_us = g_los_profile_render.submit_us-submit_before;
+    if (draw_us >= submit_us) g_los_profile_render.mesh_us += draw_us-submit_us;
+    if (g_los_profile && GetTickCount()-g_los_profile_render_log_tick >= 1000) {
+        los_profile_report("render",&g_los_profile_render,GetTickCount()-frame->header.started_tick,
+                           &g_los_profile_render_log_tick);
+        memset(&g_los_profile_render,0,sizeof g_los_profile_render);
+    }
 done:
     __sync_lock_release(&g_los_overlay_render_busy);
 }

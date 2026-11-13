@@ -1,9 +1,12 @@
 # Ground line-of-sight overlay — WarGame3.exe build 131544
 
-Hold Alt with one ground unit/helicopter selected. The current runtime has one query/render path;
+Hold left Alt (spotting) or right Alt (exposure) with one ground unit/helicopter selected.
+The current viewing team must have identified the selection (see Identification below).
+Planes (spatial kind>4) are rejected in both modes; right Alt wins when both are held. The current runtime has one query/render path;
 former probes, test geometry, diagnostic detours and Fire Pos. compatibility modes are removed.
 Earlier Fire Pos. shading was confirmed accurate and visible on native Windows. Alt-only activation
-and movement are implemented and pass local regression checks; native Windows validation is pending.
+and movement are implemented and pass local regression checks. The current clipped red fill and
+white contour replace that shading; native Windows validation is pending.
 
 ## Threads and ownership
 
@@ -75,6 +78,56 @@ Temporary engine layouts, matching B3B860 initialization and cleanup:
   These five vectors free external storage with528B40(0,data) only when their allocation flag is set.
 - Type totals0x208: count/flags+0,data+4,inline+8; AEBC20 cleans it up.
 
+## Detection modes
+
+`los_detection.h` adds value-only mode/radius metadata to each frame. VK_LMENU(A4) selects spotting;
+VK_RMENU(A5) selects exposure and wins when both are down. The renderer also compares the current
+key mode against the copied frame, suppressing obsolete modes before the producer catches up.
+
+- Scanner configuration+30/+34 contains live OpticalStrength/OpticalStrengthAltitude; CAAAD0 uses
+  these, with BB12B0 helicopter altitude interpolation. The existing BAF220 limit still caps left Alt.
+- BA9DF0 publishes visibility module+24 = descriptor+18(UnitStealthBonus) * module+1C(live cover)
+  * float[2026264] / module+20(noise/firing modifier). Unit+140 is that module (BB0DCE).
+  Read the published value for right Alt; do not mutate/recompute the simulation module or reapply cover.
+- float[2026264] is GD's MultiplicateurDistancePourBonusDissimulation (B91654; stock .000385).
+  Open-ground detection range is optics / (stealth * this scale), in engine units, clamped to sight
+  and the existing minimum. Left Alt tests stealth {1,1.5,2,2.5,3}; right Alt tests optics
+  {40,60,80,120,170,220} against the live effective visibility value.
+- Reference observers use stock ground sight260000 engine units (3500 tactical metres with .35).
+  Right Alt can prepare geometry without the selected unit's optics module or usable sight range.
+  These are hypothetical opponents; the rings do not inspect enemies or their terrain/altitude/modifiers.
+- Category colours, ARGB: Bad/Poor FFFF5454, Medium FFFFA845, Good/Very Good FF7FFF75,
+  Exceptional FF75FFFF (stock UI text palette). Equal/clamped radii occupy the same circle.
+
+The displayed disk ends at the largest active detection radius: Poor stealth for left Alt and
+Exceptional reference optics for right Alt. Ring thickness is clipped at this cap too. Preserve the
+separate frozen BAF220/reference sight range for geometric forest-cost queries; replacing that budget
+with the smaller detection radius would subtract forest costs from the wrong starting distance.
+
+The red fill and white contour remain the geometric terrain/forest overlay from the selected sight point. Rings are
+open-path detection limits, not terrain-clipped detection contours. Left-Alt reference targets have no
+cover; right Alt includes the selected target's actual cover/noise. While stationary, ring changes over
+one tactical metre restart sampling without retaining old detail, even when the outer radius is fixed.
+While moving, small detection/range changes are adopted on the next sweep to avoid starvation during
+climbs. A mode/selection/scale change still invalidates old geometry immediately. Ring and label probes
+share the query budget and 512-slot callback cap; refinement offsets include both.
+
+## Identification
+
+`los_selection.h` runs before any snapshot, optics, stealth or terrain query. The current viewing
+player is `[201D31C]+64` (70AC20, used by BD5A40); player+5C is the observing team. Never substitute
+the selected unit's team. Visibility module is unit+140 masked by~3. BA6C60 resolves shared allied
+spotting into byte `visibility+28+16*team`: 0 hidden, 1 visible/unidentified, 2 identified, 3 unresolved.
+BA9AE0 copies this state to UI visibility+18+3*team (except unresolved); 11E0339 requires state 2
+before showing the actual selected-unit name. Require exactly 2 and team<25. Missing world/player/
+visibility data denies activation. Own/allied units receive identified state through the same engine path.
+All new reader sites are fingerprinted.
+
+A separate aligned volatile authorized unit ID is invalidated before checking each selection and on
+clear. The renderer requires its copied shooter ID to match. This suppresses a previously published
+mesh even when an unidentified selection's clear loses the exchange try-lock. No IA pointer or
+identification query crosses into the render thread.
+
 ## Distance and sampling
 
 26 engine units =1 RTS metre, not1 tactical metre. Cursor BDE937 divides by26; proxy BD7607 also
@@ -82,28 +135,85 @@ multiplies by live float[1DA3F48], stock .35. B91FC2 copies this setting from GD
 property name is MultiplicateurMetreRTSVersDistanceFeedbackTactique. Thus tactical metres = native/26
 * multiplier. This omission caused the original3000m ring to display1050m. Read the multiplier live.
 
-Use an even16..512-cell Cartesian grid over the sight disk, initially at most32 cells, then progressively
-halve spacing until every fine endpoint is sampled. Multiple distances preserve hidden-near/visible-far
-islands. Ring360 segments,720 terrain vertices,4 tactical metres wide. Default512 gives13.67m spacing
-at3500m sight. Query chunks target3000us and at most512 slots; a single game call can exceed the budget.
+Stationary sampling uses the configured even16..512-cell Cartesian grid over the detection disk,
+initially at most32 cells, then progressively halves spacing until every fine endpoint is sampled.
+Multiple distances preserve hidden-near/visible-far islands. Stationary detection rings have360 segments;
+moving rings use60, with two terrain vertices per segment. The query worker caches unit directions
+once, normalizing them to keep float recurrence drift inside the sight cap. Ring width is4 tactical
+metres, clipped at the outer limit. Each label adds four terrain probes. Default512 gives13.67m
+spacing at3500m sight. Query chunks target3000us and at most512 slots; a single game call can exceed
+the budget.
 
-Accumulated motion>.1 tactical metre marks moving; cap at64 cells and repeat completed moving sweeps.
-After400ms without motion restore configured detail. Freeze the full snapshot, sight point, forest
-interpolation and radius per sweep, reacquiring engine pointers every chunk. Keep the previous same-unit
-mesh until a coarse disk is ready; never translate terrain vertices. Selection, callback gaps>2s,
-scale changes, movement>radius/16 while moving, or material sight-range changes restart sampling.
-Moving range tolerance25 tactical metres; stationary tolerance1m. Stationary refresh2s after completion.
+Boundary lattice points within one fine-cell diagonal outside the disk are projected onto its
+radius before terrain and visibility sampling. More distant points remain absent. This closes
+fine boundary cells with inscribed chords, without sampling terrain at an undisplayed outer radius.
+Coincident/clamped detection-ring edges reuse earlier height results within the same frozen sweep,
+including misses. This cache contains values only and is cleared on every new sweep; no assumption
+about terrain-service lifetimes across world updates is required.
+
+Accumulated motion>.1 tactical metre marks moving. Moving sweeps use the largest power-of-two grid
+no greater than configured, beginning with a16-cell lattice. Breadth-first sample five midpoints per
+patch; subdivide when the nine probes disagree on visibility/surface state or hidden terrain differs
+from the parent triangles by>13 engine units. Uniform regions stop early. Narrow features between
+probes may be missed. A packed producer-only queue holds at most512*512/3+1 non-leaf patches.
+Every midpoint job, including deduplication, counts against the512-slot callback limit.
+
+`los_contour.h` tracks differing visible/hidden endpoints on finest-grid horizontal, vertical and
+mesh-diagonal edges as those samples arrive. A fixed16,384-record cache plus a half-full open-addressed
+hash deduplicates shared edges. Each record stores canonical endpoint indices and a queried crossing
+fraction/height. Bisection brackets and probe counters stay producer-only. One fifth of available
+sampling slots refine these transitions; after grid sampling, remaining slots finish them. Each job
+makes at most one height and one visibility query. Stop at a one-tactical-metre bracket or eight
+probes. The crossing is the last actually queried point, with actual terrain height. Missing terrain
+invalidates the edge and suppresses affected triangles. Cache saturation is recorded and leaves
+untracked crossings at grid midpoints. Coarse preview edges also use midpoint crossings. Bisection
+finds one transition per bracket; narrow alternating features between probes remain unresolved.
+
+The completed stationary mesh still samples every lattice endpoint; it does not collapse each
+direction to a nearest blocker. Moving time limits also apply to transition jobs and may leave
+partly refined contours. All copied records/hashes are frame-owned values. Starting a sweep clears
+the cache, so boundaries from another position, selection or mode cannot be reused accidentally.
+
+Publish the first usable moving preview immediately instead of waiting for completed detail or the
+normal100ms publication throttle. Once a preview exists, end refinement at snapshot age>=100ms;
+start the next sweep at the latest position on the next callback. Expensive preview sampling can
+exceed100ms. Keep the previous mesh while those initial probes run, but replace it with the next
+preview rather than waiting for a full boundary refinement. After400ms without motion sample every
+fine endpoint. Freeze snapshot, eye, forest interpolation and geometric sight range per sweep;
+reacquire engine pointers every callback. Mode/selection/scale changes, callback gaps>2s and eye/
+range changes>radius/4 restart moving work. Stationary range/position tolerance stays1m.
+
+Keep nearby finished stationary detail during its refresh2s after completion. Renew the timestamp
+without rebuilding geometry. Large published-to-live eye shifts>radius/16 or range changes>25m allow
+coarse stationary previews. Never translate terrain vertices.
+
+`los_labels_draw.h` uses the panel's14px Noto Sans coverage data with the same untextured mesh path.
+A dark ground-aligned patch just inside each ring carries the corresponding category name in the ring
+colour. Six distinct angular anchors keep equal-radius captions separate. Four sampled corners define
+an interpolated terrain patch; glyphs sit26 engine units above its background. All corners stay inside
+their detection radius; absent terrain suppresses that caption. Labels share the existing mesh
+allocation bounds and16/32-bit index handling. They scale with world distance and rotate with the map;
+in-game readability across zoom and camera angles still needs native validation.
 
 ## Mesh and task lifecycle
 
 `los_mesh.h` supplies40-byte vertices: XYZ,ARGB,U,V,extrudeXY,width,dash. Use U13000,V.5 and zero
 extrusion/style. U0 or V0 suppresses filled geometry in the game shader. Vertex offset is rawZ+26
-engine units (about.35 tactical metres). Shade FF402060, clear00402060, ringFFFFC060. Opacity scales
-shade alpha. Mesh allocation is batch vt0(out,verts,indices,0,0), commit vt2(handle); output20 bytes:
+engine units (about.35 tactical metres). `los_contour_draw.h` clips each triangle against binary
+visible/hidden classifications, producing a three/four-vertex hidden polygon. Its red fill uses
+ARGB AAFF0000 with alpha scaled by `opacity`. Clear areas emit no fill. A separate white contour
+(FFFFFFFF, four tactical metres wide) runs along the two crossing points,13 engine units above
+the fill. Stroke vertices are clipped to the detection disk; their heights interpolate the queried
+crossings. Uniform hidden patches still use conservative mesh reduction. Both saddle orientations
+use the terrain mesh's existing diagonal, preserving every sampled island in a completed grid.
+Fill draws before strokes, then labels. Rings use the stock UI red/orange/green/blue palette;
+adaptive ring colour lookup uses its actual60-segment stride.
+Mesh allocation is batch vt0(out,verts,indices,0,0), commit vt2(handle); output20 bytes:
 vertices,indices,shortIndices,baseVertex,handle. Quad winding0,3,1/0,2,3. Submit64 quads per allocation;
 handle both16/32-bit indices and validate the16-bit base. Commit failed allocations without writes.
 
-Switch detail levels only when each full level is sampled. Uniform patch reduction requires every
+Dense sweeps switch detail levels only when each full level is sampled. Adaptive moving sweeps switch
+individual patches after all five shared midpoints are ready. Uniform patch reduction requires every
 fine sample to agree, and hidden patch heights to fit parent triangles within13 engine units. Preserve
 interior islands, ridges and missing surfaces. Coarse interpolation can still cross steep terrain.
 The reported seam/sag is not proven fixed.
@@ -126,10 +236,89 @@ No original Fire Pos. renderer hook is needed. Every required query/task entry i
 installation; the guard table is in `src/los.h`. The renderer and IA lifetimes follow the game's pattern,
 but native Windows Alt-only, movement, and match exit/restart validation is still pending.
 
+## Front armor cone
+
+Static checks of the supplied build131544 installation confirm a90-degree total
+front sector, centred on hull facing (45 degrees to either side). Hull rather
+than turret facing was also confirmed by the user. The rear sector is90 degrees
+as well. These are armor-direction sectors, not weapon traverse limits.
+
+- `131544/NDF_Win.dat::pc/ndf/patchable/gfx/gdconstanteoriginal.ndfbin`,
+  instance#1 `TModernWarfareTunableConstante`: `FrontSideAngleInDeg=90`,
+  `RearSideAngleInDeg=90`.
+- Registration at `CC1807..CC181E` maps the front property to descriptor+B0;
+  the rear property maps to+B4 at `CC1823..CC183A`.
+- `CBA3C3..CBA429` multiplies each value by0.5 and by radians-per-degree
+  (`float[193BFB8]=0.5`, `float[1956EB4]=0.01745329238474369`), calls the
+  trigonometric helper531870 and stores its second component into live front
+  threshold `float[1DA7C50]` and rear threshold `float[1DA7C54]`. The setting
+  therefore describes the full opening, not a90-degree angle on each side.
+- `C83FD0..C842B8` transforms the query into the target's local frame, flattens
+  and normalizes its direction, then compares the transverse component against
+  the positive/negative thresholds at `C84260..C842AC`. The simpler local-vector
+  classifier `C84320..C8437C` uses the same thresholds. For the configured90-degree
+  opening the boundary is at45 degrees; front/rear boundary comparisons include
+  equality. Separate branches handle special/top-hit cases.
+
+`los_extras.h` now implements the terrain-following outline with the live front
+threshold. `B51F70..B5201F` converts the hull quaternion at spatial+60 into the
+transposed rotation at+A0/+B0/+C0. `B54BE3..B54C03` copies those three rows to
+the armor query's+30/+40/+50. The longitudinal world axis therefore comes from
+spatial+A0 and+B0, normalized in XY. The incoming negative local-X half-space
+is front, so the outgoing display points along positive hull X. No turret
+module is read. Ground/ship spatial kinds<4 support the cone; higher kinds omit it.
+The outline extends250 tactical metres as a display choice, not a damage rule.
+Arc endpoints use sin(half-angle)=live threshold and cos=sqrt(1-sin²).
+
+## Unwired overlay controls and weapon envelopes
+
+`los_controls.h` owns one atomic bitset with callbacks `los_toggle_stealth`,
+`los_toggle_optics`, `los_toggle_weapons`, `los_toggle_front_armor` and getter
+`los_controls_state`. Stealth latches exposure; optics latches spotting. Enabling
+either clears the other atomically; weapons/armor remain independent. No panel
+widgets, new key bindings or INI switches were connected. Existing Alt shortcuts
+temporarily override the persistent detection selection. All new controls start off.
+
+Weapon source: `A80670..A80687` registers WeaponManagerControllerName at module
+descriptor+208 (`[201E6A0]`); `DA0225..DA025A` resolves that key through2026F10.
+Use the table's+3C value view, as for existing optics, indexed by unitID.low16.
+Require manager vtable19BF3A8. `DAF925..DAF93C` and the existing panel research
+establish manager+20/+24 as turret pointer array/count, turret+20/+24 as weapons
+array/count and each weapon as70 bytes. Weapon+14 is the mounted descriptor;
+mounted+C is TAmmunition. `C2F81D..C2F895` registers ground max/min+6C/+70,
+TBA max/min+74/+78, HA max/min+7C/+80. These are engine-unit ammunition limits.
+They deliberately include inactive/empty/reloading mounted weapons. Equal
+category/radius/minimum entries merge, bounded at96 entries with an overflow
+flag. Ground is gold, TBA cyan, HA violet; minima are dim dashed circles.
+They are geometric envelopes, independent of detection caps and shot eligibility.
+
+`los_extras.h` samples a separate, value-only frame (armor first, then weapon
+rings). It shares the callback's existing budget, taking at most one third when
+a detection mode is active, with128 extra terrain probes maximum per callback.
+Those probes also consume slots from the existing512-slot total callback cap.
+No forest/visibility queries or snapshot allocation are needed for extras alone.
+Moving captures freeze up to100ms after their first points to make progress;
+stationary terrain refreshes every2s. `los_extras_draw.h` submits copied strips
+through the same owned task/batch/render lock as LOS, suppressing missing
+surfaces, stale frames (>250ms without producer publication), control mismatches
+and unauthorized selections. Invalid optics do not prevent independent extras.
+Code fingerprints cover the new decoded fields/helpers. Host regressions cover
+controls, hull rotation/live angle, categories/minima, deduplication/bounds,
+missing terrain, independent rendering, authorization and query budgets. Native
+Windows appearance and ABI validation remain outstanding.
+
 ## Verification
 
+`[los] profile=1` enables rate-limited in-game measurements in `los_profile.h`. Query and render
+threads own separate counters and each emit at most one line per second. Query fields accumulate
+within a sweep: vertical terrain-ray time/calls, visibility-query time/calls (including relief and
+forest work), publication copies, first-preview age, maximum sampling chunk time and edge-cache
+size/saturation. Render fields accumulate between reports: frame copies, geometry preparation
+(including clipping/captions/cache building) and batch allocation/buffer copy/commit time. These
+are CPU durations, not GPU completion timings. Profiling is off by default and adds timer overhead.
+
 `sh tools/wgmod/build.sh` builds the PE32 DLL without CRT. `sh tools/wgmod/tests/run-los.sh` runs the
-current ground-query/producer/mesh/task checks against mocked engine calls. The Linux harness runs on a
+current ground-query/producer/mesh/task and detection-mode checks against mocked engine calls. The Linux harness runs on a
 MAP_32BIT ucontext stack so engine u32 pointer fields round-trip real stack addresses. ASan warns that
 ucontext switching is not fully supported; sanitizer results are limited. Mocks and ABI inspection do
 not establish game runtime safety, numerical equivalence or native performance.

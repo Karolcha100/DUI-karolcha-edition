@@ -3,7 +3,7 @@
  * Layouts/call sites and guards are documented in tools/re/los-notes.md. */
 typedef struct {
     u8 *spatial;
-    float snapshot[13], eye[3], range, forest;
+    float snapshot[13], eye[3], range, forest, optical_strength;
     u32 kind;
     int relief, obstacles;
 } los_ground_context;
@@ -45,11 +45,13 @@ static fn_los_free g_los_vector_free = (fn_los_free)0x528B40;
 static fn_los_allocator g_los_allocator = (fn_los_allocator)0x52B2D0;
 static fn_los_allocator_free g_los_allocator_free = (fn_los_allocator_free)0x52B230;
 
-static int los_ground_prepare(los_ground_context *out, void *shooter, const void *snapshot)
+static const float g_los_reference_ground_sight = 260000.0f;
+
+static int los_ground_prepare(los_ground_context *out, void *shooter, const void *snapshot, u32 mode)
 {
     los_unit unit;
     los_capture_unit(&unit, shooter, snapshot);
-    if (!unit.has_position || !heap_ptr(*g_los_module_descriptor)) return 0;
+    if (!unit.has_position) return 0;
     memset(out, 0, sizeof *out);
     out->spatial = (u8 *)unit.spatial;
     /* BAF220 supports ground/ship and helicopter sight. Aircraft have a different
@@ -59,6 +61,14 @@ static int los_ground_prepare(los_ground_context *out, void *shooter, const void
     else g_los_snapshot(out->snapshot, out->spatial);
     memcpy(out->eye, unit.eye, sizeof out->eye);
     for (u32 i = 0; i < 3; i++) if (!los_finite(out->eye[i]) || !los_finite(out->snapshot[i])) return 0;
+    out->kind = g_los_kind(shooter);
+    out->relief = unit.spatial_kind == 4 || *g_los_relief_enabled;
+    out->obstacles = *g_los_obstacles_enabled != 0;
+    out->forest = unit.spatial_kind == 4 ? g_los_altitude(out->spatial, out->snapshot[11]) : 0;
+    if (!los_finite(out->forest)) return 0;
+    /* Exposure depends on the selected unit's visibility, never its optics. */
+    if (mode == LOS_MODE_EXPOSURE) { out->range = g_los_reference_ground_sight; return 1; }
+    if (!heap_ptr(*g_los_module_descriptor)) return 0;
     u32 module_index = *(u32 *)((u8 *)*g_los_module_descriptor + 0xB4);
     if (module_index >= 4096) return 0;
     void *table = (void *)g_los_module_tables[module_index];
@@ -73,10 +83,11 @@ static int los_ground_prepare(los_ground_context *out, void *shooter, const void
     if (!los_finite(out->range)) return 0;
     if (*g_los_overlay_minimum_range > out->range) out->range = *g_los_overlay_minimum_range;
     if (out->range <= 0) return 0;
-    out->kind = g_los_kind(shooter);
-    out->relief = unit.spatial_kind == 4 || *g_los_relief_enabled;
-    out->obstacles = *g_los_obstacles_enabled != 0;
-    out->forest = unit.spatial_kind == 4 ? g_los_altitude(out->spatial, out->snapshot[11]) : 0;
+    /* Scanner configuration's live OpticalStrength / OpticalStrengthAltitude.
+     * CAAAD0 uses BB12B0 to interpolate helicopter optics. */
+    out->optical_strength = *(float *)((u8 *)optics+0x30);
+    if (unit.spatial_kind == 4)
+        out->optical_strength += (*(float *)((u8 *)optics+0x34)-out->optical_strength)*out->forest;
     return los_finite(out->forest);
 }
 

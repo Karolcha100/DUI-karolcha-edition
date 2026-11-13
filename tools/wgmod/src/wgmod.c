@@ -104,6 +104,7 @@ static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
 static u32 g_los_overlay_cells = 512;
 static u32 g_los_overlay_budget = 3000;
 static u32 g_los_overlay_opacity = 100;
+static int g_los_profile;        /* [los] profile: bounded query/render timing logs */
 static int g_panel_redraw;      /* [panel] redraw (defined with the feature in panel.h) */
 static int g_panel_batch = 1;   /* [panel] batch: one vertex batch per frame instead of one FillRect per rectangle */
 static int g_panel_dump;        /* [panel] dump: log the selected unit's data and the sim ammo state (panel_dump.h) */
@@ -128,6 +129,7 @@ static void load_config(HANDLE self)
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 100, path);
+    g_los_profile = (int)GetPrivateProfileIntA("los", "profile", 0, path);
     g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 0, path);
     g_panel_batch = (int)GetPrivateProfileIntA("panel", "batch", 1, path);
     g_panel_dump = (int)GetPrivateProfileIntA("panel", "dump", 0, path);
