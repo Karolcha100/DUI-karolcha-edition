@@ -1,0 +1,171 @@
+/* Render-side consumer. Included after the validated Fire Pos. mesh helpers.
+ * Only copied coordinates/classifications and live render-owned resources are used. */
+static los_overlay_frame g_los_overlay_render;
+static los_mesh_vertex g_los_overlay_vertices[64 * 4];
+static volatile u32 g_los_overlay_render_busy;
+typedef struct { u32 a,b,c,d; } los_overlay_quad;
+static los_overlay_quad g_los_overlay_quads[LOS_OVERLAY_MAX_CELLS * LOS_OVERLAY_MAX_CELLS + LOS_OVERLAY_RING];
+static u32 g_los_overlay_quad_count;
+static u32 g_los_overlay_cache_sequence;
+
+static int los_overlay_flush(void *batch, u32 quads)
+{
+    u32 *vtable = (u32 *)(*(u32 *)batch);
+    los_mesh_allocation allocation;
+    memset(&allocation, 0, sizeof allocation);
+    ((fn_los_mesh_allocate)vtable[0])(batch, &allocation, quads * 4, quads * 6, 0, 0);
+    int valid = allocation.vertices && allocation.indices &&
+        (!allocation.short_indices || allocation.base_vertex <= 65536u - quads * 4);
+    if (valid) {
+        memcpy((void *)allocation.vertices, g_los_overlay_vertices, quads * 4 * sizeof(los_mesh_vertex));
+        for (u32 i = 0; i < quads; i++) los_mesh_quad_indices(&allocation, i);
+    }
+    ((fn_los_mesh_commit)vtable[2])(batch, allocation.handle);
+    return valid;
+}
+
+static int los_overlay_add_quad(void *batch, const los_overlay_point *a, const los_overlay_point *b,
+                                const los_overlay_point *c, const los_overlay_point *d,
+                                int ring, u32 *quads)
+{
+    const los_overlay_point *points[4] = {a,b,c,d};
+    for (u32 i = 0; i < 4; i++) {
+        const los_overlay_point *point = points[i];
+        u32 alpha = (g_los_overlay_opacity * 255 + 50) / 100;
+        u32 colour = ring ? 0xFFFFC060u :
+            (point->state == 2 ? alpha << 24 : 0) | 0x00402060u;
+        los_mesh_point(&g_los_overlay_vertices[*quads * 4 + i], point->position[0],
+                       point->position[1], point->position[2] + 26, colour);
+    }
+    (*quads)++;
+    if (*quads < 64) return 1;
+    *quads = 0;
+    return los_overlay_flush(batch, 64);
+}
+
+static int los_overlay_surface(const los_overlay_point *point)
+{ return point->state == 1 || point->state == 2; }
+
+static void los_overlay_cache_quad(u32 a, u32 b, u32 c, u32 d)
+{
+    los_overlay_quad *quad = &g_los_overlay_quads[g_los_overlay_quad_count++];
+    quad->a = a; quad->b = b; quad->c = c; quad->d = d;
+}
+
+/* Merge only when EVERY fine sample agrees, and its height fits the two parent
+ * triangles within 13 engine units (half the mesh's ground clearance). A small
+ * hidden island or a ridge inside four agreeing corners must survive reduction. */
+static int los_overlay_uniform_patch(const los_overlay_frame *frame, u32 x, u32 y, u32 step, u32 state)
+{
+    u32 stride = frame->header.cells + 1, base = y * stride + x;
+    float z00 = frame->points[base].position[2], z10 = frame->points[base+step].position[2];
+    float z01 = frame->points[base+step*stride].position[2];
+    float z11 = frame->points[base+step*stride+step].position[2];
+    for (u32 j = 0; j <= step; j++) for (u32 i = 0; i <= step; i++) {
+        const los_overlay_point *point = &frame->points[base + j*stride + i];
+        if (point->state != state) return 0;
+        if (state == 1) continue;
+        float u = (float)i / (float)step, v = (float)j / (float)step;
+        float expected = i+j <= step ? z00 + (z10-z00)*u + (z01-z00)*v :
+            z11 + (z01-z11)*(1-u) + (z10-z11)*(1-v);
+        if (!los_close(point->position[2], expected, 13)) return 0;
+    }
+    return 1;
+}
+
+static void los_overlay_cache_patch(const los_overlay_frame *frame, u32 x, u32 y, u32 step)
+{
+    u32 stride = frame->header.cells + 1, b = y*stride+x, a = b+step*stride;
+    u32 d = b+step, c = a+step;
+    int surface = los_overlay_surface(&frame->points[a]) && los_overlay_surface(&frame->points[b]) &&
+        los_overlay_surface(&frame->points[c]) && los_overlay_surface(&frame->points[d]);
+    if (step > 1) {
+        u32 state = frame->points[b].state, half = step/2;
+        if (surface && frame->points[a].state == state && frame->points[c].state == state &&
+            frame->points[d].state == state && los_overlay_uniform_patch(frame,x,y,step,state)) {
+            if (state == 2) los_overlay_cache_quad(a,b,c,d);
+            return;
+        }
+        /* Switch a coarse face to four children only after their shared midpoints
+         * have been sampled. Missing surfaces count as sampled but remain undrawn. */
+        u32 finer_cells = frame->header.cells / half;
+        int whole_level_ready = frame->header.next >= LOS_OVERLAY_RING*2+(finer_cells+1)*(finer_cells+1);
+        if (whole_level_ready && frame->points[b+half].state && frame->points[a+half].state &&
+            frame->points[b+half*stride].state && frame->points[d+half*stride].state &&
+            frame->points[b+half*stride+half].state) {
+            los_overlay_cache_patch(frame,x,y,half);
+            los_overlay_cache_patch(frame,x+half,y,half);
+            los_overlay_cache_patch(frame,x,y+half,half);
+            los_overlay_cache_patch(frame,x+half,y+half,half);
+            return;
+        }
+    }
+    if (surface && step > 1) {
+        /* An unfinished refinement may already contain a known missing surface.
+         * Do not cover that hole with the still-available coarse parent face. */
+        for (u32 j = 0; j <= step; j++) for (u32 i = 0; i <= step; i++)
+            if (frame->points[b+j*stride+i].state == 3) return;
+    }
+    if (surface && (frame->points[a].state == 2 || frame->points[b].state == 2 ||
+                   frame->points[c].state == 2 || frame->points[d].state == 2))
+        los_overlay_cache_quad(a,b,c,d);
+}
+
+static void los_overlay_cache_mesh(const los_overlay_frame *frame)
+{
+    g_los_overlay_quad_count = 0;
+    if (!frame->header.active) return;
+    u32 step = los_overlay_coarse_stride(frame->header.cells);
+    for (u32 y = 0; y < frame->header.cells; y += step)
+        for (u32 x = 0; x < frame->header.cells; x += step)
+            los_overlay_cache_patch(frame,x,y,step);
+    for (u32 i = 0; i < LOS_OVERLAY_RING; i++) {
+        u32 a = i*2, c = ((i+1)%LOS_OVERLAY_RING)*2;
+        if (los_overlay_surface(&frame->ring[a]) && los_overlay_surface(&frame->ring[a+1]) &&
+            los_overlay_surface(&frame->ring[c]) && los_overlay_surface(&frame->ring[c+1]))
+            los_overlay_cache_quad(LOS_OVERLAY_MAX_POINTS+a, LOS_OVERLAY_MAX_POINTS+a+1,
+                                   LOS_OVERLAY_MAX_POINTS+c, LOS_OVERLAY_MAX_POINTS+c+1);
+    }
+}
+
+static const los_overlay_point *los_overlay_mesh_point(const los_overlay_frame *frame, u32 index)
+{
+    return index >= LOS_OVERLAY_MAX_POINTS ? &frame->ring[index-LOS_OVERLAY_MAX_POINTS] : &frame->points[index];
+}
+
+static void los_render_overlay(void *batch)
+{
+    if (!__sync_bool_compare_and_swap(&g_los_overlay_render_busy, 0, 1)) return;
+    /* Never wait on simulation work or hold the exchange lock while submitting meshes. */
+    if (!__sync_bool_compare_and_swap(&g_los_overlay_exchange, 0, 1)) {
+        __sync_lock_release(&g_los_overlay_render_busy); return;
+    }
+    int changed = g_los_overlay_render.header.sequence != g_los_overlay_published.header.sequence;
+    if (changed) {
+        los_overlay_copy(&g_los_overlay_render.header, &g_los_overlay_published.header, sizeof(los_overlay_header));
+        if (g_los_overlay_render.header.active) {
+            los_overlay_copy(g_los_overlay_render.points, g_los_overlay_published.points,
+                   los_overlay_point_count(&g_los_overlay_render) * sizeof(los_overlay_point));
+            los_overlay_copy(g_los_overlay_render.ring, g_los_overlay_published.ring, sizeof g_los_overlay_render.ring);
+        }
+    } else g_los_overlay_render.header.tick = g_los_overlay_published.header.tick;
+    __sync_lock_release(&g_los_overlay_exchange);
+    const los_overlay_frame *frame = &g_los_overlay_render;
+    if (!frame->header.active || GetTickCount() - frame->header.tick > 2000) goto done;
+    /* Rebuild outside the exchange lock. Cache only value indices into our own
+     * copied frame; no game resources or pointers survive the render callback. */
+    if (g_los_overlay_cache_sequence != frame->header.sequence) {
+        los_overlay_cache_mesh(frame);
+        g_los_overlay_cache_sequence = frame->header.sequence;
+    }
+    u32 quads = 0;
+    for (u32 i = 0; i < g_los_overlay_quad_count; i++) {
+        const los_overlay_quad *q = &g_los_overlay_quads[i];
+        if (!los_overlay_add_quad(batch, los_overlay_mesh_point(frame,q->a), los_overlay_mesh_point(frame,q->b),
+                                  los_overlay_mesh_point(frame,q->c), los_overlay_mesh_point(frame,q->d),
+                                  q->a >= LOS_OVERLAY_MAX_POINTS, &quads)) goto done;
+    }
+    if (quads && !los_overlay_flush(batch, quads)) goto done;
+done:
+    __sync_lock_release(&g_los_overlay_render_busy);
+}

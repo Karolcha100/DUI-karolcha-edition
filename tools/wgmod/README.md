@@ -21,6 +21,34 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
 
 Each feature checks its own patch sites, so a mismatch disables only that feature.
 
+The **ground line-of-sight overlay** is available with `[los] enabled=1`. Select one ground unit or
+helicopter and hold Alt. Purple shading marks hidden ground; visible ground stays clear. Fire Pos. is
+not required. The orange ring follows the unit's live ground sight limit, including optics, sight
+modifiers and helicopter altitude, before hills and forests shorten it. It is not a weapon range ring
+or a guarantee of detecting concealed enemies. Release Alt to hide it.
+
+The default stationary grid has 512 cells across the diameter, about 14m spacing for 3500m sight.
+A coarse preview refines progressively. Moving units use a 64-cell grid that refreshes repeatedly;
+after 400ms without movement the finer grid returns. Each sweep freezes its sight point for consistent
+queries, and the previous result stays visible during refresh. This introduces a sampling delay while
+moving. Terrain vertices stay at their actual world coordinates. Heights and visibility between
+samples are interpolated; coarse triangles can cross steep relief before refinement arrives.
+
+`[los]` exposes only `enabled`, `cells` (even 16..512), `opacity` (1..100), and `budget_us` (1000..10000).
+The default 3000us query budget and 512-slot cap apply per cursor update; one engine call can exceed
+the budget. `cells=256` trades stationary detail for faster refinement. Sight determines the radius.
+
+The game helpers supply terrain, obstacle, forest and optics calculations. Query work runs after the
+existing IA cursor callback. An independently owned render task consumes copied geometry, with no
+simulation queries or pointers on the render thread. The tactical UI proxy removes its task before
+freeing resources. Code fingerprints disable the feature if the expected game code does not match.
+
+The earlier Fire Pos. overlay was tested successfully on native Windows. Alt-only activation and
+moving-unit updates have local regression coverage; native Windows validation is still pending.
+The ground target's sight offset uses the stock game data (0,0,520 engine units); data mods changing
+that offset require a corresponding code change. The old probes, test shapes, tracing and compatibility
+modes have been removed.
+
 ## Build
 
 ```sh
@@ -28,6 +56,27 @@ Each feature checks its own patch sites, so a mismatch disables only that featur
 ```
 
 Produces `build/version.dll` (32-bit, no CRT).
+
+`sh package.sh` builds `build/wgmod.zip`, containing the DLL and an INI with the overlay enabled.
+The source INI leaves the overlay disabled by default.
+
+`sh tests/run-los.sh` runs the current query, producer, mesh and task-lifecycle regression checks.
+They cover hills and cover/forest costs, ground/helicopter optics, minimum range, engine allocation
+cleanup, slow movement and stopping, Alt/selection clears, query budgets, missing terrain, live sight
+radius and tactical conversion, progressive enumeration for every supported grid size, full-density
+visibility against a separate oracle, conservative mesh reduction, both index formats and allocation
+bounds, contention/staleness, and render-task ownership. The Linux harness uses a below-4GB stack for
+the game's 32-bit pointer fields. Mocks do not establish native Windows ABI or game safety.
+
+## Install (Windows)
+
+1. Close the game. Back up any existing mod `version.dll` and `wgmod.ini`.
+2. Copy `build/version.dll` and `wgmod.ini` next to `WarGame3.exe` in the Windows game folder.
+3. Launch normally. `wgmod.log` appears next to the exe. No launch options are required.
+
+Alternatively, extract `build/wgmod.zip` and copy both files beside `WarGame3.exe`; its INI enables
+the overlay. Select one unit and hold Alt. No Fire Pos. command or special launch option is needed.
+To uninstall, remove the copied `version.dll` (or restore your backup).
 
 ## Install (Steam + Proton)
 
@@ -96,3 +145,10 @@ order does neither, so its icons wait for the simulation to report back.
 
 None of the features change the simulation, so multiplayer sync shouldn't be affected (untested).
 Reverse-engineering notes and helper scripts are in `../re/`.
+
+### Line of sight
+
+The implementation and decoded engine addresses are documented in [the LOS notes](../re/los-notes.md).
+The entry point is `src/los.h`; it installs the cursor and UI task-lifecycle hooks. Ground queries,
+sampling, mesh submission and task ownership are kept in separate headers. The runtime keeps bounded
+failure logs and setup messages; experimental traces and per-sweep profiling are absent.

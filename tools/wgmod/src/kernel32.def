@@ -14,3 +14,7 @@ EXPORTS
     CloseHandle@4
     DisableThreadLibraryCalls@4
     OutputDebugStringA@4
+    GetModuleHandleA@4
+    GetTickCount@0
+    QueryPerformanceCounter@4
+    QueryPerformanceFrequency@4

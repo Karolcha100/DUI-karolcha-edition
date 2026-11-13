@@ -1,0 +1,173 @@
+/* Ground-only form of B3B860. Uses the SAME terrain/obstacle/forest helpers,
+ * without creating or registering a target unit. All pointers are callback-local.
+ * Layouts/call sites and guards are documented in tools/re/los-notes.md. */
+typedef struct {
+    u8 *spatial;
+    float snapshot[13], eye[3], range, forest;
+    u32 kind;
+    int relief, obstacles;
+} los_ground_context;
+typedef void *(THISCALL *fn_los_snapshot)(void *, void *);
+typedef void (THISCALL *fn_los_table)(void *, u32 *, void *);
+typedef float (__attribute__((cdecl)) *fn_los_ground_range)(void *, void *, void *);
+typedef u32 (THISCALL *fn_los_kind)(void *);
+typedef float (__attribute__((cdecl)) *fn_los_altitude)(void *, float);
+typedef void (THISCALL *fn_los_cells)(void *, void *, const float *, const float *);
+typedef void (__attribute__((cdecl)) *fn_los_walk)(void *, const float *, const float *, void *,
+    int, int, int, int, void *, void *);
+typedef u8 *(THISCALL *fn_los_terrain_type)(void *, u32);
+typedef u8 (THISCALL *fn_los_type_blocks)(void *, u32);
+typedef float (THISCALL *fn_los_forest_cost)(void *, u32, u32, float);
+typedef u8 (THISCALL *fn_los_map_add)(void *, const u32 *, u32 **);
+typedef void (THISCALL *fn_los_cleanup)(void *);
+typedef void (__attribute__((cdecl)) *fn_los_free)(u32, void *);
+typedef void *(__attribute__((cdecl)) *fn_los_allocator)(void);
+typedef void (THISCALL *fn_los_allocator_free)(void *, void *);
+
+static fn_los_snapshot g_los_snapshot = (fn_los_snapshot)0xB97A20;
+static fn_los_ground_range g_los_ground_range = (fn_los_ground_range)0xBAF220;
+static fn_los_kind g_los_kind = (fn_los_kind)0xA72D10;
+static fn_los_altitude g_los_altitude = (fn_los_altitude)0xBB12B0;
+static void **g_los_module_descriptor = (void **)0x201E6A0;
+static u32 *g_los_module_tables = (u32 *)0x2026F10;
+static const u8 *g_los_relief_enabled = (const u8 *)0x20263CD;
+static const u8 *g_los_obstacles_enabled = (const u8 *)0x20263CE;
+static void **g_los_cells_manager = (void **)0x20266C0;
+static void **g_los_types_manager = (void **)0x2026174;
+static fn_los_cells g_los_cells = (fn_los_cells)0xA7F590;
+static fn_los_walk g_los_walk = (fn_los_walk)0xAEDCB0;
+static fn_los_terrain_type g_los_type = (fn_los_terrain_type)0xAB06F0;
+static fn_los_type_blocks g_los_type_blocks = (fn_los_type_blocks)0xAAC940;
+static fn_los_forest_cost g_los_forest_cost = (fn_los_forest_cost)0xAB01E0;
+static fn_los_map_add g_los_map_add = (fn_los_map_add)0xAEAE70;
+static fn_los_cleanup g_los_map_cleanup = (fn_los_cleanup)0xAEBC20;
+static fn_los_free g_los_vector_free = (fn_los_free)0x528B40;
+static fn_los_allocator g_los_allocator = (fn_los_allocator)0x52B2D0;
+static fn_los_allocator_free g_los_allocator_free = (fn_los_allocator_free)0x52B230;
+
+static int los_ground_prepare(los_ground_context *out, void *shooter, const void *snapshot)
+{
+    los_unit unit;
+    los_capture_unit(&unit, shooter, snapshot);
+    if (!unit.has_position || !heap_ptr(*g_los_module_descriptor)) return 0;
+    memset(out, 0, sizeof *out);
+    out->spatial = (u8 *)unit.spatial;
+    /* BAF220 supports ground/ship and helicopter sight. Aircraft have a different
+     * target category path; do not silently substitute ground optics for them. */
+    if (unit.spatial_kind > 4) return 0;
+    if (snapshot) memcpy(out->snapshot, snapshot, sizeof out->snapshot);
+    else g_los_snapshot(out->snapshot, out->spatial);
+    memcpy(out->eye, unit.eye, sizeof out->eye);
+    for (u32 i = 0; i < 3; i++) if (!los_finite(out->eye[i]) || !los_finite(out->snapshot[i])) return 0;
+    u32 module_index = *(u32 *)((u8 *)*g_los_module_descriptor + 0xB4);
+    if (module_index >= 4096) return 0;
+    void *table = (void *)g_los_module_tables[module_index];
+    if (!heap_ptr(table)) return 0;
+    u32 view[2] = {0,0};
+    ((fn_los_table)((u32 *)*(u32 *)table)[0x3C/4])(table, view, 0);
+    u32 index = unit.id & 0xFFFF;
+    if (index >= view[1] || !view[0]) return 0;
+    void *optics = (void *)((u32 *)view[0])[index];
+    if (!heap_ptr(optics)) return 0;
+    out->range = g_los_ground_range(out->spatial, out->snapshot, optics);
+    if (!los_finite(out->range)) return 0;
+    if (*g_los_overlay_minimum_range > out->range) out->range = *g_los_overlay_minimum_range;
+    if (out->range <= 0) return 0;
+    out->kind = g_los_kind(shooter);
+    out->relief = unit.spatial_kind == 4 || *g_los_relief_enabled;
+    out->obstacles = *g_los_obstacles_enabled != 0;
+    out->forest = unit.spatial_kind == 4 ? g_los_altitude(out->spatial, out->snapshot[11]) : 0;
+    return los_finite(out->forest);
+}
+
+/* Inline Eugen vectors: allocation flag/capacity +80, data +88, count +8C.
+ * The cell iterator has one extra leading word and uses a different allocator. */
+static void los_ground_vector_init(u8 *v, u32 capacity_offset)
+{
+    *(u32 *)(v + capacity_offset) = 0;
+    *(u32 *)(v + capacity_offset + 8) = (u32)v;
+    *(u32 *)(v + capacity_offset + 12) = 0;
+}
+static void los_ground_vector_release(u8 *v, u32 capacity_offset)
+{
+    if (*(u32 *)(v + capacity_offset))
+        g_los_vector_free(0, (void *)*(u32 *)(v + capacity_offset + 8));
+}
+
+static float los_ground_test(const los_ground_context *context, const float *endpoint,
+                              const float *target_offset, u8 *blocked)
+{
+    float to[3], length_squared = 0, range = context->range, cutoff = range;
+    *blocked = 0;
+    for (u32 i = 0; i < 3; i++) {
+        to[i] = endpoint[i] + target_offset[i];
+        float delta = to[i] - context->eye[i];
+        length_squared += delta*delta;
+    }
+    if (length_squared == 0 || !context->obstacles) return range;
+    if (context->relief) {
+        float hit[3];
+        if (g_los_terrain(*g_los_terrain_manager, context->eye, to, hit, 0)) {
+            float squared = 0;
+            for (u32 i = 0; i < 3; i++) { float d = hit[i]-context->eye[i]; squared += d*d; }
+            float distance;
+            __asm__("sqrtss %1, %0" : "=x"(distance) : "x"(squared));
+            if (distance < cutoff) { cutoff = distance; *blocked = 1; }
+        }
+    }
+    u8 cells[0x94], scratch[0x300], runs[0x90], totals[0x208];
+    memset(cells, 0, sizeof cells); memset(scratch, 0, sizeof scratch);
+    memset(runs, 0, sizeof runs); memset(totals, 0, sizeof totals);
+    *(u32 *)(cells+0x8C) = (u32)(cells+4);
+    los_ground_vector_init(scratch, 0x80);
+    los_ground_vector_init(scratch+0x90, 0x40);
+    los_ground_vector_init(scratch+0xE0, 0x80);
+    los_ground_vector_init(scratch+0x170, 0x180);
+    los_ground_vector_init(runs, 0x80);
+    *(u32 *)(totals+4) = (u32)(totals+8);
+    g_los_cells(*g_los_cells_manager, cells, context->eye, to);
+    /* Exactly B3BC24: relief, targetKind<4, 0, flags.bit0|2, 0, cells.
+     * Ground fake kind=2, flags.bit0=0. Output and scratch vectors stay owned here. */
+    g_los_walk(scratch, context->eye, to, runs, context->relief, 1, 0, 2, 0, cells);
+    u32 count = *(u32 *)(runs+0x8C);
+    const u32 *data = (const u32 *)*(u32 *)(runs+0x88);
+    u32 last_clear = count ? count-1 : 0;
+    while (last_clear && g_los_type(*g_los_types_manager, data[last_clear*2+1])[0x56]) last_clear--;
+    int starts_in_cover = 1;
+    float distance = 0;
+    for (u32 i = 0; i < count; i++) {
+        float length = ((const float *)data)[i*2];
+        u32 type = data[i*2+1];
+        u8 *descriptor = g_los_type(*g_los_types_manager, type);
+        int costs_sight = g_los_type_blocks(descriptor, context->kind);
+        int blocks = descriptor[0x56] != 0;
+        if (!blocks) starts_in_cover = 0;
+        else if (starts_in_cover || i >= last_clear) blocks = 0;
+        if (blocks) { if (distance < cutoff) cutoff = distance; *blocked = 1; }
+        if (blocks || costs_sight) {
+            u32 *pair = 0;
+            int inserted = g_los_map_add(totals, &type, &pair);
+            if (inserted) { pair[0] = type; pair[1] = 0; }
+            ((float *)pair)[1] += length;
+        }
+        distance += length;
+    }
+    count = *(u32 *)totals & 0x07FFFFFF;
+    data = (const u32 *)*(u32 *)(totals+4);
+    for (u32 i = 0; i < count; i++) {
+        u8 *descriptor = g_los_type(*g_los_types_manager, data[i*2]);
+        float cost = g_los_forest_cost(descriptor, context->kind, 0, context->forest);
+        range -= cost * ((const float *)data)[i*2+1]; /* BAF2F0 is just multiplication. */
+        if (range <= *g_los_overlay_minimum_range) { range = *g_los_overlay_minimum_range; break; }
+    }
+    if (cutoff < range) range = cutoff;
+    g_los_map_cleanup(totals);
+    los_ground_vector_release(runs,0x80);
+    los_ground_vector_release(scratch+0x170,0x180);
+    los_ground_vector_release(scratch+0xE0,0x80);
+    los_ground_vector_release(scratch+0x90,0x40);
+    los_ground_vector_release(scratch,0x80);
+    if (*(u32 *)(cells+0x84) && *(u32 *)(cells+0x8C))
+        g_los_allocator_free(g_los_allocator(), (void *)*(u32 *)(cells+0x8C));
+    return range;
+}

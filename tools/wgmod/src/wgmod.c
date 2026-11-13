@@ -51,6 +51,10 @@ IMPORT BOOL WINAPI WriteFile(HANDLE, const void *, u32, u32 *, void *);
 IMPORT BOOL WINAPI CloseHandle(HANDLE);
 IMPORT BOOL WINAPI DisableThreadLibraryCalls(HANDLE);
 IMPORT void WINAPI OutputDebugStringA(const char *);
+IMPORT HANDLE WINAPI GetModuleHandleA(const char *);
+IMPORT u32 WINAPI GetTickCount(void);
+IMPORT BOOL WINAPI QueryPerformanceCounter(long long *);
+IMPORT BOOL WINAPI QueryPerformanceFrequency(long long *);
 
 int _fltused = 0;
 
@@ -89,6 +93,10 @@ static int g_mode = MODE_RAW;
 static int g_countdown = 1;   /* [airport] countdown */
 static int g_label_colour = 1;   /* [labels] morale_colour */
 static int g_weapon_icons = 1;   /* [weapons] instant_icons */
+static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
+static u32 g_los_overlay_cells = 512;
+static u32 g_los_overlay_budget = 3000;
+static u32 g_los_overlay_opacity = 100;
 
 static void load_config(HANDLE self)
 {
@@ -104,6 +112,14 @@ static void load_config(HANDLE self)
     g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
     g_label_colour = (int)GetPrivateProfileIntA("labels", "morale_colour", 1, path);
     g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 1, path);
+    g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 0, path);
+    g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
+    g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
+    g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 100, path);
+    if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))
+        g_los_overlay_cells = 512;
+    if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 3000;
+    if (g_los_overlay_opacity < 1 || g_los_overlay_opacity > 100) g_los_overlay_opacity = 100;
     log_hex("wgmod: morale display mode = ", (u32)g_mode);
 }
 
@@ -693,6 +709,8 @@ static void __attribute__((cdecl)) hk_send_all_weapons(pair_vec *v, int off, u32
 
 /* ------------------------------------------------------------------------------------------------ */
 
+#include "los.h"
+
 static void install_morale(void)
 {
     static const u8 b_update[5] = {0x51, 0x56, 0x57, 0x8B, 0xF1};   /* push ecx; push esi; push edi; mov esi,ecx */
@@ -846,6 +864,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         install_airport();
         install_label_colour();
         install_weapon_icons();
+        install_los();
     }
     return 1;
 }
