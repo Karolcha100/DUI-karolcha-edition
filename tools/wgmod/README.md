@@ -246,9 +246,10 @@ panels, pale green text and borders, weapons as buttons that turn grey when off)
 how many units of a stack are empty, *REARM* when all are, an ammo line), units below (type name, then one chip per
 unit with health segments and exact health, morale in four bands with the suppression number, veterancy rank and
 progress, fuel). In combat a fire panel floats above each firing weapon with a row per unit: hit chance, aim bar,
-salvo bar and the time to the next shot (the reload or aim countdown, else the rounds left in the salvo), *EMPTY*
-for a unit out of that ammo. The reload countdown is exact (sim stock); the aim countdown starts from the ammo's aim
-time (`TempsDeVisee`) when aiming is first seen, since the game's panel only gets coarse aim steps. Supply vehicles
+salvo bar and the time to the next shot (the longer of the reload and aim countdowns, else the rounds left in the
+salvo), *EMPTY* for a unit out of that ammo. Aim and reload bars and countdowns all use the sim's own start and end
+times (turret aim start/end, the weapon's last shot and the stock's next-shot time), so veterancy, morale and other
+modifiers are included exactly as in the game's own bars; the sim clock is run on smoothly between its 0.2 s ticks. Supply vehicles
 show their supply in the weapons row and, for your own, the game's *AMMO* / *FUEL* / *REPAIR* toggles beside it (grey
 when that kind of supply is switched off); unarmed units have no weapons row and no veterancy. Health segments are grouped
 (2, 5, 10... points each) when one per point wouldn't fit. Command units get a CMD tag before the name; the game's

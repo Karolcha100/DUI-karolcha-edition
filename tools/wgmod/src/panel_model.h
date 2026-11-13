@@ -35,9 +35,16 @@
  * the NDF properties by name with their offsets, 0xC2FB3A: TempsDeVisee 0x58, TempsEntreDeuxTirs 0x5C,
  * TempsEntreDeuxSalves 0xD0).
  *
- * Countdowns: the reload countdown is exact (the stock's next-shot time minus the sim clock). The UI only gets the
- * aim progress in coarse steps, so the aim countdown starts when aiming is first seen, at the ammunition's aim time
- * times the part of the aim still to do, and runs down with the sim clock.
+ * Aim and reload come from the sim's own start / end times, so every modifier (veterancy, morale, the random part
+ * of a first aim) is in them, and the bars and the countdowns can't disagree:
+ *   Aim: the sim turret T = [M+0x20][t] (the UI turret t is T+0x1B4, copied by 0xA6A4A0) has its state at T+0x84
+ *     (0xD8FD20, the UI publish: 0/1 not aiming, 2 aiming, 3..6 aimed), and while aiming the times T+0x2C (start)
+ *     and T+0x28 (end), set in 0xD8DD55 when aiming starts (end = 0xD89CF0: now + TempsDeVisee * the unit's aim
+ *     modifier 0xCE0F20, other formulas for other states). The UI's aim = (now - T+0x2C) / (T+0x28 - T+0x2C).
+ *   Reload: the UI's reload progress (0xCE5A00, stock states 1/2) = (now - W+0x30) / (S+0x20 - W+0x30): W+0x30 is
+ *     the weapon's last shot, S+0x20 the time the next shot is allowed. TempsEntreDeuxSalves (A+0xD0) is only the
+ *     unmodified base, used when the last shot isn't known.
+ * The sim clock moves in 0.2 s steps; sim_now() runs on between steps from the wall clock (at most one step).
  */
 
 IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
@@ -132,24 +139,39 @@ static u8 *sim_weapons(u32 slot, const u8 *data, u32 *which)
     return 0;
 }
 
-/* Sim time in seconds: 0xBB04D0 = ticks [[0x201D318]+0xD0] * 0.2 (0xAAEDF0). -1 outside a match. */
+/* Sim time in seconds: 0xBB04D0 = ticks [[0x201D318]+0xD0] * 0.2 (0xAAEDF0). -1 outside a match.
+ * Between ticks it runs on with the wall clock, by at most one tick (so a paused game stops within 0.2 s), which
+ * keeps the bars and countdowns smooth instead of stepping 5 times a second. */
 #define SIM_CLOCK 0x0201D318
 static float sim_now(void)
 {
+    static int last_tick = -1;
+    static u32 last_ms;
     const u8 *c = *(const u8 *const *)SIM_CLOCK;
     if (!readable(c, 0xD4)) return -1;
-    return (float)*(const int *)(c + 0xD0) * 0.2f;
+    int tick = *(const int *)(c + 0xD0);
+    u32 ms = GetTickCount();
+    if (tick != last_tick) { last_tick = tick; last_ms = ms; }
+    u32 dt = ms - last_ms;
+    if (dt > 200) dt = 200;
+    return (float)tick * 0.2f + (float)dt * 0.001f;
 }
 
-/* Sim weapon (t, w) of manager m, or 0. */
-static const u8 *sim_weapon(const u8 *m, u32 t, u32 w)
+/* Sim turret t of manager m, or 0. */
+static const u8 *sim_turret(const u8 *m, u32 t)
 {
     if (!m) return 0;
     const u8 *const *tur = *(const u8 *const *const *)(m + 0x20);
     u32 nt = *(const u32 *)(m + 0x24);
     if (t >= nt || nt > 16 || !readable(tur, 4 * nt)) return 0;
     const u8 *T = tur[t];
-    if (!readable(T, 0x28)) return 0;
+    return readable(T, 0x88) ? T : 0;
+}
+
+/* Sim weapon w of sim turret T, or 0. */
+static const u8 *sim_weapon(const u8 *T, u32 w)
+{
+    if (!T) return 0;
     const u8 *wp = *(const u8 *const *)(T + 0x20);
     u32 nw = *(const u32 *)(T + 0x24);
     if (w >= nw || nw > 16 || !readable(wp, nw * 0x70)) return 0;
@@ -240,18 +262,15 @@ static void pm_passenger(pm_unit *u, u32 slot, void *unit, void *umap, const u8 
 
 static float pm_f(const u8 *p, u32 o) { float f; memcpy(&f, p + o, 4); return f; }
 
-/* Real ammo of one weapon column of one unit from its sim stock; returns the ammunition's aim time (0: unknown). */
-static float pm_real(pm_wpn *o, const u8 *W, float now)
+/* Real ammo of one weapon column of one unit from its sim stock. last: the column's latest shot (sim time, < 0
+ * unknown), the start of the reload. */
+static void pm_real(pm_wpn *o, const u8 *W, float last, float now)
 {
-    const u8 *mw = readable(W, 0x70) ? *(const u8 *const *)(W + 0x14) : 0;
-    const u8 *A = readable(mw, 0x10) ? *(const u8 *const *)(mw + 0xC) : 0;
-    float aim_time = readable(A, 0xD4) ? pm_f(A, 0x58) : 0;
-    if (!(aim_time > 0 && aim_time < 600)) aim_time = 0;
     const u8 *S = readable(W, 0x70) ? *(const u8 *const *)(W + 0x6C) : 0;
-    if (!readable(S, 0x30)) return aim_time;
+    if (!readable(S, 0x30)) return;
     int res = *(const int *)S, cur = *(const int *)(S + 8), per = *(const int *)(S + 0x10);
     int shots = *(const int *)(S + 0x14), cap = *(const int *)(S + 0x18);
-    if (per <= 0 || shots <= 0 || res < 0 || cur < 0) return aim_time;
+    if (per <= 0 || shots <= 0 || res < 0 || cur < 0) return;
     float ready = pm_f(S, 0x20);
     o->rounds = (res + cur) / per;
     o->cap = cap / per;
@@ -259,44 +278,45 @@ static float pm_real(pm_wpn *o, const u8 *W, float now)
     o->salvo_left = cur / per;
     o->reload = -1;
     if (o->salvo_left == 0 && o->rounds > 0) {
-        float dur = readable(A, 0xD4) ? pm_f(A, 0xD0) : 0;
-        if (now >= 0 && ready > now && dur > 0) {
-            float p = 1 - (ready - now) / dur;
-            o->reload = p < 0 ? 0 : p > 1 ? 1 : p;
+        if (now >= 0 && ready > now) {
+            /* the reload's real length (veterancy, morale...) is next shot - last shot, as the game's own bar */
+            float dur = last >= 0 && last < ready ? ready - last : 0;
+            if (!(dur > 0 && dur < 600)) {
+                const u8 *mw = *(const u8 *const *)(W + 0x14);
+                const u8 *A = readable(mw, 0x10) ? *(const u8 *const *)(mw + 0xC) : 0;
+                dur = readable(A, 0xD4) ? pm_f(A, 0xD0) : 0;
+            }
+            if (dur < ready - now) dur = ready - now;
+            o->reload = 1 - (ready - now) / dur;
             o->reload_s = ready - now;
         } else {
             /* reloaded: the next salvo is moved out of the reserve on the next shot */
             o->salvo_left = o->rounds < shots ? o->rounds : shots;
         }
     }
-    return aim_time;
 }
 
-/* Aim countdowns per unit and weapon column: when aiming was first seen, and how much was left then. */
-#define AIM_MAX 16
-static struct { u32 id, col; float t0, left; } g_aim[AIM_MAX];
-static u32 g_aim_next;
-
-static float pm_aim_left(u32 id, u32 col, float aim, float aim_time, float now)
+/* Aim progress and time left from sim turret T (see the header); keeps the UI's value when T is unknown. */
+static void pm_aim(pm_wpn *o, const u8 *T, float now)
 {
-    u32 k = 0;
-    for (; k < AIM_MAX; k++) if (g_aim[k].id == id && g_aim[k].col == col && g_aim[k].left > 0) break;
-    if (aim >= 1 || aim_time <= 0 || now < 0) {
-        if (k < AIM_MAX) g_aim[k].left = 0;
-        return 0;
-    }
-    if (k == AIM_MAX || now < g_aim[k].t0) {
-        k = k < AIM_MAX ? k : g_aim_next++ % AIM_MAX;
-        g_aim[k].id = id; g_aim[k].col = col; g_aim[k].t0 = now; g_aim[k].left = aim_time * (1 - aim);
-    }
-    float s = g_aim[k].left - (now - g_aim[k].t0);
-    return s > 0 ? s : 0;
+    o->aim_s = 0;
+    if (!T || now < 0) return;
+    int st = *(const int *)(T + 0x84);
+    if (st < 0 || st > 6) return;
+    if (st < 2) { o->aim = 0; return; }
+    if (st > 2) { o->aim = 1; return; }
+    float end = pm_f(T, 0x28), start = pm_f(T, 0x2C);
+    if (!(end > start && end - start < 600)) { o->aim = 1; return; }
+    float p = (now - start) / (end - start);
+    o->aim = p < 0 ? 0 : p > 1 ? 1 : p;
+    o->aim_s = end > now ? end - now : 0;
 }
 
 static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
 {
     pm_unit *u = &pm->u[slot];
-    float aim_time[PM_COLS] = {0, 0, 0};
+    const u8 *simw[PM_COLS] = {0, 0, 0}, *aim_t[PM_COLS] = {0, 0, 0};
+    float last[PM_COLS] = {-1, -1, -1};
     u32 which;
     u8 *m = sim_weapons(slot, wd, &which);
     const u8 *tur = *(const u8 *const *)(wd + 0x20);
@@ -306,6 +326,7 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
         const u8 *wp = *(const u8 *const *)(tur + 0x20);
         u32 nw = *(const u32 *)(tur + 0x24);
         int active = *(const int *)(tur + 4);
+        const u8 *T = sim_turret(m, t);
         if (nw > 16 || !readable(wp, nw * 0x34)) continue;
         for (u32 w = 0; w < nw; w++, wp += 0x34) {
             u32 c = *(const u32 *)(wp + 0x20);
@@ -319,11 +340,15 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
                 o->engaged = (tur[0x14] & 0x80) && (active < 0 ? first : (int)w == active);
                 o->hit = *(const int *)(tur + 0x10);
                 o->aim = (float)*(const int *)(tur + 8) / 100.0f;
+                aim_t[c] = T;
             }
-            if (!first) continue;   /* weapons of one column share a stock: count it once */
+            /* weapons of one column share a stock: count it once, but the reload starts at any one's last shot */
+            const u8 *W = sim_weapon(T, w);
+            if (W && pm_f(W, 0x30) > last[c]) last[c] = pm_f(W, 0x30);
+            if (!first) continue;
             o->valid = 1;
             o->rounds = -1;
-            aim_time[c] = pm_real(o, sim_weapon(m, t, w), now);
+            simw[c] = W;
         }
     }
     for (u32 c = 0; c < PM_COLS; c++) {
@@ -332,8 +357,9 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
         if (o->hit > 100) o->hit = 100;
         if (o->aim < 0) o->aim = 0;
         if (o->aim > 1) o->aim = 1;
-        o->aim_s = o->valid && o->engaged ? pm_aim_left(pm->id[slot], c, o->aim, aim_time[c], now)
-                                          : pm_aim_left(pm->id[slot], c, 1, 0, now);
+        if (!o->valid) continue;
+        pm_real(o, simw[c], last[c], now);
+        pm_aim(o, aim_t[c], now);
     }
 }
 
@@ -501,7 +527,11 @@ static int install_panel_model(void)
     static const u8 c_tarr[6] = {0x8B, 0x8E, 0x10, 0x01, 0x00, 0x00};                 /* 0x11E0C37 buttons [P+0x110] */
     static const u8 c_ti0[7] = {0xC7, 0x45, 0xDC, 0x0C, 0x00, 0x00, 0x00};            /* 0x11E05A2 index 0xC */
     static const u8 c_tdec[4] = {0x83, 0x6D, 0xDC, 0x04};                             /* 0x11E1086 index -= 4 */
-    static const u8 c_aim[9] = {0x6A, 0x58, 0x6A, 0x00, 0x68, 0xB8, 0x03, 0x9B, 0x01}; /* 0xC2FB3A TempsDeVisee 0x58 */
+    /* aim / reload times (pm_aim, pm_real) */
+    static const u8 c_aimst[19] = {0xD9, 0x5B, 0x28, 0xE8, 0x6B, 0x27, 0xE2, 0xFF, 0xD9, 0x5B, 0x2C,   /* 0xD8DD5D */
+                                   0xC7, 0x83, 0x84, 0x00, 0x00, 0x00, 0x02, 0x00};
+    static const u8 c_aimui[12] = {0xF3, 0x0F, 0x10, 0x5B, 0x2C, 0x0C, 0x04, 0xF3, 0x0F, 0x10, 0x53, 0x28}; /* 0xD8FDBB */
+    static const u8 c_rld[10] = {0xF3, 0x0F, 0x10, 0x52, 0x20, 0xF3, 0x0F, 0x10, 0x59, 0x30};  /* 0xCE5A12 */
     /* supply toggles (pm_supply_toggles) */
     static const u8 c_sown[6] = {0x8A, 0x86, 0xDE, 0x00, 0x00, 0x00};                 /* 0x11E11DB mov al,[esi+0xde] */
     static const u8 c_smode[13] = {0xC6, 0x86, 0x40, 0x01, 0x00, 0x00, 0x01, 0x8B, 0x86, 0x24, 0x01, 0x00, 0x00};
@@ -524,7 +554,8 @@ static int install_panel_model(void)
         !bytes_match(0x11E0D9A, c_loc, 5) || !bytes_match(0xAFC450, c_find, 6) || !bytes_match(0x586670, c_desc, 4) ||
         !bytes_match(0x11E0CF8, c_hpd, 9) || !bytes_match(0x73D49F, c_res, 8) || !bytes_match(0x504300, c_rel, 6) ||
         !bytes_match(0x732230, c_tdtor, 6) || !bytes_match(0xC73984, c_fuel, 6) || !bytes_match(0xA96A0C, c_xp, 6) ||
-        !bytes_match(0xCA04D8, c_dpub, 6) || !bytes_match(0xC2FB3A, c_aim, 9) || !bytes_match(0xB1C6D0, c_ktr, 11) ||
+        !bytes_match(0xCA04D8, c_dpub, 6) || !bytes_match(0xD8DD5D, c_aimst, 19) ||
+        !bytes_match(0xD8FDBB, c_aimui, 12) || !bytes_match(0xCE5A12, c_rld, 10) || !bytes_match(0xB1C6D0, c_ktr, 11) ||
         !bytes_match(0x11E0BD8, c_tpid, 3) || !bytes_match(0x11E0BF5, c_thide, 4) || !bytes_match(0x11E02AF, c_own, 6) ||
         !bytes_match(0x11E0C37, c_tarr, 6) || !bytes_match(0x11E05A2, c_ti0, 7) || !bytes_match(0x11E1086, c_tdec, 4) ||
         !bytes_match(0x11E11DB, c_sown, 6) || !bytes_match(0x11E1277, c_smode, 13) ||
