@@ -7,7 +7,10 @@ static int los_overlay_label_rect(void *batch, const los_overlay_point *corners,
 {
     los_overlay_point points[4];
     for (u32 i = 0; i < 4; i++) {
-        float u = (i >= 2 ? x1 : x0)/width, v = 1-(i & 1 ? y0 : y1)/LOS_OVERLAY_LABEL_HEIGHT;
+        /* Glyph rows run toward world +v (corners 1/3); the engine's ground plane
+         * is mirrored relative to text space, so top-of-text maps to v = 0. Taking
+         * y1 for odd corners keeps the vertex winding the same as before. */
+        float u = (i >= 2 ? x1 : x0)/width, v = (i & 1 ? y1 : y0)/LOS_OVERLAY_LABEL_HEIGHT;
         for (u32 axis = 0; axis < 3; axis++)
             points[i].position[axis] =
                 (corners[0].position[axis]*(1-u)+corners[2].position[axis]*u)*(1-v)+
