@@ -6,12 +6,14 @@ typedef void *(THISCALL *fn_los_proxy_destroy)(void *, u32);
 typedef void *(__attribute__((cdecl)) *fn_los_task_allocate)(u32);
 typedef void *(THISCALL *fn_los_task_construct)(void *);
 typedef void (THISCALL *fn_los_task_register)(void *, void *, int);
+typedef void (THISCALL *fn_los_task_reschedule)(void *, u32);
 typedef void *(THISCALL *fn_los_task_destroy)(void *, u32);
 static fn_los_proxy_update orig_los_proxy_update;
 static fn_los_proxy_destroy orig_los_proxy_destroy;
 static fn_los_task_allocate g_los_task_allocate = (fn_los_task_allocate)0x1304F50;
 static fn_los_task_construct g_los_task_construct = (fn_los_task_construct)0x588D00;
 static fn_los_task_register g_los_task_register = (fn_los_task_register)0x58D630;
+static fn_los_task_reschedule g_los_task_reschedule = (fn_los_task_reschedule)0x58E490;
 static fn_los_task_destroy g_los_task_destroy = (fn_los_task_destroy)0x1305390;
 static void **g_los_task_manager = (void **)0x2044658;
 typedef struct { void *proxy, *task; } los_owned_task;
@@ -20,6 +22,9 @@ static u32 g_los_task_vtable[3];
 
 static void THISCALL los_overlay_task_render(void *task)
 {
+    /* Registration queues one execution. Match 1308B2E..1308B37: reschedule
+     * for the next frame BEFORE any early return, including when Alt is up. */
+    g_los_task_reschedule(task,1);
     if (!g_los_overlay || !(g_los_key_state(0x12)&0x8000)) return;
     u8 *proxy = (u8 *)*(u32 *)((u8 *)task+0x40);
     /* Like the original renderer, resources are borrowed only within the owner's

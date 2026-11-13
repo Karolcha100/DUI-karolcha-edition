@@ -115,6 +115,9 @@ resource+2C is the mesh batch. Register once per proxy in four bounded ownership
 - Allocate48 bytes with1304F50; construct588D00(this).
 - Custom vtable {1305390,51BC20,ourRender}; task+40=owning UI proxy.
 - Register58D630(task,[2044658],1), matching original task creation at1308302.
+- At the start of EVERY render callback call58E490(task,1), matching1308B2E..1308B37.
+  Registration schedules one execution;58E490 moves the task into the next frame's queue. This must
+  precede the Alt/enable checks or an initial callback with Alt released permanently stops rendering.
 - Render borrows the owner's resource/batch only during the callback and consumes copied geometry.
 - Before original proxy deletion, clear ownership slot and call1305390(task,1). Its589F90 cleanup
   unregisters and1304F80 frees48 bytes; then original proxy destructor runs with unchanged flags.

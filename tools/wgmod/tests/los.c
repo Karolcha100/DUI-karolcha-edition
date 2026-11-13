@@ -53,6 +53,7 @@ static u32 shooter_kind = 2;
 static u8 heap_runs[128], heap_cells[128], heap_scratch[4][128];
 static u8 tasks[4][0x48], proxy[0xB4], task_resources[0x14], task_resource[0x30];
 static u32 tasks_allocated, tasks_registered, tasks_removed, proxy_updates, proxy_destroys;
+static u32 tasks_pending[4], task_callbacks, tasks_rescheduled;
 static void *task_manager = (void *)0x123;
 
 static void check_progressive_order(void)
@@ -244,10 +245,28 @@ static void THISCALL ground_allocator_free(void *self,void *p)
 static void * __attribute__((cdecl)) task_allocate(u32 size)
 { CHECK(size == 0x48 && tasks_allocated < 4); return tasks[tasks_allocated++]; }
 static void *THISCALL task_construct(void *task) { memset(task,0,0x48); return task; }
+static u32 task_index(void *task)
+{
+    for (u32 i = 0; i < tasks_allocated; i++) if (task == tasks[i]) return i;
+    CHECK(0); return 0;
+}
 static void THISCALL task_register(void *task,void *self,int enabled)
-{ CHECK(self == task_manager && enabled == 1 && *(u32 *)task == (u32)g_los_task_vtable); tasks_registered++; }
+{
+    CHECK(self == task_manager && enabled == 1 && *(u32 *)task == (u32)g_los_task_vtable);
+    tasks_pending[task_index(task)] = 1; tasks_registered++;
+}
+static void THISCALL task_reschedule(void *task,u32 delay)
+{ CHECK(delay == 1); tasks_pending[task_index(task)] = 1; tasks_rescheduled++; }
+/* Engine tasks leave the queue when dispatched; callbacks must requeue themselves. */
+static void dispatch_task(void *task)
+{
+    u32 i = task_index(task);
+    if (!tasks_pending[i]) return;
+    tasks_pending[i] = 0; task_callbacks++;
+    los_overlay_task_render(task);
+}
 static void *THISCALL task_destroy(void *task,u32 flags)
-{ CHECK(task && flags == 1); tasks_removed++; return task; }
+{ CHECK(task && flags == 1); tasks_pending[task_index(task)] = 0; tasks_removed++; return task; }
 static void THISCALL proxy_update(void *p) { CHECK(p == proxy); proxy_updates++; }
 static void *THISCALL proxy_destroy(void *p,u32 flags)
 { CHECK(p == proxy && flags == 5 && tasks_removed == tasks_registered); proxy_destroys++; return p; }
@@ -375,14 +394,22 @@ static int los_test_main(void)
     orig_los_proxy_update = proxy_update; orig_los_proxy_destroy = proxy_destroy;
     g_los_task_allocate = task_allocate; g_los_task_construct = task_construct;
     g_los_task_register = task_register; g_los_task_destroy = task_destroy; g_los_task_manager = &task_manager;
+    g_los_task_reschedule = task_reschedule;
     *(u32 *)(proxy+0x98) = (u32)task_resources; *(u32 *)(task_resources+0x10) = (u32)task_resource;
     *(u32 *)(task_resource+0x2C) = (u32)batch;
     hk_los_proxy_update(proxy); hk_los_proxy_update(proxy);
     CHECK(tasks_registered == 1 && tasks_allocated == 1 && proxy_updates == 2);
+    /* First callbacks usually run before Alt is pressed. They must stay scheduled. */
+    alt = 0; emitted = 0;
+    dispatch_task(tasks[0]); dispatch_task(tasks[0]);
+    CHECK(task_callbacks == 2 && tasks_rescheduled == 2 && emitted == 0);
+    alt = 1;
     for (u32 i = 0; i < 700 && !g_los_overlay_work.header.complete; i++) update_cursor();
-    emitted = 0; los_overlay_task_render(tasks[0]); CHECK(emitted >= LOS_OVERLAY_RING);
-    alt = 0; u32 prior_emitted = emitted; los_overlay_task_render(tasks[0]); CHECK(emitted == prior_emitted);
+    emitted = 0; dispatch_task(tasks[0]); CHECK(emitted >= LOS_OVERLAY_RING && task_callbacks == 3);
+    alt = 0; u32 prior_emitted = emitted; dispatch_task(tasks[0]); CHECK(emitted == prior_emitted);
+    alt = 1; dispatch_task(tasks[0]); CHECK(emitted > prior_emitted && task_callbacks == 5);
     CHECK(hk_los_proxy_destroy(proxy,5) == proxy && proxy_destroys == 1 && tasks_removed == 1);
+    dispatch_task(tasks[0]); CHECK(task_callbacks == 5 && !tasks_pending[0]);
     hk_los_proxy_update(proxy); CHECK(tasks_registered == 2); hk_los_proxy_destroy(proxy,5);
     CHECK(tasks_removed == 2 && !g_los_overlay_worker && !g_los_overlay_render_busy);
     check_whole_level_refinement();

@@ -152,3 +152,8 @@ The implementation and decoded engine addresses are documented in [the LOS notes
 The entry point is `src/los.h`; it installs the cursor and UI task-lifecycle hooks. Ground queries,
 sampling, mesh submission and task ownership are kept in separate headers. The runtime keeps bounded
 failure logs and setup messages; experimental traces and per-sweep profiling are absent.
+
+The render callback reschedules its task every frame, including while Alt is released. The initial
+Alt-only implementation omitted this: its task could run once before Alt was pressed, then stop even
+as query frames were published. The lifecycle regression now covers delayed Alt presses, repeated
+release/press cycles and cancellation of queued callbacks on proxy destruction.
