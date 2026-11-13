@@ -27,7 +27,7 @@ typedef struct {
 
 typedef struct {
     int has_hp; float hp, hp_max;
-    int has_morale;                    /* units the player does not own carry no damage module: no hp, no morale */
+    int has_morale;                    /* the damage module was found (it also holds hp) */
     int morale, supp, supp_max;        /* morale state 0..3; supp < 0: suppression unknown (morale feature off) */
     int rank, rank_top; float xp;      /* rank < 0: unknown */
     int has_fuel; float fuel, fuel_max;

@@ -182,8 +182,9 @@ the stack, the current salvo with one unit, *Rearm* when empty, an ammo line), u
 per unit with health segments and exact health, morale in four bands with the suppression number, veterancy rank and
 progress, fuel). In combat a fire panel floats above each firing weapon with a row per unit: hit chance, aim bar,
 salvo bar (reload timer while reloading) and rounds left in the salvo. Supply vehicles show their supply in the
-weapons row. Command units get a CMD tag before the name. Units you don't own carry no damage or weapon modules in
-the UI, so for them the panel shows only the name and rank. The game's weapon icons are textures and are left out.
+weapons row. Command units get a CMD tag before the name. Sections whose UI module is missing are left out rather
+than shown as zero (seen for selections with small positive ids, which look like unit cards rather than units on the
+map). Spotted enemy units are untested. The game's weapon icons are textures and are left out.
 
 The data comes from `src/panel_model.h` (addresses and fields in its header comment): the UI modules the game's panel
 reads (damage, experience, fuel, supply, weapons), the unit's descriptor modules (name token, health shown at full
