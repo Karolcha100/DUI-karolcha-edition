@@ -406,6 +406,34 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
     if (readable(wd, 0x28)) pm_unit_weapons(pm, slot, wd, now);
 }
 
+/* Supply vehicles: Update (0x11E11D7..0x11E153E) sets P+0x140 for an own supply vehicle (P+0xDE) and turns the
+ * first three WeaponInfoComponents W = [P+0x124][k] into supply toggles: W+0xE4 = kind (0 ammo, 2 fuel, 1 repair),
+ * the ToggableWeaponButton [W+0xD0] shows supply module +0x27 / +0x26 / +0x28 (1 = supplying) as B+0xF8 = !flag,
+ * and 0x11DE350(W, 1) sets W+0xE8 so its click sends the supply order instead of the weapon order. The button is
+ * read rather than the module because a click flips it at once (the module follows a lockstep turn later). */
+#define PM_SUP_MODE      0x140
+#define PM_SUP_OWN       0xDE
+#define PM_WCOMPS        0x124
+#define PM_NWCOMPS       0x128
+static void pm_supply_toggles(const u8 *panel, pm_model *pm)
+{
+    static const u32 kind[3] = {0, 2, 1};
+    pm->sup_toggles = 0;
+    if (!panel[PM_SUP_MODE] || !panel[PM_SUP_OWN]) return;
+    u8 *const *w = *(u8 *const *const *)(panel + PM_WCOMPS);
+    u32 n = *(const u32 *)(panel + PM_NWCOMPS);
+    if (n < 3 || n > 64 || !readable(w, 12)) return;
+    int on[3];
+    for (u32 k = 0; k < 3; k++) {
+        if (!readable(w[k], 0xEC) || *(const u32 *)(w[k] + 0xE4) != kind[k] || !w[k][0xE8]) return;
+        const u8 *b = *(const u8 *const *)(w[k] + 0xD0);
+        if (!readable(b, 0xF9) || *(const u32 *)b != 0x01A01998) return;
+        on[k] = !b[0xF8];
+    }
+    for (u32 k = 0; k < 3; k++) pm->sup_on[k] = on[k];
+    pm->sup_toggles = 1;
+}
+
 /* Fills pm from the panel's selection; returns 0 when there is nothing to show. */
 static int pm_collect(const u8 *panel, pm_model *pm)
 {
@@ -431,6 +459,7 @@ static int pm_collect(const u8 *panel, pm_model *pm)
         pm_passenger(&pm->u[pm->n], pm->n, unit, map, keys, panel[PM_OWN] != 0);
         pm->n++;
     }
+    pm_supply_toggles(panel, pm);
     return pm->n;
 }
 
@@ -473,6 +502,15 @@ static int install_panel_model(void)
     static const u8 c_ti0[7] = {0xC7, 0x45, 0xDC, 0x0C, 0x00, 0x00, 0x00};            /* 0x11E05A2 index 0xC */
     static const u8 c_tdec[4] = {0x83, 0x6D, 0xDC, 0x04};                             /* 0x11E1086 index -= 4 */
     static const u8 c_aim[9] = {0x6A, 0x58, 0x6A, 0x00, 0x68, 0xB8, 0x03, 0x9B, 0x01}; /* 0xC2FB3A TempsDeVisee 0x58 */
+    /* supply toggles (pm_supply_toggles) */
+    static const u8 c_sown[6] = {0x8A, 0x86, 0xDE, 0x00, 0x00, 0x00};                 /* 0x11E11DB mov al,[esi+0xde] */
+    static const u8 c_smode[13] = {0xC6, 0x86, 0x40, 0x01, 0x00, 0x00, 0x01, 0x8B, 0x86, 0x24, 0x01, 0x00, 0x00};
+    static const u8 c_sammo[3] = {0x8A, 0x42, 0x27};                                  /* 0x11E1286 */
+    static const u8 c_sk0[10] = {0xC7, 0x87, 0xE4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}; /* 0x11E1302 */
+    static const u8 c_sfuel[3] = {0x8A, 0x40, 0x26};                                  /* 0x11E1378 */
+    static const u8 c_sk2[10] = {0xC7, 0x87, 0xE4, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00}; /* 0x11E13EE */
+    static const u8 c_sspare[3] = {0x8A, 0x40, 0x28};                                 /* 0x11E1464 */
+    static const u8 c_sk1[10] = {0xC7, 0x87, 0xE4, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00}; /* 0x11E14DA */
 
     if (orig_wpn_publish) return 1;
     if (!bytes_match(0xDAF8F0, b_pub, 10) || !bytes_match(0xDAF8FA, c_pub, 3) ||
@@ -488,7 +526,11 @@ static int install_panel_model(void)
         !bytes_match(0x732230, c_tdtor, 6) || !bytes_match(0xC73984, c_fuel, 6) || !bytes_match(0xA96A0C, c_xp, 6) ||
         !bytes_match(0xCA04D8, c_dpub, 6) || !bytes_match(0xC2FB3A, c_aim, 9) || !bytes_match(0xB1C6D0, c_ktr, 11) ||
         !bytes_match(0x11E0BD8, c_tpid, 3) || !bytes_match(0x11E0BF5, c_thide, 4) || !bytes_match(0x11E02AF, c_own, 6) ||
-        !bytes_match(0x11E0C37, c_tarr, 6) || !bytes_match(0x11E05A2, c_ti0, 7) || !bytes_match(0x11E1086, c_tdec, 4)) {
+        !bytes_match(0x11E0C37, c_tarr, 6) || !bytes_match(0x11E05A2, c_ti0, 7) || !bytes_match(0x11E1086, c_tdec, 4) ||
+        !bytes_match(0x11E11DB, c_sown, 6) || !bytes_match(0x11E1277, c_smode, 13) ||
+        !bytes_match(0x11E1286, c_sammo, 3) || !bytes_match(0x11E1302, c_sk0, 10) ||
+        !bytes_match(0x11E1378, c_sfuel, 3) || !bytes_match(0x11E13EE, c_sk2, 10) ||
+        !bytes_match(0x11E1464, c_sspare, 3) || !bytes_match(0x11E14DA, c_sk1, 10)) {
         log_s("wgmod: panel data disabled (expected WarGame3.exe build 131544)\n");
         return 0;
     }

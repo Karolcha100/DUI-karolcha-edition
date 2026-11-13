@@ -51,23 +51,33 @@ typedef struct {
     int command;              /* the name carried the game's #command tag */
     char wname[PM_COLS][32];
     pm_unit u[4];
+    int sup_toggles;          /* own supply vehicle: the game's ammo / fuel / repair toggles are available */
+    int sup_on[3];            /* ammo, fuel, repair: supplying (the toggle's state, so a click shows at once) */
 } pm_model;
 
-/* Unit names carry the game's text markup: leading "#command " (drawn as an icon in vanilla). Strips leading
- * "#tag " tokens in place and returns 1 when one of them was #command. */
+/* Unit names carry the game's text markup: "#command", "#reco2" and other "#tag" words (drawn as icons in vanilla),
+ * at the start or after the name. Removes every word starting with '#' in place and returns 1 when one of them was
+ * #command. */
 static int pm_strip_tags(char *s)
 {
-    int cmd = 0;
-    char *p = s;
-    while (*p == '#') {
-        char *e = p + 1;
-        while (*e && *e != ' ') e++;
-        if (e - p == 8 && p[1] == 'c' && p[2] == 'o' && p[3] == 'm' && p[4] == 'm' && p[5] == 'a' && p[6] == 'n' && p[7] == 'd')
-            cmd = 1;
-        while (*e == ' ') e++;
-        p = e;
+    int cmd = 0, word_start = 1;
+    char *w = s, *p = s;
+    while (*p) {
+        if (*p == '#' && word_start) {
+            char *e = p + 1;
+            while (*e && *e != ' ') e++;
+            if (e - p == 8 && p[1] == 'c' && p[2] == 'o' && p[3] == 'm' && p[4] == 'm' && p[5] == 'a' && p[6] == 'n' &&
+                p[7] == 'd')
+                cmd = 1;
+            while (*e == ' ') e++;
+            p = e;
+            continue;
+        }
+        word_start = *p == ' ';
+        *w++ = *p++;
     }
-    if (p != s) { char *q = s; while ((*q++ = *p++) != 0) ; }
+    while (w > s && w[-1] == ' ') w--;
+    *w = 0;
     return cmd;
 }
 
@@ -124,6 +134,20 @@ static void pl_button(pdraw *d, float x0, float y0, float x1, float y1, float t,
     pd_rect(d, x0 + t, y0 + t, x1 - t, y1 - t, off ? PL_OFF : PL_BTN);
     pd_frame(d, x0, y0, x1, y1, t, off ? PL_OFF_EDGE : PL_BTN_EDGE);
 }
+
+/* The mouse over a clickable control: a light wash and a bright border, drawn over the control. Shared by the
+ * selected-unit panel and the right-side rail so every button reacts the same way. */
+#define PL_HOVER_WASH 0xE8F5E030u
+static void pl_hover(pdraw *d, float x0, float y0, float x1, float y1, float t)
+{
+    pd_rect(d, x0 + t, y0 + t, x1 - t, y1 - t, PL_HOVER_WASH);
+    pd_frame(d, x0, y0, x1, y1, t, PL_TEXT);
+}
+
+/* The mouse in UI coordinates, recorded from the in-game root's input (rail.h); ok = 0 when unknown or a modal
+ * window has it. Only used for hover highlights. */
+static float g_ui_mouse[2];
+static int g_ui_mouse_ok;
 
 static void sb_secs(sbuf *s, float v);
 
@@ -316,6 +340,17 @@ static void pl_supply(pdraw *d, const pl_ctx *c, const pm_model *m, float x0, fl
     if (x1 - pad > x) pl_seg_bar(d, x, by, x1 - pad, by + bh, sup, max, 1, 0, PL_SALVO, pl_alpha(PL_SALVO, 0.16f), 0);
 }
 
+/* One of the supply vehicle's toggles (what it hands out): a button like a weapon's, grey while switched off. */
+static void pl_supply_toggle(pdraw *d, const pl_ctx *c, const char *label, int on, float x0, float y0, float x1,
+                             float y1)
+{
+    float t = c->t, g = pl_px(c, 2);
+    x0 += g; y0 += g; x1 -= g; y1 -= g;
+    pl_button(d, x0, y0, x1, y1, t, !on);
+    float base = snap(y0 + (y1 - y0) / 2 + c->f12->ascent / 2 - 1), w = pl_text_w(c->f12, label);
+    pd_text(d, c->f12, snap(x0 + (x1 - x0 - w) / 2), base, label, pl_dim(PL_TEXT, !on));
+}
+
 /* ---- fire panels ---- */
 
 static int pl_firing(const pm_wpn *w) { return w->valid && w->on && w->engaged && w->rounds != 0; }
@@ -497,10 +532,20 @@ typedef struct {
     float col[PM_COLS][4];
     int cargo_shown[4];
     float cargo[4][4];        /* the passenger cell above unit i */
+    int sup_shown;
+    float sup[3][4];          /* the supply toggles: ammo, fuel, repair */
 } pl_hits;
 static pl_hits g_pl_hits;
 
+/* Which of those parts the game's own buttons were moved onto on the last frame (panel_buttons.h), i.e. which
+ * really take a click; only these get a hover highlight. */
+typedef struct { int name, cols, sup[3], cargo[4]; } pl_clicks;
+static pl_clicks g_pl_click;
+
+static const char *const pl_sup_label[3] = {"AMMO", "FUEL", "REPAIR"};
+
 static void pl_set(float *r, float x0, float y0, float x1, float y1) { r[0] = x0; r[1] = y0; r[2] = x1; r[3] = y1; }
+static int pl_in(const float *r, float x, float y) { return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]; }
 
 static int pl_armed(const pm_unit *u)
 {
@@ -540,7 +585,18 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
     float ix0 = x0 + t, ix1 = x1 - t;
 
     if (supply_only) {
-        pl_supply(d, &c, m, ix0, wy, ix1, cy - t);
+        /* the supply readout, then (own vehicles) the game's ammo / fuel / repair toggles on the right */
+        float tx0 = m->sup_toggles ? snap(ix1 - 3 * pl_px(&c, 92)) : ix1;
+        pl_supply(d, &c, m, ix0, wy, tx0, cy - t);
+        if (m->sup_toggles) {
+            g_pl_hits.sup_shown = 1;
+            float tw = (ix1 - tx0) / 3;
+            for (u32 k = 0; k < 3; k++) {
+                float bx0 = snap(tx0 + k * tw), bx1 = k == 2 ? ix1 : snap(tx0 + (k + 1) * tw);
+                pl_supply_toggle(d, &c, pl_sup_label[k], m->sup_on[k], bx0, wy, bx1, cy - t);
+                pl_set(g_pl_hits.sup[k], bx0, wy, bx1, cy - t);
+            }
+        }
         pd_rect(d, ix0, cy - t, ix1, cy, PL_LINE);
     } else if (armed) {
         float cw = (ix1 - ix0) / PM_COLS;
@@ -600,6 +656,22 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
             pd_rect(d, cx0, uy, cx0 + t, y1 - t, PL_LINE);
             pl_chip(d, &c, &m->u[i], m->n == 1, pl_armed(&m->u[i]), cx0 + t, uy, cx1, y1 - t);
         }
+    }
+
+    /* hover: whichever clickable part the mouse is over (buttons are drawn 2 px inside their cell) */
+    if (g_ui_mouse_ok) {
+        float mx = g_ui_mouse[0], my = g_ui_mouse[1], g = pl_px(&c, 2);
+        const float *h = 0;
+        float in = 0;
+        for (u32 k = 0; k < PM_COLS && !h; k++)
+            if (g_pl_click.cols && g_pl_hits.col_shown[k] && !supply_only && pl_in(g_pl_hits.col[k], mx, my))
+                h = g_pl_hits.col[k], in = g;
+        for (u32 k = 0; k < 3 && !h; k++)
+            if (g_pl_click.sup[k] && g_pl_hits.sup_shown && pl_in(g_pl_hits.sup[k], mx, my)) h = g_pl_hits.sup[k], in = g;
+        for (u32 i = 0; i < 4 && !h; i++)
+            if (g_pl_click.cargo[i] && g_pl_hits.cargo_shown[i] && pl_in(g_pl_hits.cargo[i], mx, my)) h = g_pl_hits.cargo[i];
+        if (!h && g_pl_click.name && pl_in(g_pl_hits.name, mx, my)) h = g_pl_hits.name;
+        if (h) pl_hover(d, h[0] + in, h[1] + in, h[2] - in, h[3] - in, t);
     }
 
     /* fire panels above the weapon columns */

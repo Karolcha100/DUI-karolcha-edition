@@ -1,0 +1,213 @@
+/* Right HUD: the icon-rail mockup, using the selected-unit panel's drawing/font/palette.
+ * Pure layout and hit testing; no engine objects or input polling here. */
+#define RH_PLAYERS 20
+enum { RH_NONE, RH_FASTER, RH_SLOWER, RH_MARK0, RH_MARK1, RH_MARK2, RH_MARK3,
+       RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE };
+typedef struct { char name[64]; int score, ping; } rh_player;
+typedef struct {
+    int score[2], target[2], count[2];
+    char gain[2][24];
+    rh_player player[2][RH_PLAYERS];
+    int speed, speeds, markers, marker, los, open;
+    u32 controls;
+} rh_model;
+typedef struct {
+    float rect[4], players[4], button[RH_PLAYERS_TOGGLE + 1][4];
+    float s;
+    int los, open;
+} rh_layout;
+
+static int rh_contains(const float *r, float x, float y)
+{ return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]; }
+
+/* The rail always ends at right. The roster opens towards the battlefield (left).
+ * Shrink uniformly when the minimap/orders leave less than the mockup's 400px. */
+static int rh_arrange(rh_layout *l, float right, float top, float bottom, float scale, const rh_model *m)
+{
+    memset(l, 0, sizeof *l);
+    float height = 400; /* keep room for all twenty players when speed is unavailable */
+    if (scale <= 0 || bottom <= top) return 0;
+    if (height * scale > bottom - top) scale = (bottom - top) / height;
+    if (scale < 0.5f) return 0;
+    l->s = scale; l->los = m->los; l->open = m->open;
+    float x = right - 44 * scale, y = top, s = scale;
+    l->rect[0] = x; l->rect[1] = y; l->rect[2] = right; l->rect[3] = top + height * s;
+    if (m->speeds) {
+        float a[4] = {x+5*s,y+7*s,right-5*s,y+21*s};
+        memcpy(l->button[RH_FASTER], a, sizeof a);
+        a[1] = y+37*s; a[3] = y+51*s;
+        memcpy(l->button[RH_SLOWER], a, sizeof a);
+        y += 56*s;
+    }
+    y += 194*s;
+    for (int i = 0; i < 4; i++) {
+        int id = (m->los ? RH_LOS0 : RH_MARK0) + i;
+        if (!m->los && !m->markers) continue;
+        float a[4] = {x+5*s,y+i*27*s,right-5*s,y+(i*27+24)*s};
+        memcpy(l->button[id], a, sizeof a);
+    }
+    float a[4] = {x+5*s,y+117*s,right-5*s,y+141*s};
+    memcpy(l->button[RH_PLAYERS_TOGGLE], a, sizeof a);
+    l->players[0] = x-215*s; l->players[1] = top;
+    l->players[2] = x+s; l->players[3] = top+(52+17*(m->count[0]+m->count[1]))*s;
+    if (l->players[3] > l->rect[3]) l->players[3] = l->rect[3];
+    return 1;
+}
+
+static int rh_hit(const rh_layout *l, float x, float y)
+{
+    for (int i = 1; i <= RH_PLAYERS_TOGGLE; i++)
+        if (rh_contains(l->button[i],x,y)) return i;
+    return RH_NONE;
+}
+
+/* Only a press and release on the same live control constitute a click. */
+static int rh_click(int *pressed, int hit, int left, int blocked)
+{
+    if (blocked) { *pressed = RH_NONE; return RH_NONE; }
+    if (left == 1) *pressed = hit;
+    if (left != 2) return RH_NONE;
+    int action = hit && *pressed == hit ? hit : RH_NONE;
+    *pressed = RH_NONE;
+    return action;
+}
+
+static void rh_text(pdraw *d, float x, float y, float width, float px, const char *text, u32 color, int align)
+{
+    const pf_size *f = pf_pick(px*d->s);
+    float w = pl_text_w(f,text);
+    if (align == 1 && w < width) x += (width-w)/2;
+    if (align == 2 && w < width) x += width-w;
+    pl_text_fit(d,f,x,y,text,width,color);
+}
+
+/* Match the bottom panel's pixel-aligned geometry in both renderer paths. */
+static void rh_rect(pdraw *d, float x0, float y0, float x1, float y1, u32 color)
+{ pd_rect(d,snap(x0),snap(y0),snap(x1),snap(y1),color); }
+static void rh_frame(pdraw *d, float x0, float y0, float x1, float y1, float t, u32 color)
+{ pd_frame(d,snap(x0),snap(y0),snap(x1),snap(y1),snap(t),color); }
+static void rh_button(pdraw *d, float x0, float y0, float x1, float y1, float t, int off)
+{ pl_button(d,snap(x0),snap(y0),snap(x1),snap(y1),snap(t),off); }
+static void rh_hover(pdraw *d, const float *r, float t)
+{ pl_hover(d,snap(r[0]),snap(r[1]),snap(r[2]),snap(r[3]),snap(t)); }
+
+static const char *rh_tip(int id)
+{
+    static const char *const tip[] = {"FASTER","SLOWER","ATTACK","DEFEND","HELP","CUSTOM MESSAGE",
+                                      "STEALTH / EXPOSURE","OPTICS / SPOTTING","WEAPON RANGES","FRONT ARMOR",
+                                      "PLAYERS"};
+    return id >= RH_FASTER && id <= RH_PLAYERS_TOGGLE ? tip[id-RH_FASTER] : 0;
+}
+
+/* Small bitmap symbols stay crisp at HUD scales, independent of font coverage. */
+static void rh_icon(pdraw *d, const float *r, int icon, u32 color)
+{
+    static const char *const bits[6] = {
+        "0001000" "0011100" "0111110" "0001000" "0001000" "0001000" "0001000", /* attack */
+        "1111111" "1000001" "1000001" "1000001" "0100010" "0010100" "0001000", /* shield */
+        "0011100" "0011100" "1111111" "1111111" "1111111" "0011100" "0011100", /* help */
+        "1111111" "1000001" "1010101" "1000001" "1111111" "0010000" "0100000", /* message */
+        "0001000" "0011100" "0111110" "1111111" "0000000" "0000000" "0000000", /* up */
+        "0001000" "0011100" "0111110" "1111111" "0000000" "0000000" "0000000"  /* down, flipped */
+    };
+    float p = d->s*2, x = (r[0]+r[2]-7*p)/2, y = (r[1]+r[3]-7*p)/2;
+    if (icon >= 4) p = d->s; /* compact arrows in the speed selector */
+    x = (r[0]+r[2]-7*p)/2; y = (r[1]+r[3]-7*p)/2;
+    for (int row = 0; row < 7; row++) for (int col = 0; col < 7; col++) {
+        int rr = icon == 5 ? 6-row : row;
+        if (bits[icon][rr*7+col] == '1') rh_rect(d,snap(x+col*p),snap(y+row*p),snap(x+(col+1)*p),snap(y+(row+1)*p),color);
+    }
+}
+
+static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
+{
+    float s = l->s, x = l->rect[0], top = l->rect[1], right = l->rect[2];
+    d->s = s;
+    rh_rect(d,x,top,right,l->rect[3],PL_BG);
+    rh_frame(d,x,top,right,l->rect[3],s,PL_EDGE);
+    float y = top+8*s;
+    if (m->speeds) {
+        static const char *const speed[] = {"BT","VS","S","N","F","VF"};
+        for (int i = RH_FASTER; i <= RH_SLOWER; i++) {
+            const float *r = l->button[i];
+            int disabled = i == RH_FASTER ? m->speed >= m->speeds-1 : m->speed <= 0;
+            rh_button(d,r[0],r[1],r[2],r[3],s,disabled);
+            rh_icon(d,r,i == RH_FASTER ? 4 : 5,disabled ? PL_MUTE : PL_TEXT);
+            if (hover == i && !disabled) rh_hover(d,r,s);
+        }
+        rh_text(d,x,top+33*s,44*s,10,m->speed >= 0 && m->speed < 6 ? speed[m->speed] : "?",PL_TEXT,1);
+        y = top+64*s;
+        rh_rect(d,x+7*s,y-5*s,right-7*s,y-4*s,PL_LINE);
+    }
+    const u32 team[2] = {0x80B9FFFFu,PL_SALVO_LOW};
+    sbuf b = {{0},0}; sb_i(&b,m->score[0]);
+    rh_text(d,x+2*s,y+10*s,40*s,10,b.b,team[0],1);
+    rh_text(d,x+2*s,y+24*s,40*s,9,m->gain[0],team[0],1);
+    float bar = y+30*s;
+    for (int i = 0; i < 2; i++) {
+        float bx = x+(9+i*16)*s;
+        float fraction = m->target[i] > 0 ? (float)m->score[i]/m->target[i] : 0;
+        if (fraction < 0) fraction = 0;
+        if (fraction > 1) fraction = 1;
+        rh_rect(d,bx,bar,bx+10*s,bar+104*s,PL_HP_EMPTY);
+        rh_rect(d,bx+s,bar+(103-102*fraction)*s,bx+9*s,bar+103*s,team[i]);
+        rh_frame(d,bx,bar,bx+10*s,bar+104*s,s,PL_LINE);
+    }
+    rh_text(d,x+2*s,bar+117*s,40*s,9,m->gain[1],team[1],1);
+    b.n = 0; b.b[0] = 0; sb_i(&b,m->score[1]);
+    rh_text(d,x+2*s,bar+131*s,40*s,10,b.b,team[1],1);
+    b.n = 0; b.b[0] = 0;
+    if (m->target[0] > 0 && m->target[0] == m->target[1]) { sb_s(&b,"/"); sb_i(&b,m->target[0]); }
+    else if (m->target[0] > 0 || m->target[1] > 0) sb_s(&b,"/ VAR");
+    else sb_s(&b,"/ --");
+    rh_text(d,x+s,bar+147*s,42*s,9,b.b,PL_MUTE,1);
+    y = top+(m->speeds ? 250 : 194)*s;
+    rh_rect(d,x+7*s,y-8*s,right-7*s,y-7*s,PL_LINE);
+    static const char *const los[] = {"SLT","OPT","WPN","FA"};
+    for (int i = 0; i < 4; i++) {
+        int id = (m->los ? RH_LOS0 : RH_MARK0)+i;
+        const float *r = l->button[id];
+        if (r[2] <= r[0]) continue;
+        int on = m->los ? (m->controls & (1u<<i)) != 0 : m->marker == i;
+        rh_button(d,r[0],r[1],r[2],r[3],s,!on);
+        if (m->los) rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,los[i],on ? PL_TEXT : 0x20291CFFu,1);
+        else rh_icon(d,r,i,on ? PL_TEXT : 0x20291CFFu);
+        if (hover == id) rh_hover(d,r,s);
+    }
+    const float *r = l->button[RH_PLAYERS_TOGGLE];
+    rh_rect(d,x+7*s,r[1]-6*s,right-7*s,r[1]-5*s,PL_LINE);
+    rh_button(d,r[0],r[1],r[2],r[3],s,!m->open);
+    b.n = 0; b.b[0] = 0; sb_s(&b,m->open ? "> " : "< "); sb_i(&b,m->count[0]+m->count[1]);
+    rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,m->open ? PL_TEXT : 0x20291CFFu,1);
+    if (hover == RH_PLAYERS_TOGGLE) rh_hover(d,r,s);
+    if (m->open) {
+        float px = l->players[0], pr = l->players[2], py = top+6*s;
+        rh_rect(d,px,top,pr,l->players[3],PL_BG);
+        rh_frame(d,px,top,pr,l->players[3],s,PL_EDGE);
+        for (int t = 0; t < 2; t++) {
+            rh_rect(d,px+6*s,py,pr-6*s,py+16*s,PL_HEAD);
+            rh_text(d,px+10*s,py+12*s,116*s,9,t ? "TEAM B" : "TEAM A",team[t],0);
+            rh_text(d,pr-70*s,py+12*s,36*s,9,"SCORE",team[t],2);
+            rh_text(d,pr-30*s,py+12*s,20*s,9,"MS",team[t],2);
+            py += 16*s;
+            for (int i = 0; i < m->count[t] && i < RH_PLAYERS; i++,py+=17*s) {
+                if (py+17*s > l->players[3]-s) break;
+                const rh_player *p = &m->player[t][i];
+                rh_text(d,px+10*s,py+12*s,122*s,11,p->name,PL_TEXT,0);
+                b.n = 0; b.b[0] = 0; if (p->score >= 0) sb_i(&b,p->score); else sb_s(&b,"--");
+                rh_text(d,pr-70*s,py+12*s,36*s,10,b.b,PL_TEXT,2);
+                b.n = 0; b.b[0] = 0; if (p->ping >= 0) sb_i(&b,p->ping); else sb_s(&b,"--");
+                rh_text(d,pr-30*s,py+12*s,20*s,9,b.b,p->ping > 120 ? PL_BAD : PL_MUTE,2);
+            }
+            py += 4*s;
+        }
+    }
+    int speed_off = (hover == RH_FASTER && m->speed >= m->speeds-1) || (hover == RH_SLOWER && m->speed <= 0);
+    if (rh_tip(hover) && !speed_off && !(hover == RH_PLAYERS_TOGGLE && m->open)) {
+        const float *h = l->button[hover];
+        float w = 140*s, tx = (m->open ? l->players[0] : x)-w-4*s;
+        rh_rect(d,tx,h[1],tx+w,h[1]+24*s,PL_BG);
+        rh_frame(d,tx,h[1],tx+w,h[1]+24*s,s,PL_EDGE);
+        rh_text(d,tx+4*s,h[1]+16*s,w-8*s,10,rh_tip(hover),PL_TEXT,1);
+    }
+}

@@ -1,0 +1,212 @@
+/* Host render/input regression for the right HUD, with the same software
+ * rectangle and batch rasterisers as the bottom-panel regression. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef unsigned int u32;
+typedef unsigned char u8;
+#define THISCALL
+typedef void (*fn_void)(void *);
+typedef void *(*fn_ptr)(void *);
+typedef float (*fn_float)(void *);
+
+#define W 960
+#define H 720
+static float fb[H][W][3];
+static long rect_calls;
+
+static void blend(int x, int y, u32 argb)
+{
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    float a = (argb >> 24) / 255.0f;
+    float c[3] = {((argb >> 16) & 255) / 255.0f, ((argb >> 8) & 255) / 255.0f, (argb & 255) / 255.0f};
+    for (int k = 0; k < 3; k++) fb[y][x][k] = fb[y][x][k] * (1 - a) + c[k] * a;
+}
+
+static void host_fill(void *drawer, void *ctx, const float *r, const u8 *c, int layer)   /* c is B,G,R,A */
+{
+    (void)drawer; (void)ctx; (void)layer;
+    rect_calls++;
+    u32 argb = (u32)c[0] | (u32)c[1] << 8 | (u32)c[2] << 16 | (u32)c[3] << 24;
+    for (int y = (int)r[1]; y < (int)r[3]; y++)
+        for (int x = (int)r[0]; x < (int)r[2]; x++) blend(x, y, argb);
+}
+#define FillRect host_fill
+static float snap(float v) { return (float)(int)(v + 0.5f); }
+static int heap_ptr(const void *p) { return p != 0; }
+#define IMAGE_LO 0x00400000u
+#define IMAGE_HI 0x02268000u
+static void log_s(const char *s) { fputs(s, stdout); }
+static int bytes_match(u32 a, const u8 *e, u32 n) { (void)a; (void)e; (void)n; return 1; }
+static void *hook(u32 a, const u8 *e, u32 n, void *to) { (void)a; (void)e; (void)n; (void)to; return 0; }
+static void QueryPerformanceCounter(long long *t) { *t = 0; }
+static void QueryPerformanceFrequency(long long *t) { *t = 1; }
+#define WINAPI
+typedef void *HANDLE;
+static HANDLE GetModuleHandleA(const char *n) { (void)n; return 0; }
+static void *GetProcAddress(HANDLE h, const char *n) { (void)h; (void)n; return 0; }
+static int g_panel_redraw = 1;
+static int g_panel_batch;
+#define PANEL_NO_GAME
+static int g_panel_dump;
+enum { MODE_RAW = 0, MODE_PERCENT = 1 };
+static int g_mode = MODE_RAW;
+
+#include "../src/panel.h"
+
+static int fails;
+
+static int inside(const float *a, const float *b, const float *c, float px, float py)
+{
+    float e0 = (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]);
+    float e1 = (c[0] - b[0]) * (py - b[1]) - (c[1] - b[1]) * (px - b[0]);
+    float e2 = (a[0] - c[0]) * (py - c[1]) - (a[1] - c[1]) * (px - c[0]);
+    return (e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0);
+}
+
+/* Rasterises a vertex/index buffer written by pb_write: each quad's two triangles must cover exactly its rectangle. */
+static void raster_batch(const float *v, const void *idx, int idx16, u32 base, u32 n)
+{
+    for (u32 k = 0; k < n; k++) {
+        u32 t[6];
+        for (int j = 0; j < 6; j++)
+            t[j] = (idx16 ? ((const unsigned short *)idx)[6 * k + j] : ((const u32 *)idx)[6 * k + j]) - base;
+        for (int j = 0; j < 6; j++)
+            if (t[j] < 4 * k || t[j] >= 4 * k + 4) { printf("FAIL: quad %u uses vertex %u\n", k, t[j]); fails++; return; }
+        const float *p[6];
+        for (int j = 0; j < 6; j++) p[j] = v + 4 * t[j];
+        u32 argb = ((const u32 *)p[0])[3];
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (int j = 0; j < 6; j++) {
+            if (((const u32 *)p[j])[3] != argb) { printf("FAIL: quad %u mixed colours\n", k); fails++; }
+            if (p[j][2] != 1.0f) { printf("FAIL: quad %u z != 1\n", k); fails++; }
+            if (p[j][0] < x0) x0 = p[j][0];
+            if (p[j][0] > x1) x1 = p[j][0];
+            if (p[j][1] < y0) y0 = p[j][1];
+            if (p[j][1] > y1) y1 = p[j][1];
+        }
+        for (int y = (int)y0; y < (int)y1; y++)
+            for (int x = (int)x0; x < (int)x1; x++) {
+                float px = x + 0.5f, py = y + 0.5f;
+                if (inside(p[0], p[1], p[2], px, py) || inside(p[3], p[4], p[5], px, py)) blend(x, y, argb);
+                else { printf("FAIL: quad %u leaves pixel %d,%d uncovered\n", k, x, y); fails++; return; }
+            }
+    }
+}
+
+static void backdrop(void)
+{
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        fb[y][x][0] = 0.23f + 0.04f * ((x / 23 + y / 17) & 1); fb[y][x][1] = 0.26f; fb[y][x][2] = 0.20f;
+    }
+}
+
+
+#include "../src/los_controls.h"
+#include "../src/rail_layout.h"
+
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n",__LINE__,#c); fails++; } } while (0)
+
+static void render_rail_h(rh_model *m, float scale, const char *name, int hover)
+{
+    rh_layout l;
+    CHECK(rh_arrange(&l,W-8,24,H-24,scale,m));
+    CHECK(l.rect[2] == W-8 && l.rect[3] <= H-24);
+    CHECK(l.players[2] <= l.rect[0]+l.s);
+    for (int i = 1; i <= RH_PLAYERS_TOGGLE; i++) {
+        const float *r = l.button[i];
+        if (r[2] <= r[0]) continue;
+        CHECK(rh_contains(l.rect,r[0],r[1]));
+        CHECK(r[2] <= l.rect[2] && r[3] <= l.rect[3]);
+        CHECK(rh_hit(&l,(r[0]+r[2])/2,(r[1]+r[3])/2) == i);
+    }
+    CHECK(rh_hit(&l,W-7,25) == RH_NONE);
+    CHECK(l.button[m->los ? RH_MARK0 : RH_LOS0][2] == 0);
+    if (!m->speeds) CHECK(l.button[RH_FASTER][2] == 0);
+    if (m->open && m->count[0]+m->count[1] == 20)
+        CHECK(l.players[3] >= l.players[1]+392*l.s);
+
+    static float ref[H][W][3];
+    pdraw d = {0,0,l.s,0};
+    g_panel_batch = 0; backdrop();
+    rh_draw(&d,&l,m,hover);
+    memcpy(ref,fb,sizeof fb);
+    for (int idx16 = 0; idx16 < 2; idx16++) {
+        g_panel_batch = 1; backdrop(); g_pb_n = g_pb_dropped = 0;
+        pdraw batch = {0,0,l.s,0};
+        rh_draw(&batch,&l,m,hover);
+        CHECK(!g_pb_dropped && g_pb_n == d.rects);
+        float *v = malloc(16*4*g_pb_n);
+        void *indices = malloc((idx16 ? 2 : 4)*6*g_pb_n);
+        /* Chunks match the engine path, so 16-bit indices never overflow. */
+        for (u32 k = 0; k < g_pb_n; k += PB_CHUNK) {
+            u32 n = g_pb_n-k < PB_CHUNK ? g_pb_n-k : PB_CHUNK;
+            pb_write(g_pb+k,n,v,indices,idx16,1000,0);
+            raster_batch(v,indices,idx16,1000,n);
+        }
+        CHECK(memcmp(ref,fb,sizeof fb) == 0);
+        free(v); free(indices);
+    }
+    char path[100]; snprintf(path,sizeof path,"build/rail-%s.ppm",name);
+    FILE *out = fopen(path,"wb"); CHECK(out != NULL);
+    if (out) {
+        fprintf(out,"P6 %d %d 255\n",W,H);
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+            for (int c = 0; c < 3; c++) fputc((int)(fb[y][x][c]*255+0.5f),out);
+        fclose(out);
+    }
+    printf("%s: %.2fx, %u rectangles, both batch index widths match\n",path,l.s,d.rects);
+}
+static void render_rail(rh_model *m, float scale, const char *name) { render_rail_h(m,scale,name,RH_NONE); }
+
+int main(void)
+{
+    rh_model m = {0};
+    m.score[0] = 18420; m.score[1] = 12960;
+    m.target[0] = m.target[1] = 25000;
+    m.speeds = 6; m.speed = 3; m.markers = 1; m.marker = -1;
+    strcpy(m.gain[0],"+12");
+    static const char *const names[] = {"Vex","Marlow","Kit","Oduya","Rune","Sable","Tamsin","Ilo","Brandt","Quill"};
+    m.count[0] = m.count[1] = 10;
+    for (int t = 0; t < 2; t++) for (int i = 0; i < 10; i++) {
+        rh_player *p = &m.player[t][i];
+        strcpy(p->name,names[(i+t*3)%10]); p->score = 14820/(i+1); p->ping = i ? i*19 : -1;
+    }
+    strcpy(m.player[1][3].name,"A very long player name that must be ellipsized");
+    render_rail(&m,1,"collapsed-s100");
+    render_rail_h(&m,1,"hover-speed",RH_FASTER);
+    render_rail_h(&m,1,"hover-players",RH_PLAYERS_TOGGLE);
+    for (int id = RH_FASTER; id <= RH_PLAYERS_TOGGLE; id++) CHECK(rh_tip(id) != 0);
+    CHECK(rh_tip(RH_NONE) == 0);
+    m.open = 1; render_rail(&m,1,"roster-s100");
+    render_rail(&m,1.5f,"roster-s150");
+    m.los = 1;
+    los_toggle_stealth(); los_toggle_weapons(); los_toggle_front_armor();
+    m.controls = los_controls_state();
+    CHECK(m.controls == (LOS_CONTROL_STEALTH|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    render_rail(&m,1,"los");
+    los_toggle_optics(); CHECK(!(los_controls_state() & LOS_CONTROL_STEALTH));
+    CHECK(los_controls_state() & LOS_CONTROL_OPTICS);
+    m.speeds = 0; m.open = 1; render_rail(&m,1.5f,"multiplayer");
+    render_rail(&m,2,"fit-gap");
+
+    rh_layout l;
+    CHECK(rh_arrange(&l,1280,200,480,1.5f,&m));
+    CHECK(l.rect[2] == 1280 && l.rect[3] <= 480.01f && l.s < 1);
+    CHECK(!rh_arrange(&l,1280,200,250,1,&m));
+    CHECK(!rh_arrange(&l,1280,200,100,1,&m));
+    int pressed = 0;
+    CHECK(!rh_click(&pressed,RH_LOS0,2,0)); /* release without press */
+    CHECK(!rh_click(&pressed,RH_LOS0,1,0));
+    CHECK(!rh_click(&pressed,RH_LOS0,0,0)); /* hovering does not repeat */
+    CHECK(rh_click(&pressed,RH_LOS0,2,0) == RH_LOS0);
+    CHECK(!rh_click(&pressed,RH_LOS0,2,0));
+    rh_click(&pressed,RH_MARK0,1,0);
+    CHECK(!rh_click(&pressed,RH_MARK1,2,0)); /* release elsewhere */
+    rh_click(&pressed,RH_LOS1,1,0);
+    rh_click(&pressed,RH_LOS1,0,1); /* modal/consumed event cancels */
+    CHECK(!rh_click(&pressed,RH_LOS1,2,0));
+    printf("rail regression: %s\n",fails ? "FAILED" : "passed");
+    return fails ? 1 : 0;
+}

@@ -242,8 +242,10 @@ progress, fuel). In combat a fire panel floats above each firing weapon with a r
 salvo bar and the time to the next shot (the reload or aim countdown, else the rounds left in the salvo), *EMPTY*
 for a unit out of that ammo. The reload countdown is exact (sim stock); the aim countdown starts from the ammo's aim
 time (`TempsDeVisee`) when aiming is first seen, since the game's panel only gets coarse aim steps. Supply vehicles
-show their supply in the weapons row; unarmed units have no weapons row and no veterancy. Health segments are grouped
-(2, 5, 10... points each) when one per point wouldn't fit. Command units get a CMD tag before the name. When a unit
+show their supply in the weapons row and, for your own, the game's *AMMO* / *FUEL* / *REPAIR* toggles beside it (grey
+when that kind of supply is switched off); unarmed units have no weapons row and no veterancy. Health segments are grouped
+(2, 5, 10... points each) when one per point wouldn't fit. Command units get a CMD tag before the name; the game's
+other name markup (`#reco2` and any other word starting with `#`, wherever it is in the name) is removed. When a unit
 of your own stack carries another (UI transport module, key `+0x1A0`: passenger id at `+0x18`), a cargo row between
 the weapons and the units shows the passenger's name above that unit; like the game's panel, enemy cargo isn't
 shown. Sections
@@ -253,8 +255,11 @@ textures and are left out.
 
 Clicks: the game's own buttons, which the redraw doesn't draw, are moved onto the new panel every frame
 (`src/panel_buttons.h`): the unit info button (looking glass) onto the unit name, the weapon toggles onto the weapon
-columns, each unit's transport button onto its passenger's name. The supply toggles (repair / refuel / rearm) stay
-where the game puts them for now; `[panel] dump=1` logs the panel's widget tree to map them.
+columns, the supply vehicle's toggles onto *AMMO* / *FUEL* / *REPAIR*, each unit's transport button onto its
+passenger's name. Two of the panel's containers clip their children's mouse input to vanilla's rectangles; their clip
+flag is cleared so the moved buttons take clicks everywhere on their new cells. A control that really got a button is
+highlighted while the mouse is over it (the mouse position comes from the in-game root's input, `src/rail.h`, which is
+installed for this even with `[rail] redraw=0`). `[panel] dump=1` logs the panel's widget tree.
 
 The data comes from `src/panel_model.h` (addresses and fields in its header comment): the UI modules the game's panel
 reads (damage, experience, fuel, supply, weapons), the unit's descriptor modules (name token, health shown at full
@@ -329,3 +334,36 @@ installation. Runtime diagnostics v1 logs each milestone or waiting reason once 
 callback, Alt detection, single-unit selection, terrain sampling, frame publication, tactical proxy
 update, render-task registration/callback and mesh submission. Missing milestones locate the stalled
 stage; a waiting line may describe a temporary state, so also check for later successful milestones.
+
+### Right-side HUD rail
+
+`[rail] redraw=1` replaces the score/player, flare and speed widgets with the supplied icon-rail
+design. It uses the bottom panel's olive palette, rectangle/batch renderer and shared `[panel]`
+Bombardier font configuration, falling back to built-in Noto. The rail stays against the right edge
+between the minimap and order selector and scales down if that gap is smaller than 400 HUD pixels.
+The player-count button opens/closes the roster to the left; twenty rows fit with either speed-control
+visibility. Scores, score targets, gains, names and pings come from the native score widgets after
+their regular update. The speed arrows appear only when the base game's skirmish speed capability
+and visible native dropdown allow them; the game supplies the available speeds and handles changes.
+
+Markers use arrow, shield, cross and message icons with hover labels. Their actions, including the
+custom message editor, use the game's handlers. Every rail button is highlighted under the mouse and names its
+action. The editor opens left of MSG while the game is in custom-message mode, is hidden once Enter starts placing
+the message, and custom-message mode ends when the message is placed or cancelled. With `[los] enabled=1`, either Alt or a latched LoS
+toggle replaces the marker icons with `SLT`, `OPT`, `WPN` and `FA`. These call the existing LoS toggles:
+stealth/exposure and optics/spotting exclude each other, while weapons and front armor combine.
+Alt has its existing temporary mode precedence. Clicked toggles remain active after releasing Alt;
+clear them to return to markers. Entering LoS cancels marker placement and its editor. The roster
+stays independently collapsible. Match teardown resets the rail and LoS toggles.
+
+Implementation: `src/rail.h` (native integration), `src/rail_layout.h` (drawing and hit geometry).
+The native widgets keep updating; only their drawing and old mouse targets are replaced. The main
+in-game container draws the rail even when no unit is selected. Executable fingerprints guard all
+patches and recovered reader/action layouts; an unsupported executable retains the native HUD.
+Details are in [the rail notes](../re/rail-notes.md).
+
+Validation: `sh tests/run-rail.sh` checks the supplied executable, geometry, click cancellation,
+collapsed/expanded rosters, LoS combinations, hidden speed controls and constrained heights. It
+renders previews to `build/rail-*.ppm` and checks FillRect against both batch index widths with no
+dropped rectangles. The bottom-panel and LoS regressions also pass. Native Windows playtesting of
+the new rail is still pending, particularly modal input, custom-message focus and live mode changes.

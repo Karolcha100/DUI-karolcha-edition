@@ -234,6 +234,7 @@ static void samples(void)
                 m.u[i] = unit(10, 10, 0, 0, 0.1f, 300 + 400 * i);
                 m.u[i].has_supply = 1; m.u[i].supply = 8000.0f + 4000 * i; m.u[i].supply_max = 16000;
             }
+            m.sup_toggles = 1; m.sup_on[0] = 1; m.sup_on[1] = 0; m.sup_on[2] = 1;   /* fuel switched off */
         }
         char path[64];
         sprintf(path, "build/panel-%s-s100.ppm", names[k]);
@@ -254,6 +255,41 @@ int main(void)
     pb_write(&q, 1, b, ib, 0, 0, id);
     if (memcmp(a, b, sizeof a)) { printf("FAIL: identity transform changed the vertices\n"); fails++; }
 
+    /* name markup: every #word goes, wherever it is; #command is reported */
+    static const struct { const char *in, *out; int cmd; } tags[] = {
+        {"PzAufk LEOPARD 2A4 #reco2", "PzAufk LEOPARD 2A4", 0},
+        {"#command FUHRUNGSGRUPPE", "FUHRUNGSGRUPPE", 1},
+        {"#command BGS #reco2", "BGS", 1},
+        {"A #x B", "A B", 0},
+        {"M113 A#1", "M113 A#1", 0},
+        {"#reco2", "", 0},
+    };
+    for (u32 i = 0; i < sizeof tags / sizeof tags[0]; i++) {
+        char b[64];
+        strcpy(b, tags[i].in);
+        int cmd = pm_strip_tags(b);
+        if (strcmp(b, tags[i].out) || cmd != tags[i].cmd) {
+            printf("FAIL: tags '%s' -> '%s' cmd %d\n", tags[i].in, b, cmd); fails++;
+        }
+    }
+
     samples();
+
+    /* hover: the mouse over the middle weapon button of a single unit */
+    {
+        pm_model m;
+        memset(&m, 0, sizeof m);
+        m.n = 1; strcpy(m.name, "AH-1J Cobra"); strcpy(m.wname[0], "M197"); strcpy(m.wname[1], "Hydra 70");
+        strcpy(m.wname[2], "FFAR");
+        m.u[0] = unit(5.35f, 6, 150, 2, 0.62f, 836);
+        m.u[0].w[0] = wpn(1, 512, 750, 32, 160, -1);
+        m.u[0].w[1] = wpn(1, 3, 38, 0, 4, 0.55f);
+        m.u[0].w[2] = wpn(0, 0, 14, 0, 2, -1);
+        g_pl_click.cols = 1;
+        g_ui_mouse[0] = W / 2; g_ui_mouse[1] = H - 20 - 70; g_ui_mouse_ok = 1;
+        render(1.0f, &m, "build/panel-hover-s100.ppm");
+        if (!pl_in(g_pl_hits.col[1], g_ui_mouse[0], g_ui_mouse[1])) { printf("FAIL: hover point misses column 2\n"); fails++; }
+        g_ui_mouse_ok = 0; g_pl_click.cols = 0;
+    }
     return fails ? 1 : 0;
 }

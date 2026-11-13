@@ -1,0 +1,131 @@
+# Right HUD rail — WarGame3.exe build 131544
+
+Static analysis and host rendering/input tests; native Windows playtesting pending.
+The HTML reference is `Icon rail HUD-html.zip`, `Main.dc.html`, with preview controls omitted.
+The rail opens its roster leftward because its 44px strip is anchored to the right screen edge.
+
+## Draw and lifetime
+
+The in-game main container vtable `1A024D8` has deleting destructor `11EBA30`, draw
+`11FA310` (thiscall, ret4), input `10D4F00` (thiscall, ret8). The replacement wraps
+draw and destructor. Native children get first refusal on input (modal windows and
+the message editor), then the rail consumes its area before the outer battlefield layer.
+Each frame discovers the visible score, flare, speed, minimap (`1A02AF8`) and order
+(`19FFEEC`) widgets through the bounded intrusive child tree. No UI object crosses
+into the IA/LoS thread. Root teardown clears pointers, pressed/hovered state, roster
+state and the atomic LoS control word.
+
+Native draw routines still perform their own updates/layout. Their DrawChildren
+calls to `10C4B90` are conditionally suppressed only during a valid main-container
+replacement draw:
+
+| Widget vtable | Native draw | Replaced DrawChildren call |
+| --- | --- | --- |
+| Score/time `1A00D70` | `11E4820` | `11E48F1` |
+| Flare buttons `1A00514` | `11E3860` | `11E38F4` |
+| Speed dropdown `1A02BC0` | `120FD20` | `120FD4B` |
+
+The score's visual container is at `score+C0`, vtable `1A00DCC`; its style guide at
+`visual+B0` supplies the existing drawer chain and HUD scale. Draw after native
+children so data is current, using `panel.h`, `panel_layout.h`'s palette/text helpers
+and `panel_gdifont.h`. Geometry fits between minimap bottom and order top (6 HUD px
+padding), with native score top / screen bottom minus 190 HUD px as fallbacks.
+Inadequate space or unavailable data leaves native drawing/input in place. Queue
+capacity is 32768 quads; the twenty-row roster at 1.68x exceeds the former 16384
+capacity with longer names/fonts. Shared allocations still use 1024-quad chunks.
+
+## Native score model (UI thread)
+
+`11E4820` calls `11E2020`, refreshing the native score model even when its children
+are not drawn. Read the already populated fields, without interpreting simulation
+game modes or guessing a score cap:
+
+| Object | Field |
+| --- | --- |
+| Visual `1A00DCC` | `+DC` team pointer vector, `+E0` count (at most two) |
+| Team `19FC3B0` | `+B8` title, `+C0` player list, `+D4` current score (`118BF20`) |
+| Title `19FC2E0` | `+454` native integer bar; `+763` gain text enabled |
+| Integer bar | `+7C` clamped numerator, `+80` denominator/target (`117E8E0`) |
+| Title gain | TUIText module at `+458`, text at module `+8` (`10E7370`) |
+| Player list `19FC364` | `+C4` item pointers, `+C8` count (`118ACD0`) |
+| Player item `19FC294` | `+DC` name text (`118BD20`), `+EC` score (`118BE40`), `+F0` ping (`118BD50`) |
+
+Texts resolve through `73D470`, existing `pm_wstr` ASCII conversion and `504300`
+handle release, as in the bottom HUD. Hidden/removed rows and missing pointers are
+excluded. Gains use the native formatted label (`118BAF0`), including which team
+has a positive gain. Unknown score targets show `--` rather than a fabricated cap.
+Native non-ASCII names have the same transliteration limitations as the bottom panel.
+
+## Speed availability and actions
+
+`speed+B4` is the native in-game manager; `manager+5C` is its speed dropdown.
+The manager sets the speed capability byte `+A6` at `1206F9D..1206FC4`, before
+creating the dropdown. `120A3EA..120A412` combines this with the current screen mode
+when attaching it. The rail requires the capability, the same manager-owned widget,
+and its existing visible ancestry. It does not show speed controls just because the
+shared speed-table resource exists. Recheck capability/visibility before an action.
+
+Current speed index is `speed+C0`. The native action `1207850` is thiscall on
+`speed+B0`, arguments `(sender, index, context)`, ret12; it writes the new index,
+uses the manager's resource table, requests the actual game speed and dirties the
+dropdown. Resource path from manager is `+14 -> +3C`, table data/count `+18/+1C`,
+16-byte entries. Stock six entries are `.03, .5, .75, 1, 2, 3` (NDF resource #2233).
+Availability is the base game's rule for the skirmish controls; no independent
+preview/config toggle can expose them in multiplayer.
+
+## Markers, LoS and input
+
+Flare `+C0` masked by `07FFFFFF` is the pair count, `+C4` points to `(id,button)`
+pairs, `+DC` is selected flare state (0..3 or 4=none). Read/check pair bounds and
+toggle the native button through `118C960`, then call listener `11DCC70` on
+`flare+B0`, arguments `(button,id)`, ret8. IDs 0/1/2 select attack/defend/help;
+the custom button maps pair ID 3 to callback ID 4 (opens/closes the editor).
+The native edit box at `flare+D8` (vtable `19FB090`, created at `11DC676`, submit
+calls the listener with id 3) still draws/handles focus, typing and submission.
+Its visible flag is never cleared. The flare's rebuild `11D8970` (run from its
+layout `11E4BC0` while `flare+E4` is dirty, which `11DE2A0` sets) attaches it to a
+fresh container in the button strip only while the MSG button is checked
+(`11D8E02..11D8E15`), so "shown" = attached under the flare (parent chain through
+`[w+8]-54`), flare state 3, and no placement running (`[flare+E0]+C`, which Enter
+starts with the text, listener case 3). `11DE2A0` does not invalidate the flare;
+the listener does (`10C11A0(flare,0)` at `11DCE86`), so calls from the rail do too.
+State 3 survives the end of a placement (the draw `11E3860` resets only states
+0..2), so the rail leaves custom mode itself when a custom placement ends.
+Placement: `10C3D20` SetRect moves the editor left of MSG and invalidates its
+children (`vt[13]` returns itself, `10C1120`), which DrawChildren lays out again
+from the new rectangle. Moving every descendant's rectangle by hand left the text
+field's clip rectangle (`+F8`) and text where native layout had put them.
+Its rectangle is excluded from the roster's mouse consumption so clicks reach the editor.
+The separate native hotkey listener `11DD210` remains installed. Entering LoS uses
+native state setter `11DE2A0(flare,4)` to leave marker placement and clear focus.
+
+Main input context: float mouse position `+20/+24`, blocking byte `+2C`, consumed
+byte `+33`, owner at `+34` (owner 2 remains eligible, matching `10E5B40`). Left mouse
+transition `+38` is 1=press, 2=release (`10E4200`: writes at `10E4475`/`10E44D4`);
+right transitions are `+3C`. Only press/release over the same currently displayed
+control invokes an action. Geometry/mode changes and modal blocking cancel a press.
+Panel/roster mouse events are marked consumed so they cannot also select/order units.
+Old native score/speed mouse handlers are bypassed during replacement; flare input
+forwards only to its visible editor. No OS mouse polling or window procedure hook.
+
+LoS activation uses `los_input_active` only after successful LoS installation.
+SLT/OPT/WPN/FA call `los_control_toggle` with the existing 1/2/4/8 bits. Stealth and
+optics exclude each other; weapons and armor combine. Highlight the actual input
+mode while Alt overrides a latched toggle, with Right Alt precedence. When Alt and
+all four latch bits are clear, the marker icons return automatically.
+
+## Validation
+
+`tests/check-rail.py` verifies 43 native fingerprints, the replaced call targets and
+vtable slots against the local executable before host render tests. Runtime checks
+all fingerprints before any patch, including native data writers, marker/speed
+actions, input producer, lifecycle and shared rectangle/batch helpers. Other existing
+wgmod hooks do not overlap these spans.
+
+`tests/run-rail.sh` renders collapsed/expanded, 1x/1.5x and constrained-height rails,
+twenty players, long names, unknown ping, LoS combinations and hidden speed controls.
+Both 16/32-bit batch indices match FillRect output pixel for pixel; zero dropped
+quads. Click tests cover releases without presses, held hover, releases elsewhere,
+and modal cancellation. `run-panel.sh` and `run-los.sh` pass too. These tests cannot
+establish native focus/modal behavior or live multiplayer/skirmish transitions;
+those still require an in-game pass.

@@ -108,6 +108,7 @@ static int g_los_profile;        /* [los] profile: bounded query/render timing l
 static int g_panel_redraw;      /* [panel] redraw (defined with the feature in panel.h) */
 static int g_panel_batch = 1;   /* [panel] batch: one vertex batch per frame instead of one FillRect per rectangle */
 static int g_panel_dump;        /* [panel] dump: log the selected unit's data and the sim ammo state (panel_dump.h) */
+static int g_rail_redraw;       /* [rail] redraw: right-side score/marker/player rail */
 static char g_panel_font[64];   /* [panel] font: TTF next to version.dll for the panel text ("" = built-in) */
 static char g_panel_font_face[64]; /* [panel] font_face: its family name, checked against what GDI picks */
 
@@ -133,6 +134,7 @@ static void load_config(HANDLE self)
     g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 0, path);
     g_panel_batch = (int)GetPrivateProfileIntA("panel", "batch", 1, path);
     g_panel_dump = (int)GetPrivateProfileIntA("panel", "dump", 0, path);
+    g_rail_redraw = (int)GetPrivateProfileIntA("rail", "redraw", 1, path);
     GetPrivateProfileStringA("panel", "font", "bombard.ttf", g_panel_font, sizeof g_panel_font, path);
     GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
     if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))
@@ -459,10 +461,16 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
 {
     u8 *icon = (u8 *)icon8 - 8;
     int *state = (int *)(icon + ICON_STATE);
-    int *slot = *state == STATE_REFITTING ? refit_slot(icon, 0) : 0;
-    if (!slot || *slot <= 0) { orig_icon_draw(icon8, ctx, a2, a3); return; }
+    int *slot = refit_slot(icon, 0);
+    if (*state != STATE_REFITTING) {
+        if (slot) *slot = -1;     /* the next refit starts without a number until its first update */
+        orig_icon_draw(icon8, ctx, a2, a3);
+        return;
+    }
+    if (!slot || *slot < 0) { orig_icon_draw(icon8, ctx, a2, a3); return; }
 
-    /* The game publishes whole seconds rounded down; show it rounded up like a countdown (3, 2, 1, ready). */
+    /* The game publishes whole seconds rounded down (0 during the last second); show them rounded up like a
+     * countdown: 3, 2, 1, ready. Skipping the published 0 used to end the count on 2. */
     int secs = *slot + 1;
     u8 stopped = icon[ICON_BAR_STOPPED];
     *state = 0;
@@ -873,6 +881,8 @@ static void install_weapon_icons(void)
     log_s("wgmod: instant weapon icons enabled\n");
 }
 
+#include "rail.h"
+
 BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
 {
     (void)reserved;
@@ -887,6 +897,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         install_los();
         install_panel_dump();
         install_panel_redraw();
+        install_rail();
     }
     return 1;
 }
