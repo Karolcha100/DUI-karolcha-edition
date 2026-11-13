@@ -250,16 +250,21 @@ salvo bar and the time to the next shot (the longer of the reload and aim countd
 salvo), *EMPTY* for a unit out of that ammo. Aim and reload bars and countdowns all use the sim's own start and end
 times (turret aim start/end, the weapon's last shot and the stock's next-shot time), so veterancy, morale and other
 modifiers are included exactly as in the game's own bars; the sim clock is run on smoothly between its 0.2 s ticks. Supply vehicles
-show their supply in the weapons row and, for your own, the game's *AMMO* / *FUEL* / *REPAIR* toggles beside it (grey
-when that kind of supply is switched off); unarmed units have no weapons row and no veterancy. Health segments are grouped
+show their supply in the weapons row and, once identified, the game's *AMMO* / *FUEL* / *REPAIR* toggles beside it
+(grey when that kind of supply is switched off; clickable on your own only); unarmed units have no weapons row and no veterancy. Health segments are grouped
 (2, 5, 10... points each) when one per point wouldn't fit. Command units get a CMD tag before the name; the game's
 other name markup (`#reco2` and any other word starting with `#`, wherever it is in the name) is removed. When a unit
 of your own stack carries another (UI transport module, key `+0x1A0`: passenger id at `+0x18`), a cargo row between
 the weapons and the units shows the passenger's name above that unit; like the game's panel, enemy cargo isn't
 shown. Sections
 whose UI module is missing are left out rather than shown as zero (seen for selections with small positive ids, which
-look like unit cards rather than units on the map). Spotted enemy units are untested. The game's weapon icons are
-textures and are left out.
+look like unit cards rather than units on the map). The game's weapon icons are textures and are left out.
+
+The panel shows nothing the game's own panel doesn't (flags from its Update, see `src/panel_model.h`). An
+**enemy** (not your own or an ally's, `P+0xE0`) shows each weapon's full load without the rounds left, and in the
+fire panels the hit chance with the game's own aim and reload bars (UI turret `+0x8` / `+0xC`), with no salvo and no
+countdowns; its morale is the state alone, without the suppression number. An **unidentified** unit (`P+0xDE`) is
+named with the game's "unknown" text (`HUD_UNKN`) and shows no weapons and no supply, like vanilla. Untested in game.
 
 Clicks: the game's own buttons, which the redraw doesn't draw, are moved onto the new panel every frame
 (`src/panel_buttons.h`): the unit info button (looking glass) onto the unit name, the weapon toggles onto the weapon

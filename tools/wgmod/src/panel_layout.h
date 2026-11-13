@@ -17,6 +17,9 @@
  *                 salvo); "EMPTY" for a unit out of ammo, empty rows for units not firing that weapon so the rows
  *                 line up.
  * Supply vehicles show their supply in the weapons row instead of weapon columns.
+ * Enemy units (not own or allied) show only what the game's panel does (panel_model.h drops the rest): each
+ * weapon's full load without the rounds left, and in the fire panels the hit chance with the game's aim and
+ * reload bars, no salvo and no countdowns.
  * Weapon icons are left out: the game's icons are textures we can't draw.
  */
 
@@ -51,7 +54,8 @@ typedef struct {
     int command;              /* the name carried the game's #command tag */
     char wname[PM_COLS][32];
     pm_unit u[4];
-    int sup_toggles;          /* own supply vehicle: the game's ammo / fuel / repair toggles are available */
+    int enemy;                /* not own or allied: rounds left, salvo, countdowns and suppression are hidden */
+    int sup_toggles;          /* identified supply vehicle: the game's ammo / fuel / repair toggles are shown */
     int sup_on[3];            /* ammo, fuel, repair: supplying (the toggle's state, so a click shows at once) */
 } pm_model;
 
@@ -217,12 +221,12 @@ static void pl_salvo_bar(pdraw *d, float x0, float y0, float x1, float y1, int l
                          u32 col, int off)
 {
     pd_rect(d, x0, y0, x1, y1, pl_dim(pl_alpha(PL_SALVO, 0.16f), off));
-    if (n <= 0) return;
     float w = x1 - x0;
-    if (reload >= 0) {
+    if (reload >= 0) {     /* also an enemy's bar, which has no salvo count */
         pd_rect(d, x0, y0, snap(x0 + w * reload), y1, pl_dim(pl_alpha(col, 0.6f), off));
         return;
     }
+    if (n <= 0) return;
     if (cap < n) {
         float hx = snap(x0 + w * (float)cap / n);
         for (float x = hx; x < x1; x += 3)   /* hatching: 1 px stripes, 3 px apart */
@@ -253,13 +257,14 @@ static int pl_low(const pm_wpn *w) { return w->reload < 0 && w->salvo_n > 0 && w
 
 static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, float x0, float y0, float x1, float y1)
 {
-    int rounds = 0, cap = 0, known = 1, on = 0, any = 0, engaged = 0, empty = 0;
+    int rounds = 0, cap = 0, known = 1, on = 0, any = 0, engaged = 0, empty = 0, load = 0;
     for (u32 i = 0; i < m->n; i++) {
         const pm_wpn *w = &m->u[i].w[col];
         if (!w->valid) continue;
         any++;
         on |= w->on;
         engaged |= w->engaged && w->on;
+        load += w->cap;
         if (w->rounds < 0) known = 0;
         else { rounds += w->rounds; cap += w->cap; empty += w->rounds == 0; }
     }
@@ -308,6 +313,12 @@ static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, flo
         u32 ac = rounds == 0 ? PL_BAD : rounds * 10 < cap * 3 ? PL_WARN : PL_TEXT;
         right = pd_text_r(d, c->f13, right, base, b.b, pl_dim(ac, off));
     } else {
+        /* rounds left unknown (an enemy's, as the game's panel) or the sim weapon not found: the full load alone */
+        if (load > 0) {
+            sb_s(&b, "/"); sb_i(&b, load);
+            right = pd_text_r(d, c->f12, right, base, b.b, pl_dim(PL_MUTE, off));
+            b.n = 0; b.b[0] = 0;
+        }
         right = pd_text_r(d, c->f13, right, base, "-", pl_dim(PL_MUTE, off));
     }
 
@@ -367,7 +378,7 @@ static void pl_fire(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, float
     pd_rect(d, x0, top, x1, bottom, PL_BG);
     pd_frame(d, x0, top, x1, bottom + t, t, PL_EDGE);
 
-    float pad = pl_px(c, 6), hitw = pl_px(c, 24), numw = pl_text_w(f, "00.0s"), gap = pl_px(c, 5);
+    float pad = pl_px(c, 6), hitw = pl_px(c, 24), numw = m->enemy ? 0 : pl_text_w(f, "00.0s"), gap = pl_px(c, 5);
     for (u32 i = 0; i < m->n; i++) {
         float ry = top + t + i * (rh + t);
         if (i) pd_rect(d, x0 + t, ry - t, x1 - t, ry, PL_LINE);
@@ -399,6 +410,7 @@ static void pl_fire(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, float
         pl_salvo_bar(d, bx0, by + ah + g2, bx1, by + ah + g2 + sh, w->salvo_left, n, pool, w->reload, sc, 0);
 
         /* the time to the next shot while reloading or aiming, else the rounds left in the salvo */
+        if (m->enemy) continue;
         b.n = 0; b.b[0] = 0;
         int aiming;
         float next = pl_next(w, &aiming);

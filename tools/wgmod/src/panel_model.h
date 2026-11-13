@@ -45,6 +45,19 @@
  *     the weapon's last shot, S+0x20 the time the next shot is allowed. TempsEntreDeuxSalves (A+0xD0) is only the
  *     unmodified base, used when the last shot isn't known.
  * The sim clock moves in 0.2 s steps; sim_now() runs on between steps from the wall clock (at most one step).
+ *
+ * Only what the game's own panel shows. Update (0x11E0040) sets, per selection:
+ *   P+0xDE identified by the player's team (0x131B3B0(visibility module, ...) == 2, 0x11E0339). When not, the
+ *          names become the localised "HUD_UNKN" (token string 0x1A0086C, dictionary [0x2013568], 0x11E0369) and
+ *          the weapons module is skipped (0x11E0A69), so there are no weapons and no supply mode (0x11E11DB).
+ *   P+0xDF the player's own (0x11E02AF): the passenger is shown (0x11E0B35), the weapon toggles take clicks.
+ *   P+0xE0 own or allied (0x131C0F0, 0x11E02ED), copied into each WeaponInfoComponent's +0x105: its ammo text
+ *          (0x11DDF10) is "current / max" (T_SLASH2) for allied units, the max alone (T_SLAMMO) otherwise.
+ * The fire panels' aim and reload bars (0x11DED15..0x11DF069) don't depend on either: they show the UI turret's
+ * +0x8 / +0xC (0..100) for any identified unit while it's engaged. So for an enemy (not own or allied) the model
+ * keeps the full load, the hit chance and those two UI bars, and drops the rounds left, the salvo, the sim times
+ * and countdowns, and the exact suppression (morale state only). For an unidentified unit it also drops the name,
+ * the weapons and the supply.
  */
 
 IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
@@ -61,16 +74,22 @@ static int readable(const void *p, u32 n) { return obj_ptr(p) && !IsBadReadPtr(p
 #define PM_KEY_FUEL      0x164
 #define PM_KEY_SUPPLY    0x188
 #define PM_KEY_TRANSPORT 0x1A0
+#define PM_IDENTIFIED    0xDE     /* panel: the player's team has identified the selection */
 #define PM_OWN           0xDF     /* panel: the selection is the player's own */
+#define PM_ALLIED        0xE0     /* panel: the selection is the player's own or an ally's */
+#define PM_UNKN_DICT     0x02013568
+#define PM_UNKN_TOKEN    0x01A0086C   /* "HUD_UNKN" */
 #define PM_XP_TABLE      0x02026C0C
 #define PM_LOC_DICT      0x02013400
 
 typedef void *(THISCALL *fn_desc_find)(void *map, const u32 *key);
 typedef void(THISCALL *fn_text_loc)(void *text, u32 dict_lo, u32 dict_hi, u32 tok_lo, u32 tok_hi);
 typedef void *(THISCALL *fn_text_resolve)(void *text, u32 *handle);
+typedef void *(THISCALL *fn_token)(void *token, const char *s);
 #define DescFind        ((fn_desc_find)0x00AFC450)
 #define TextLocalised   ((fn_text_loc)0x00731110)
 #define TextResolve     ((fn_text_resolve)0x0073D470)
+#define TokenFromString ((fn_token)0x004F7420)          /* 8-byte localisation token from its ASCII name */
 #define TextDtor2       ((fn_void)0x00732230)
 #define StrRelease      ((fn_void)0x00504300)
 
@@ -220,18 +239,14 @@ typedef struct { u32 tok[2]; char s[48]; } pm_name_cache;
 static pm_name_cache g_pm_names[5] = {{{~0u, ~0u}, ""}, {{~0u, ~0u}, ""}, {{~0u, ~0u}, ""}, {{~0u, ~0u}, ""},
                                       {{~0u, ~0u}, ""}};
 
-static void pm_name(void *map, const u8 *keys, char *out, u32 cap, pm_name_cache *nc)
+/* Localised text of token lo:hi from the dictionary at dict, cached in nc. */
+static void pm_loc(u32 dict, u32 lo, u32 hi, char *out, u32 cap, pm_name_cache *nc)
 {
-    u32 key = *(const u32 *)(keys + PM_KEY_NAME);
-    const u8 *e = DescFind(map, &key);
-    out[0] = 0;
-    if (!readable(e, 0x30)) return;
-    u32 lo = *(const u32 *)(e + 0x28), hi = *(const u32 *)(e + 0x2C);
     if (lo != nc->tok[0] || hi != nc->tok[1]) {
         nc->tok[0] = lo; nc->tok[1] = hi;
         nc->s[0] = 0;
         u32 text[4] = {0, 0, 0, 0}, handle = 0;
-        TextLocalised(text, *(const u32 *)PM_LOC_DICT, *(const u32 *)(PM_LOC_DICT + 4), lo, hi);
+        TextLocalised(text, *(const u32 *)dict, *(const u32 *)(dict + 4), lo, hi);
         TextResolve(text, &handle);
         pm_wstr(handle, nc->s, sizeof nc->s);
         if (handle) StrRelease(&handle);
@@ -240,6 +255,26 @@ static void pm_name(void *map, const u8 *keys, char *out, u32 cap, pm_name_cache
     u32 i = 0;
     for (; nc->s[i] && i + 1 < cap; i++) out[i] = nc->s[i];
     out[i] = 0;
+}
+
+static void pm_name(void *map, const u8 *keys, char *out, u32 cap, pm_name_cache *nc)
+{
+    u32 key = *(const u32 *)(keys + PM_KEY_NAME);
+    const u8 *e = DescFind(map, &key);
+    out[0] = 0;
+    if (!readable(e, 0x30)) return;
+    u32 lo = *(const u32 *)(e + 0x28), hi = *(const u32 *)(e + 0x2C);
+    pm_loc(PM_LOC_DICT, lo, hi, out, cap, nc);
+}
+
+/* The game's text for "unknown unit", as its panel shows for an unidentified selection. */
+static void pm_unknown_name(char *out, u32 cap)
+{
+    static pm_name_cache nc = {{~0u, ~0u}, ""};
+    u32 tok[2] = {0, 0};
+    TokenFromString(tok, (const char *)PM_UNKN_TOKEN);
+    pm_loc(PM_UNKN_DICT, tok[0], tok[1], out, cap, &nc);
+    if (!out[0]) { u32 i = 0; for (const char *q = "Unknown"; *q && i + 1 < cap; q++) out[i++] = *q; out[i] = 0; }
 }
 
 /* The passenger of unit slot, own units only (as the game's panel). */
@@ -312,11 +347,21 @@ static void pm_aim(pm_wpn *o, const u8 *T, float now)
     o->aim_s = end > now ? end - now : 0;
 }
 
-static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
+/* Full load of a weapon from its sim stock (rounds), or 0. */
+static int pm_cap(const u8 *W)
+{
+    const u8 *S = readable(W, 0x70) ? *(const u8 *const *)(W + 0x6C) : 0;
+    if (!readable(S, 0x30)) return 0;
+    int per = *(const int *)(S + 0x10), cap = *(const int *)(S + 0x18);
+    return per > 0 && cap > 0 ? cap / per : 0;
+}
+
+/* enemy: keep only what the game's panel shows for a unit that isn't own or allied (see the header). */
+static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int enemy)
 {
     pm_unit *u = &pm->u[slot];
     const u8 *simw[PM_COLS] = {0, 0, 0}, *aim_t[PM_COLS] = {0, 0, 0};
-    float last[PM_COLS] = {-1, -1, -1};
+    float last[PM_COLS] = {-1, -1, -1}, ui_reload[PM_COLS] = {1, 1, 1};
     u32 which;
     u8 *m = sim_weapons(slot, wd, &which);
     const u8 *tur = *(const u8 *const *)(wd + 0x20);
@@ -340,6 +385,7 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
                 o->engaged = (tur[0x14] & 0x80) && (active < 0 ? first : (int)w == active);
                 o->hit = *(const int *)(tur + 0x10);
                 o->aim = (float)*(const int *)(tur + 8) / 100.0f;
+                ui_reload[c] = (float)*(const int *)(tur + 0xC) / 100.0f;
                 aim_t[c] = T;
             }
             /* weapons of one column share a stock: count it once, but the reload starts at any one's last shot */
@@ -358,12 +404,21 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
         if (o->aim < 0) o->aim = 0;
         if (o->aim > 1) o->aim = 1;
         if (!o->valid) continue;
+        if (enemy) {
+            /* the game's own bars: aim and reload progress, no counts, no times */
+            o->rounds = -1;
+            o->cap = pm_cap(simw[c]);
+            o->salvo_left = o->salvo_n = 0;
+            o->reload = ui_reload[c] < 0 ? 0 : ui_reload[c] > 1 ? 1 : ui_reload[c];
+            o->reload_s = o->aim_s = 0;
+            continue;
+        }
         pm_real(o, simw[c], last[c], now);
         pm_aim(o, aim_t[c], now);
     }
 }
 
-static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, float now)
+static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, float now, int identified)
 {
     pm_unit *u = &pm->u[slot];
     memset(u, 0, sizeof *u);
@@ -399,6 +454,7 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
         } else if (p <= 3) {
             u->morale = (int)p;
         }
+        if (pm->enemy) u->supp = -1;     /* the morale state only, as the game's panel */
     }
 
     const u8 *xm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_XP));
@@ -421,6 +477,7 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
         u->fuel_max = pm_f(fm, 0x18);
         u->fuel = pm_f(fm, 0x1C);
     }
+    if (!identified) return;     /* the game's panel shows no weapons and no supply for these */
     const u8 *sm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_SUPPLY));
     if (readable(sm, 0x24) && pm_f(sm, 0x1C) > 0) {
         u->has_supply = 1;
@@ -429,23 +486,23 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
     }
 
     const u8 *wd = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_WEAPONS));
-    if (readable(wd, 0x28)) pm_unit_weapons(pm, slot, wd, now);
+    if (readable(wd, 0x28)) pm_unit_weapons(pm, slot, wd, now, pm->enemy);
 }
 
-/* Supply vehicles: Update (0x11E11D7..0x11E153E) sets P+0x140 for an own supply vehicle (P+0xDE) and turns the
+/* Supply vehicles: Update (0x11E11D7..0x11E153E) sets P+0x140 for an identified supply vehicle (P+0xDE; the
+ * toggles take clicks only on the player's own, WeaponInfoComponent +0x104 = P+0xDF) and turns the
  * first three WeaponInfoComponents W = [P+0x124][k] into supply toggles: W+0xE4 = kind (0 ammo, 2 fuel, 1 repair),
  * the ToggableWeaponButton [W+0xD0] shows supply module +0x27 / +0x26 / +0x28 (1 = supplying) as B+0xF8 = !flag,
  * and 0x11DE350(W, 1) sets W+0xE8 so its click sends the supply order instead of the weapon order. The button is
  * read rather than the module because a click flips it at once (the module follows a lockstep turn later). */
 #define PM_SUP_MODE      0x140
-#define PM_SUP_OWN       0xDE
 #define PM_WCOMPS        0x124
 #define PM_NWCOMPS       0x128
 static void pm_supply_toggles(const u8 *panel, pm_model *pm)
 {
     static const u32 kind[3] = {0, 2, 1};
     pm->sup_toggles = 0;
-    if (!panel[PM_SUP_MODE] || !panel[PM_SUP_OWN]) return;
+    if (!panel[PM_SUP_MODE] || !panel[PM_IDENTIFIED]) return;
     u8 *const *w = *(u8 *const *const *)(panel + PM_WCOMPS);
     u32 n = *(const u32 *)(panel + PM_NWCOMPS);
     if (n < 3 || n > 64 || !readable(w, 12)) return;
@@ -472,16 +529,20 @@ static int pm_collect(const u8 *panel, pm_model *pm)
     const u8 *keys = *(const u8 *const *)PM_KEYS;
     if (!map || !readable(keys, 0x1A4)) return 0;
     float now = sim_now();
+    /* own and allied units are always identified; the flag is only refreshed while a visibility module exists */
+    int allied = panel[PM_ALLIED] != 0, identified = panel[PM_IDENTIFIED] || allied;
+    pm->enemy = !allied;
     for (u32 i = 0; i < n; i++) {
         void *unit = UnitMapFind(map, ids[i]);
         if (!heap_ptr(unit)) continue;
         if (!pm->n) {
             void *dmap = *(void **)((u8 *)unit + 4);
-            if (readable(dmap, 0x34)) pm_name(dmap, keys, pm->name, sizeof pm->name, &g_pm_names[0]);
-            pm->command = pm_strip_tags(pm->name);
+            if (!identified) pm_unknown_name(pm->name, sizeof pm->name);
+            else if (readable(dmap, 0x34)) pm_name(dmap, keys, pm->name, sizeof pm->name, &g_pm_names[0]);
+            pm->command = identified ? pm_strip_tags(pm->name) : 0;
         }
         pm->id[pm->n] = ids[i];
-        pm_unit_read(pm, pm->n, unit, keys, now);
+        pm_unit_read(pm, pm->n, unit, keys, now, identified);
         pm_passenger(&pm->u[pm->n], pm->n, unit, map, keys, panel[PM_OWN] != 0);
         pm->n++;
     }
@@ -541,6 +602,14 @@ static int install_panel_model(void)
     static const u8 c_sk2[10] = {0xC7, 0x87, 0xE4, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00}; /* 0x11E13EE */
     static const u8 c_sspare[3] = {0x8A, 0x40, 0x28};                                 /* 0x11E1464 */
     static const u8 c_sk1[10] = {0xC7, 0x87, 0xE4, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00}; /* 0x11E14DA */
+    /* identification / alliance flags and the "unknown" name */
+    static const u8 c_ident[6] = {0x88, 0x8E, 0xDE, 0x00, 0x00, 0x00};                /* 0x11E034C mov [esi+0xde],cl */
+    static const u8 c_ally[6] = {0x88, 0x86, 0xE0, 0x00, 0x00, 0x00};                 /* 0x11E02F2 mov [esi+0xe0],al */
+    static const u8 c_unkn[11] = {0x68, 0x6C, 0x08, 0xA0, 0x01, 0xE8, 0xB2, 0x70, 0x31, 0xFF, 0xA1}; /* 0x11E0364 */
+    static const u8 c_unkd[4] = {0x68, 0x35, 0x01, 0x02};                             /* 0x11E036F dict */
+    static const u8 c_wgate[7] = {0x80, 0xBE, 0xDE, 0x00, 0x00, 0x00, 0x00};          /* 0x11E0A69 weapons gate */
+    static const u8 c_tokfn[9] = {0x56, 0x68, 0xFF, 0xFF, 0xFF, 0x7F, 0xFF, 0x74, 0x24};  /* 0x4F7420 */
+    static const u8 c_ammo[7] = {0x80, 0xBF, 0x05, 0x01, 0x00, 0x00, 0x00};           /* 0x11DDF44 allied ammo text */
 
     if (orig_wpn_publish) return 1;
     if (!bytes_match(0xDAF8F0, b_pub, 10) || !bytes_match(0xDAF8FA, c_pub, 3) ||
@@ -561,7 +630,11 @@ static int install_panel_model(void)
         !bytes_match(0x11E11DB, c_sown, 6) || !bytes_match(0x11E1277, c_smode, 13) ||
         !bytes_match(0x11E1286, c_sammo, 3) || !bytes_match(0x11E1302, c_sk0, 10) ||
         !bytes_match(0x11E1378, c_sfuel, 3) || !bytes_match(0x11E13EE, c_sk2, 10) ||
-        !bytes_match(0x11E1464, c_sspare, 3) || !bytes_match(0x11E14DA, c_sk1, 10)) {
+        !bytes_match(0x11E1464, c_sspare, 3) || !bytes_match(0x11E14DA, c_sk1, 10) ||
+        !bytes_match(0x11E034C, c_ident, 6) || !bytes_match(0x11E02F2, c_ally, 6) ||
+        !bytes_match(0x11E0364, c_unkn, 11) || !bytes_match(0x11E036F, c_unkd, 4) ||
+        !bytes_match(0x11E0A69, c_wgate, 7) || !bytes_match(0x4F7420, c_tokfn, 9) ||
+        !bytes_match(PM_UNKN_TOKEN, (const u8 *)"HUD_UNKN", 9) || !bytes_match(0x11DDF44, c_ammo, 7)) {
         log_s("wgmod: panel data disabled (expected WarGame3.exe build 131544)\n");
         return 0;
     }

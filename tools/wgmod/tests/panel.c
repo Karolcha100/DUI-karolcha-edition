@@ -178,8 +178,8 @@ static void fire(pm_unit *u, int col, int hit, float aim)
 
 static void samples(void)
 {
-    static const char *const names[] = {"one", "fire", "four", "supply", "ship", "unarmed"};
-    for (int k = 0; k < 6; k++) {
+    static const char *const names[] = {"one", "fire", "four", "supply", "ship", "unarmed", "enemy", "unknown"};
+    for (int k = 0; k < 8; k++) {
         pm_model m;
         memset(&m, 0, sizeof m);
         strcpy(m.wname[0], "M197 20mm Gatling");
@@ -220,6 +220,25 @@ static void samples(void)
             m.u[0].w[0] = wpn(1, 396, 400, 0, 5, 0.3f);
             m.u[0].w[1] = wpn(1, 500, 500, 20, 20, -1);
             m.u[0].w[2] = wpn(1, 50, 50, 5, 5, -1);
+        } else if (k == 6) {
+            /* an identified enemy in combat, as panel_model.h leaves it: full load, hit chance, the game's bars */
+            m.n = 1; m.enemy = 1;
+            strcpy(m.name, "AH-1J Cobra");
+            m.u[0] = unit(5.35f, 6, 150, 2, 0.62f, 836);
+            m.u[0].supp = -1;
+            m.u[0].w[0] = wpn(1, -1, 750, 0, 0, 1);
+            m.u[0].w[1] = wpn(1, -1, 38, 0, 0, 0.55f);
+            m.u[0].w[2] = wpn(0, -1, 14, 0, 0, 1);
+            for (int c = 0; c < 3; c++) m.u[0].w[c].reload_s = 0;
+            fire(&m.u[0], 0, 25, 1); fire(&m.u[0], 1, 17, 0.4f);
+            m.u[0].w[1].aim_s = 0; m.u[0].w[0].aim_s = 0;
+        } else if (k == 7) {
+            /* unidentified: the game's "unknown" name, no weapons, morale state only */
+            m.n = 1; m.enemy = 1;
+            strcpy(m.name, "Unknown");
+            m.wname[0][0] = m.wname[1][0] = m.wname[2][0] = 0;
+            m.u[0] = unit(7.5f, 10, 450, 1, 0.2f, 520);
+            m.u[0].supp = -1;
         } else if (k == 5) {
             m.n = 1;
             strcpy(m.name, "#command M151A1 CP");
