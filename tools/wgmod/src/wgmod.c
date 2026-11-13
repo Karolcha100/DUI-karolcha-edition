@@ -97,6 +97,8 @@ static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
 static u32 g_los_overlay_cells = 512;
 static u32 g_los_overlay_budget = 3000;
 static u32 g_los_overlay_opacity = 100;
+static int g_panel_redraw;      /* [panel] redraw (defined with the feature in panel.h) */
+static int g_panel_batch = 1;   /* [panel] batch: one vertex batch per frame instead of one FillRect per rectangle */
 
 static void load_config(HANDLE self)
 {
@@ -116,6 +118,8 @@ static void load_config(HANDLE self)
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 100, path);
+    g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 0, path);
+    g_panel_batch = (int)GetPrivateProfileIntA("panel", "batch", 1, path);
     if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))
         g_los_overlay_cells = 512;
     if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 3000;
@@ -344,7 +348,7 @@ static void THISCALL hk_set_morale(void *panel, int packed)
 typedef void(THISCALL *fn_set_refit_bar)(void *icon, float t0, float done);
 typedef void(THISCALL *fn_icon_draw)(void *icon8, void *ctx, void *a2, void *a3);
 typedef void(THISCALL *fn_fill_rect)(void *drawer, void *ctx, const float *rect, const u8 *rgba, int layer);
-#define FillRect ((fn_fill_rect)0x010DF610)   /* thiscall(drawer, ctx, rect*, rgba*, -1), ret 0x10 */
+#define FillRect ((fn_fill_rect)0x010DF610)   /* thiscall(drawer, ctx, rect*, bgra*, -1), ret 0x10 */
 
 #define REFIT_SLOTS 64
 static struct { void *icon; int secs; } g_refit[REFIT_SLOTS];
@@ -710,6 +714,7 @@ static void __attribute__((cdecl)) hk_send_all_weapons(pair_vec *v, int off, u32
 /* ------------------------------------------------------------------------------------------------ */
 
 #include "los.h"
+#include "panel.h"
 
 static void install_morale(void)
 {
@@ -865,6 +870,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         install_label_colour();
         install_weapon_icons();
         install_los();
+        install_panel_redraw();
     }
     return 1;
 }

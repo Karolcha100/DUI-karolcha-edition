@@ -21,6 +21,9 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
 
 Each feature checks its own patch sites, so a mismatch disables only that feature.
 
+The **selected-unit panel redesign** is in progress. `[panel] redraw=1` currently replaces the panel with a
+test pattern (see *Panel redraw* below); set it to 0 to keep the game's panel.
+
 The **ground line-of-sight overlay** is available with `[los] enabled=1`. Select one ground unit or
 helicopter and hold Alt. Purple shading marks hidden ground; visible ground stays clear. Fire Pos. is
 not required. The orange ring follows the unit's live ground sight limit, including optics, sight
@@ -142,6 +145,38 @@ order does neither, so its icons wait for the simulation to report back.
 | `0x11CEB15` | weapons-off order: send for one unit (call to `0xCFFA10`) | call a wrapper that sends, then updates that unit's weapon buttons the way a click does |
 | `0x11E0040` | selected-unit panel: update | remember the panel (its weapon components are at `+0x124`) |
 | vtable `0x1A01210[0]` | selected-unit panel: destructor | forget it |
+
+### Panel redraw (in progress)
+
+The selected-unit panel (`TUIWargame2InGameHUDSelectedCompanyInfoPanel`) is laid out in C++, not NDF, so the redesign
+hides it and draws a new one in its place. Its draw, vtable slot 2 at `0x11E3EE0`, runs the panel update `0x11E0040`,
+then (if shown, HUD scale > 0 and drawable) fills a background with the game's rectangle drawer and draws every child
+widget through `0x10C4B90`. The panel's screen rectangle is at `+0x14`, the HUD scale comes from the style object
+(`0x117CDD0` on `+0xC0`, virtual 0), and the rectangle drawer clips to `[ctx+0x34]`.
+
+| Address | Function | Change |
+|---|---|---|
+| `0x11E3EE0` | selected-unit panel: draw | run the update so the child widgets keep their data, skip the vanilla drawing, draw ours |
+
+Text uses no texture: `fontgen.py` bakes Noto Sans SemiCondensed SemiBold (OFL) into 4-bit coverage bitmaps
+(`src/panel_font.h`, 8 to 28 px), and each horizontal run of equal coverage is one rectangle. The test pattern logs
+the panel rectangle, scale, clip rectangle and draw time to `wgmod.log`.
+
+One FillRect per rectangle measured ~3.4 µs each in game (10.6 ms for the 3159-rectangle test pattern): every call
+looks up a layer, a batch manager and a batch, then allocates 4 vertices. With `[panel] batch=1` (default) the
+rectangles are queued and sent as one vertex batch per frame instead, the way FillRect `0x10D7860` builds its own:
+
+| Address | What | Used as |
+|---|---|---|
+| `[ctx+0x40]->vt[0x28]` | layer for a rectangle | once per frame, for the union of all our rectangles |
+| `0x10E2F90` | UI batch manager of `[ctx+0x40]` | once per frame |
+| `0x10E3370` | batch for (vertex format `*0x200E298`, material `[drawer+0xC]`) | once per frame |
+| batch `vt[0]` / `vt[2]` | allocate vertices + indices / commit | per chunk of up to 1024 quads |
+| `0x96DDF0` | context 4×4 transform, when `[ctx+0x30]` is set | applied to every vertex, as FillRect does |
+
+Vertices are 16 bytes (`x, y, z = 1, colour 0xAARRGGBB`); indices are 16- or 32-bit as the batch says. If a lookup
+fails, the hook logs it and falls back to one FillRect per rectangle. `tests/run-panel.sh` renders the test pattern
+on the host both ways (the batched one by rasterising the vertex and index buffers) and checks they're identical.
 
 None of the features change the simulation, so multiplayer sync shouldn't be affected (untested).
 Reverse-engineering notes and helper scripts are in `../re/`.
