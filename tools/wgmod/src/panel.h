@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------------------------------------ */
-/* Selected-unit panel redraw (step 1: drawing proof)                                                */
+/* Selected-unit panel redraw                                                                         */
 /*
  * The selected-unit panel (TUIWargame2InGameHUDSelectedCompanyInfoPanel P, a TUIFramedContainer) is laid out in
  * C++, not NDF. Its draw is vtable slot 2:
@@ -10,11 +10,12 @@
  *       0x10C4B90 DrawChildren(P, ctx)             (TUIFramedContainer: draws every child widget)
  * P+0x14 is the panel's screen rectangle (x0, y0, x1, y1). FillRect clips to the rectangle at [ctx+0x34].
  *
- * With [panel] redraw=1 the hook runs Update, so the children keep their data for later steps, but skips the
- * vanilla background and children and draws a test pattern instead: the panel area, our own anti-aliased text
- * (src/panel_font.h, one rectangle per run of equal coverage), a health-bar row, and a strip ABOVE the panel to see
- * whether drawing outside the panel's rectangle is clipped. It logs the rectangle, scale, clip rectangle and the
- * time our drawing takes. The vanilla widgets still take clicks where they normally sit.
+ * With [panel] redraw=1 the hook runs Update, so the children keep their data (and the vanilla buttons keep
+ * working, invisibly, where they normally sit), but skips the vanilla background and children and draws our own
+ * panel instead: data from panel_model.h, layout from panel_layout.h, text with our own anti-aliased font
+ * (src/panel_font.h, one rectangle per run of equal coverage). The panel is anchored at the bottom-left corner of
+ * the vanilla rectangle; drawing outside that rectangle is not clipped (tested in game). It logs the rectangle,
+ * scale, clip rectangle and the time the model and drawing take.
  *
  * Rectangles reach the renderer in one of two ways ([panel] batch):
  *   0  one FillRect per rectangle. Measured in game: ~3.4 us each (10.6 ms for the 3159-rectangle test pattern).
@@ -282,53 +283,17 @@ static void pd_log_geometry(const float *r, float s, const float *clip)
     log_s(b.b);
 }
 
-static void pd_test_pattern(pdraw *d, const float *r)
-{
-    float s = d->s, x0 = snap(r[0]), y0 = snap(r[1]), x1 = snap(r[2]), y1 = snap(r[3]);
-    float t = snap(s) < 1 ? 1 : snap(s);
-    const pf_size *big = pf_pick(13 * s), *small = pf_pick(11 * s);
-    float pad = snap(7 * s);
-
-    /* panel body */
-    pd_rect(d, x0, y0, x1, y1, 0x1B211FE6);
-    pd_frame(d, x0, y0, x1, y1, t, 0x56615AFF);
-
-    float y = y0 + pad + big->ascent;
-    float x = pd_text(d, big, x0 + pad, y, "wgmod panel redraw", 0xD5DDCDFF);
-    pd_text(d, big, x + snap(6 * s), y, g_panel_batch ? "step 1b (batched)" : "step 1 (FillRect)", 0x58D6E4FF);
-
-    sbuf b = {{0}, 0};
-    sb_s(&b, "rect "); sb_i(&b, (int)(x1 - x0)); sb_s(&b, " x "); sb_i(&b, (int)(y1 - y0));
-    sb_s(&b, "   scale "); sb_f2(&b, s);
-    sb_s(&b, "   last frame "); sb_i(&b, (int)g_pd_us_last); sb_s(&b, " us, ");
-    sb_i(&b, (int)g_pd_rects_last); sb_s(&b, " rects");
-    y += snap(4 * s) + small->ascent + small->descent;
-    pd_text(d, small, x0 + pad, y, b.b, 0x8D998AFF);
-
-    /* health-bar row: 10 segments, 6.4 filled, the partial one tinted */
-    float by = y + snap(6 * s), bh = snap(8 * s), gap = snap(2 * s) < 1 ? 1 : snap(2 * s);
-    float bx0 = x0 + pad, bx1 = x0 + snap((x1 - x0) * 0.5f);
-    float seg = (bx1 - bx0 - 9 * gap) / 10;
-    for (int i = 0; i < 10; i++) {
-        float sx = snap(bx0 + i * (seg + gap)), ex = snap(bx0 + i * (seg + gap) + seg);
-        float f = 6.4f - i; if (f < 0) f = 0; if (f > 1) f = 1;
-        pd_rect(d, sx, by, ex, by + bh, f > 0 && f < 1 ? 0x8C4B47FF : 0x39464AFF);
-        if (f > 0) pd_rect(d, sx, by, snap(sx + (ex - sx) * f), by + bh, 0x58D6E4FF);
-    }
-    pd_text(d, small, bx1 + snap(6 * s), by + bh, "6.4/10", 0xD5DDCDFF);
-
-    /* a strip above the panel: is it clipped to the panel's rectangle? */
-    float sh = snap(20 * s), sw = snap(260 * s);
-    pd_rect(d, x0, y0 - sh, x0 + sw, y0, 0x1B211FCC);
-    pd_rect(d, x0, y0 - sh, x0 + sw, y0 - sh + t, 0xE6CC88FF);
-    pd_text(d, small, x0 + pad, y0 - snap(6 * s), "drawn above the panel (clip test)", 0xE6CC88FF);
-}
-
-#ifndef PANEL_NO_DUMP
+#include "panel_layout.h"
+#ifndef PANEL_NO_GAME
+#include "panel_model.h"
 #include "panel_dump.h"
 #else
 static void dump_frame(const u8 *panel) { (void)panel; }
+static int pm_collect(const u8 *panel, pm_model *pm) { (void)panel; (void)pm; return 0; }
+static int install_panel_model(void) { return 1; }
 #endif
+
+static pm_model g_pm;
 
 static void THISCALL hk_panel_draw(void *panel, void *ctx)
 {
@@ -362,7 +327,7 @@ static void THISCALL hk_panel_draw(void *panel, void *ctx)
     QueryPerformanceCounter(&t0);
     pdraw d = {drawer, ctx, s, 0};
     g_pb_n = 0;
-    pd_test_pattern(&d, rect);
+    if (pm_collect(p, &g_pm)) pd_panel(&d, rect[0], rect[3], &g_pm);
     int fail = g_panel_batch ? pb_flush(&d) : 0;
     if (fail) {
         /* 1-2 layer manager / its vtable, 3 material, 4 vertex format, 5 batch manager, 6-8 batch entry / batch /
@@ -393,6 +358,10 @@ static void THISCALL hk_panel_draw(void *panel, void *ctx)
 static void install_panel_redraw(void)
 {
     if (!g_panel_redraw) log_s("wgmod: panel redraw off in wgmod.ini\n");
+    if (g_panel_redraw && !install_panel_model()) {
+        log_s("wgmod: panel redraw disabled (no unit data)\n");
+        g_panel_redraw = 0;
+    }
     if (!g_panel_redraw && !g_panel_dump) return;
 
     static const u8 b_draw[8] = {0x83, 0xEC, 0x1C, 0xA1, 0x18, 0x17, 0xDD, 0x01};  /* sub esp,0x1c; mov eax,[cookie] */
@@ -441,6 +410,6 @@ static void install_panel_redraw(void)
     QueryPerformanceFrequency(&g_pd_freq);
     orig_panel_draw = (fn_panel_draw)hook(PANEL_DRAW, b_draw, 8, (void *)hk_panel_draw);
     if (orig_panel_draw && g_panel_redraw)
-        log_s(g_panel_batch ? "wgmod: panel redraw enabled (test pattern, batched)\n"
-                            : "wgmod: panel redraw enabled (test pattern, one FillRect per rectangle)\n");
+        log_s(g_panel_batch ? "wgmod: panel redraw enabled (batched)\n"
+                            : "wgmod: panel redraw enabled (one FillRect per rectangle)\n");
 }

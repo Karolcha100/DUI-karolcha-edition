@@ -1,10 +1,10 @@
-/* Host-side render of the panel redraw test pattern, no game needed.
+/* Host-side render of the redrawn selected-unit panel from sample unit data, no game needed.
  *
  * FillRect path: FillRect is replaced by an alpha-blending software rasteriser.
  * Batched path:  the queued rectangles go through pb_write (the code that fills the game's vertex batch) into a
  *                vertex and index buffer, which is then rasterised triangle by triangle.
  * Both renders must be pixel-identical; the result is written as PPM so the font and layout can be looked at.
- * Usage: tests/run-panel.sh  ->  build/panel-s100.ppm, build/panel-s150.ppm */
+ * Usage: tests/run-panel.sh  ->  build/panel-<sample>-s100.ppm and -s150.ppm */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,8 +16,8 @@ typedef void (*fn_void)(void *);
 typedef void *(*fn_ptr)(void *);
 typedef float (*fn_float)(void *);
 
-#define W 700
-#define H 200
+#define W 960
+#define H 260
 static float fb[H][W][3];
 static long rect_calls;
 
@@ -49,8 +49,10 @@ static void QueryPerformanceCounter(long long *t) { *t = 0; }
 static void QueryPerformanceFrequency(long long *t) { *t = 1; }
 static int g_panel_redraw = 1;
 static int g_panel_batch;
-#define PANEL_NO_DUMP
+#define PANEL_NO_GAME
 static int g_panel_dump;
+enum { MODE_RAW = 0, MODE_PERCENT = 1 };
+static int g_mode = MODE_RAW;
 
 #include "../src/panel.h"
 
@@ -101,18 +103,24 @@ static void backdrop(void)
     }
 }
 
-static void render(float s, const char *path)
+static void draw(pdraw *d, float s, const pm_model *m)
+{
+    pd_panel(d, 20, H - 20, m);
+    (void)s;
+}
+
+static void render(float s, const pm_model *m, const char *path)
 {
     static float ref[H][W][3];
-    float r[4] = {20, 200 - 20 - 87 * s, 20 + 426 * s, 200 - 20};
 
     /* FillRect path */
     g_panel_batch = 0;
     backdrop();
     pdraw d = {0, 0, s, 0};
     rect_calls = 0;
-    pd_test_pattern(&d, r);
+    draw(&d, s, m);
     memcpy(ref, fb, sizeof fb);
+    int f0 = fails;
 
     /* batched path, both index widths */
     for (int idx16 = 0; idx16 < 2; idx16++) {
@@ -120,7 +128,7 @@ static void render(float s, const char *path)
         backdrop();
         g_pb_n = 0;
         pdraw e = {0, 0, s, 0};
-        pd_test_pattern(&e, r);
+        draw(&e, s, m);
         u32 n = g_pb_n, base = 1000;
         float *v = malloc(16 * 4 * n);
         void *idx = malloc((idx16 ? 2 : 4) * 6 * n);
@@ -128,23 +136,87 @@ static void render(float s, const char *path)
         raster_batch(v, idx, idx16, base, n);
         free(v); free(idx);
         if (n != e.rects) { printf("FAIL: %u quads queued, %u rectangles drawn\n", n, e.rects); fails++; }
-        /* the label differs between the paths ("step 1" / "step 1b"), so compare everything below the title line */
-        int y0 = (int)(r[1] + snap(7 * s) + pf_pick(13 * s)->ascent + 4);
-        for (int y = y0; y < H; y++)
-            if (memcmp(ref[y], fb[y], sizeof fb[y])) {
-                printf("FAIL: batched render (%s indices) differs from FillRect render at row %d\n",
-                       idx16 ? "16-bit" : "32-bit", y);
-                fails++;
-                break;
-            }
+        if (memcmp(ref, fb, sizeof fb)) {
+            printf("FAIL: batched render (%s indices) differs from the FillRect render\n", idx16 ? "16-bit" : "32-bit");
+            fails++;
+        }
     }
-    printf("%s: scale %.2f, %ld rects, batched render identical: %s\n", path, s, rect_calls, fails ? "no" : "yes");
+    printf("%s: scale %.2f, %ld rects, batched render identical: %s\n", path, s, rect_calls, fails == f0 ? "yes" : "no");
 
     FILE *f = fopen(path, "wb");
     fprintf(f, "P6 %d %d 255\n", W, H);
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
         for (int k = 0; k < 3; k++) fputc((int)(fb[y][x][k] * 255 + 0.5f), f);
     fclose(f);
+}
+
+static pm_wpn wpn(int on, int rounds, int cap, int left, int n, float reload)
+{
+    pm_wpn w = {1, on, 0, rounds, cap, left, n, reload, 0, 0};
+    return w;
+}
+
+static pm_unit unit(float hp, float max, int supp, int rank, float xp, float fuel)
+{
+    pm_unit u;
+    memset(&u, 0, sizeof u);
+    u.has_hp = 1; u.hp = hp; u.hp_max = max; u.has_morale = 1;
+    u.supp = supp; u.supp_max = 800; u.morale = supp >= 600 ? 3 : supp >= 400 ? 2 : supp >= 200 ? 1 : 0;
+    u.rank = rank; u.rank_top = rank >= 4; u.xp = xp;
+    if (fuel >= 0) { u.has_fuel = 1; u.fuel = fuel; u.fuel_max = 1000; }
+    return u;
+}
+
+static void fire(pm_unit *u, int col, int hit, float aim)
+{
+    u->w[col].engaged = 1; u->w[col].hit = hit; u->w[col].aim = aim;
+}
+
+static void samples(void)
+{
+    static const char *const names[] = {"one", "fire", "four", "supply"};
+    for (int k = 0; k < 4; k++) {
+        pm_model m;
+        memset(&m, 0, sizeof m);
+        strcpy(m.wname[0], "M197 20mm Gatling");
+        strcpy(m.wname[1], "Hydra 70");
+        strcpy(m.wname[2], "FFAR");
+        if (k == 0 || k == 1) {
+            m.n = 1;
+            strcpy(m.name, k == 1 ? "#command AH-1J Cobra" : "AH-1J Cobra");
+            m.command = pm_strip_tags(m.name);
+            m.u[0] = unit(5.35f, 6, 150, 2, 0.62f, 836);
+            m.u[0].w[0] = wpn(1, 512, 750, 32, 160, -1);
+            m.u[0].w[1] = wpn(1, 3, 38, 0, 4, 0.55f);
+            m.u[0].w[2] = wpn(0, 0, 14, 0, 2, -1);
+            if (k == 1) { fire(&m.u[0], 0, 25, 1); m.u[0].w[0].salvo_left = 12; fire(&m.u[0], 1, 17, 0.4f); }
+        } else if (k == 2) {
+            m.n = 4;
+            strcpy(m.name, "Fanteria de Linea '90");
+            float hp[4] = {9.2f, 6.9f, 6.25f, 9.66f};
+            int supp[4] = {150, 275, 450, 650}, rk[4] = {2, 1, 4, 0};
+            for (int i = 0; i < 4; i++) {
+                m.u[i] = unit(hp[i], 10, supp[i], rk[i], 0.3f, -1);
+                m.u[i].w[0] = wpn(1, 93 - 11 * i, 120, 6 - i, 6, i == 2 ? 0.5f : -1);
+                m.u[i].w[1] = wpn(1, 3 + i, 8, 2, 2, -1);
+                m.u[i].w[2] = wpn(1, 2, 2, 1, 1, -1);
+            }
+            fire(&m.u[0], 0, 25, 1); fire(&m.u[1], 0, 25, 1); fire(&m.u[2], 0, 29, 1); fire(&m.u[3], 0, 8, 0.4f);
+            fire(&m.u[0], 1, 17, 1); fire(&m.u[3], 1, 19, 1);
+        } else {
+            m.n = 2;
+            strcpy(m.name, "M35 Supply");
+            for (int i = 0; i < 2; i++) {
+                m.u[i] = unit(10, 10, 0, 0, 0.1f, 300 + 400 * i);
+                m.u[i].has_supply = 1; m.u[i].supply = 8000.0f + 4000 * i; m.u[i].supply_max = 16000;
+            }
+        }
+        char path[64];
+        sprintf(path, "build/panel-%s-s100.ppm", names[k]);
+        render(1.0f, &m, path);
+        sprintf(path, "build/panel-%s-s150.ppm", names[k]);
+        render(1.5f, &m, path);
+    }
 }
 
 int main(void)
@@ -158,7 +230,6 @@ int main(void)
     pb_write(&q, 1, b, ib, 0, 0, id);
     if (memcmp(a, b, sizeof a)) { printf("FAIL: identity transform changed the vertices\n"); fails++; }
 
-    render(1.0f, "build/panel-s100.ppm");
-    render(1.5f, "build/panel-s150.ppm");
+    samples();
     return fails ? 1 : 0;
 }

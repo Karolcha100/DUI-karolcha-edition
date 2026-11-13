@@ -1,0 +1,431 @@
+/* ------------------------------------------------------------------------------------------------ */
+/* Selected-unit panel redesign: the data model, read from the game                                  */
+/*
+ * pm_collect() fills a pm_model (panel_layout.h) for the selected stack: the TObjectId list at P+0xE8, count
+ * P+0xEC (1..4 units of one type). Everything is read on the UI thread during the panel's Draw, right after its
+ * own Update.
+ *
+ * UI-side modules: ProxyModule(proxy, key), key from the table at [0x2026170] (the getters 0xB12880 etc.):
+ *   +0x03C damage (TModernWarfareUnitLogicDamageModuleData): +0x18 max HP, +0x1C damage taken (floats),
+ *          +0x20 morale state, packed with the suppression and its max by the morale-number feature.
+ *   +0x060 experience (TModernWarfareUnitLogicExperienceModuleData, 0x24 bytes, published by 0xA969E0):
+ *          +0x18 level, +0x1C level offset, +0x20 progress to the next level 0..1 (1 at the top level).
+ *          The shown rank is clamp(+0x18 - +0x1C, [T+0x20], [T+0x1C]), T = [0x2026C0C] (0xC9BE20).
+ *   +0x164 fuel (TModernWarfareUnitLogicFuelModuleData, published by 0xC73970): +0x18 max, +0x1C current.
+ *   +0x188 supply (supply vehicles): +0x1C max, +0x20 current. Update sums both over the stack (0x11E09A1) and
+ *          shows "current/max" (0x11DDD40 stores the current value at P+0xD8, the max at P+0xD4).
+ *   +0x0F4 weapons (see panel_dump.h): turret +0x4 active weapon, +0x8 aim and +0xC shot reload (0..100),
+ *          +0x10 hit chance, +0x14 bit 7 engaged; weapon +0x4 name (string handle), +0x20 the panel column
+ *          (0..2; weapons sharing a stock share a column), +0x28 enabled.
+ * Descriptor modules: [proxy+4] is the unit's descriptor map, 0xAFC450(map, &key) the lookup:
+ *   +0x0E4 entry +0x28 / +0x2C: the unit name's localisation token (Update 0x11E0D50 builds the text with
+ *          0x731110(text, dictionary [0x2013400], token)).
+ *   +0x080 [[entry]+0x18]+0xC: the HP shown at full health (Update 0x11E0CD9: shown = that * (max - damage) / max).
+ * Text: 0x73D470(text, &handle) resolves a text to an interned wide string handle (node +0x0 refcount, +0xC an
+ * MSVC std::wstring: 8-wchar inline buffer or pointer, +0x1C length, +0x20 capacity), released by 0x504300;
+ * 0x732230 destroys the text.
+ *
+ * Real ammo comes from the sim (see panel_dump.h for the stock S fields): the sim weapon manager M behind the
+ * UI weapon data is found through its bridge, which 0xDAF8F0 (hooked) publishes into. A weapon W
+ * (M+0x20 turrets, turret +0x20 weapons of 0x70 bytes) has its stock at W+0x6C and its ammunition descriptor
+ * at [[W+0x14]+0xC], whose +0xD0 is the time between salvos.
+ */
+
+IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
+static int readable(const void *p, u32 n) { return obj_ptr(p) && !IsBadReadPtr(p, n); }
+
+#define PM_KEYS          0x02026170
+#define PM_SEL_IDS       0xE8
+#define PM_SEL_COUNT     0xEC
+#define PM_KEY_DAMAGE    0x03C
+#define PM_KEY_XP        0x060
+#define PM_KEY_HPDESC    0x080
+#define PM_KEY_NAME      0x0E4
+#define PM_KEY_WEAPONS   0x0F4
+#define PM_KEY_FUEL      0x164
+#define PM_KEY_SUPPLY    0x188
+#define PM_XP_TABLE      0x02026C0C
+#define PM_LOC_DICT      0x02013400
+
+typedef void *(THISCALL *fn_desc_find)(void *map, const u32 *key);
+typedef void(THISCALL *fn_text_loc)(void *text, u32 dict_lo, u32 dict_hi, u32 tok_lo, u32 tok_hi);
+typedef void *(THISCALL *fn_text_resolve)(void *text, u32 *handle);
+#define DescFind        ((fn_desc_find)0x00AFC450)
+#define TextLocalised   ((fn_text_loc)0x00731110)
+#define TextResolve     ((fn_text_resolve)0x0073D470)
+#define TextDtor2       ((fn_void)0x00732230)
+#define StrRelease      ((fn_void)0x00504300)
+
+/* ---- sim side: bridge -> weapon manager ---- */
+
+#define WMOD_MAX 4096
+#define VT_SIM_WEAPONS 0x019BF3A8
+#define VT_IATO3D_WPN  0x019BF87C
+static struct { const u8 *volatile b; u8 *m; } g_wmod[WMOD_MAX];
+
+static void wmod_put(const u8 *b, u8 *m)
+{
+    u32 h = (u32)(((__SIZE_TYPE__)b >> 4) * 2654435761u) & (WMOD_MAX - 1);
+    for (u32 i = 0; i < 16; i++) {
+        u32 k = (h + i) & (WMOD_MAX - 1);
+        if (g_wmod[k].b == b) { g_wmod[k].m = m; return; }
+        if (!g_wmod[k].b) { g_wmod[k].m = m; g_wmod[k].b = b; return; }
+    }
+    g_wmod[h].m = m;
+    g_wmod[h].b = b;
+}
+
+static fn_void orig_wpn_publish;
+static void THISCALL hk_wpn_publish(void *mod)   /* sim thread, on unit init and every weapon change */
+{
+    u8 *m = mod;
+    const u8 *b = *(const u8 *const *)(m + 0xC);
+    if (b && *(const u32 *)b == VT_IATO3D_WPN) wmod_put(b, m);
+    orig_wpn_publish(mod);
+}
+
+/* Which bridge buffer is data: 0x18 (the UI copy, the one the panel gets) / 0x1C / 0x20, or 0. */
+static u32 bridge_slot(const u8 *b, const u8 *data)
+{
+    if (!readable(b, 0x24) || *(const u32 *)b != VT_IATO3D_WPN) return 0;
+    for (u32 o = 0x18; o <= 0x20; o += 4)
+        if (*(const u8 *const *)(b + o) == data) return o;
+    return 0;
+}
+
+static int sim_ok(const u8 *m, const u8 *b)
+{
+    return readable(m, 0xD0) && *(const u32 *)m == VT_SIM_WEAPONS && *(const u8 *const *)(m + 0xC) == b;
+}
+
+/* The sim weapon manager behind UI weapon data, checked against its bridge (the unit may have died).
+ * Selection slots cache the last match, otherwise the table is scanned. */
+static struct { const u8 *data, *b; u8 *m; } g_real_cache[4];
+
+static u8 *sim_weapons(u32 slot, const u8 *data, u32 *which)
+{
+    *which = 0;
+    if (g_real_cache[slot].data == data && sim_ok(g_real_cache[slot].m, g_real_cache[slot].b) &&
+        (*which = bridge_slot(g_real_cache[slot].b, data)) != 0)
+        return g_real_cache[slot].m;
+    for (u32 k = 0; k < WMOD_MAX; k++) {
+        const u8 *b = g_wmod[k].b;
+        u8 *m = g_wmod[k].m;
+        if (!b) continue;
+        u32 o = bridge_slot(b, data);
+        if (!o || !sim_ok(m, b)) continue;
+        g_real_cache[slot].data = data; g_real_cache[slot].b = b; g_real_cache[slot].m = m;
+        *which = o;
+        return m;
+    }
+    return 0;
+}
+
+/* Sim time in seconds: 0xBB04D0 = ticks [[0x201D318]+0xD0] * 0.2 (0xAAEDF0). -1 outside a match. */
+#define SIM_CLOCK 0x0201D318
+static float sim_now(void)
+{
+    const u8 *c = *(const u8 *const *)SIM_CLOCK;
+    if (!readable(c, 0xD4)) return -1;
+    return (float)*(const int *)(c + 0xD0) * 0.2f;
+}
+
+/* Sim weapon (t, w) of manager m, or 0. */
+static const u8 *sim_weapon(const u8 *m, u32 t, u32 w)
+{
+    if (!m) return 0;
+    const u8 *const *tur = *(const u8 *const *const *)(m + 0x20);
+    u32 nt = *(const u32 *)(m + 0x24);
+    if (t >= nt || nt > 16 || !readable(tur, 4 * nt)) return 0;
+    const u8 *T = tur[t];
+    if (!readable(T, 0x28)) return 0;
+    const u8 *wp = *(const u8 *const *)(T + 0x20);
+    u32 nw = *(const u32 *)(T + 0x24);
+    if (w >= nw || nw > 16 || !readable(wp, nw * 0x70)) return 0;
+    return wp + w * 0x70;
+}
+
+/* ---- text ---- */
+
+/* Wide string handle -> printable ASCII for the panel font (accents dropped, typographic quotes and dashes
+ * simplified, anything else '?'). */
+static char pm_ascii(u32 c)
+{
+    static const char latin[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+    if (c >= 32 && c < 127) return (char)c;
+    if (c >= 0xC0 && c <= 0xFF) return latin[c - 0xC0];
+    if (c == 0x2018 || c == 0x2019 || c == 0xB4) return '\'';
+    if (c == 0x201C || c == 0x201D) return '"';
+    if (c == 0x2013 || c == 0x2014 || c == 0x2212) return '-';
+    if (c == 0xA0) return ' ';
+    if (c == 0xD7) return 'x';
+    if (c >= 0x100 && c < 0x180)     /* Latin Extended-A: the base letter */
+        return "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiJjJjKkkLlLlLlL"
+               "lLlNnNnNnnNnOoOoOoEeRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs"[c - 0x100];
+    return '?';
+}
+
+static void pm_wstr(u32 handle, char *out, u32 cap)
+{
+    const u8 *node = (const u8 *)(__SIZE_TYPE__)handle;
+    u32 n = 0;
+    if (readable(node, 0x24)) {
+        u32 len = *(const u32 *)(node + 0x1C), wcap = *(const u32 *)(node + 0x20);
+        const unsigned short *s = wcap >= 8 ? *(const unsigned short *const *)(node + 0xC)
+                                            : (const unsigned short *)(node + 0xC);
+        if (len > 200) len = 200;
+        if (readable(s, 2 * len))
+            for (u32 i = 0; i < len && n + 1 < cap; i++) out[n++] = pm_ascii(s[i]);
+    }
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0;
+}
+
+/* The unit name's token -> text, cached (resolving goes through the game's localisation dictionary). */
+static u32 g_pm_name_tok[2] = {0xFFFFFFFFu, 0xFFFFFFFFu};
+static char g_pm_name[48];
+
+static void pm_name(void *map, const u8 *keys, char *out, u32 cap)
+{
+    u32 key = *(const u32 *)(keys + PM_KEY_NAME);
+    const u8 *e = DescFind(map, &key);
+    out[0] = 0;
+    if (!readable(e, 0x30)) return;
+    u32 lo = *(const u32 *)(e + 0x28), hi = *(const u32 *)(e + 0x2C);
+    if (lo != g_pm_name_tok[0] || hi != g_pm_name_tok[1]) {
+        g_pm_name_tok[0] = lo; g_pm_name_tok[1] = hi;
+        g_pm_name[0] = 0;
+        u32 text[4] = {0, 0, 0, 0}, handle = 0;
+        TextLocalised(text, *(const u32 *)PM_LOC_DICT, *(const u32 *)(PM_LOC_DICT + 4), lo, hi);
+        TextResolve(text, &handle);
+        pm_wstr(handle, g_pm_name, sizeof g_pm_name);
+        if (handle) StrRelease(&handle);
+        TextDtor2(text);
+    }
+    u32 i = 0;
+    for (; g_pm_name[i] && i + 1 < cap; i++) out[i] = g_pm_name[i];
+    out[i] = 0;
+}
+
+/* ---- per unit ---- */
+
+static float pm_f(const u8 *p, u32 o) { float f; memcpy(&f, p + o, 4); return f; }
+
+/* Real ammo of one weapon column of one unit from its sim stock; *w0 is the first sim weapon seen. */
+static void pm_real(pm_wpn *o, const u8 *W, float now)
+{
+    const u8 *S = readable(W, 0x70) ? *(const u8 *const *)(W + 0x6C) : 0;
+    if (!readable(S, 0x30)) return;
+    int res = *(const int *)S, cur = *(const int *)(S + 8), per = *(const int *)(S + 0x10);
+    int shots = *(const int *)(S + 0x14), cap = *(const int *)(S + 0x18);
+    if (per <= 0 || shots <= 0 || res < 0 || cur < 0) return;
+    float ready = pm_f(S, 0x20);
+    o->rounds = (res + cur) / per;
+    o->cap = cap / per;
+    o->salvo_n = shots;
+    o->salvo_left = cur / per;
+    o->reload = -1;
+    if (o->salvo_left == 0 && o->rounds > 0) {
+        float dur = 0;
+        const u8 *mw = *(const u8 *const *)(W + 0x14);
+        const u8 *A = readable(mw, 0x10) ? *(const u8 *const *)(mw + 0xC) : 0;
+        if (readable(A, 0xD4)) dur = pm_f(A, 0xD0);
+        if (now >= 0 && ready > now && dur > 0) {
+            float p = 1 - (ready - now) / dur;
+            o->reload = p < 0 ? 0 : p > 1 ? 1 : p;
+        } else {
+            /* reloaded: the next salvo is moved out of the reserve on the next shot */
+            o->salvo_left = o->rounds < shots ? o->rounds : shots;
+        }
+    }
+}
+
+static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now)
+{
+    pm_unit *u = &pm->u[slot];
+    u32 which;
+    u8 *m = sim_weapons(slot, wd, &which);
+    const u8 *tur = *(const u8 *const *)(wd + 0x20);
+    u32 nt = *(const u32 *)(wd + 0x24);
+    if (nt > 16 || !readable(tur, nt * 0x28)) return;
+    for (u32 t = 0; t < nt; t++, tur += 0x28) {
+        const u8 *wp = *(const u8 *const *)(tur + 0x20);
+        u32 nw = *(const u32 *)(tur + 0x24);
+        int active = *(const int *)(tur + 4);
+        if (nw > 16 || !readable(wp, nw * 0x34)) continue;
+        for (u32 w = 0; w < nw; w++, wp += 0x34) {
+            u32 c = *(const u32 *)(wp + 0x20);
+            if (c >= PM_COLS) continue;
+            pm_wpn *o = &u->w[c];
+            int first = !o->valid;
+            /* the first weapon of a column names it, unless its turret is using another weapon of the column */
+            if (first || (int)w == active) {
+                if (slot == 0) pm_wstr(*(const u32 *)(wp + 4), pm->wname[c], sizeof pm->wname[c]);
+                o->on = wp[0x28] != 0;
+                o->engaged = (tur[0x14] & 0x80) && (active < 0 ? first : (int)w == active);
+                o->hit = *(const int *)(tur + 0x10);
+                o->aim = (float)*(const int *)(tur + 8) / 100.0f;
+            }
+            if (!first) continue;   /* weapons of one column share a stock: count it once */
+            o->valid = 1;
+            o->rounds = -1;
+            pm_real(o, sim_weapon(m, t, w), now);
+        }
+    }
+    for (u32 c = 0; c < PM_COLS; c++) {
+        pm_wpn *o = &u->w[c];
+        if (o->hit < 0) o->hit = 0;
+        if (o->hit > 100) o->hit = 100;
+        if (o->aim < 0) o->aim = 0;
+        if (o->aim > 1) o->aim = 1;
+    }
+}
+
+static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, float now)
+{
+    pm_unit *u = &pm->u[slot];
+    memset(u, 0, sizeof *u);
+    u->rank = -1;
+    u->supp = -1;
+
+    const u8 *dm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_DAMAGE));
+    if (readable(dm, 0x24)) {
+        u->has_morale = 1;
+        float max = pm_f(dm, 0x18), dmg = pm_f(dm, 0x1C);
+        int shown = 0;
+        void *map = *(void **)((u8 *)unit + 4);
+        if (readable(map, 0x34)) {
+            u32 key = *(const u32 *)(keys + PM_KEY_HPDESC);
+            const u8 *e = DescFind(map, &key);
+            const u8 *d = readable(e, 0x1C) ? *(const u8 *const *)(e + 0x18) : 0;
+            if (readable(d, 0x10)) shown = *(const int *)(d + 0xC);
+        }
+        if (max > 0) {
+            float f = (max - dmg) / max;
+            if (f < 0) f = 0;
+            if (f > 1) f = 1;
+            if (shown <= 0 || shown > 100) shown = (int)(max + 0.5f);
+            u->hp_max = (float)shown;
+            u->hp = f * shown;
+            u->has_hp = 1;
+        }
+        u32 p = *(const u32 *)(dm + 0x20);
+        if ((p & 0xC0000000u) == PACK_MARK) {
+            u->morale = (int)(p & 3);
+            u->supp = (int)((p >> 2) & 0x7FFF);
+            u->supp_max = (int)((p >> 17) & 0x1FFF);
+        } else if (p <= 3) {
+            u->morale = (int)p;
+        }
+    }
+
+    const u8 *xm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_XP));
+    const u8 *xt = *(const u8 *const *)PM_XP_TABLE;
+    if (readable(xm, 0x24)) {
+        int lo = 0, hi = 4;
+        if (readable(xt, 0x24)) { hi = *(const int *)(xt + 0x1C); lo = *(const int *)(xt + 0x20); }
+        if (hi < lo || hi > 9) { lo = 0; hi = 4; }
+        int r = *(const int *)(xm + 0x18) - *(const int *)(xm + 0x1C);
+        u->rank = r < lo ? lo : r > hi ? hi : r;
+        u->rank_top = u->rank >= hi;
+        u->xp = pm_f(xm, 0x20);
+        if (!(u->xp >= 0)) u->xp = 0;
+        if (u->xp > 1) u->xp = 1;
+    }
+
+    const u8 *fm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_FUEL));
+    if (readable(fm, 0x2C) && pm_f(fm, 0x18) > 0) {
+        u->has_fuel = 1;
+        u->fuel_max = pm_f(fm, 0x18);
+        u->fuel = pm_f(fm, 0x1C);
+    }
+    const u8 *sm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_SUPPLY));
+    if (readable(sm, 0x24) && pm_f(sm, 0x1C) > 0) {
+        u->has_supply = 1;
+        u->supply_max = pm_f(sm, 0x1C);
+        u->supply = pm_f(sm, 0x20);
+    }
+
+    const u8 *wd = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_WEAPONS));
+    if (readable(wd, 0x28)) pm_unit_weapons(pm, slot, wd, now);
+}
+
+/* Fills pm from the panel's selection; returns 0 when there is nothing to show. */
+static int pm_collect(const u8 *panel, pm_model *pm)
+{
+    memset(pm, 0, sizeof *pm);
+    const u32 *ids = *(const u32 *const *)(panel + PM_SEL_IDS);
+    u32 n = *(const u32 *)(panel + PM_SEL_COUNT);
+    if (n > 4) n = 4;
+    if (!n || !readable(ids, 4 * n) || !*(void **)SEL_HANDLER) return 0;
+    void *map = unit_map();
+    const u8 *keys = *(const u8 *const *)PM_KEYS;
+    if (!map || !readable(keys, 0x1A4)) return 0;
+    float now = sim_now();
+    for (u32 i = 0; i < n; i++) {
+        void *unit = UnitMapFind(map, ids[i]);
+        if (!heap_ptr(unit)) continue;
+        if (!pm->n) {
+            void *dmap = *(void **)((u8 *)unit + 4);
+            if (readable(dmap, 0x34)) pm_name(dmap, keys, pm->name, sizeof pm->name);
+            pm->command = pm_strip_tags(pm->name);
+        }
+        pm->id[pm->n] = ids[i];
+        pm_unit_read(pm, pm->n, unit, keys, now);
+        pm->n++;
+    }
+    return pm->n;
+}
+
+static int install_panel_model(void)
+{
+    /* 0xDAF8F0 publish(M): sub esp,8; push ebp; mov ebp,ecx; mov [esp+8],ebp; then mov ecx,[ebp+0xc] (bridge) */
+    static const u8 b_pub[10] = {0x83, 0xEC, 0x08, 0x55, 0x8B, 0xE9, 0x89, 0x6C, 0x24, 0x08};
+    static const u8 c_pub[3] = {0x8B, 0x4D, 0x0C};
+    static const u8 c_bwr[7] = {0x56, 0x8B, 0xF1, 0x8B, 0x46, 0x1C, 0xFF};       /* 0xA64240 bridge: data at +0x1C */
+    static const u8 c_clk[6] = {0x8B, 0x0D, 0x18, 0xD3, 0x01, 0x02};             /* 0xBB04D0: mov ecx,[0x201D318] */
+    static const u8 c_tick[9] = {0x51, 0x66, 0x0F, 0x6E, 0x81, 0xD0, 0x00, 0x00, 0x00}; /* 0xAAEDF0: movd xmm0,[ecx+0xd0] */
+    static const u8 c_ids[6] = {0x8B, 0x86, 0xE8, 0x00, 0x00, 0x00};    /* Update: mov eax,[esi+0xe8] */
+    static const u8 c_cnt[7] = {0x83, 0xBE, 0xEC, 0x00, 0x00, 0x00, 0x00}; /* cmp dword [esi+0xec],0 */
+    /* key getters: mov eax,[0x2026170]; mov ecx,[eax+key] */
+    static const u8 c_kdmg[8] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x48, 0x3C};
+    static const u8 c_kxp[8] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x48, 0x60};
+    static const u8 c_khp[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0x80, 0x00, 0x00, 0x00};
+    static const u8 c_kwpn[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0xF4, 0x00, 0x00, 0x00};
+    static const u8 c_kfuel[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0x64, 0x01, 0x00, 0x00};
+    static const u8 c_ksup[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0x88, 0x01, 0x00, 0x00};
+    /* Update: name token [entry+0x28/+0x2C] with key +0xE4, dictionary 0x2013400, 0x731110 */
+    static const u8 c_name[6] = {0x8B, 0x89, 0xE4, 0x00, 0x00, 0x00};                 /* 0x11E0D56 */
+    static const u8 c_tok[6] = {0x8B, 0x48, 0x28, 0x8B, 0x50, 0x2C};                  /* 0x11E0D73 */
+    static const u8 c_dict[5] = {0xA1, 0x00, 0x34, 0x01, 0x02};                       /* 0x11E0D85 */
+    static const u8 c_loc[5] = {0xE8, 0x71, 0x03, 0x55, 0xFF};                        /* 0x11E0D9A call 0x731110 */
+    static const u8 c_find[6] = {0x8B, 0x41, 0x2C, 0x8B, 0x49, 0x30};                 /* 0xAFC450 */
+    static const u8 c_desc[4] = {0x8B, 0x41, 0x04, 0xC3};                             /* 0x586670 */
+    static const u8 c_hpd[9] = {0x8B, 0x40, 0x18, 0xF3, 0x0F, 0x10, 0x49, 0x18, 0xF3}; /* 0x11E0CF8 */
+    static const u8 c_res[8] = {0x8B, 0x7D, 0x08, 0xC7, 0x07, 0x00, 0x00, 0x00};      /* 0x73D49F out handle */
+    static const u8 c_rel[6] = {0x51, 0x56, 0x8B, 0xF1, 0x8B, 0x0E};                  /* 0x504300 */
+    static const u8 c_tdtor[6] = {0x56, 0x8B, 0xF1, 0x8B, 0x46, 0x0C};                /* 0x732230 */
+    static const u8 c_fuel[6] = {0x8B, 0x4E, 0x18, 0x89, 0x48, 0x18};                 /* 0xC73984 */
+    static const u8 c_xp[6] = {0x8B, 0x4E, 0x14, 0x89, 0x48, 0x1C};                   /* 0xA96A0C experience +0x1C */
+    static const u8 c_dpub[6] = {0x8B, 0x8E, 0xB0, 0x01, 0x00, 0x00};                 /* 0xCA04D8 */
+
+    if (orig_wpn_publish) return 1;
+    if (!bytes_match(0xDAF8F0, b_pub, 10) || !bytes_match(0xDAF8FA, c_pub, 3) ||
+        !bytes_match(0xA64240, c_bwr, 7) || !bytes_match(0xBB04D0, c_clk, 6) || !bytes_match(0xAAEDF0, c_tick, 9) ||
+        *(const u32 *)0x019BF3DC != 0xDB1F40 || *(const u32 *)(0x019BF87C + 0x20) != 0xA64240 ||
+        !bytes_match(0x11E0121, c_ids, 6) || !bytes_match(0x11E0090, c_cnt, 7) ||
+        !bytes_match(0xB12880, c_kdmg, 8) || !bytes_match(0xB15200, c_kxp, 8) || !bytes_match(0xB165D0, c_khp, 11) ||
+        !bytes_match(0xB1F740, c_kwpn, 11) || !bytes_match(0xB15CF0, c_kfuel, 11) ||
+        !bytes_match(0xB1BF00, c_ksup, 11) || !bytes_match(0x11E0D56, c_name, 6) ||
+        !bytes_match(0x11E0D73, c_tok, 6) || !bytes_match(0x11E0D85, c_dict, 5) ||
+        !bytes_match(0x11E0D9A, c_loc, 5) || !bytes_match(0xAFC450, c_find, 6) || !bytes_match(0x586670, c_desc, 4) ||
+        !bytes_match(0x11E0CF8, c_hpd, 9) || !bytes_match(0x73D49F, c_res, 8) || !bytes_match(0x504300, c_rel, 6) ||
+        !bytes_match(0x732230, c_tdtor, 6) || !bytes_match(0xC73984, c_fuel, 6) || !bytes_match(0xA96A0C, c_xp, 6) ||
+        !bytes_match(0xCA04D8, c_dpub, 6)) {
+        log_s("wgmod: panel data disabled (expected WarGame3.exe build 131544)\n");
+        return 0;
+    }
+    orig_wpn_publish = (fn_void)hook(0xDAF8F0, b_pub, 10, (void *)hk_wpn_publish);
+    if (!orig_wpn_publish) { log_s("wgmod: panel data: sim hook failed\n"); return 0; }
+    return 1;
+}

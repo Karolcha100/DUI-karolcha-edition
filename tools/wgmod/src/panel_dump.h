@@ -1,8 +1,8 @@
 /* ------------------------------------------------------------------------------------------------ */
 /* Selected-unit panel redesign, step 2: data logger ([panel] dump=1)                                */
 /*
- * Logs the data the custom panel will need, so its meaning can be checked against what the game shows. Nothing
- * is written to game memory; the two sim hooks only remember pointers.
+ * Logs the data the custom panel uses, so its meaning can be checked against what the game shows. Nothing is
+ * written to game memory; the sim hook (0xDAF8F0, panel_model.h) only remembers pointers.
  *
  * UI side (from the panel's own Update 0x11E0040): the selected stack is the TObjectId list at P+0xE8, count
  * P+0xEC (Update hides the panel when the count is 0). Each unit proxy (UnitMapFind) has UI-side modules reached
@@ -56,8 +56,6 @@
  *   UI weapon entry: +0x14 shown max, +0x18 shown current (floats), +0x2C / +0x30 the same as ints (current / max),
  *   +0x00 = the mounted weapon descriptor (W+0x14), the same for every unit of a type. The UI has no real counts.
  */
-
-IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
 
 #define DUMP_KEYS_TABLE   0x02026170
 #define P_SEL_IDS         0xE8
@@ -118,8 +116,6 @@ static void sb_val(sbuf *s, u32 v)
     }
     sb_s(s, "0x"); sb_hex(s, v, 8);
 }
-
-static int readable(const void *p, u32 n) { return obj_ptr(p) && !IsBadReadPtr(p, n); }
 
 /* Printable text near a refcounted game string pointer, for recognising names. */
 static void sb_gstr(sbuf *s, const u8 *p)
@@ -251,84 +247,7 @@ static void dump_ui(const u8 *p)
     }
 }
 
-/* ---- sim side ---- */
-
-/* The sim weapon manager M (TWeaponManagerModule, vtable 0x19BF3A8) publishes to the UI through its bridge
- * B = [M+0xC] (TCommonGameplayUnitModuleIATo3D, vtable 0x19BF87C) in 0xDAF8F0. B holds three
- * TUnitLogicWeaponManagerModuleData buffers: +0x1C written by the sim, copied to +0x20 (slot 0xDB3240), then to
- * the UI copy [B+0x18] (slot 0xDB3500), which is what ProxyModule returns. The hook remembers B -> M; the lookup
- * finds the bridge whose buffer is the panel's data. */
-#define WMOD_MAX 4096
-#define VT_SIM_WEAPONS 0x019BF3A8
-#define VT_IATO3D_WPN  0x019BF87C
-static struct { const u8 *volatile b; u8 *m; } g_wmod[WMOD_MAX];
-
-static void wmod_put(const u8 *b, u8 *m)
-{
-    u32 h = (u32)(((__SIZE_TYPE__)b >> 4) * 2654435761u) & (WMOD_MAX - 1);
-    for (u32 i = 0; i < 16; i++) {
-        u32 k = (h + i) & (WMOD_MAX - 1);
-        if (g_wmod[k].b == b) { g_wmod[k].m = m; return; }
-        if (!g_wmod[k].b) { g_wmod[k].m = m; g_wmod[k].b = b; return; }
-    }
-    g_wmod[h].m = m;
-    g_wmod[h].b = b;
-}
-
-static fn_void orig_wpn_publish;
-static void THISCALL hk_wpn_publish(void *mod)   /* sim side, on every weapon change: no logging */
-{
-    u8 *m = mod;
-    const u8 *b = *(const u8 *const *)(m + 0xC);
-    if (b && *(const u32 *)b == VT_IATO3D_WPN) wmod_put(b, m);
-    orig_wpn_publish(mod);
-}
-
-/* Which bridge buffer is data: 0x18 / 0x1C / 0x20, or 0. */
-static u32 bridge_slot(const u8 *b, const u8 *data)
-{
-    if (!readable(b, 0x24) || *(const u32 *)b != VT_IATO3D_WPN) return 0;
-    for (u32 o = 0x18; o <= 0x20; o += 4)
-        if (*(const u8 *const *)(b + o) == data) return o;
-    return 0;
-}
-
-static int sim_ok(const u8 *m, const u8 *b)
-{
-    return readable(m, 0xD0) && *(const u32 *)m == VT_SIM_WEAPONS && *(const u8 *const *)(m + 0xC) == b;
-}
-
-/* The sim weapon manager behind UI weapon data (checked against its bridge: the unit may have died).
- * Selection slots cache the last match, otherwise the table is scanned. */
-static struct { const u8 *data, *b; u8 *m; } g_real_cache[4];
-
-static u8 *sim_weapons(u32 slot, const u8 *data, u32 *which)
-{
-    *which = 0;
-    if (g_real_cache[slot].data == data && sim_ok(g_real_cache[slot].m, g_real_cache[slot].b) &&
-        (*which = bridge_slot(g_real_cache[slot].b, data)) != 0)
-        return g_real_cache[slot].m;
-    for (u32 k = 0; k < WMOD_MAX; k++) {
-        const u8 *b = g_wmod[k].b;
-        u8 *m = g_wmod[k].m;
-        if (!b) continue;
-        u32 o = bridge_slot(b, data);
-        if (!o || !sim_ok(m, b)) continue;
-        g_real_cache[slot].data = data; g_real_cache[slot].b = b; g_real_cache[slot].m = m;
-        *which = o;
-        return m;
-    }
-    return 0;
-}
-
-/* Sim time in seconds: 0xBB04D0 = ticks [[0x201D318]+0xD0] * 0.2 (0xAAEDF0). -1 outside a match. */
-#define SIM_CLOCK 0x0201D318
-static float sim_now(void)
-{
-    const u8 *c = *(const u8 *const *)SIM_CLOCK;
-    if (!readable(c, 0xD4)) return -1;
-    return (float)*(const int *)(c + 0xD0) * 0.2f;
-}
+/* ---- sim side (lookup in panel_model.h) ---- */
 
 /* One line per selected unit with the real ammo of each weapon, logged when a count, state or reload time changes. */
 
@@ -387,6 +306,53 @@ static void dump_real(u32 slot, u32 id, const u8 *data)
     lb_end(&l);
 }
 
+/* What the new panel shows (pm_collect), logged when anything but the aim and reload progress changes. */
+static u32 g_model_sig;
+static void dump_model(const u8 *panel)
+{
+    static pm_model m;
+    if (!pm_collect(panel, &m)) return;
+    u32 sig = 2166136261u;
+#define SIG(v) (sig = (sig ^ (u32)(v)) * 16777619u)
+    lbuf l = {{0}, 0};
+    sbuf b = {{0}, 0};
+    sb_s(&b, "wgmod: panel model '"); sb_s(&b, m.name); sb_s(&b, "' x"); sb_i(&b, (int)m.n);
+    if (m.command) sb_s(&b, " cmd");
+    lb_sb(&l, &b);
+    for (u32 c = 0; c < PM_COLS; c++) {
+        sb_s(&b, " | col"); sb_i(&b, (int)c); sb_s(&b, " '"); sb_s(&b, m.wname[c]); sb_s(&b, "'");
+        lb_sb(&l, &b);
+        for (const char *q = m.wname[c]; *q; q++) SIG(*q);
+    }
+    for (u32 i = 0; i < m.n; i++) {
+        const pm_unit *u = &m.u[i];
+        sb_s(&b, " || u"); sb_i(&b, (int)i); sb_s(&b, " hp "); sb_f2(&b, u->hp); sb_s(&b, "/"); sb_f2(&b, u->hp_max);
+        if (u->has_morale) { sb_s(&b, " mor "); sb_i(&b, u->morale); sb_s(&b, " "); sb_i(&b, u->supp); sb_s(&b, "/"); sb_i(&b, u->supp_max); }
+        sb_s(&b, " rank "); sb_i(&b, u->rank); sb_s(&b, " xp "); sb_f2(&b, u->xp);
+        lb_sb(&l, &b);
+        if (u->has_fuel) { sb_s(&b, " fuel "); sb_i(&b, (int)u->fuel); sb_s(&b, "/"); sb_i(&b, (int)u->fuel_max); }
+        if (u->has_supply) { sb_s(&b, " supply "); sb_i(&b, (int)u->supply); sb_s(&b, "/"); sb_i(&b, (int)u->supply_max); }
+        lb_sb(&l, &b);
+        SIG((int)(u->hp * 100)); SIG(u->morale); SIG(u->supp); SIG(u->rank); SIG((int)(u->xp * 100));
+        SIG((int)u->fuel); SIG((int)u->supply);
+        for (u32 c = 0; c < PM_COLS; c++) {
+            const pm_wpn *w = &u->w[c];
+            if (!w->valid) continue;
+            sb_s(&b, " c"); sb_i(&b, (int)c); sb_s(&b, w->on ? "" : " off"); sb_s(&b, " ");
+            sb_i(&b, w->rounds); sb_s(&b, "/"); sb_i(&b, w->cap); sb_s(&b, " s"); sb_i(&b, w->salvo_left);
+            sb_s(&b, "/"); sb_i(&b, w->salvo_n);
+            if (w->reload >= 0) { sb_s(&b, " rl "); sb_f2(&b, w->reload); }
+            if (w->engaged) { sb_s(&b, " eng hit "); sb_i(&b, w->hit); sb_s(&b, " aim "); sb_f2(&b, w->aim); }
+            lb_sb(&l, &b);
+            SIG(w->on); SIG(w->rounds); SIG(w->salvo_left); SIG(w->reload >= 0); SIG(w->engaged); SIG(w->hit);
+        }
+    }
+#undef SIG
+    if (sig == g_model_sig || !dump_budget()) return;
+    g_model_sig = sig;
+    lb_end(&l);
+}
+
 /* Called from the panel draw hook while the panel is shown, every 6th frame. */
 static u32 g_dump_frame;
 static void dump_frame(const u8 *panel)
@@ -394,35 +360,23 @@ static void dump_frame(const u8 *panel)
     if (!g_panel_dump || ++g_dump_frame % 6) return;
     if (!*(void **)SEL_HANDLER) return;
     dump_ui(panel);
+    dump_model(panel);
 }
 
 static void install_panel_dump(void)
 {
     if (!g_panel_dump) return;
-    /* 0xDAF8F0 publish(M): sub esp,8; push ebp; mov ebp,ecx; mov [esp+8],ebp; then mov ecx,[ebp+0xc] (bridge) */
-    static const u8 b_pub[10] = {0x83, 0xEC, 0x08, 0x55, 0x8B, 0xE9, 0x89, 0x6C, 0x24, 0x08};
-    static const u8 c_pub[3] = {0x8B, 0x4D, 0x0C};
-    static const u8 c_bwr[7] = {0x56, 0x8B, 0xF1, 0x8B, 0x46, 0x1C, 0xFF};       /* 0xA64240 bridge: data at +0x1C */
-    static const u8 c_clk[6] = {0x8B, 0x0D, 0x18, 0xD3, 0x01, 0x02};             /* 0xBB04D0: mov ecx,[0x201D318] */
-    static const u8 c_tick[9] = {0x51, 0x66, 0x0F, 0x6E, 0x81, 0xD0, 0x00, 0x00, 0x00}; /* 0xAAEDF0: movd xmm0,[ecx+0xd0] */
-    static const u8 c_ids[6] = {0x8B, 0x86, 0xE8, 0x00, 0x00, 0x00};    /* Update: mov eax,[esi+0xe8] */
-    static const u8 c_cnt[7] = {0x83, 0xBE, 0xEC, 0x00, 0x00, 0x00, 0x00}; /* cmp dword [esi+0xec],0 */
     static const u8 c_wkey[6] = {0x8B, 0x88, 0xF4, 0x00, 0x00, 0x00};   /* 0xB1F740: weapon key at table+0xF4 */
     static const u8 c_tur[6] = {0x8B, 0x41, 0x24, 0x89, 0x85, 0x78};    /* Update: turret count [module+0x24] */
     static const u8 c_wpn[4] = {0x8B, 0x46, 0x24, 0x89};                /* weapon count [turret+0x24] */
     static const u8 c_cur[3] = {0xF3, 0x0F, 0x10};                      /* movss xmm0,[edx+0x14] */
 
-    if (!bytes_match(0xDAF8F0, b_pub, 10) || !bytes_match(0xDAF8FA, c_pub, 3) ||
-        !bytes_match(0xA64240, c_bwr, 7) || !bytes_match(0xBB04D0, c_clk, 6) || !bytes_match(0xAAEDF0, c_tick, 9) ||
-        *(const u32 *)0x019BF3DC != 0xDB1F40 || *(const u32 *)(0x019BF87C + 0x20) != 0xA64240 ||
-        !bytes_match(0x11E0121, c_ids, 6) || !bytes_match(0x11E0090, c_cnt, 7) ||
-        !bytes_match(0xB1F745, c_wkey, 6) || !bytes_match(0x11E10CF, c_tur, 6) ||
-        !bytes_match(0x11E10F2, c_wpn, 4) || !bytes_match(0x11DECBA, c_cur, 3)) {
+    if (!bytes_match(0xB1F745, c_wkey, 6) || !bytes_match(0x11E10CF, c_tur, 6) ||
+        !bytes_match(0x11E10F2, c_wpn, 4) || !bytes_match(0x11DECBA, c_cur, 3) || !install_panel_model()) {
         log_s("wgmod: panel dump disabled (expected WarGame3.exe build 131544)\n");
         g_panel_dump = 0;
         return;
     }
-    orig_wpn_publish = (fn_void)hook(0xDAF8F0, b_pub, 10, (void *)hk_wpn_publish);
     g_dump_t0 = GetTickCount();
-    log_s(orig_wpn_publish ? "wgmod: panel dump enabled\n" : "wgmod: panel dump: sim hook failed\n");
+    log_s("wgmod: panel dump enabled\n");
 }
