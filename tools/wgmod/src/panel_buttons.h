@@ -7,8 +7,9 @@
  * instant icon, the unit info window):
  *   UnitInfoButton (the looking glass)          -> the identity cell (unit name)
  *   ToggableWeaponButton, one per weapon slot    -> the weapon columns, left to right, when the counts match
+ *   TransportableButton of unit i [[P+0x110] + 4 * (3 - i)] -> the passenger's cell in the cargo row
  * When the toggle count doesn't match the weapon columns (supply vehicles show three pseudo-weapons for repair,
- * refuel and rearm), the toggles stay where vanilla put them; so does the TransportableButton (to do).
+ * refuel and rearm), the toggles stay where vanilla put them.
  *
  * Widget tree: a container's children are an intrusive list, sentinel node at W+0x54, first node [W+0x5C], next
  * [node+8], child = node - 8 (DrawChildren 0x10C4B90, which draws a child when +0x26 bit 0 is set and +0x27 bit 0
@@ -116,4 +117,13 @@ static void wb_relocate(u8 *panel)
     for (u32 k = 0; k < PM_COLS; k++) if (g_pl_hits.col_shown[k]) cols[nc++] = k;
     if (nc == nt)
         for (u32 i = 0; i < nt; i++) wb_put(tog[i], g_pl_hits.col[cols[i]]);
+
+    /* transport buttons, one per selected unit */
+    u8 **tb = *(u8 ***)(panel + 0x110);
+    if (readable(tb, 16))
+        for (u32 i = 0; i < 4; i++) {
+            u8 *b = tb[3 - i];
+            if (readable(b, 0x108) && *(const u32 *)b == WB_VT_TRANSPORT && b[0x104] && g_pl_hits.cargo_shown[i])
+                wb_put(b, g_pl_hits.cargo[i]);
+        }
 }

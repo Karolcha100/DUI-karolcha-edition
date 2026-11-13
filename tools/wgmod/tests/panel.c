@@ -208,6 +208,8 @@ static void samples(void)
             fire(&m.u[0], 0, 25, 1); fire(&m.u[1], 0, 25, 1); fire(&m.u[2], 0, 29, 1); fire(&m.u[3], 0, 8, 0.4f);
             fire(&m.u[0], 1, 17, 1); fire(&m.u[3], 1, 19, 1);
             m.u[1].w[1].rounds = 0; m.u[1].w[1].salvo_left = 0;      /* one unit out of this ammo */
+            strcpy(m.u[0].passenger, "Fallschirmjager"); strcpy(m.u[2].passenger, "#command Fernspah KDO");
+            pm_strip_tags(m.u[2].passenger);
         } else if (k == 4) {
             m.n = 1;
             strcpy(m.name, "#command FREMANTLE");
@@ -224,6 +226,7 @@ static void samples(void)
             m.command = pm_strip_tags(m.name);
             m.wname[0][0] = m.wname[1][0] = m.wname[2][0] = 0;
             m.u[0] = unit(4, 4, 0, 2, 0.3f, 971);
+            strcpy(m.u[0].passenger, "Rifles (M16A1)");
         } else {
             m.n = 2;
             strcpy(m.name, "M35 Supply");

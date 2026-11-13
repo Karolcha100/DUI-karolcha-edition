@@ -332,9 +332,11 @@ static void dump_model(const u8 *panel)
         lb_sb(&l, &b);
         if (u->has_fuel) { sb_s(&b, " fuel "); sb_i(&b, (int)u->fuel); sb_s(&b, "/"); sb_i(&b, (int)u->fuel_max); }
         if (u->has_supply) { sb_s(&b, " supply "); sb_i(&b, (int)u->supply); sb_s(&b, "/"); sb_i(&b, (int)u->supply_max); }
+        if (u->passenger[0]) { sb_s(&b, " carries '"); sb_s(&b, u->passenger); sb_s(&b, "'"); }
         lb_sb(&l, &b);
         SIG((int)(u->hp * 100)); SIG(u->morale); SIG(u->supp); SIG(u->rank); SIG((int)(u->xp * 100));
         SIG((int)u->fuel); SIG((int)u->supply);
+        for (const char *q = u->passenger; *q; q++) SIG(*q);
         for (u32 c = 0; c < PM_COLS; c++) {
             const pm_wpn *w = &u->w[c];
             if (!w->valid) continue;

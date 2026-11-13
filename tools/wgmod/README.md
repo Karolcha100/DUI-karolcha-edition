@@ -243,15 +243,18 @@ salvo bar and the time to the next shot (the reload or aim countdown, else the r
 for a unit out of that ammo. The reload countdown is exact (sim stock); the aim countdown starts from the ammo's aim
 time (`TempsDeVisee`) when aiming is first seen, since the game's panel only gets coarse aim steps. Supply vehicles
 show their supply in the weapons row; unarmed units have no weapons row and no veterancy. Health segments are grouped
-(2, 5, 10... points each) when one per point wouldn't fit. Command units get a CMD tag before the name. Sections
+(2, 5, 10... points each) when one per point wouldn't fit. Command units get a CMD tag before the name. When a unit
+of your own stack carries another (UI transport module, key `+0x1A0`: passenger id at `+0x18`), a cargo row between
+the weapons and the units shows the passenger's name above that unit; like the game's panel, enemy cargo isn't
+shown. Sections
 whose UI module is missing are left out rather than shown as zero (seen for selections with small positive ids, which
 look like unit cards rather than units on the map). Spotted enemy units are untested. The game's weapon icons are
 textures and are left out.
 
 Clicks: the game's own buttons, which the redraw doesn't draw, are moved onto the new panel every frame
 (`src/panel_buttons.h`): the unit info button (looking glass) onto the unit name, the weapon toggles onto the weapon
-columns. The supply toggles (repair / refuel / rearm) and the transported-unit button stay where the game puts them
-for now; `[panel] dump=1` logs the panel's widget tree to map them.
+columns, each unit's transport button onto its passenger's name. The supply toggles (repair / refuel / rearm) stay
+where the game puts them for now; `[panel] dump=1` logs the panel's widget tree to map them.
 
 The data comes from `src/panel_model.h` (addresses and fields in its header comment): the UI modules the game's panel
 reads (damage, experience, fuel, supply, weapons), the unit's descriptor modules (name token, health shown at full
@@ -300,8 +303,8 @@ rectangles are queued and sent as one vertex batch per frame instead, the way Fi
 
 Vertices are 16 bytes (`x, y, z = 1, colour 0xAARRGGBB`); indices are 16- or 32-bit as the batch says. If a lookup
 fails, the hook logs it and falls back to one FillRect per rectangle. `tests/run-panel.sh` renders the panel from
-sample stacks (one unit, one unit firing, four units firing, supply trucks, a 300-point ship, an unarmed command
-car) at 1× and 1.5× on the host with the built-in font, both ways
+sample stacks (one unit, one unit firing, four units firing with two carrying passengers, supply trucks, a
+300-point ship, an unarmed command car carrying a squad) at 1× and 1.5× on the host with the built-in font, both ways
 (the batched one by rasterising the vertex and index buffers), checks they're identical and writes the images to
 `build/panel-*.ppm`.
 

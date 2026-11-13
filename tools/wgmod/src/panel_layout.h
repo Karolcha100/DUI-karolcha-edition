@@ -8,6 +8,7 @@
  *   weapons row   3 equal columns drawn as buttons: name, real rounds left / max (stack sum), the current salvo
  *                 (one unit only) with the reload countdown, "REARM" when empty, a 2 px ammo line along the
  *                 bottom. A weapon that is off is a grey button. Left out when no unit in the stack has a weapon.
+ *   cargo row     only when a unit of the stack carries another: the passenger's name above that unit's chip.
  *   units row     150 px identity cell (type name, xN), then one chip per unit: health segments + exact health,
  *                 morale bar in 4 bands + suppression, veterancy rank (+ progress bar with one unit; left out for
  *                 unarmed units) and fuel. Health segments are grouped when one per point would not fit.
@@ -39,6 +40,7 @@ typedef struct {
     int rank, rank_top; float xp;      /* rank < 0: unknown */
     int has_fuel; float fuel, fuel_max;
     int has_supply; float supply, supply_max;
+    char passenger[40];                /* name of the unit it carries, "" for none */
     pm_wpn w[PM_COLS];
 } pm_unit;
 
@@ -485,6 +487,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_unit *u, int one, int ar
 #define PL_WH  30     /* weapons row */
 #define PL_UH  51     /* units row */
 #define PL_ID  150
+#define PL_CH  16     /* cargo row */
 
 /* Where the last drawn panel put its clickable parts (screen rectangles x0, y0, x1, y1), for the click hook. */
 typedef struct {
@@ -492,6 +495,8 @@ typedef struct {
     float frame[4], name[4];
     int col_shown[PM_COLS];
     float col[PM_COLS][4];
+    int cargo_shown[4];
+    float cargo[4][4];        /* the passenger cell above unit i */
 } pl_hits;
 static pl_hits g_pl_hits;
 
@@ -520,8 +525,11 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
     /* the weapons row: weapon columns, or supply for supply vehicles, or nothing for unarmed units */
     int armed = 0, supply = 0;
     for (u32 i = 0; i < m->n; i++) { armed |= pl_armed(&m->u[i]); supply |= m->u[i].has_supply; }
-    int supply_only = !armed && supply;
-    float uy = y1 - t - pl_px(&c, PL_UH), wy = uy - t - pl_px(&c, PL_WH), y0 = armed || supply ? wy - t : uy - t;
+    int supply_only = !armed && supply, cargo = 0;
+    for (u32 i = 0; i < m->n; i++) cargo |= m->u[i].passenger[0] != 0;
+    float uy = y1 - t - pl_px(&c, PL_UH);
+    float cy = cargo ? uy - t - pl_px(&c, PL_CH) : uy;    /* top of the cargo row */
+    float wy = cy - t - pl_px(&c, PL_WH), y0 = armed || supply ? wy - t : cy - t;
 
     memset(&g_pl_hits, 0, sizeof g_pl_hits);
     g_pl_hits.shown = 1;
@@ -532,21 +540,44 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
     float ix0 = x0 + t, ix1 = x1 - t;
 
     if (supply_only) {
-        pl_supply(d, &c, m, ix0, wy, ix1, uy - t);
-        pd_rect(d, ix0, uy - t, ix1, uy, PL_LINE);
+        pl_supply(d, &c, m, ix0, wy, ix1, cy - t);
+        pd_rect(d, ix0, cy - t, ix1, cy, PL_LINE);
     } else if (armed) {
         float cw = (ix1 - ix0) / PM_COLS;
         for (u32 k = 0; k < PM_COLS; k++) {
             float cx0 = snap(ix0 + k * cw), cx1 = k == PM_COLS - 1 ? ix1 : snap(ix0 + (k + 1) * cw);
-            pl_weapon(d, &c, m, k, cx0, wy, cx1, uy - t);
+            pl_weapon(d, &c, m, k, cx0, wy, cx1, cy - t);
             for (u32 i = 0; i < m->n; i++) g_pl_hits.col_shown[k] |= m->u[i].w[k].valid;
-            pl_set(g_pl_hits.col[k], cx0, wy, cx1, uy - t);
+            pl_set(g_pl_hits.col[k], cx0, wy, cx1, cy - t);
+        }
+        pd_rect(d, ix0, cy - t, ix1, cy, PL_LINE);
+    }
+
+    float idx1 = ix0 + pl_px(&c, PL_ID);
+
+    /* cargo row: each passenger above the unit carrying it */
+    if (cargo) {
+        float base = snap(cy + (uy - t - cy) / 2 + c.f10->ascent / 2 - 1), pad = pl_px(&c, 7);
+        pd_rect(d, ix0, cy, idx1, uy - t, PL_HEAD);
+        pd_text(d, c.f9, ix0 + pad, base, "CARRYING", PL_MUTE);
+        float cw = (ix1 - idx1) / m->n;
+        for (u32 i = 0; i < m->n; i++) {
+            float cx0 = snap(idx1 + i * cw), cx1 = i == m->n - 1 ? ix1 : snap(idx1 + (i + 1) * cw);
+            pd_rect(d, cx0, cy, cx0 + t, uy - t, PL_LINE);
+            if (!m->u[i].passenger[0]) continue;
+            char nm[40];
+            float px0 = cx0 + t + pad, mk = pl_px(&c, 5);
+            pd_rect(d, px0, snap(base - c.f10->ascent / 2 - mk / 2), px0 + mk,
+                    snap(base - c.f10->ascent / 2 - mk / 2) + mk, PL_SALVO);   /* marker, like vanilla's icon */
+            pl_text_fit(d, c.f10, px0 + mk + pl_px(&c, 5), base, pl_up(nm, sizeof nm, m->u[i].passenger),
+                        cx1 - pad - (px0 + mk + pl_px(&c, 5)), PL_TEXT);
+            g_pl_hits.cargo_shown[i] = 1;
+            pl_set(g_pl_hits.cargo[i], cx0 + t, cy, cx1, uy - t);
         }
         pd_rect(d, ix0, uy - t, ix1, uy, PL_LINE);
     }
 
     /* identity cell */
-    float idx1 = ix0 + pl_px(&c, PL_ID);
     pd_rect(d, ix0, uy, idx1, y1 - t, PL_HEAD);
     pl_set(g_pl_hits.name, ix0, uy, idx1, y1 - t);
     {

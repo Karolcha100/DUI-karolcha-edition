@@ -12,6 +12,9 @@
  *          +0x18 level, +0x1C level offset, +0x20 progress to the next level 0..1 (1 at the top level).
  *          The shown rank is clamp(+0x18 - +0x1C, [T+0x20], [T+0x1C]), T = [0x2026C0C] (0xC9BE20).
  *   +0x164 fuel (TModernWarfareUnitLogicFuelModuleData, published by 0xC73970): +0x18 max, +0x1C current.
+ *   +0x1A0 transport (getter 0xB1C6D0): +0x18 the passenger's unit id, +0x1C non-zero when it isn't to be shown.
+ *          Update (0x11E0B44) shows it only for the player's own units (P+0xDF, set at 0x11E02AF when the unit's
+ *          team matches the player's), on the TransportableButton [[P+0x110] + 4 * (3 - i)] of unit i.
  *   +0x188 supply (supply vehicles): +0x1C max, +0x20 current. Update sums both over the stack (0x11E09A1) and
  *          shows "current/max" (0x11DDD40 stores the current value at P+0xD8, the max at P+0xD4).
  *   +0x0F4 weapons (see panel_dump.h): turret +0x4 active weapon, +0x8 aim and +0xC shot reload (0..100),
@@ -50,6 +53,8 @@ static int readable(const void *p, u32 n) { return obj_ptr(p) && !IsBadReadPtr(p
 #define PM_KEY_WEAPONS   0x0F4
 #define PM_KEY_FUEL      0x164
 #define PM_KEY_SUPPLY    0x188
+#define PM_KEY_TRANSPORT 0x1A0
+#define PM_OWN           0xDF     /* panel: the selection is the player's own */
 #define PM_XP_TABLE      0x02026C0C
 #define PM_LOC_DICT      0x02013400
 
@@ -187,30 +192,48 @@ static void pm_wstr(u32 handle, char *out, u32 cap)
     out[n] = 0;
 }
 
-/* The unit name's token -> text, cached (resolving goes through the game's localisation dictionary). */
-static u32 g_pm_name_tok[2] = {0xFFFFFFFFu, 0xFFFFFFFFu};
-static char g_pm_name[48];
+/* A unit name's token -> text, cached per use (resolving goes through the game's localisation dictionary):
+ * cache 0 is the selection's type, 1..4 the passengers of the selected units. */
+typedef struct { u32 tok[2]; char s[48]; } pm_name_cache;
+static pm_name_cache g_pm_names[5] = {{{~0u, ~0u}, ""}, {{~0u, ~0u}, ""}, {{~0u, ~0u}, ""}, {{~0u, ~0u}, ""},
+                                      {{~0u, ~0u}, ""}};
 
-static void pm_name(void *map, const u8 *keys, char *out, u32 cap)
+static void pm_name(void *map, const u8 *keys, char *out, u32 cap, pm_name_cache *nc)
 {
     u32 key = *(const u32 *)(keys + PM_KEY_NAME);
     const u8 *e = DescFind(map, &key);
     out[0] = 0;
     if (!readable(e, 0x30)) return;
     u32 lo = *(const u32 *)(e + 0x28), hi = *(const u32 *)(e + 0x2C);
-    if (lo != g_pm_name_tok[0] || hi != g_pm_name_tok[1]) {
-        g_pm_name_tok[0] = lo; g_pm_name_tok[1] = hi;
-        g_pm_name[0] = 0;
+    if (lo != nc->tok[0] || hi != nc->tok[1]) {
+        nc->tok[0] = lo; nc->tok[1] = hi;
+        nc->s[0] = 0;
         u32 text[4] = {0, 0, 0, 0}, handle = 0;
         TextLocalised(text, *(const u32 *)PM_LOC_DICT, *(const u32 *)(PM_LOC_DICT + 4), lo, hi);
         TextResolve(text, &handle);
-        pm_wstr(handle, g_pm_name, sizeof g_pm_name);
+        pm_wstr(handle, nc->s, sizeof nc->s);
         if (handle) StrRelease(&handle);
         TextDtor2(text);
     }
     u32 i = 0;
-    for (; g_pm_name[i] && i + 1 < cap; i++) out[i] = g_pm_name[i];
+    for (; nc->s[i] && i + 1 < cap; i++) out[i] = nc->s[i];
     out[i] = 0;
+}
+
+/* The passenger of unit slot, own units only (as the game's panel). */
+static void pm_passenger(pm_unit *u, u32 slot, void *unit, void *umap, const u8 *keys, int own)
+{
+    u->passenger[0] = 0;
+    if (!own) return;
+    const u8 *tm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_TRANSPORT));
+    if (!readable(tm, 0x20) || tm[0x1C]) return;
+    void *pu = UnitMapFind(umap, *(const u32 *)(tm + 0x18));
+    if (!heap_ptr(pu)) return;
+    void *dmap = *(void **)((u8 *)pu + 4);
+    if (!readable(dmap, 0x34)) return;
+    pm_name(dmap, keys, u->passenger, sizeof u->passenger, &g_pm_names[1 + slot]);
+    pm_strip_tags(u->passenger);
+    if (!u->passenger[0]) { u->passenger[0] = '?'; u->passenger[1] = 0; }
 }
 
 /* ---- per unit ---- */
@@ -400,11 +423,12 @@ static int pm_collect(const u8 *panel, pm_model *pm)
         if (!heap_ptr(unit)) continue;
         if (!pm->n) {
             void *dmap = *(void **)((u8 *)unit + 4);
-            if (readable(dmap, 0x34)) pm_name(dmap, keys, pm->name, sizeof pm->name);
+            if (readable(dmap, 0x34)) pm_name(dmap, keys, pm->name, sizeof pm->name, &g_pm_names[0]);
             pm->command = pm_strip_tags(pm->name);
         }
         pm->id[pm->n] = ids[i];
         pm_unit_read(pm, pm->n, unit, keys, now);
+        pm_passenger(&pm->u[pm->n], pm->n, unit, map, keys, panel[PM_OWN] != 0);
         pm->n++;
     }
     return pm->n;
@@ -441,6 +465,13 @@ static int install_panel_model(void)
     static const u8 c_fuel[6] = {0x8B, 0x4E, 0x18, 0x89, 0x48, 0x18};                 /* 0xC73984 */
     static const u8 c_xp[6] = {0x8B, 0x4E, 0x14, 0x89, 0x48, 0x1C};                   /* 0xA96A0C experience +0x1C */
     static const u8 c_dpub[6] = {0x8B, 0x8E, 0xB0, 0x01, 0x00, 0x00};                 /* 0xCA04D8 */
+    static const u8 c_ktr[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0xA0, 0x01, 0x00, 0x00};
+    static const u8 c_tpid[3] = {0x8B, 0x40, 0x18};                                   /* 0x11E0BD8 passenger id */
+    static const u8 c_thide[4] = {0x80, 0x78, 0x1C, 0x00};                            /* 0x11E0BF5 */
+    static const u8 c_own[6] = {0x88, 0x86, 0xDF, 0x00, 0x00, 0x00};                  /* 0x11E02AF */
+    static const u8 c_tarr[6] = {0x8B, 0x8E, 0x10, 0x01, 0x00, 0x00};                 /* 0x11E0C37 buttons [P+0x110] */
+    static const u8 c_ti0[7] = {0xC7, 0x45, 0xDC, 0x0C, 0x00, 0x00, 0x00};            /* 0x11E05A2 index 0xC */
+    static const u8 c_tdec[4] = {0x83, 0x6D, 0xDC, 0x04};                             /* 0x11E1086 index -= 4 */
     static const u8 c_aim[9] = {0x6A, 0x58, 0x6A, 0x00, 0x68, 0xB8, 0x03, 0x9B, 0x01}; /* 0xC2FB3A TempsDeVisee 0x58 */
 
     if (orig_wpn_publish) return 1;
@@ -455,7 +486,9 @@ static int install_panel_model(void)
         !bytes_match(0x11E0D9A, c_loc, 5) || !bytes_match(0xAFC450, c_find, 6) || !bytes_match(0x586670, c_desc, 4) ||
         !bytes_match(0x11E0CF8, c_hpd, 9) || !bytes_match(0x73D49F, c_res, 8) || !bytes_match(0x504300, c_rel, 6) ||
         !bytes_match(0x732230, c_tdtor, 6) || !bytes_match(0xC73984, c_fuel, 6) || !bytes_match(0xA96A0C, c_xp, 6) ||
-        !bytes_match(0xCA04D8, c_dpub, 6) || !bytes_match(0xC2FB3A, c_aim, 9)) {
+        !bytes_match(0xCA04D8, c_dpub, 6) || !bytes_match(0xC2FB3A, c_aim, 9) || !bytes_match(0xB1C6D0, c_ktr, 11) ||
+        !bytes_match(0x11E0BD8, c_tpid, 3) || !bytes_match(0x11E0BF5, c_thide, 4) || !bytes_match(0x11E02AF, c_own, 6) ||
+        !bytes_match(0x11E0C37, c_tarr, 6) || !bytes_match(0x11E05A2, c_ti0, 7) || !bytes_match(0x11E1086, c_tdec, 4)) {
         log_s("wgmod: panel data disabled (expected WarGame3.exe build 131544)\n");
         return 0;
     }
