@@ -18,3 +18,4 @@ EXPORTS
     GetTickCount@0
     QueryPerformanceCounter@4
     QueryPerformanceFrequency@4
+    IsBadReadPtr@8

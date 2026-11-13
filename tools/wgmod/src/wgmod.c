@@ -60,6 +60,12 @@ int _fltused = 0;
 
 void *memset(void *d, int c, u32 n) { u8 *p = d; while (n--) *p++ = (u8)c; return d; }
 void *memcpy(void *d, const void *s, u32 n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
+int memcmp(const void *a, const void *b, u32 n)
+{
+    const u8 *p = a, *q = b;
+    for (; n--; p++, q++) if (*p != *q) return *p < *q ? -1 : 1;
+    return 0;
+}
 
 /* ------------------------------------------------------------------------------------------------ */
 /* Logging and config                                                                                */
@@ -99,6 +105,7 @@ static u32 g_los_overlay_budget = 3000;
 static u32 g_los_overlay_opacity = 100;
 static int g_panel_redraw;      /* [panel] redraw (defined with the feature in panel.h) */
 static int g_panel_batch = 1;   /* [panel] batch: one vertex batch per frame instead of one FillRect per rectangle */
+static int g_panel_dump;        /* [panel] dump: log the selected unit's data and the sim ammo state (panel_dump.h) */
 
 static void load_config(HANDLE self)
 {
@@ -120,6 +127,7 @@ static void load_config(HANDLE self)
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 100, path);
     g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 0, path);
     g_panel_batch = (int)GetPrivateProfileIntA("panel", "batch", 1, path);
+    g_panel_dump = (int)GetPrivateProfileIntA("panel", "dump", 0, path);
     if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))
         g_los_overlay_cells = 512;
     if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 3000;
@@ -870,6 +878,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         install_label_colour();
         install_weapon_icons();
         install_los();
+        install_panel_dump();
         install_panel_redraw();
     }
     return 1;

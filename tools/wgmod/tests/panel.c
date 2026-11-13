@@ -49,6 +49,8 @@ static void QueryPerformanceCounter(long long *t) { *t = 0; }
 static void QueryPerformanceFrequency(long long *t) { *t = 1; }
 static int g_panel_redraw = 1;
 static int g_panel_batch;
+#define PANEL_NO_DUMP
+static int g_panel_dump;
 
 #include "../src/panel.h"
 
