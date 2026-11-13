@@ -78,7 +78,7 @@ namespace moddingSuite.BL
 
             byte[] buffer;
 
-            using (FileStream fs = File.Open(FilePath, FileMode.Open))
+            using (FileStream fs = File.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 long offset = Header.FileOffset + ofFile.Offset;
                 fs.Seek(offset, SeekOrigin.Begin);
@@ -120,7 +120,7 @@ namespace moddingSuite.BL
 
             var buffer = new byte[Marshal.SizeOf(typeof(EdataHeader))];
 
-            using (var fs = File.Open(FilePath, FileMode.Open))
+            using (var fs = File.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 fs.Read(buffer, 0, buffer.Length);
 
             header = Utils.ByteArrayToStructure<EdataHeader>(buffer);
@@ -141,7 +141,7 @@ namespace moddingSuite.BL
             var dirs = new List<EdataDir>();
             var endings = new List<long>();
 
-            using (FileStream fileStream = File.Open(FilePath, FileMode.Open))
+            using (FileStream fileStream = File.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 fileStream.Seek(Header.DictOffset, SeekOrigin.Begin);
 
@@ -220,7 +220,7 @@ namespace moddingSuite.BL
             var dirs = new List<EdataDir>();
             var endings = new List<long>();
 
-            using (FileStream fileStream = File.Open(FilePath, FileMode.Open))
+            using (FileStream fileStream = File.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 fileStream.Seek(Header.DictOffset, SeekOrigin.Begin);
 
