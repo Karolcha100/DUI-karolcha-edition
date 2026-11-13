@@ -211,3 +211,22 @@ per sweep; render fields accumulate between reports. Coarse/moving previews and
 untracked transitions retain grid-level placement; sub-grid islands can still
 be missed. Shader output, depth on steep relief and contour readability across
 zoom require in-game observation.
+
+## Moving-target flicker and presentation (follow-up)
+
+Compared with WARNO's structure above, two differences explained the flicker on moving units:
+
+- **Result swap.** WARNO's feedback update (`0x14121B590`) checks the completion state of its
+  `ComputeVision3D` result (+0x2E8) before using it, i.e. it shows completed results. Our moving
+  sweeps published the 16-cell coarse preview immediately, then the refined result about 100ms
+  later, then restarted: the display alternated between two resolutions. `los_update.h` now keeps
+  the last finished sweep while moving; only a first sweep with nothing to keep shows its preview.
+- **Sample placement.** Both WARNO's polar rows and our former lattice are centred on the unit. Ours
+  is now snapped to world multiples of the fine step (`header.grid/step`, one extra cell of extent),
+  so successive sweeps query identical ground points and boundaries only move when visibility does.
+
+Presentation: WARNO's `FillColor` is red, but it is drawn through `Material3DLineOfSightGrid`
+(definition not recovered), which shows as a white grid. Wargame has no decoded texture path for this
+mesh batch, so the grid is geometry: `los_contour_draw.h::los_contour_grid` intersects every convex
+hidden polygon with world-aligned lines (`[los] grid_m`) and emits two-metre white strips, over a
+faint white wash. WARNO's 0.30s `AnimationDuration` cross-fade and radial edge fades are not ported.

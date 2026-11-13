@@ -25,6 +25,9 @@ typedef struct {
     u32 sequence, active, tick, shooter_id, cells, next, complete, adaptive, started_tick;
     u32 sampled, edge_count, edge_next, edge_overflow;
     float origin[3], eye[3], radius, units_per_metre;
+    /* World-aligned lattice: centre snapped to a multiple of the fine step and
+     * one extra cell of extent, so every sweep samples the same ground points. */
+    float grid[2], step;
     los_detection_profile detection;
 } los_overlay_header;
 typedef struct {
@@ -62,6 +65,14 @@ static u32 los_overlay_ring_points(const los_overlay_frame *frame)
 { return frame->header.detection.count * los_overlay_ring_segments(frame) * 2; }
 static u32 los_overlay_decoration_points(const los_overlay_frame *frame)
 { return los_overlay_ring_points(frame) + frame->header.detection.count * 4; }
+
+/* Unprojected lattice point, relative to the disk centre (header.origin). */
+static void los_overlay_lattice(const los_overlay_frame *frame, u32 x, u32 y, float *ox, float *oy)
+{
+    float half = (float)frame->header.cells * .5f, step = frame->header.step;
+    *ox = frame->header.grid[0] + ((float)x - half) * step - frame->header.origin[0];
+    *oy = frame->header.grid[1] + ((float)y - half) * step - frame->header.origin[1];
+}
 
 static u32 los_overlay_coarse_stride(u32 cells)
 {
@@ -188,6 +199,15 @@ static void los_overlay_begin(const los_unit *unit, const float *origin, float s
     if (detection) frame->header.detection = *detection;
     memcpy(frame->header.origin, origin, sizeof frame->header.origin);
     memcpy(frame->header.eye, unit->eye, sizeof frame->header.eye);
+    /* The lattice spans radius+step around a centre within half a step of the
+     * unit, so the whole disk stays covered. A moving unit therefore resamples
+     * fixed world points instead of dragging every sample along with it. */
+    float step = 2 * sight_range / (float)(cells - 2);
+    frame->header.step = step;
+    for (u32 i = 0; i < 2; i++) {
+        float cell = origin[i] / step;
+        frame->header.grid[i] = (float)(int)(cell + (cell >= 0 ? .5f : -.5f)) * step;
+    }
     memset(frame->points, 0, los_overlay_point_count(frame) * sizeof frame->points[0]);
     memset(frame->ring, 0, sizeof frame->ring);
     memset(frame->labels, 0, sizeof frame->labels);
@@ -276,9 +296,8 @@ static void los_overlay_sample(los_overlay_frame *frame, u32 index, const los_gr
     float radius = frame->header.radius;
     if (index < count) {
         point = &frame->points[index];
-        float step = 2 * radius / (float)cells;
-        float x = (float)(index % (cells + 1)) * step - radius;
-        float y = (float)(index / (cells + 1)) * step - radius;
+        float step = frame->header.step, x, y;
+        los_overlay_lattice(frame, index % (cells + 1), index / (cells + 1), &x, &y);
         point->state = 3;
         float squared = x*x+y*y;
         /* A one-cell guard band closes boundary cells instead of dropping

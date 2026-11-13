@@ -100,9 +100,14 @@ static void los_update(void *cursor)
             published->units_per_metre == units && los_close(published->radius,radius,units*25);
         for (u32 i = 0; i < 3; i++)
             if (!los_close(published->eye[i],ground.eye[i],radius/16)) g_los_retain_detail = 0;
-        /* Moving frames publish their new preview as soon as it is usable;
-         * finished stationary detail must not hold the moving origin behind. */
-        if (moving) g_los_retain_detail = 0;
+        /* While moving, keep the last finished sweep on screen until the next
+         * one finishes, like WARNO's completed-result swap. Publishing every
+         * coarse preview over it made the overlay alternate between two
+         * resolutions each sweep. Only a first sweep (nothing finished to keep)
+         * publishes its preview immediately. */
+        if (moving) g_los_retain_detail = retain && published->active && published->complete &&
+            published->shooter_id == unit.id && published->detection.mode == detection.mode &&
+            published->units_per_metre == units;
         los_overlay_begin(&unit,ground.snapshot,radius,cells,tick,!retain,&detection);
         frame->header.adaptive = moving;
         if (moving) los_adaptive_begin(frame);

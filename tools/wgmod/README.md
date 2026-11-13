@@ -27,8 +27,9 @@ next to `version.dll` (see *Panel font*); without it the panel uses its built-in
 
 The **ground line-of-sight overlay** is available with `[los] enabled=1`. Select one ground unit or
 helicopter and hold either Alt key. The viewing team must have identified the unit; merely spotted,
-unidentified enemies cannot activate either tool. Translucent red fill marks hidden ground; visible
-ground stays clear, with an explicit white contour between them. Fire Pos. is not required.
+unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
+(`grid_m`, default 100 tactical metres) over a faint white wash; visible ground stays clear, with an
+explicit white contour between them. Fire Pos. is not required.
 Planes do not activate either tool.
 
 - **Left Alt — spotting:** the selected unit's live optics against open-ground enemy stealth
@@ -41,7 +42,7 @@ Planes do not activate either tool.
 Rings use the stock UI palette: Bad/Poor red, Medium orange, Good/Very Good green, Exceptional blue.
 Each has a small ground-aligned category label on a dark background; labels occupy different angles
 so coincident rings remain distinguishable. They mark detection limits before intervening terrain/forests;
-use the red terrain overlay alongside those rings. Equal distances share a ring location and reuse
+use the hidden-ground grid alongside those rings. Equal distances share a ring location and reuse
 terrain heights within a sweep. Left Alt
 stops at the maximum detection distance against Poor (1) stealth, capped by the live ground/helicopter
 sight limit. Right Alt stops at its outermost reference detection distance, capped by stock ground sight.
@@ -81,9 +82,13 @@ after initial geometry is available. Native Windows validation of the new layout
 The default stationary grid has 512 cells across the diameter, about 14m spacing for 3500m sight.
 A coarse preview refines progressively. Moving sweeps start with a 16-cell lattice and 60-segment
 rings, then refine visibility boundaries and curved hidden terrain toward the configured spacing.
-Moving grids use the largest power of two no greater than `cells`. A usable preview publishes immediately;
-refinement stops when the snapshot is at least 100ms old, then the next callback starts from the latest
-position. Preview sampling itself can take longer on expensive terrain. Small optics/altitude changes
+Moving grids use the largest power of two no greater than `cells`. Refinement stops when the snapshot
+is at least 100ms old, then the next callback starts from the latest position. The last finished sweep
+stays on screen until the next one finishes; only the very first sweep publishes its coarse preview, so
+a moving unit no longer alternates between two resolutions. The displayed result is therefore up to two
+sweeps old. The sample lattice is snapped to world coordinates (one extra cell of extent keeps the disk
+covered), so successive sweeps sample the same ground points instead of shimmering as the unit moves.
+Preview sampling itself can take longer on expensive terrain. Small optics/altitude changes
 are adopted on the next sweep instead of continually restarting an unfinished helicopter preview.
 Features falling between the initial probes can still be missed while moving. After 400ms without
 movement, every endpoint of the configured grid is sampled and rings return to 360 segments. Finished
@@ -95,10 +100,12 @@ to close the disk without extending beyond the detection radius.
 
 The contour renderer replaces the previous interpolated white shading. Each terrain triangle is
 clipped into a uniformly coloured hidden polygon; clear vertices no longer produce a wide alpha
-gradient. White strokes are four tactical metres wide and draw above the fill. Shared finest-grid
+gradient. Hidden polygons get a faint white wash and two-metre white grid lines at fixed world
+multiples of `grid_m`, following the mesh's own triangle planes. White contour strokes are four
+tactical metres wide and draw above both. Shared finest-grid
 transitions receive terrain and visibility queries, targeting a one-metre bracket with at most eight
 probes per edge. These jobs share the callback budget and 512-slot cap with grid sampling; moving
-snapshots still stop refinement at 100ms once a preview exists. Coarser previews use midpoint
+snapshots still stop refinement at 100ms. Coarser previews use midpoint
 crossings. A bounded 16,384-edge cache also falls back to midpoint crossings when full. Fill opacity
 and border colour are independent. All sampled interior islands survive the completed mesh; features
 between probes can still be missed. This is a Wargame implementation informed by the WARNO notes,

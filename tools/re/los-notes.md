@@ -5,7 +5,7 @@ The current viewing team must have identified the selection (see Identification 
 Planes (spatial kind>4) are rejected in both modes; right Alt wins when both are held. The current runtime has one query/render path;
 former probes, test geometry, diagnostic detours and Fire Pos. compatibility modes are removed.
 Earlier Fire Pos. shading was confirmed accurate and visible on native Windows. Alt-only activation
-and movement are implemented and pass local regression checks. The current clipped red fill and
+and movement are implemented and pass local regression checks. The current clipped white wash/grid and
 white contour replace that shading; native Windows validation is pending.
 
 ## Threads and ownership
@@ -104,7 +104,7 @@ Exceptional reference optics for right Alt. Ring thickness is clipped at this ca
 separate frozen BAF220/reference sight range for geometric forest-cost queries; replacing that budget
 with the smaller detection radius would subtract forest costs from the wrong starting distance.
 
-The red fill and white contour remain the geometric terrain/forest overlay from the selected sight point. Rings are
+The hidden-ground wash/grid and white contour remain the geometric terrain/forest overlay from the selected sight point. Rings are
 open-path detection limits, not terrain-clipped detection contours. Left-Alt reference targets have no
 cover; right Alt includes the selected target's actual cover/noise. While stationary, ring changes over
 one tactical metre restart sampling without retaining old detail, even when the outer radius is fixed.
@@ -135,7 +135,7 @@ multiplies by live float[1DA3F48], stock .35. B91FC2 copies this setting from GD
 property name is MultiplicateurMetreRTSVersDistanceFeedbackTactique. Thus tactical metres = native/26
 * multiplier. This omission caused the original3000m ring to display1050m. Read the multiplier live.
 
-Stationary sampling uses the configured even16..512-cell Cartesian grid over the detection disk,
+Stationary sampling uses the configured even16..512-cell world-aligned Cartesian grid over the detection disk,
 initially at most32 cells, then progressively halves spacing until every fine endpoint is sampled.
 Multiple distances preserve hidden-near/visible-far islands. Stationary detection rings have360 segments;
 moving rings use60, with two terrain vertices per segment. The query worker caches unit directions
@@ -174,8 +174,10 @@ direction to a nearest blocker. Moving time limits also apply to transition jobs
 partly refined contours. All copied records/hashes are frame-owned values. Starting a sweep clears
 the cache, so boundaries from another position, selection or mode cannot be reused accidentally.
 
-Publish the first usable moving preview immediately instead of waiting for completed detail or the
-normal100ms publication throttle. Once a preview exists, end refinement at snapshot age>=100ms;
+While moving, keep the last finished sweep published until the next completes; only a first sweep
+(nothing finished to keep) publishes its preview immediately, bypassing the normal100ms throttle.
+The lattice centre is snapped to world multiples of the fine step (`step = 2*radius/(cells-2)`, extent
+radius+step) so sweeps sample identical ground points. Once a preview exists, end refinement at snapshot age>=100ms;
 start the next sweep at the latest position on the next callback. Expensive preview sampling can
 exceed100ms. Keep the previous mesh while those initial probes run, but replace it with the next
 preview rather than waiting for a full boundary refinement. After400ms without motion sample every
@@ -200,8 +202,10 @@ in-game readability across zoom and camera angles still needs native validation.
 `los_mesh.h` supplies40-byte vertices: XYZ,ARGB,U,V,extrudeXY,width,dash. Use U13000,V.5 and zero
 extrusion/style. U0 or V0 suppresses filled geometry in the game shader. Vertex offset is rawZ+26
 engine units (about.35 tactical metres). `los_contour_draw.h` clips each triangle against binary
-visible/hidden classifications, producing a three/four-vertex hidden polygon. Its red fill uses
-ARGB AAFF0000 with alpha scaled by `opacity`. Clear areas emit no fill. A separate white contour
+visible/hidden classifications, producing a three/four-vertex hidden polygon. Its wash uses
+ARGB 30FFFFFF and its grid strips (two tactical metres wide, world multiples of `grid_m`, 6 engine
+units above the wash, split along the mesh diagonal) A0FFFFFF; both alphas scale by `opacity`.
+Clear areas emit no fill. A separate white contour
 (FFFFFFFF, four tactical metres wide) runs along the two crossing points,13 engine units above
 the fill. Stroke vertices are clipped to the detection disk; their heights interpolate the queried
 crossings. Uniform hidden patches still use conservative mesh reduction. Both saddle orientations

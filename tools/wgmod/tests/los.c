@@ -31,7 +31,7 @@ static HANDLE WINAPI GetModuleHandleA(const char *s) { (void)s; return 0; }
 static void *WINAPI GetProcAddress(HANDLE h,const char *s) { (void)h; (void)s; return 0; }
 static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expect; (void)n; (void)to; return 0; }
 static int g_los_overlay;
-static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100;
+static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_profile;
 #include "../src/los.h"
 extern int puts(const char *);
@@ -159,14 +159,16 @@ static void THISCALL overlay_commit(void *b, u32 handle)
         u32 rgb = v->colour & 0xFFFFFF;
         int caption = rgb == 0xFF5454 || rgb == 0xFFA845 || rgb == 0x7FFF75 || rgb == 0x75FFFF;
         float height = terrain_z(v->position[0],v->position[1]);
+        int grid = v->colour == 0xA0FFFFFF || v->colour == 0x50FFFFFF;
         CHECK(los_close(v->position[2],height+26,.02f) ||
               (v->colour == 0xFFFFFFFF && los_close(v->position[2],height+39,los_units_per_metre()*.02f+.02f)) ||
+              (grid && los_close(v->position[2],height+32,los_units_per_metre()*.02f+.02f)) ||
               (caption && los_close(v->position[2],height+52,.02f)));
         CHECK(v->u == 13000 && v->v == 0.5f && !v->extrude[0] && !v->extrude[1]);
         int weapon = rgb == 0xFFD36A || rgb == 0xC79BFF || rgb == 0x75FFFF;
         CHECK((weapon && ((v->colour >> 24) == 255 || (v->colour >> 24) == 144)) ||
               (caption && (v->colour >> 24)%17 == 0) || v->colour == 0xC0202428 ||
-              v->colour == 0xFFFFFFFF || v->colour == 0xAAFF0000 || v->colour == 0x55FF0000);
+              v->colour == 0xFFFFFFFF || grid || v->colour == 0x30FFFFFF || v->colour == 0x18FFFFFF);
     }
     if (capture_contours) for (u32 i = 0; i < allocated_quads; i++) {
         const los_mesh_vertex *v = &vertices.v[i*4];
@@ -304,7 +306,7 @@ static void check_contour_clipping(void)
             const los_mesh_vertex *v = &g_los_overlay_vertices[q*4];
             float a = triangle_area(v,v+3,v+1), b = triangle_area(v,v+2,v+3);
             CHECK(a <= 0 && b <= 0); area -= a+b;
-            for (u32 i = 0; i < 4; i++) CHECK(v[i].colour == 0xAAFF0000);
+            for (u32 i = 0; i < 4; i++) CHECK(v[i].colour == 0x30FFFFFF);
         }
         CHECK(los_close(area,expected_area,.00001f));
         for (u32 y = 1; y < 50; y++) for (u32 x = 1; x < 50; x++) {
@@ -335,7 +337,7 @@ static void check_contour_clipping(void)
     CHECK(los_contour_draw_patch(batch,frame,&patch,1,&quads) && !quads);
     CHECK(ground_queries == queries); /* Rendering must never query simulation. */
     /* A projected outer guard-band cell must not fold into an extra face. */
-    frame->header.cells = 16;
+    frame->header.cells = 16; frame->header.step = 1; frame->header.radius = 7; /* 16-cell lattice */
     const los_overlay_quad outside = {17,0,18,1};
     frame->points[0].state = frame->points[1].state = 2;
     frame->points[17] = frame->points[18] = frame->points[0];
@@ -358,7 +360,7 @@ static void check_transition_refinement(void)
     optics_range = 13000; distance_multiplier = 1;
     CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
-    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,0);
+    los_overlay_begin(&unit,ground.snapshot,224,16,tick,0,0); /* 32-unit lattice step */
     los_overlay_frame *frame = &g_los_overlay_work;
     frame->header.units_per_metre = 1;
     endpoint_oracle = contour_oracle = 1; bumpy_terrain = 1;
@@ -383,13 +385,65 @@ static void check_transition_refinement(void)
     CHECK(refined.position[2] > coarse.position[2]+99); /* Height was queried. */
     /* A missing transition height invalidates the edge, rather than connecting
      * geometry across a known gap. Restarting clears records from the old sweep. */
-    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,0);
+    los_overlay_begin(&unit,ground.snapshot,224,16,tick,0,0); /* 32-unit lattice step */
     CHECK(!frame->header.edge_count && !frame->header.edge_next);
     los_overlay_sample(frame,a,&ground); los_overlay_sample(frame,b,&ground);
     missing_terrain = 1; los_contour_sample(frame,&ground); missing_terrain = 0;
     CHECK(frame->header.edge_next == 1 && !los_contour_crossing(frame,a,b,&refined));
     bumpy_terrain = contour_oracle = endpoint_oracle = 0;
     los_overlay_clear();
+}
+
+static void check_world_lattice_and_grid(void)
+{
+    los_ground_context ground;
+    CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
+    los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
+    los_overlay_frame *frame = &g_los_overlay_work;
+    float origin[13], first[2], second[2], step = 0;
+    memcpy(origin,ground.snapshot,sizeof origin);
+    /* Two sweeps from positions 7.3 cells apart sample the same world points. */
+    for (u32 sweep = 0; sweep < 2; sweep++) {
+        if (sweep) origin[0] += step*7.3f, origin[1] -= step*2.6f;
+        los_overlay_begin(&unit,origin,3000,64,tick,0,0);
+        step = frame->header.step;
+        CHECK(los_close(step,6000.0f/62,.001f));
+        float *out = sweep ? second : first;
+        los_overlay_lattice(frame,10,20,&out[0],&out[1]);
+        out[0] += origin[0]; out[1] += origin[1];
+        /* The disk, including a full guard cell, stays inside the lattice. */
+        float corner[2];
+        los_overlay_lattice(frame,0,0,&corner[0],&corner[1]);
+        CHECK(corner[0] <= -3000-step*.5f && corner[1] <= -3000-step*.5f);
+        los_overlay_lattice(frame,64,64,&corner[0],&corner[1]);
+        CHECK(corner[0] >= 3000+step*.5f && corner[1] >= 3000+step*.5f);
+    }
+    for (u32 i = 0; i < 2; i++) {
+        float cells = (second[i]-first[i])/step, rounded = (float)(int)(cells+(cells >= 0 ? .5f : -.5f));
+        CHECK(los_close(cells,rounded,.01f) && rounded != 0);
+    }
+    /* Grid strips cross a hidden quad on world multiples of the spacing. */
+    memset(&frame->header,0,sizeof frame->header);
+    frame->header.units_per_metre = 1; frame->header.radius = 1000000;
+    const float xy[4][2] = {{150,450},{150,150},{450,450},{450,150}};
+    for (u32 i = 0; i < 4; i++) frame->points[i] = (los_overlay_point){{xy[i][0],xy[i][1],0},2};
+    const los_overlay_quad patch = {0,1,2,3};
+    u32 quads = 0;
+    CHECK(los_contour_draw_patch(batch,frame,&patch,LOS_DRAW_STROKE,&quads) && !quads);
+    CHECK(los_contour_draw_patch(batch,frame,&patch,LOS_DRAW_GRID,&quads));
+    /* Lines 200..400 on each axis, each split once by the mesh diagonal. */
+    CHECK(quads == 3*2*2);
+    for (u32 q = 0; q < quads; q++) {
+        const los_mesh_vertex *v = &g_los_overlay_vertices[q*4];
+        CHECK(v->colour == 0xA0FFFFFF && los_close(v->position[2],32,.01f));
+        float x = (v[0].position[0]+v[1].position[0])*.5f, y = (v[0].position[1]+v[1].position[1])*.5f;
+        int vertical = los_close(v[0].position[0],v[2].position[0],.01f);
+        float line = vertical ? x : y;
+        CHECK(los_close(line,200,.01f) || los_close(line,300,.01f) || los_close(line,400,.01f));
+    }
+    quads = 0; g_los_overlay_grid_metres = 0;
+    CHECK(los_contour_draw_patch(batch,frame,&patch,LOS_DRAW_GRID,&quads) && !quads);
+    g_los_overlay_grid_metres = 100;
 }
 
 static void check_transition_capacity(void)
@@ -494,17 +548,19 @@ static void check_contour_islands(void)
     u32 queries = ground_queries;
     capture_contours = 1; los_render_overlay(batch); capture_contours = 0;
     CHECK(queries == ground_queries);
-    u32 red = 0, white = 0;
+    u32 hidden = 0, white = 0, grid = 0;
     for (u32 y = 0; y < 512; y++) for (u32 x = 0; x < 512; x++) {
         float wx = (x+.5f)*560/512-280, wy = (y+.5f)*560/512-280;
         float squared = wx*wx+wy*wy;
         u32 colour = contour_pixels[y*512+x];
-        red += (colour >> 16) > 100 && colour != 0xFFFFFF;
+        /* Hidden ground is washed lighter than the background; grid lines lighter still. */
+        hidden += (colour >> 16) > 0x40 && colour != 0xFFFFFF;
+        grid += (colour >> 16) > 0xA0 && colour != 0xFFFFFF;
         white += colour == 0xFFFFFF;
         if (squared < 77*77 || squared > 163*163) CHECK(colour == 0x20372B);
-        if (squared > 83*83 && squared < 157*157) CHECK((colour >> 16) > 100);
+        if (squared > 83*83 && squared < 157*157) CHECK((colour >> 16) > 0x40);
     }
-    CHECK(red > 40000 && white > 4000);
+    CHECK(hidden > 40000 && white > 4000 && grid > 1000 && grid < hidden/4);
     /* Centre is visible, a nearer ring hidden, then farther ground visible
      * again. A single blocker distance cannot represent this topology. */
     FILE *file = fopen("build/los-contours.ppm","wb");
@@ -675,13 +731,14 @@ static void check_adaptive_boundaries(void)
     /* Every oracle boundary along the middle row reaches the configured 14m
      * equivalent spacing, including both sides of the hidden rectangle. */
     for (u32 x = 0; x < 512; x++) {
-        float left = frame->header.origin[0]+((float)x/256-1)*frame->header.radius;
-        float right = frame->header.origin[0]+((float)(x+1)/256-1)*frame->header.radius;
-        if (oracle_hidden(left,frame->header.origin[1]) ==
-            oracle_hidden(right,frame->header.origin[1])) continue;
+        float left, right, row;
+        los_overlay_lattice(frame,x,256,&left,&row);
+        los_overlay_lattice(frame,x+1,256,&right,&row);
+        left += frame->header.origin[0]; right += frame->header.origin[0]; row += frame->header.origin[1];
+        if (oracle_hidden(left,row) == oracle_hidden(right,row)) continue;
         const los_overlay_point *a = &frame->points[256*513+x], *b = a+1;
-        CHECK(a->state == (oracle_hidden(left,frame->header.origin[1]) ? 2u : 1u));
-        CHECK(b->state == (oracle_hidden(right,frame->header.origin[1]) ? 2u : 1u));
+        CHECK(a->state == (oracle_hidden(left,row) ? 2u : 1u));
+        CHECK(b->state == (oracle_hidden(right,row) ? 2u : 1u));
         transitions++;
     }
     CHECK(transitions == 2);
@@ -710,7 +767,7 @@ static void check_fast_motion(void)
         g_los_overlay_cells = configured;
         alt = mode == 1; right_alt = mode == 2;
         los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu;
-        u32 sequence = 0, last_start = tick, updates = 0;
+        u32 sequence = 0, last_start = tick, updates = 0, finished = 0;
         for (u32 i = 0; i < 120; i++) {
             /* 432 km/h flight plus a 40m/s climb, with detection/sight changes
              * exceeding the former 1m restart threshold on every callback. */
@@ -724,9 +781,13 @@ static void check_fast_motion(void)
             u32 coarse = published->header.cells/los_overlay_frame_stride(published);
             if (published->header.next < los_overlay_decoration_points(published)+(coarse+1)*(coarse+1)) continue;
             CHECK(published->header.adaptive && published->header.cells <= configured);
+            /* Once a sweep has finished, a later coarse preview never replaces it. */
+            if (finished) CHECK(published->header.complete);
+            finished |= published->header.complete;
             u32 age = tick-published->header.started_tick;
             if (age > worst_age) worst_age = age;
-            CHECK(age <= (cadence == 16 ? 192u : 300u));
+            /* The finished sweep stays up while the next one runs: at most two sweeps old. */
+            CHECK(age <= 2*(cadence == 16 ? 192u : 300u));
             if (published->header.sequence != sequence) {
                 CHECK(tick-last_start <= (cadence == 16 ? 192u : 300u));
                 last_start = tick; sequence = published->header.sequence; updates++;
@@ -734,7 +795,7 @@ static void check_fast_motion(void)
             /* Queries stay at frozen positions, never translated terrain. */
             CHECK(published->header.origin[0] <= *(float *)(shooter_spatial+0x30));
         }
-        CHECK(updates >= 10); previews += updates;
+        CHECK(updates >= 10 && finished); previews += updates;
     }
     printf("Fast-flight previews: %u publications, maximum snapshot age %u ms (mock engine)\n",previews,worst_age);
     *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 2;
@@ -922,11 +983,11 @@ static void check_detection_modes(void)
     }
     *(u32 *)(shooter_spatial+0xE4) = 2;
     alt = right_alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
-    /* Fill has uniform red alpha; visibility is clipped geometry. */
+    /* Fill has a uniform white wash alpha; visibility is clipped geometry. */
     los_overlay_point hidden = {{0,0,0},2}, clear = {{0,0,0},1};
     u32 quads = 0; g_los_overlay_opacity = 50;
     CHECK(los_overlay_add_quad(batch,&hidden,&clear,&hidden,&clear,0,&quads));
-    CHECK(g_los_overlay_vertices[0].colour == 0x55FF0000 && g_los_overlay_vertices[1].colour == 0x55FF0000);
+    CHECK(g_los_overlay_vertices[0].colour == 0x18FFFFFF && g_los_overlay_vertices[1].colour == 0x18FFFFFF);
     for (u32 i = 0; i < 6; i++) {
         quads = 0;
         CHECK(los_overlay_add_quad(batch,&clear,&clear,&clear,&clear,
@@ -1281,6 +1342,7 @@ static int los_test_main(void)
     check_terrain_reuse_and_profile();
     check_contour_clipping();
     check_transition_capacity();
+    check_world_lattice_and_grid();
     check_contour_islands();
 
     if (failed) { printf("LOS regression tests FAILED at line %d\n",failed); return 1; }

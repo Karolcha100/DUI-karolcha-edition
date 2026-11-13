@@ -173,7 +173,7 @@ static void install_los(void)
     install_los_render_task();
     if (g_los_overlay) {
         log_s("wgmod: LOS enabled; left Alt = spotting, right Alt = exposure; ground units/helicopters only\n");
-        log_s("wgmod: LOS contour renderer; red = hidden, white = visibility boundary\n");
+        log_s("wgmod: LOS contour renderer; white grid = hidden, white line = visibility boundary\n");
         log_s("wgmod: LOS runtime diagnostics v1 (each milestone/reason logged once)\n");
     }
 }

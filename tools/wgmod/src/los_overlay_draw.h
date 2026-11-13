@@ -35,8 +35,9 @@ static int los_overlay_add_quad(void *batch, const los_overlay_point *a, const l
     const los_overlay_point *points[4] = {a,b,c,d};
     for (u32 i = 0; i < 4; i++) {
         const los_overlay_point *point = points[i];
-        u32 alpha = (g_los_overlay_opacity * 170 + 50) / 100;
-        u32 colour = ring_colour ? ring_colour : (alpha << 24) | 0x00FF0000u;
+        /* Hidden ground: a faint white wash under the white grid lines. */
+        u32 alpha = (g_los_overlay_opacity * 48 + 50) / 100;
+        u32 colour = ring_colour ? ring_colour : (alpha << 24) | 0x00FFFFFFu;
         los_mesh_point(&g_los_overlay_vertices[*quads * 4 + i], point->position[0],
                        point->position[1], point->position[2] + 26, colour);
     }
@@ -187,7 +188,7 @@ static void los_render_overlay(void *batch)
     for (u32 i = 0; i < g_los_overlay_quad_count; i++) {
         const los_overlay_quad *q = &g_los_overlay_quads[i];
         if (q->a < LOS_OVERLAY_MAX_POINTS) {
-            if (!los_contour_draw_patch(batch,frame,q,0,&quads)) goto done;
+            if (!los_contour_draw_patch(batch,frame,q,LOS_DRAW_FILL,&quads)) goto done;
             continue;
         }
         if (!los_overlay_add_quad(batch, los_overlay_mesh_point(frame,q->a), los_overlay_mesh_point(frame,q->b),
@@ -195,10 +196,11 @@ static void los_render_overlay(void *batch)
                                   los_detection_colour(frame->header.detection.mode,
                                       (q->a-LOS_OVERLAY_MAX_POINTS)/(los_overlay_ring_segments(frame)*2)), &quads)) goto done;
     }
-    /* Stroke after every fill so adjacent hidden faces cannot paint over it. */
+    /* Grid, then stroke, after every fill so adjacent hidden faces cannot paint over them. */
+    for (int pass = LOS_DRAW_GRID; pass >= LOS_DRAW_STROKE; pass--)
     for (u32 i = 0; i < g_los_overlay_quad_count; i++) {
         const los_overlay_quad *q = &g_los_overlay_quads[i];
-        if (q->a < LOS_OVERLAY_MAX_POINTS && !los_contour_draw_patch(batch,frame,q,1,&quads)) goto done;
+        if (q->a < LOS_OVERLAY_MAX_POINTS && !los_contour_draw_patch(batch,frame,q,pass,&quads)) goto done;
     }
     if (quads && !los_overlay_flush(batch, quads)) goto done;
     quads = 0;
