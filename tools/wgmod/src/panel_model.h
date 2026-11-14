@@ -17,11 +17,15 @@
  *          +0x28 consumption multiplier (only TCriticalEffect_IncreaseFuelConsumption, setter 0xC75120; 1 otherwise).
  *          All copied from TFuelModule +0x18..+0x28 by 0xC73970. The sim burns rate * multiplier + idle * 0.2 per
  *          tick while moving (0xC7182C); autonomy = fuel / that burn * 0.2 s (pm_autonomy).
+ *          The game's panel (Update 0x11E099F..0x11E0A64, then 0x11DDD40 with the stack's sums at P+0xD8 / P+0xD4)
+ *          shows one fuel text for the stack: coloured only for an identified unit (current / max <= 0.4 Text[3],
+ *          0 Text[6], else Text[0]); "current / max" (T_SLASH2) only for identified own or allied units, the max
+ *          alone (T_SLAMMO) otherwise. No bar.
  *   +0x1A0 transport (getter 0xB1C6D0): +0x18 the passenger's unit id, +0x1C non-zero when it isn't to be shown.
  *          Update (0x11E0B44) shows it only for the player's own units (P+0xDF, set at 0x11E02AF when the unit's
  *          team matches the player's), on the TransportableButton [[P+0x110] + 4 * (3 - i)] of unit i.
- *   +0x188 supply (supply vehicles): +0x1C max, +0x20 current. Update sums both over the stack (0x11E09A1) and
- *          shows "current/max" (0x11DDD40 stores the current value at P+0xD8, the max at P+0xD4).
+ *   +0x188 supply (supply vehicles): +0x1C max, +0x20 current. The game's panel shows it, with the fuel's rules and
+ *          widget, only for a unit with no fuel module or fuel descriptor (FOBs; 0x11E09D8..0x11E0A2A).
  *   +0x0F4 weapons (see panel_dump.h): turret +0x4 active weapon, +0x8 aim and +0xC shot reload (0..100),
  *          +0x10 hit chance, +0x14 bit 7 engaged; weapon +0x4 name (string handle), +0x20 the panel column
  *          (0..2; weapons sharing a stock share a column), +0x28 enabled.
@@ -63,8 +67,9 @@
  * The fire panels' aim and reload bars (0x11DED15..0x11DF069) don't depend on either: they show the UI turret's
  * +0x8 / +0xC (0..100) for any identified unit while it's engaged. So for an enemy (not own or allied) the model
  * keeps the full load, the hit chance and those two UI bars, and drops the rounds left, the salvo, the sim times
- * and countdowns, and the exact suppression (morale state only). For an unidentified unit it also drops the name,
- * the weapons and the supply.
+ * and countdowns, the exact suppression (morale state only), the fuel level (normal / low / empty only) and the
+ * autonomy left (the max is kept, without crits), the current supply and the veterancy progress. For an unidentified unit it also drops the name, the weapons, the
+ * supply and the fuel.
  */
 
 #ifndef PANEL_MODEL_TIMING_ONLY
@@ -484,14 +489,21 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
         u->xp = pm_f(xm, 0x20);
         if (!(u->xp >= 0)) u->xp = 0;
         if (u->xp > 1) u->xp = 1;
+        if (pm->enemy) u->xp = -1;     /* the game shows the rank icon alone (0x11E0C64..0x11E0CB2), never progress */
     }
 
-    const u8 *fm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_FUEL));
+    /* Fuel (0x11DDD40): the game colours it low / empty only for an identified unit, and gives the level only for own
+     * or allied ones. So an enemy keeps normal / low / empty, an unidentified unit nothing. */
+    const u8 *fm = identified ? ProxyModule(unit, *(const u32 *)(keys + PM_KEY_FUEL)) : 0;
     if (readable(fm, 0x2C) && pm_f(fm, 0x18) > 0) {
         u->has_fuel = 1;
         u->fuel_max = pm_f(fm, 0x18);
         u->fuel = pm_f(fm, 0x1C);
-        if (!pm->enemy) {
+        if (pm->enemy) {
+            /* the game gives an enemy's max (T_SLAMMO): as autonomy, at the plain burn rate, so a fuel crit doesn't show */
+            u->autonomy_max_s = pm_autonomy(u->fuel_max, pm_f(fm, 0x20), 0, 1);
+            pm_fuel_coarse(&u->fuel, &u->fuel_max);
+        } else {
             float rate = pm_f(fm, 0x20), idle = pm_f(fm, 0x24), mult = pm_f(fm, 0x28);
             u->autonomy_s = pm_autonomy(u->fuel, rate, idle, mult);
             u->autonomy_max_s = pm_autonomy(u->fuel_max, rate, idle, mult);
@@ -503,7 +515,7 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
     if (readable(sm, 0x24) && pm_f(sm, 0x1C) > 0) {
         u->has_supply = 1;
         u->supply_max = pm_f(sm, 0x1C);
-        u->supply = pm_f(sm, 0x20);
+        u->supply = pm->enemy ? -1 : pm_f(sm, 0x20);     /* an enemy's: the max alone (T_SLAMMO, 0x11DDE8C) */
     }
 
     const u8 *wd = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_WEAPONS));

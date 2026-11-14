@@ -9,7 +9,7 @@
  *                 (filled by the XP progress), exact health (muted near full); health segments (grouped
  *                 for more points), coloured by health; four-part morale bar coloured by the morale state, with
  *                 the suppression number (blank at 0; one unit adds the state word); under it the fuel bar and
- *                 movement time (amber below 40 %, red dashes when out), numbers in one column. A unit below
+ *                 movement time (amber at 40 % or less, red dashes when out), numbers in one column. A unit below
  *                 40 % health is critical: red top edge, warm background, red index.
  *                 When a unit of the stack carries another, every chip gets a top line with the passenger.
  *   weapons row   3 equal blocks: name, real rounds left / full load (stack sum) coloured by how much is left
@@ -24,7 +24,9 @@
  * Supply vehicles show their supply (and, identified, the AMMO / FUEL / REPAIR toggles) in the weapons row.
  * Enemy units (not own or allied) show only what the game's panel does (panel_model.h drops the rest): each
  * weapon's full load without the rounds left, in the fire detail the hit chance with the game's aim and reload
- * bars and no times or salvo, and the morale state word instead of the suppression number.
+ * bars and no times or salvo, the morale state word instead of the suppression number (its bar filled to the state),
+ * fuel as normal / low / empty only (a full, 40 % or empty bar; autonomy ???/max, the max without crits), the supply as ???/max, and the rank
+ * without its progress. Unidentified units also show no fuel (the game gives them no low / empty colour).
  * Weapon icons are left out: the game's icons are textures we can't draw.
  */
 
@@ -46,11 +48,11 @@ typedef struct {
     int has_hp; float hp, hp_max;
     int has_morale;                    /* the damage module was found (it also holds hp) */
     int morale, supp, supp_max;        /* morale state 0..3; supp < 0: suppression unknown (morale feature off) */
-    int rank, rank_top; float xp;      /* rank < 0: unknown */
+    int rank, rank_top; float xp;      /* rank < 0: unknown; xp < 0: progress hidden (an enemy's) */
     int has_fuel; float fuel, fuel_max;
     float autonomy_s, autonomy_max_s;  /* movement time left / on a full tank, in seconds; < 0 unknown */
     int fuel_crit;                     /* a fuel crit is active: higher consumption or a leak */
-    int has_supply; float supply, supply_max;
+    int has_supply; float supply, supply_max;   /* supply < 0: hidden (an enemy's: the max alone) */
     char passenger[40];                /* name of the unit it carries, "" for none */
     pm_wpn w[PM_COLS];
 } pm_unit;
@@ -78,6 +80,18 @@ static float pm_autonomy(float fuel, float rate, float idle, float mult)
     if (!(per_s > 0 && per_s < 1e30f)) return -1;
     float seconds = fuel / per_s;
     return seconds >= 0 && seconds < 1e7f ? seconds : -1;
+}
+
+/* The game's low-fuel rule (0x11DDD9B): current / max <= 0.4, compared in floats. */
+static int pm_fuel_low(float fuel, float max) { return max > 0 && fuel / max <= 0.4f; }
+
+/* An enemy's fuel as the game's panel gives it away (0x11DDD40): only its colour, normal, low (<= 40 %) or empty,
+ * never the level. The bar keeps just that: full, 40 % or empty (fuel_max 1, so the shares are exact). */
+static void pm_fuel_coarse(float *fuel, float *max)
+{
+    float f = *fuel, m = *max;
+    *max = 1;
+    *fuel = !(f > 0) || !(m > 0) ? 0 : pm_fuel_low(f, m) ? 0.4f : 1;
 }
 
 /* Unit names carry the game's text markup: "#command", "#reco2" and other "#tag" words (drawn as icons in vanilla),
@@ -233,6 +247,13 @@ static void sb_autonomy(sbuf *s, float seconds)
     sb_i(s, seconds > 0 ? (int)seconds : 0);
 }
 
+/* A full tank's autonomy, to the nearest second: the burn rate is a float a hair too large (FuelCapacity /
+ * FuelMoveDuration * 0.2), so a 1800 s tank comes out at 1799.99 and would read 1799 rounded down. */
+static void sb_autonomy_max(sbuf *s, float seconds)
+{
+    sb_autonomy(s, seconds + 0.5f);
+}
+
 /* Time to the next shot: the longer of the reload and the aim countdowns; *aiming says which. 0: none.
  * A shot reload (between shots within a salvo) has its bar only, never a countdown: 0 while it is the longer. */
 static float pl_next(const pm_wpn *w, int *aiming)
@@ -292,6 +313,8 @@ static u32 pl_ammo_col(float a, float m)
 
 static int pl_low(const pm_wpn *w) { return (w->reload < 0 || w->shot_reload) && w->salvo_n > 0 && w->salvo_left * 4 <= w->salvo_n; }
 static u32 pl_reload_col(const pm_wpn *w) { return w->shot_reload ? PX_SHOT : PX_CD; }
+
+#define PL_UNKNOWN "?\?\?"     /* a hidden amount (escaped: "?" "?" "/" would be a trigraph) */
 
 static int pl_crit(const pm_unit *u) { return u->has_hp && u->hp_max > 0 && u->hp < u->hp_max * 0.4f; }
 
@@ -360,6 +383,12 @@ static void pl_supply(pdraw *d, const pl_ctx *c, const pm_model *m, float x0, fl
     float pad = pl_px(c, 8), base = pl_base(c->ammo, y0, y1);
     float x = pd_text(d, c->wname, x0 + pad, base, "SUPPLY", PX_MUTE) + pl_px(c, 8);
     sbuf b = {{0}, 0};
+    if (m->enemy) {     /* the game's panel gives an enemy's max alone (T_SLAMMO, 0x11DDE8C): ???/max */
+        x = pd_text(d, c->ammo, x, base, PL_UNKNOWN, PX_MUTE) + pl_px(c, 1);
+        sb_s(&b, "/"); sb_i(&b, (int)(max + 0.5f));
+        pd_text(d, c->small, x, base, b.b, PX_MUTE);
+        return;
+    }
     sb_i(&b, (int)(sup + 0.5f));
     x = pd_text(d, c->ammo, x, base, b.b, pl_ammo_col(sup, max)) + pl_px(c, 1);
     sb_clear(&b);
@@ -567,7 +596,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
         const char *rk = u->rank < 5 ? pl_rank[u->rank] : "?";
         float t = c->t, padt = pl_px(c, 3), th = snap(c->vet->ascent + 2 * pl_px1(c, 2) + 2 * t);
         float bx0 = lx, bx1 = snap(lx + pl_text_w(c->vet, rk) + 2 * padt), by0 = snap(y + (l1 - th) / 2), by1 = by0 + th;
-        float p = u->rank_top ? 1 : u->xp;
+        float p = u->xp < 0 ? 0 : u->rank_top ? 1 : u->xp;
         if (p > 0) pd_rect(d, bx0 + t, by0 + t, snap(bx0 + t + (bx1 - bx0 - 2 * t) * (p > 1 ? 1 : p)), by1 - t,
                            PX_XP);
         pd_frame(d, bx0, by0, bx1, by1, t, PX_MUTE);
@@ -610,7 +639,10 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     }
     if (fuel && u->has_fuel && u->autonomy_s >= 0 && !m->enemy) {
         sb_autonomy(&fb, u->autonomy_s);
-        if (u->autonomy_max_s >= 0) { sb_s(&fb, "/"); sb_autonomy(&fb, u->autonomy_max_s); }
+        if (u->autonomy_max_s >= 0) { sb_s(&fb, "/"); sb_autonomy_max(&fb, u->autonomy_max_s); }
+    } else if (fuel && u->has_fuel && m->enemy && u->autonomy_max_s >= 0) {
+        sb_s(&fb, PL_UNKNOWN "/");     /* an enemy's: the max alone, as the game's fuel text */
+        sb_autonomy_max(&fb, u->autonomy_max_s);
     }
     float nw = pl_px(c, 18), tw = pl_text_w(c->num, b.b), fw = pl_text_w(c->num, fb.b);
     if (fw > tw) tw = fw;
@@ -632,12 +664,13 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     }
     y += l3 + pl_px(c, PL_C_GAP);
 
-    /* fuel: level bar and movement autonomy left / on a full tank (never raw fuel units), amber below 40 %, solid red
+    /* fuel: level bar and movement autonomy left / on a full tank (never raw fuel units), amber at 40 % or less (the
+     * game's rule), solid red
      * while a fuel crit burns faster or leaks; out of fuel, the whole track turns into red dashes */
     if (fuel && u->has_fuel) {
         float p = u->fuel_max > 0 ? u->fuel / u->fuel_max : 0;
         int out = !(p > 0);
-        u32 fc = out || (u->fuel_crit && !m->enemy) ? PX_CRIT : p < 0.4f ? PX_AMBER : PX_MUTE;
+        u32 fc = out || (u->fuel_crit && !m->enemy) ? PX_CRIT : pm_fuel_low(u->fuel, u->fuel_max) ? PX_AMBER : PX_MUTE;
         float by = snap(y + (l3 - bh) / 2);
         if (out) {
             float dash = pl_px1(c, 4), gap = pl_px1(c, 2);

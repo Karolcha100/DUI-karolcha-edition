@@ -194,8 +194,8 @@ static void fire(pm_unit *u, int col, int hit, float aim)
 
 static void samples(void)
 {
-    static const char *const names[] = {"one", "fire", "four", "supply", "ship", "unarmed", "enemy", "unknown", "always"};
-    for (int k = 0; k < 9; k++) {
+    static const char *const names[] = {"one", "fire", "four", "supply", "ship", "unarmed", "enemy", "unknown", "always", "enemy-supply"};
+    for (int k = 0; k < 10; k++) {
         pm_model m;
         memset(&m, 0, sizeof m);
         strcpy(m.wname[0], "M197 20mm Gatling");
@@ -241,7 +241,8 @@ static void samples(void)
             m.n = 1; m.enemy = 1;
             strcpy(m.name, "AH-1J Cobra");
             m.u[0] = unit(5.35f, 6, 150, 2, 0.62f, 836);
-            m.u[0].supp = -1;
+            m.u[0].supp = -1; m.u[0].xp = -1; m.u[0].autonomy_s = -1;
+            pm_fuel_coarse(&m.u[0].fuel, &m.u[0].fuel_max);
             m.u[0].w[0] = wpn(1, -1, 750, 0, 0, 1);
             m.u[0].w[1] = wpn(1, -1, 38, 0, 0, 0.55f);
             m.u[0].w[2] = wpn(0, -1, 14, 0, 0, 1);
@@ -253,8 +254,8 @@ static void samples(void)
             m.n = 1; m.enemy = 1;
             strcpy(m.name, "Unknown");
             m.wname[0][0] = m.wname[1][0] = m.wname[2][0] = 0;
-            m.u[0] = unit(7.5f, 10, 450, 1, 0.2f, 520);
-            m.u[0].supp = -1;
+            m.u[0] = unit(7.5f, 10, 450, 1, 0.2f, -1);
+            m.u[0].supp = -1; m.u[0].xp = -1;
         } else if (k == 5) {
             m.n = 1;
             strcpy(m.name, "#command M151A1 CP");
@@ -264,10 +265,16 @@ static void samples(void)
             strcpy(m.u[0].passenger, "Rifles (M16A1)");
         } else {
             m.n = 2;
+            m.enemy = k == 9;     /* an enemy's: the max alone, coarse fuel, no progress */
             strcpy(m.name, "M35 Supply");
             for (int i = 0; i < 2; i++) {
                 m.u[i] = unit(10, 10, 0, 0, 0.1f, 300 + 400 * i);
                 m.u[i].has_supply = 1; m.u[i].supply = 8000.0f + 4000 * i; m.u[i].supply_max = 16000;
+                if (m.enemy) {
+                    m.u[i].supply = -1; m.u[i].supp = -1; m.u[i].xp = -1;
+                    m.u[i].autonomy_s = -1;
+                    pm_fuel_coarse(&m.u[i].fuel, &m.u[i].fuel_max);
+                }
             }
             m.sup_toggles = 1; m.sup_on[0] = 1; m.sup_on[1] = 0; m.sup_on[2] = 1;   /* fuel switched off */
         }
@@ -333,6 +340,21 @@ static void check_indicators(void)
     const char *labels[] = {"0", "9", "59", "60", "900", "3601"};
     for (u32 k = 0; k < sizeof times / sizeof times[0]; k++) {
         sbuf b = {{0}, 0}; sb_autonomy(&b, times[k]); CHECK(!strcmp(b.b, labels[k]));
+    }
+    {   /* a full tank to the nearest second, though its float rate makes it 1799.99 s */
+        sbuf b = {{0}, 0}; sb_autonomy_max(&b, pm_autonomy(1000, 1000.f / 1800 * .2f, 0, 1)); CHECK(!strcmp(b.b, "1800"));
+        sb_clear(&b); sb_autonomy_max(&b, 899.4f); CHECK(!strcmp(b.b, "899"));
+    }
+
+    /* The game's low-fuel rule is <= 40 % (0x11DDD9B); an enemy's fuel keeps only empty / low / normal. */
+    CHECK(pm_fuel_low(400, 1000) && pm_fuel_low(0.4f, 1) && !pm_fuel_low(401, 1000) && !pm_fuel_low(5, 0));
+    const float fin[] = {0, 1, 399, 400, 401, 999, 1000, -3};
+    const float fout[] = {0, .4f, .4f, .4f, 1, 1, 1, 0};
+    for (u32 k = 0; k < sizeof fin / sizeof fin[0]; k++) {
+        float f = fin[k], mx = 1000;
+        pm_fuel_coarse(&f, &mx);
+        CHECK(mx == 1 && f == fout[k]);
+        CHECK(pm_fuel_low(f, mx) == (fin[k] <= 400));     /* empty counts as low too; red wins */
     }
 
     pm_model m = {0};
@@ -407,6 +429,17 @@ static void check_indicators(void)
     m.u[3].autonomy_max_s = m.u[3].autonomy_s;
     render(1, &m, "build/panel-fuel-crit-s100.ppm");
     render(1.5f, &m, "build/panel-fuel-crit-s150.ppm");
+
+    /* The same four as enemies, as panel_model.h leaves them: fuel empty / low / low / normal, state-only morale,
+     * no autonomy, no veterancy progress. */
+    m.enemy = 1;
+    for (u32 i = 0; i < m.n; i++) {
+        m.u[i] = unit(10, 10, 100 + i*150, 2, .4f, fuel4[i]);
+        pm_fuel_coarse(&m.u[i].fuel, &m.u[i].fuel_max);
+        m.u[i].supp = -1; m.u[i].xp = -1; m.u[i].autonomy_s = -1;     /* the max (1800 s) stays */
+    }
+    render(1, &m, "build/panel-enemy-four-s100.ppm");
+    render(1.5f, &m, "build/panel-enemy-four-s150.ppm");
 #undef CHECK
 }
 

@@ -10,10 +10,11 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
 - **Airport countdown**: planes being refuelled / rearmed / repaired in the airport panel show the seconds until they're
   ready (white digits on a dark box, top-right of the plane icon) instead of the sliding progress bar.
   The refuel / rearm / repair icons stay. `[airport] countdown=0` in `wgmod.ini` brings the bar back.
-- **Label morale colour**: the unit name on battlefield labels blends from its normal colour to yellow at 25 % of
-  max suppression, orange at 50 % and red from 75 % (the game's morale thresholds), for every unit you can see.
-  It uses the exact suppression published by the morale-number feature; if that feature is disabled it falls back
-  to the four morale states. `[labels] morale_colour=0` turns it off.
+- **Label morale colour**: the unit name on battlefield labels turns yellow when the unit is worried, orange when
+  shaken and red when panicked (calm keeps the game's colour), for every unit you can see. Only the state, never
+  the exact suppression: the game's panel shows no more for an enemy, and a label can't tell an enemy from your own.
+  Not yet seen working in game; the log prints a `label colour diag` line with where the lookup stops.
+  `[labels] morale_colour=0` turns it off.
 - **Instant weapon icons**: the weapons-off order now flips the selected unit's weapon buttons straight away, as
   clicking a single weapon does, instead of about a second later. Only the icons change: the weapons themselves
   switch off at the same moment as before (one network turn later, for either method). `[weapons] instant_icons=0`
@@ -244,6 +245,11 @@ with suppression by the morale-number hooks). It checks that the unit's label mo
 before using the value, and gives up on any pointer that lands inside the exe image instead of the heap. Merged labels (several units on one
 label) take the colour of the label's own unit.
 
+Only the morale state (0..3, the low bits of that field) picks the colour: worried the palette's yellow, shaken
+orange, panicked red. In game no tint has been seen yet although the byte checks pass, so the colour hook counts
+where each lookup stops and logs it (`wgmod: label colour diag ...`) on the first colour call, the first label
+update and after 2,000 / 100,000 / 2,000,000 name colour calls.
+
 ### Instant weapon icons
 
 Clicking a weapon and the weapons-off order both send the same network action (`0xCFFA10`), so the weapons switch
@@ -267,7 +273,7 @@ rectangle is off centre), flat opaque olive blocks with 3 px gaps and no outer f
 block (type name, ×N) and one chip per unit (index in a stack, veterancy tag filled by the XP progress, exact
 health, muted green at 95 % and up; health segments coloured by health; a morale bar split into four quarters at the 25%, 50%
 and 75% thresholds, coloured by the morale state, with the suppression number, blank at 0; under it, built the same
-way, a fuel level bar with the remaining movement time in minutes:seconds, amber below 40 % and a red dashed track
+way, a fuel level bar with the remaining movement time in minutes:seconds, amber at 40 % or less (the game's own rule) and a red dashed track
 once the tank is empty). A unit below 40 % health is critical: red top edge, warm
 background and red index, in its chip and its fire-detail rows. Above that, three weapon blocks: name and **real**
 rounds left / full load summed over the stack, the count muted at ≥ 90 %, normal at ≥ 40 %, amber at ≥ 15 %, else
@@ -298,8 +304,13 @@ look like unit cards rather than units on the map). The game's weapon icons are 
 The panel shows nothing the game's own panel doesn't (flags from its Update, see `src/panel_model.h`). An
 **enemy** (not your own or an ally's, `P+0xE0`) shows each weapon's full load without the rounds left, and in the
 fire detail the hit chance with the game's own aim and reload bars (UI turret `+0x8` / `+0xC`), with no salvo and no
-countdowns; its morale is the state word alone, without the suppression number. An **unidentified** unit (`P+0xDE`) is
-named with the game's "unknown" text (`HUD_UNKN`) and shows no weapons and no supply, like vanilla. Untested in game.
+countdowns; its morale is the state word alone, without the suppression number, and its bar fills to the state.
+Fuel follows the game's fuel text (`0x11DDD40`), which colours an identified unit's fuel at ≤ 40 % and at 0 but gives
+the amount only for your own or allied units: an enemy's bar is full, 40 % or empty, amber / red as the game's, and
+its autonomy reads `???/max` (the max at the plain burn rate, so a fuel crit doesn't show). Supply reads `???/max` (the game's `T_SLAMMO` gives the max alone), and the veterancy tag has no progress fill (the game
+shows only the rank icon, for any unit). An **unidentified** unit (`P+0xDE`) is named with the game's "unknown" text
+(`HUD_UNKN`) and shows no weapons, no supply and no fuel (the game gives it no low / empty colour), like vanilla.
+Untested in game.
 
 Clicks: weapon and supply cells bind directly to the game's ready weapon components. The in-game root input
 hook (`src/rail.h`) gives native modal windows first refusal, then handles a press/release on the same cell,

@@ -7,8 +7,8 @@
  * Airport countdown: planes refitting in the airport panel show the seconds until they're ready instead of
  * the sliding progress bar (see "Airport refit countdown" below).
  *
- * Label morale colour: the unit name on battlefield labels shifts toward yellow / orange / red as the unit's
- * suppression rises (see "Battlefield label morale colour" below).
+ * Label morale colour: the unit name on battlefield labels turns yellow / orange / red when the unit is worried /
+ * shaken / panicked (see "Battlefield label morale colour" below).
  *
  * Instant weapon icons: the weapons-off order flips the selected unit's weapon buttons at once, like clicking
  * them does (see "Instant weapon icons" below).
@@ -579,63 +579,64 @@ static void *unit_map(void)
     return heap_ptr(map) ? map : 0;   /* a pointer into the image means the chain is wrong: stay off */
 }
 
-/* Suppression of the unit behind label holder X, in thousandths of its max; -1 if unknown. */
-static int label_suppression(void *x)
+/* Why names stay untinted: counted per colour call and logged a few times, so one match shows where the chain from
+ * label holder X to the unit's morale breaks (the static checks all pass, yet no tint was ever seen in game). */
+enum { LD_ANY, LD_CALLS, LD_UPDATES, LD_XMAP, LD_CONT, LD_SEL, LD_MAP, LD_UNIT, LD_LBLMOD, LD_DMG, LD_RAW, LD_CALM, LD_TINT,
+       LD_N };
+static u32 g_ld[LD_N];
+static void label_diag_log(void)
+{
+    static const char *const nm[LD_N] = {"colour-calls", "name-calls", "updates", "xmap-miss", "container-miss", "no-sel", "no-map",
+                                         "no-unit", "lblmod-miss", "no-dmg", "bad-state", "calm", "tinted"};
+    char buf[400] = "wgmod: label colour diag";
+    for (int i = 0; i < LD_N; i++) {
+        char num[12], *q = num + 11;
+        u32 v = g_ld[i];
+        *q = 0;
+        do *--q = (char)('0' + v % 10); while (v /= 10);
+        scat(buf, " "); scat(buf, nm[i]); scat(buf, "="); scat(buf, q);
+    }
+    scat(buf, "\n");
+    log_s(buf);
+}
+
+/* Morale state 0..3 of the unit behind label holder X; -1 if unknown. Only the state: the game's panel shows no more
+ * for an enemy (0x11DE900), and the label can't tell an enemy from an own unit. */
+static int label_state(void *x)
 {
     u8 *lbl = xmap_get(x);
-    u8 *c = lbl ? *(u8 **)(lbl + LBL_CONTAINER) : 0;
-    if (!c || *(void **)c != x) return -1;
+    if (!lbl) { g_ld[LD_XMAP]++; return -1; }
+    u8 *c = *(u8 **)(lbl + LBL_CONTAINER);
+    if (!c || *(void **)c != x) { g_ld[LD_CONT]++; return -1; }
     u8 *sel = *(u8 **)(lbl + LBL_SEL_PROXY);
-    void *map = sel ? unit_map() : 0;
-    u8 *unit = map ? UnitMapFind(map, *(u32 *)(sel + SELPROXY_ID)) : 0;
-    if (!unit) return -1;
-
+    if (!heap_ptr(sel)) { g_ld[LD_SEL]++; return -1; }
+    void *map = unit_map();
+    if (!map) { g_ld[LD_MAP]++; return -1; }
+    u8 *unit = UnitMapFind(map, *(u32 *)(sel + SELPROXY_ID));
+    if (!unit) { g_ld[LD_UNIT]++; return -1; }
     u8 *keys = *(u8 **)MODULE_KEYS;
     u8 *lm = ProxyModule(unit, *(u32 *)(keys + KEY_LABEL));
-    if (!lm || *(u8 **)(lm + LBLMOD_LABEL) != lbl) return -1;
+    if (!lm || *(u8 **)(lm + LBLMOD_LABEL) != lbl) { g_ld[LD_LBLMOD]++; return -1; }
     u8 *dm = ProxyModule(unit, *(u32 *)(keys + KEY_DAMAGE));
-    if (!dm) return -1;
-
+    if (!dm) { g_ld[LD_DMG]++; return -1; }
     u32 p = *(u32 *)(dm + SNAP_STATE);
-    int r;
-    if ((p & 0xC0000000u) == PACK_MARK) {
-        int max = (int)((p >> 17) & 0x1FFF);
-        if (max <= 0) return -1;
-        r = (int)((p >> 2) & 0x7FFF) * 1000 / max;
-    } else if (p <= 3) {
-        r = (int)p * 250;    /* morale feature off: calm / worried / shaken / panicked */
-    } else {
-        return -1;
-    }
-    return r > 1000 ? 1000 : r;
+    if ((p & 0xC0000000u) == PACK_MARK) return (int)(p & 3);
+    if (p <= 3) return (int)p;
+    g_ld[LD_RAW]++;
+    return -1;
 }
 
-static u32 mix(u32 a, u32 b, int t /* 0..256 */)
-{
-    u32 out = 0;
-    for (int s = 0; s < 24; s += 8) {
-        int ca = (int)((a >> s) & 0xFF), cb = (int)((b >> s) & 0xFF);
-        out |= (u32)(ca + (cb - ca) * t / 256) << s;
-    }
-    return out;
-}
-
-/* Game colour at 0, then the olive palette's yellow at 25 % of max, orange at 50 %, red from 75 %. */
-static u32 morale_tint(u32 base, int r)
+/* Calm: the game's colour; worried: the olive palette's yellow; shaken: orange; panicked: red. */
+static u32 morale_tint(u32 base, int state)
 {
     static const u32 stop[3] = {GP_BLOCK_30 >> 8, GP_TEXT_3 >> 8, GP_TEXT_6 >> 8};   /* RGB */
-    u32 rgb = base & 0xFFFFFF;
-    if (r >= 750) rgb = stop[2];
-    else if (r >= 500) rgb = mix(stop[1], stop[2], (r - 500) * 256 / 250);
-    else if (r >= 250) rgb = mix(stop[0], stop[1], (r - 250) * 256 / 250);
-    else rgb = mix(rgb, stop[0], r * 256 / 250);
-    return (base & 0xFF000000u) | rgb;
+    return state < 1 || state > 3 ? base : (base & 0xFF000000u) | stop[state - 1];
 }
-
 static fn_void orig_label_update;
 static void THISCALL hk_label_update(void *lbl)
 {
     orig_label_update(lbl);
+    if (++g_ld[LD_UPDATES] == 1 || g_ld[LD_UPDATES] == 5000) label_diag_log();
     u8 *c = *(u8 **)((u8 *)lbl + LBL_CONTAINER);
     if (c && *(void **)c) xmap_put(*(void **)c, lbl);
 }
@@ -644,9 +645,13 @@ static fn_label_colour orig_label_colour;
 static u32 *THISCALL hk_label_colour(void *x, u32 *out, int slot)
 {
     u32 *ret = orig_label_colour(x, out, slot);
+    if (++g_ld[LD_ANY] == 1) label_diag_log();
     if (slot == SLOT_NAME || slot == SLOT_NAME_ALT) {
-        int r = label_suppression(x);
-        if (r > 0) *out = morale_tint(*out, r);
+        u32 n = ++g_ld[LD_CALLS];
+        int st = label_state(x);
+        if (st == 0) g_ld[LD_CALM]++;
+        if (st > 0) { g_ld[LD_TINT]++; *out = morale_tint(*out, st); }
+        if (n == 1 || n == 2000 || n == 100000 || n == 2000000) label_diag_log();
     }
     return ret;
 }
