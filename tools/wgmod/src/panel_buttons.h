@@ -1,44 +1,23 @@
-/* ------------------------------------------------------------------------------------------------ */
-/* Selected-unit panel redesign: the vanilla buttons, moved onto the new panel                       */
-/*
- * The redraw skips the vanilla children's Draw, but their buttons still take clicks at their old places. Instead
- * of reimplementing what they do, every frame after Update this moves them onto the cells the new panel drew, so
- * the game's own hit test and click handlers keep doing the work (the weapon toggle's network action and its
- * instant icon, the unit info window):
- *   UnitInfoButton (the name strip)              -> the identity cell (unit name)
- *   ToggableWeaponButton [W+0xD0] of each WeaponInfoComponent W = [P+0x124][k] -> the column of W's weapons
- *   TransportableButton of unit i [[P+0x110] + 4 * (3 - i)] -> the passenger line of its chip
- *   supply vehicles: the toggles of the first three WeaponInfoComponents (ammo, fuel, repair; see
- *   pm_supply_toggles) -> the supply toggle cells
+/* Selected-unit panel input.
  *
- * Weapon toggles are matched by weapon, not by position: Update (0x11E10C3..0x11E125B) groups the first unit's
- * weapons by salvo stock index (UI weapon +0x1C, < 0 skipped) and hands the k-th non-empty group's (turret, weapon)
- * pairs to component k (0x11DEA30; pairs at W+0xF4, count W+0xF8), while our columns are the weapon's column index
- * (+0x20). The two orders usually agree but needn't, so each component goes to the column of its own weapons
- * (pm_model.wcol), one by one.
+ * Weapon/supply cells use root input (rail.h), after native modal handling. Bind directly to ready components
+ * in P+0x124, not to the undrawn widget tree. Native child visibility, layout, clickable state and input routing
+ * are unnecessary for these controls. A press/release on the same live cell flips B+0xF8 through 0x118C960 and
+ * calls 0x11DCF00 on W+0xB0 with !checked, exactly as 0x11F5110 does. The native listener owns pending updates,
+ * ownership checks and submission of weapon/supply orders; no simulation fields are written here.
  *
- * Input: moving them in Draw is not enough. A GenericList invalidates itself whenever a child's size changes
- * (vt[14] 0x10D4730 -> 0x10C11A0), and the input pass (0x10C5290 for P and the containers, 0x1169D00 for buttons)
- * lays out anything dirty right before hit testing, which puts the buttons back at vanilla's places. Every other
- * vanilla child (unit cells, the WeaponInfoComponents' own hover rectangles +0x110 / +0x120, 0x11E4AD0) also kept
- * taking input where nothing is drawn any more. So P's input (vtable slot 3, 0x10C5290) is replaced: while the new
- * panel is drawn it hands the event only to the buttons placed on the last frame, putting each back on its cell
- * right before (after the layout that would have moved it), the way 0x10C5290 hands an event to one child; the
- * new panel's frame then takes the event so it doesn't fall through to the map.
- * WeaponInfoComponent::Draw (0x11E43D2..0x11E4456) also enables the toggle for the owning player and applies its
- * enemy lock. Since that Draw is skipped, these state updates must run explicitly, including after changing
- * selection from an enemy to an own unit. Relocating a disabled button alone cannot restore clicks.
+ * Components are matched by their (turret, weapon) pairs at W+0xF4/count +0xF8 to pm_model.wcol. Native Update
+ * groups by salvo stock (+0x1C); our columns use +0x20, so component order need not match column order.
  *
- * Widget tree: a container's children are an intrusive list, sentinel node at W+0x54, first node [W+0x5C], next
- * [node+8], child = node - 8 (DrawChildren 0x10C4B90, which draws a child when +0x26 bit 0 is set and +0x27 bit 0
- * is clear; input walks the other way and wants +0x26 bit 1). Containers have vt[10] = 0x10C4DC0, leaf widgets
- * 0x10C4DF0. A widget's screen rectangle is W+0x14; buttons (base layout 0x116A020) copy it to their hit rectangle
- * at W+0x98 (= the clickable at +0x74, rect +0x24, tested by 0x10C1200), which is what this writes too.
- * Classes by vtable: TUIWargame2InGameHUDSelectedCompanyInfoPanel... UnitInfoButton 0x1A00EE8 (0x1A00EE0 is its
- * secondary vtable, never at +0), WeaponInfoComponent 0x1A011B4 (its click listener 0x11DCF00 sends the weapon
- * toggle), ToggableWeaponButton 0x1A01998 (+0xF8 checked), TransportableButton 0x1A0107C (+0x104 has a passenger).
+ * Unit info and passenger buttons still use native input. Walk their intrusive child lists (sentinel W+0x54,
+ * first [W+0x5C], next [node+8], child=node-8). Their rectangles are restored immediately before dispatch,
+ * after dirty native layout, which would otherwise move them back to vanilla coordinates. P's input suppresses
+ * other undrawn children and consumes the panel frame, leaving weapon/supply cells to the root handler.
  *
- * With [panel] dump=1 the tree is logged whenever its shape or the selection changes.
+ * Widget rect: +0x14; native button hit rect: +0x98. Flags +0x26: bit0 draw, bit1 input, bit3 layout valid;
+ * +0x27 bit0 excludes the widget. WeaponInfoComponent::Draw normally refreshes enable/enemy-lock state
+ * (0x11E43D2..0x11E4456); keep that native state current even though our input no longer depends on it.
+ * [panel] dump=1 logs the legacy tree; bounded control-binding diagnostics are always logged.
  */
 
 #define WB_VT_KIDS      0x010C4DC0
@@ -59,7 +38,10 @@ typedef void(THISCALL *fn_wb_input)(void *w, void *in, u8 *event);
 #define WbChildrenInput ((fn_wb_input)0x010C5290)
 #define WbEnable        ((fn_void_int)0x01169360)
 #define WbEnemyLock     ((fn_void_int)0x011F6F40)
+#define WbSetChecked    ButtonSetOn
+#define WbToggleAction  ((fn_wb_action)0x011DCF00)
 #endif
+typedef void(THISCALL *fn_wb_action)(void *listener, void *button, int active);
 
 static void patch_u32(u32 at, u32 value);
 
@@ -69,10 +51,84 @@ static wb_spot g_wb_spot[WB_SPOTS];
 static u32 g_wb_nspot, g_wb_tick;
 static u8 *g_wb_panel;
 
+/* Weapon/supply controls use the same press/release path as the rail. Their native component is the action
+ * owner; finding it must not depend on an undrawn child's visibility or successful widget-tree traversal. */
+typedef struct { u8 *component, *button; u32 unit; float r[4]; } wb_control;
+static wb_control g_wb_control[PM_COLS];
+static u32 g_wb_ncontrol;
+static wb_control g_wb_pressed;
+static u32 g_wb_press_ids[4], g_wb_press_n;
+static int g_wb_input_logged, g_wb_action_logged;
+static int g_wb_actions_enabled;
+
+static void wb_controls_clear(void)
+{
+    g_wb_panel = 0; g_wb_ncontrol = g_wb_nspot = 0; g_wb_pressed.button = 0;
+    memset(&g_pl_click, 0, sizeof g_pl_click);
+}
+
 static int wb_orders_blocked(void)
 {
     const u8 *game = *(const u8 *const *)0x0201AC70;
     return !readable(game, 0x5C) || *(const u32 *)(game + 0x58) != 0;
+}
+
+static void wb_control_add(u8 *component, u8 *button, const float *r)
+{
+    if (g_wb_ncontrol >= PM_COLS) return;
+    wb_control *c = &g_wb_control[g_wb_ncontrol++];
+    c->component = component; c->button = button; memcpy(c->r, r, 16);
+    c->unit = *(u32 *)(component + 0x100);
+}
+
+static int wb_control_hit(float x, float y)
+{
+    for (u32 i = 0; i < g_wb_ncontrol; i++)
+        if (pl_in(g_wb_control[i].r, x, y)) return (int)i + 1;
+    return 0;
+}
+
+/* Called after native root input, giving modal windows first refusal and consuming the weapon cell before
+ * returning to battlefield input. ButtonSetOn + the component listener are exactly the native toggle action:
+ * the listener increments its pending counter and submits the stock weapon/supply network order. */
+static void wb_controls_input(void *root, void *in, u8 *event)
+{
+    (void)root; (void)in;
+    if (!g_wb_actions_enabled || !g_wb_panel || !g_pl_hits.shown || GetTickCount() - g_wb_tick > 250 ||
+        !readable(g_wb_panel, P_SHOWN + 1) || !g_wb_panel[P_SHOWN] || !readable(event, 0x40)) {
+        g_wb_pressed.button = 0;
+        return;
+    }
+    if (!g_wb_input_logged) { log_s("wgmod: panel weapon controls receive root input\n"); g_wb_input_logged = 1; }
+    u32 owner = *(u32 *)(event + 0x34);
+    int input_blocked = event[0x2C] || ((event[0x33] || owner) && owner != 2);
+    int blocked = input_blocked || wb_orders_blocked();
+    int hit = wb_control_hit(*(float *)(event + 0x20), *(float *)(event + 0x24));
+    int phase = *(int *)(event + 0x38);
+    wb_control *c = hit ? &g_wb_control[hit - 1] : 0;
+    int enabled = c && readable(c->component, 0x108) && *(u32 *)c->component == WB_VT_WEAPON &&
+        c->component[0xFE] && c->component[0x104] && *(u32 *)(c->component + 0x100) == c->unit &&
+        readable(c->button, 0xF9) &&
+        *(u32 *)c->button == WB_VT_TOGGLE;
+    if (blocked || !enabled) g_wb_pressed.button = 0;
+    else if (phase == 1) {
+        g_wb_pressed = *c;
+        g_wb_press_n = g_pm.n;
+        memcpy(g_wb_press_ids, g_pm.id, sizeof g_wb_press_ids);
+    } else if (phase == 2) {
+        if (g_wb_pressed.button == c->button && g_wb_pressed.component == c->component &&
+            g_wb_pressed.unit == c->unit &&
+            g_wb_press_n == g_pm.n && !memcmp(g_wb_press_ids, g_pm.id, sizeof g_wb_press_ids) &&
+            !memcmp(g_wb_pressed.r, c->r, sizeof c->r)) {
+            int checked = !c->button[0xF8];
+            WbSetChecked(c->button, checked);
+            /* 0x11F5134..0x11F5144 passes !B+0xF8 to the listener (active/supplying, not checked). */
+            WbToggleAction(c->component + 0xB0, c->button, !checked);
+            if (!g_wb_action_logged) { log_s("wgmod: panel weapon/supply click dispatched to native action\n"); g_wb_action_logged = 1; }
+        }
+        g_wb_pressed.button = 0;
+    }
+    if (!input_blocked && hit) { event[0x33] = 1; *(u32 *)(event + 0x34) = 0; }
 }
 
 typedef struct { u8 *w; u8 *parent; u32 vt, depth; int shown; } wb_node;
@@ -154,6 +210,26 @@ static int wb_shown(const u8 *w)
     return 0;
 }
 
+static void wb_log_controls(void)
+{
+    static u32 last = ~0u, budget;
+    u32 sig = g_wb_ncontrol;
+    for (u32 i = 0; i < g_wb_ncontrol; i++) {
+        const wb_control *c = &g_wb_control[i];
+        sig = sig * 31 + c->component[0x104] + 2 * (u32)wb_shown(c->button);
+    }
+    if (sig == last || budget >= 16) return;
+    last = sig; budget++;
+    sbuf b = {{0}, 0};
+    sb_s(&b, "wgmod: panel controls bound "); sb_i(&b, (int)g_wb_ncontrol);
+    for (u32 i = 0; i < g_wb_ncontrol; i++) {
+        const wb_control *c = &g_wb_control[i];
+        sb_s(&b, " [own="); sb_i(&b, c->component[0x104]);
+        sb_s(&b, " legacy-visible="); sb_i(&b, wb_shown(c->button)); sb_s(&b, "]");
+    }
+    sb_s(&b, "\n"); log_s(b.b);
+}
+
 static void wb_place(u8 *w, const float *r)
 {
     if (!readable(w, WB_HIT + 0x10)) return;
@@ -164,13 +240,16 @@ static void wb_place(u8 *w, const float *r)
     memcpy(s->r, r, 16);
 }
 
-/* Called after the new panel is drawn (g_pl_hits holds where its cells are). Records in g_pl_click which cells
- * really got a button, for the next frame's hover highlight, and in g_wb_spot where each button went. */
+/* Bind the drawn cells for root input/hover, and relocate the native info/passenger buttons. */
 static void wb_relocate(u8 *panel)
 {
     memset(&g_pl_click, 0, sizeof g_pl_click);
     g_wb_nspot = 0;
+    g_wb_ncontrol = 0;
+    if (!g_wb_actions_enabled) { g_wb_panel = 0; return; }
     g_wb_panel = panel;
+    if (g_wb_pressed.button && (g_wb_press_n != g_pm.n ||
+        memcmp(g_wb_press_ids, g_pm.id, sizeof g_wb_press_ids))) g_wb_pressed.button = 0;
     u8 **wc = *(u8 ***)(panel + PM_WCOMPS);
     u32 nw = *(const u32 *)(panel + PM_NWCOMPS);
     if (nw > 64 || !readable(wc, 4 * nw)) nw = 0;
@@ -199,10 +278,12 @@ static void wb_relocate(u8 *panel)
     if (g_pl_hits.sup_shown) {
         for (u32 k = 0; k < 3 && k < nw; k++) {
             u8 *b = readable(wc[k], 0xD4) ? *(u8 **)(wc[k] + 0xD0) : 0;
-            if (!readable(b, WB_HIT + 0x10) || *(const u32 *)b != WB_VT_TOGGLE || !wb_shown(b)) continue;
-            wb_place(b, g_pl_hits.sup[k]);
-            g_pl_click.sup[k] = !blocked;
+            if (!readable(wc[k], 0x108) || !wc[k][0xFE] || !readable(b, 0xF9) ||
+                *(const u32 *)b != WB_VT_TOGGLE) continue;
+            wb_control_add(wc[k], b, g_pl_hits.sup[k]);
+            g_pl_click.sup[k] = wc[k][0x104] && !blocked;
         }
+        wb_log_controls();
         return;
     }
 
@@ -210,7 +291,7 @@ static void wb_relocate(u8 *panel)
     int placed[PM_COLS] = {0};
     for (u32 k = 0; k < nw; k++) {
         u8 *W = wc[k];
-        if (!readable(W, 0x108) || *(const u32 *)W != WB_VT_WEAPON || W[0xE8]) continue;
+        if (!readable(W, 0x108) || *(const u32 *)W != WB_VT_WEAPON || !W[0xFE] || W[0xE8]) continue;
         const u32 *pr = *(const u32 *const *)(W + 0xF4);
         u32 np = *(const u32 *)(W + 0xF8);
         if (!np || np > 64 || !readable(pr, 8 * np)) continue;
@@ -220,13 +301,14 @@ static void wb_relocate(u8 *panel)
                 col = g_pm.wcol[pr[2 * i]][pr[2 * i + 1]] - 1;
         if (col < 0 || placed[col] || !g_pl_hits.col_shown[col]) continue;
         u8 *b = *(u8 **)(W + 0xD0);
-        if (!readable(b, WB_HIT + 0x10) || *(const u32 *)b != WB_VT_TOGGLE || !wb_shown(b)) continue;
-        wb_place(b, g_pl_hits.col[col]);
+        if (!readable(b, 0xF9) || *(const u32 *)b != WB_VT_TOGGLE) continue;
+        wb_control_add(W, b, g_pl_hits.col[col]);
         placed[col] = 1;
-        g_pl_click.col[col] = W[0xFE] && W[0x104] && !blocked;   /* the click listener's checks: ready, own unit */
+        g_pl_click.col[col] = W[0xFE] && W[0x104] && !blocked;
     }
 
     /* transport buttons, one per selected unit */
+    wb_log_controls();
     u8 **tb = *(u8 ***)(panel + 0x110);
     if (readable(tb, 16))
         for (u32 i = 0; i < 4; i++) {
@@ -268,7 +350,8 @@ static void THISCALL hk_panel_input(void *panel, void *in, u8 *event)
     p[0x50] &= (u8)~1;
     WbFlushDeferred(p);
     float x = *(const float *)(event + 0x20), y = *(const float *)(event + 0x24);
-    if (!event[0x2C] && !event[0x33] && !*(const u32 *)(event + 0x34) && pl_in(g_pl_hits.frame, x, y)) {
+    if (!event[0x2C] && !event[0x33] && !*(const u32 *)(event + 0x34) && pl_in(g_pl_hits.frame, x, y) &&
+        !wb_control_hit(x, y)) {
         event[0x33] = 1;
         *(u32 *)(event + 0x34) = 0;
     }
@@ -282,15 +365,20 @@ static void install_panel_input(void)
     static const u8 c_button[9] = {0x53, 0x8B, 0xD9, 0xF6, 0x43, 0x26, 0x08, 0x75, 0x05};          /* 0x1169D00 */
     static const u8 c_blocked[8] = {0x83, 0x79, 0x58, 0x00, 0x0F, 0x95, 0xC0, 0xC3};            /* 0xE69DC0 */
     static const u8 c_lock[10] = {0x8A, 0x44, 0x24, 0x04, 0x88, 0x81, 0xA8, 0x03, 0x00, 0x00}; /* 0x11F6F40 */
+    static const u8 c_action[15] = {0x56,0x8B,0xF1,0x80,0x7E,0x54,0x00,0x74,0x57,0x80,0x7E,0x4E,0x00,0x74,0x51};
+    static const u8 c_active[18] = {0x33,0xC0,0x38,0x86,0x88,0x00,0x00,0x00,0x0F,0x94,0xC0,0x50,0x8D,0x46,0x90,0x50,0xFF,0x12};
+    static const u8 c_checked[10] = {0x8A,0x44,0x24,0x04,0x88,0x81,0xF8,0x00,0x00,0x00};
     if (*(const u32 *)(PANEL_VTABLE + 12) != 0x010C5290 || !bytes_match(0x10C5290, c_children, 10) ||
         !bytes_match(0x10C4300, c_after, 9) || !bytes_match(0x10C0B00, c_flush, 10) ||
         !bytes_match(0x1169D00, c_button, 9) || *(const u32 *)(WB_VT_TOGGLE + 12) != 0x01169D00 ||
         *(const u32 *)(WB_VT_INFO + 12) != 0x01169D00 || *(const u32 *)(WB_VT_TRANSPORT + 12) != 0x01169D00 ||
         *(const u32 *)(WB_VT_TOGGLE + 0x40) != 0x01169360 || !bytes_match(0xE69DC0, c_blocked, 8) ||
-        !bytes_match(0x11F6F40, c_lock, 10)) {
+        !bytes_match(0x11F6F40, c_lock, 10) || !bytes_match(0x11DCF00, c_action, 15) ||
+        !bytes_match(0x11F5134, c_active, 18) || !bytes_match(0x118C960, c_checked, 10)) {
         log_s("wgmod: panel clicks disabled (expected WarGame3.exe build 131544)\n");
         return;
     }
     patch_u32(PANEL_VTABLE + 12, (u32)hk_panel_input);
-    log_s("wgmod: panel clicks go to the new panel's buttons\n");
+    g_wb_actions_enabled = 1;
+    log_s("wgmod: panel clicks v2: weapon/supply cells use root input and native actions\n");
 }

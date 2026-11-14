@@ -296,19 +296,26 @@ fire detail the hit chance with the game's own aim and reload bars (UI turret `+
 countdowns; its morale is the state word alone, without the suppression number. An **unidentified** unit (`P+0xDE`) is
 named with the game's "unknown" text (`HUD_UNKN`) and shows no weapons and no supply, like vanilla. Untested in game.
 
-Clicks: the game's own buttons, which the redraw doesn't draw, are moved onto the new panel every frame
-(`src/panel_buttons.h`): the unit info button (looking glass) onto the unit name, the weapon toggles onto the weapon
-columns, the supply vehicle's toggles onto *AMMO* / *FUEL* / *REPAIR*, each unit's transport button onto its
-passenger's name. Each weapon toggle goes to the column of its own weapons (the game orders its toggles by salvo
-stock, our columns by the weapon's column index). The panel's mouse input is replaced too: while the new panel is
-drawn, events go only to the moved buttons, each put back on its cell right before (the game's lists re-run their
-layout whenever a child changes size, which would put the buttons back at vanilla's places), and the new panel's
-frame takes the click so it doesn't reach the map; the undrawn vanilla parts no longer react. The ownership and
-enemy-lock updates normally performed by the skipped weapon-component Draw are also applied, so selecting an enemy
-and then your own unit does not leave its weapon buttons disabled. Button rectangles follow the panel scale.
-A control that really got a button is
-highlighted while the mouse is over it (the mouse position comes from the in-game root's input, `src/rail.h`, which is
-installed for this even with `[rail] redraw=0`). `[panel] dump=1` logs the panel's widget tree.
+Clicks: weapon and supply cells bind directly to the game's ready weapon components. The in-game root input
+hook (`src/rail.h`) gives native modal windows first refusal, then handles a press/release on the same cell,
+just as the right-side rail does. The cell flips the native button's checked state and invokes the component's
+own listener (`0x11DCF00` on `W+0xB0`, with `active = !checked`, as `0x11F5110` does). That listener updates its
+pending counter and sends the existing weapon/supply order. Enemy/allied units, blocked orders, stale frames,
+selection changes and releases outside the original cell cannot submit an order. Weapon components are matched
+by their turret/weapon pairs, so native salvo-stock order can differ from the displayed column order.
+
+Weapon/supply input and hover no longer depend on traversing, showing, moving or hit-testing undrawn native
+buttons. Previously a control excluded by that path lost both its click target and its custom hover highlight.
+The unit info and passenger buttons still use relocated native input; the rest of the panel consumes clicks so
+they do not reach the map. The root hook is installed with `[rail] redraw=0` too.
+
+Bounded diagnostics are always enabled: `panel clicks v2` identifies this input implementation, `panel controls
+bound` reports the number of weapon/supply cells, `receive root input` confirms delivery, and `click dispatched`
+confirms invocation of the native listener. `[panel] dump=1` additionally logs the old widget tree.
+The 32-bit discovery/input regression in `tests/run-panel.sh` exercises the complete binding path, shuffled
+columns, hidden/untraversed native parents, both toggle directions, ownership, selection changes, cancelled clicks,
+and all three supply controls. It requires host 32-bit libc development libraries (`clang -m32`). Native game
+validation of this replacement input path remains pending.
 
 The data comes from `src/panel_model.h` (addresses and fields in its header comment): the UI modules the game's panel
 reads (damage, experience, fuel, supply, weapons), the unit's descriptor modules (name token, health shown at full
@@ -324,7 +331,7 @@ widget through `0x10C4B90`. The panel's screen rectangle is at `+0x14`, the HUD 
 
 | Address | Function | Change |
 |---|---|---|
-| `0x11E3EE0` | selected-unit panel: draw | run the update so the child widgets keep their data, skip the vanilla drawing, draw ours, move the vanilla buttons onto it |
+| `0x11E3EE0` | selected-unit panel: draw | run the update so the child widgets keep their data, skip the vanilla drawing, draw ours, bind weapon/supply cells, move info/passenger buttons |
 
 Text uses no texture: glyphs are 4-bit coverage bitmaps (8 to 28 px), and each horizontal run of equal coverage is
 one rectangle. The built-in font is Noto Sans SemiCondensed SemiBold (OFL), baked by `fontgen.py` into

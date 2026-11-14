@@ -37,6 +37,16 @@ static void WbLayout(void *widget)
 static void WbAfterInput(void *w) { (void)w; after_input++; }
 static void WbFlushDeferred(void *w) { (void)w; deferred++; }
 static void WbChildrenInput(void *w, void *in, u8 *event) { (void)w; (void)in; (void)event; fallback++; }
+static int actions, action_active;
+static u8 *action_component;
+static void WbSetChecked(void *b, int checked) { ((u8 *)b)[0xF8] = (u8)checked; }
+static void WbToggleAction(void *listener, void *button, int active)
+{
+    (void)button;
+    action_component = (u8 *)listener - 0xB0;
+    (*(u32 *)(action_component + 0x108))++;
+    actions++; action_active = active;
+}
 #include "../src/panel_buttons.h"
 
 #define CHECK(x) do { if (!(x)) { printf("FAIL panel input line %d: %s\n", __LINE__, #x); fails++; } } while (0)
@@ -65,6 +75,7 @@ static void input(u8 *panel, int phase, float x, float y, int blocked)
     if (!blocked && pl_in(g_pl_hits.frame, x, y)) CHECK(event[0x33]);
 }
 
+#ifndef PANEL_DISCOVERY_TEST
 int main(void)
 {
     static u8 component[0x130], button[0x400], panel[0x200];
@@ -106,3 +117,4 @@ int main(void)
     puts(fails ? "panel input: FAIL" : "panel input: ownership refresh, scaled routing, off/on and blocked clicks pass");
     return fails ? 1 : 0;
 }
+#endif
