@@ -385,9 +385,11 @@ static void check_indicators(void)
         CHECK(shot_digits == 0);
     }
 
-    /* Four vehicles need both their bar and time to fit in every chip. */
+    /* Four vehicles need both their bar and time to fit in every chip. Fuel: empty (red dashes), just under and
+     * just over the 40 % amber threshold, full. */
     m.n = 4;
-    for (u32 i = 0; i < m.n; i++) m.u[i] = unit(10, 10, 100 + i*150, 2, .4f, i*300);
+    static const float fuel4[4] = {0, 380, 420, 1000};
+    for (u32 i = 0; i < m.n; i++) m.u[i] = unit(10, 10, 100 + i*150, 2, .4f, fuel4[i]);
     render(1, &m, "build/panel-four-vehicles-s100.ppm");
     render(1.5f, &m, "build/panel-four-vehicles-s150.ppm");
 #undef CHECK

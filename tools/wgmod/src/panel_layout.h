@@ -7,8 +7,9 @@
  * readable at 9-10 px instead of the mockup's 7. No outer frame: flat opaque blocks with 3 px gaps, bottom up:
  *   units row     150 px identity block (type name, xN), then one chip per unit: index (stacks), veterancy tag
  *                 (filled by the XP progress), exact health (blank at full); health segments (grouped
- *                 for more points), coloured by health; fuel bar and movement time; four-part morale bar coloured by the morale
- *                 state, with the suppression number (blank at 0; one unit adds the state word). A unit below
+ *                 for more points), coloured by health; four-part morale bar coloured by the morale state, with
+ *                 the suppression number (blank at 0; one unit adds the state word); under it the fuel bar and
+ *                 movement time (amber below 40 %, red dashes when out), numbers in one column. A unit below
  *                 40 % health is critical: red top edge, warm background, red index.
  *                 When a unit of the stack carries another, every chip gets a top line with the passenger.
  *   weapons row   3 equal blocks: name, real rounds left / full load (stack sum) coloured by how much is left
@@ -479,14 +480,13 @@ static int pl_hp_segs(float max, float w)
     return 1;
 }
 
-/* chip rows, layout px: top padding, line 1 (index, veterancy, health), health segments, fuel, morale, bottom
- * padding, gaps between; the cargo line on top when any unit of the stack carries another */
+/* chip rows, layout px: top padding, line 1 (index, veterancy, health), health segments, morale, fuel (as tall as
+ * morale), bottom padding, gaps between; the cargo line on top when any unit of the stack carries another */
 #define PL_C_PADT  3
 #define PL_C_L1    13
 #define PL_C_GAP   3
 #define PL_C_SEG   7
 #define PL_C_L3    9
-#define PL_C_FUEL  10
 #define PL_C_PADB  5
 #define PL_C_CARGO 12
 #define PL_C_PADX  7
@@ -496,7 +496,7 @@ static float pl_chip_h(const pl_ctx *c, int cargo, int fuel)
     float h = pl_px(c, PL_C_PADT) + pl_px(c, PL_C_L1) + pl_px(c, PL_C_GAP) + pl_px(c, PL_C_SEG) +
               pl_px(c, PL_C_GAP) + pl_px(c, PL_C_L3) + pl_px(c, PL_C_PADB);
     if (cargo) h += pl_px(c, PL_C_CARGO) + pl_px(c, PL_C_GAP);
-    if (fuel) h += pl_px(c, PL_C_FUEL) + pl_px(c, PL_C_GAP);
+    if (fuel) h += pl_px(c, PL_C_L3) + pl_px(c, PL_C_GAP);
     return h;
 }
 
@@ -584,40 +584,51 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     }
     y += sh + pl_px(c, PL_C_GAP);
 
-    /* Fuel level stays a bar; the counter is movement autonomy, never raw fuel units. */
-    if (fuel) {
-        float fh = pl_px(c, PL_C_FUEL);
-        if (u->has_fuel) {
-            float p = u->fuel_max > 0 ? u->fuel / u->fuel_max : 0;
-            u32 fc = p <= 0 ? PX_CRIT : p < 0.33f ? PX_AMBER : PX_MUTE;
-            float bx = pd_text(d, c->tiny, x, pl_base(c->tiny, y, y + fh), "FUEL", PX_MUTE) + pl_px(c, 5);
-            if (u->autonomy_s >= 0 && !m->enemy) sb_autonomy(&b, u->autonomy_s);
-            float nr = r - (b.n ? pl_text_w(c->tiny, b.b) + pl_px(c, 5) : 0);
-            float bh = pl_px1(c, 3), by = snap(y + (fh - bh) / 2);
-            if (nr > bx) pl_bar(d, bx, by, nr, by + bh, p, fc);
-            if (b.n) pd_text_r(d, c->tiny, r, pl_base(c->tiny, y, y + fh), b.b, fc);
-            sb_clear(&b);
-        }
-        y += fh + pl_px(c, PL_C_GAP);
-    }
-
-    /* morale: suppression / max (an enemy: the state) coloured by the state, the number (blank at 0) or word */
-    if (!u->has_morale) return;
-    float l3 = pl_px(c, PL_C_L3);
+    /* The morale and fuel rows are built alike: a bar, then its number in one right-hand column shared by both
+     * rows, so the two bars start and end together. */
+    float l3 = pl_px(c, PL_C_L3), bh = pl_px1(c, 3);
     u32 st = (u32)u->morale & 3;
-    if (u->supp > 0) sb_i(&b, g_mode == MODE_PERCENT && u->supp_max > 0 ? (u->supp * 100 + u->supp_max - 1) / u->supp_max
-                                                                         : u->supp);
-    if (u->supp < 0 || one) { if (b.n) sb_s(&b, " "); sb_s(&b, pl_band_word[st]); }
-    float tw = pl_text_w(c->num, b.b), nw = pl_px(c, 18);
+    sbuf fb = {{0}, 0};
+    if (u->has_morale) {
+        if (u->supp > 0) sb_i(&b, g_mode == MODE_PERCENT && u->supp_max > 0 ? (u->supp * 100 + u->supp_max - 1) / u->supp_max
+                                                                             : u->supp);
+        if (u->supp < 0 || one) { if (b.n) sb_s(&b, " "); sb_s(&b, pl_band_word[st]); }
+    }
+    if (fuel && u->has_fuel && u->autonomy_s >= 0 && !m->enemy) sb_autonomy(&fb, u->autonomy_s);
+    float nw = pl_px(c, 18), tw = pl_text_w(c->num, b.b), fw = pl_text_w(c->num, fb.b);
+    if (fw > tw) tw = fw;
     if (tw > (r - x) * 0.5f) tw = (r - x) * 0.5f;
     if (tw > nw) nw = tw;
-    float bar_r = r - nw - pl_px(c, 5), bh = pl_px1(c, 3), by = snap(y + (l3 - bh) / 2);
-    float p = u->supp >= 0 && u->supp_max > 0 ? (float)u->supp / u->supp_max : (st + 1) / 4.0f;
-    pl_seg_bar(d, x, by, bar_r, by + bh, p, 1, 4, pl_px1(c, 2), px_band[st], PX_TRACK);
-    if (b.n) {
-        float bw = pl_text_w(c->num, b.b);
-        if (bw <= nw) pd_text_r(d, c->num, r, pl_base(c->num, y, y + l3), b.b, px_band[st]);
-        else pl_text_fit(d, c->num, r - nw, pl_base(c->num, y, y + l3), b.b, nw, px_band[st]);
+    float bar_r = r - nw - pl_px(c, 5);
+
+    /* morale: suppression / max (an enemy: the state) coloured by the state, the number (blank at 0) or word */
+    if (u->has_morale) {
+        float by = snap(y + (l3 - bh) / 2);
+        float p = u->supp >= 0 && u->supp_max > 0 ? (float)u->supp / u->supp_max : (st + 1) / 4.0f;
+        pl_seg_bar(d, x, by, bar_r, by + bh, p, 1, 4, pl_px1(c, 2), px_band[st], PX_TRACK);
+        if (b.n) {
+            float bw = pl_text_w(c->num, b.b);
+            if (bw <= nw) pd_text_r(d, c->num, r, pl_base(c->num, y, y + l3), b.b, px_band[st]);
+            else pl_text_fit(d, c->num, r - nw, pl_base(c->num, y, y + l3), b.b, nw, px_band[st]);
+        }
+    }
+    y += l3 + pl_px(c, PL_C_GAP);
+
+    /* fuel: level bar and movement autonomy (never raw fuel units), amber below 40 %; out of fuel, the whole track
+     * turns into red dashes so the unit stands out */
+    if (fuel && u->has_fuel) {
+        float p = u->fuel_max > 0 ? u->fuel / u->fuel_max : 0;
+        int out = !(p > 0);
+        u32 fc = out ? PX_CRIT : p < 0.4f ? PX_AMBER : PX_MUTE;
+        float by = snap(y + (l3 - bh) / 2);
+        if (out) {
+            float dash = pl_px1(c, 4), gap = pl_px1(c, 2);
+            for (float dx = x; dx < bar_r; dx += dash + gap)
+                pd_rect(d, dx, by, dx + dash < bar_r ? dx + dash : bar_r, by + bh, PX_CRIT);
+        } else {
+            pl_bar(d, x, by, bar_r, by + bh, p, fc);
+        }
+        if (fb.n) pd_text_r(d, c->num, r, pl_base(c->num, y, y + l3), fb.b, fc);
     }
     (void)y1;
 }
