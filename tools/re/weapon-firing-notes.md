@@ -103,8 +103,9 @@ after `0xC9FD4D..0xC9FD9C` compares accumulated stun damage to descriptor
 `StunDamagesToGetStunned` at `+0x44` (registration `0xC9D719`). Damage flags
 `+0x1C6` and `+0x1D1` also block firing; they receive the generic DISABLED
 label. The latter is set by `TCriticalEffect_Disrupt` (`0xC5B13A`).
-STUNNED takes precedence over DISABLED, then MOVING, per unit. Stack labels
-show the affected count per cause, attached above the weapon's name/ammo.
+STUNNED takes precedence over DISABLED, then MOVING, per unit and per card.
+A blocked card is tinted and replaces its name/ammo with the single highest-
+priority reason across the stack. Its size and click rectangle stay unchanged.
 Manual weapon-off suppresses these labels. Additional sim statuses are only
 collected for own/allied units. Target-specific range states are not displayed.
 

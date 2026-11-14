@@ -21,7 +21,8 @@
  *                 with shot reload replacing salvo reload in light green on the same track (bar only, no
  *                 countdown), and the time to the next shot, else the rounds left in the salvo; EMPTY for a
  *                 unit out of that ammo. GUID/ALGN fills the lower track white with that tip, independently
- *                 of aim; MOVING/DISABLED/STUNNED labels attach to the weapon block. Critical units' rows are
+ *                 of aim; a blocked weapon card is tinted and shows one MOVING/DISABLED/STUNNED label.
+ *                 Critical units' rows are
  *                 marked as in their chips.
  * Supply vehicles show their supply (and, identified, the AMMO / FUEL / REPAIR toggles) in the weapons row.
  * Enemy units (not own or allied) show only what the game's panel does (panel_model.h drops the rest): each
@@ -159,6 +160,9 @@ static int pm_strip_tags(char *s)
 #define PX_CD        GP_TEXT_19      /* dark green salvo reload bar and countdown */
 #define PX_SHOT      GP_TEXT_12      /* light green shot reload, on the same track */
 #define PX_WAIT      GP_TEXT_15      /* white: guiding or aligning, no timed reload implied */
+#define PX_MOVE_BG   GP_BLOCK_24     /* amber tint: movement prevents firing */
+#define PX_DISABLE_BG GP_BLOCK_26    /* warm tint: firing disabled */
+#define PX_STUN_BG   GP_BLOCK_28     /* red tint: stunned */
 #define PX_FILL      GP_BLOCK_1      /* fuel and supply bars */
 #define PX_XP        GP_BLOCK_23     /* veterancy progress inside the tag */
 #define PX_AMBER     GP_TEXT_3
@@ -331,23 +335,16 @@ static int pl_wait(const pm_wpn *w) { return w->on && !w->blocked ? w->wait : PM
 static const char *pl_wait_word(int wait) { return wait == PM_WAIT_GUID ? "GUID" : "ALGN"; }
 static const char *const pl_block_word[] = {"", "MOVING", "DISABLED", "STUNNED"};
 
-/* One line per cause; stack counts refer only to enabled weapons actually affected by that cause. */
-static int pl_block_count(const pm_model *m, u32 col, int cause)
+/* One reason per weapon card, including mixed stacks: STUNNED > DISABLED > MOVING. */
+static int pl_weapon_block(const pm_model *m, u32 col)
 {
-    int n = 0;
+    int cause = PM_BLOCK_NONE;
     if (!m->enemy)
         for (u32 i = 0; i < m->n; i++) {
             const pm_wpn *w = &m->u[i].w[col];
-            n += w->valid && w->on && w->blocked == cause;
+            if (w->valid && w->on && w->blocked > cause) cause = w->blocked;
         }
-    return n;
-}
-
-static int pl_block_lines(const pm_model *m, u32 col)
-{
-    int n = 0;
-    for (int cause = PM_BLOCK_MOVING; cause <= PM_BLOCK_STUNNED; cause++) n += pl_block_count(m, col, cause) > 0;
-    return n;
+    return cause;
 }
 
 /* ---- weapons row ---- */
@@ -370,7 +367,15 @@ static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int
         return;
     }
     int off = !on;
-    pd_rect(d, x0, y0, x1, y1, off ? PX_OFF_BG : PX_BLOCK);
+    int blocked = pl_weapon_block(m, col);
+    u32 bg = blocked == PM_BLOCK_STUNNED ? PX_STUN_BG : blocked == PM_BLOCK_DISABLED ? PX_DISABLE_BG : PX_MOVE_BG;
+    pd_rect(d, x0, y0, x1, y1, off ? PX_OFF_BG : blocked ? bg : PX_BLOCK);
+    if (blocked) {
+        const char *label = pl_block_word[blocked];
+        float w = pl_text_w(c->ammo, label);
+        pd_text(d, c->ammo, snap(x0 + (x1 - x0 - w) / 2), pl_base(c->ammo, y0, y1), label, PX_WAIT);
+        return;
+    }
 
     float pad = pl_px(c, 8), base = pl_base(c->ammo, y0, y1), right = x1 - pad;
     u32 mute = off ? PX_OFF_T : PX_MUTE;
@@ -406,26 +411,6 @@ static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int
     char nm[32];
     pl_text_fit(d, c->wname, x0 + pad, base, pl_up(nm, sizeof nm, m->wname[col]), right - pl_px(c, 6) - (x0 + pad),
                 off ? PX_OFF_T : PX_TEXT);
-}
-
-/* Prominent status strip attached to the weapon, below the fire-detail bars and above its name/ammo. */
-static void pl_weapon_status(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, float x0, float y0, float x1)
-{
-    float rh = pl_px(c, 15), pad = pl_px(c, 6);
-    for (int cause = PM_BLOCK_STUNNED; cause >= PM_BLOCK_MOVING; cause--) {
-        int n = pl_block_count(m, col, cause);
-        if (!n) continue;
-        sbuf b = {{0}, 0};
-        if (m->n > 1) { sb_i(&b, n); sb_s(&b, " "); }
-        sb_s(&b, pl_block_word[cause]);
-        pd_rect(d, x0, y0, x1, y0 + rh, PX_TRACK);
-        u32 color = cause == PM_BLOCK_MOVING ? PX_AMBER : PX_CRIT;
-        pd_rect(d, x0, y0, x0 + pl_px1(c, 2), y0 + rh, color);
-        float w = pl_text_w(c->wname, b.b), x = snap(x0 + (x1 - x0 - w) / 2);
-        pl_text_fit(d, c->wname, x > x0 + pad ? x : x0 + pad,
-                    pl_base(c->wname, y0, y0 + rh), b.b, x1 - x0 - 2 * pad, color);
-        y0 += rh;
-    }
 }
 
 static void pl_supply(pdraw *d, const pl_ctx *c, const pm_model *m, float x0, float y0, float x1, float y1)
@@ -825,14 +810,7 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
     int supply_only = !armed && supply;
     float uy = y1 - pl_chip_h(&c, cargo, fuel);              /* top of the units row */
     float wy1 = uy - g, wy = wy1 - pl_px(&c, PL_WH);           /* weapons row */
-    int block_lines = 0;
-    if (armed)
-        for (u32 k = 0; k < PM_COLS; k++) {
-            int n = pl_block_lines(m, k);
-            if (n > block_lines) block_lines = n;
-        }
-    float status_top = wy - pl_px(&c, 15 * block_lines);
-    float y0 = armed ? status_top : supply ? wy : uy;
+    float y0 = armed || supply ? wy : uy;
 
     memset(&g_pl_hits, 0, sizeof g_pl_hits);
     g_pl_hits.shown = 1;
@@ -858,9 +836,8 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
             pl_cell(x0, x1, g, k, PM_COLS, &cx0, &cx1);
             detail[k] = pl_detail_on(m, k);
             pl_weapon(d, &c, m, k, detail[k], cx0, wy, cx1, wy1);
-            pl_weapon_status(d, &c, m, k, cx0, status_top, cx1);
             for (u32 i = 0; i < m->n; i++) g_pl_hits.col_shown[k] |= m->u[i].w[k].valid;
-            pl_set(g_pl_hits.col[k], cx0, status_top, cx1, wy1);
+            pl_set(g_pl_hits.col[k], cx0, wy, cx1, wy1);
         }
     }
 

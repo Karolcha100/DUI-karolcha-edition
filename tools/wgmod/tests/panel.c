@@ -504,7 +504,7 @@ static void check_indicators(void)
     }
     m.u[0].w[0].wait = 0;
 
-    /* Preview all states and mixed-stack counts at both display scales. */
+    /* Preview all states and the highest-priority label per card in mixed stacks, at both display scales. */
     m.n = 2;
     strcpy(m.wname[0], "MAIN GUN"); strcpy(m.wname[1], "ATGM"); strcpy(m.wname[2], "MACHINE GUN");
     for (u32 i = 0; i < m.n; i++) {
@@ -520,11 +520,13 @@ static void check_indicators(void)
     m.u[1].w[1].blocked = PM_BLOCK_DISABLED;
     m.u[0].w[2].blocked = PM_BLOCK_STUNNED;
     m.u[1].w[2].blocked = PM_BLOCK_MOVING;
-    CHECK(pl_block_count(&m, 2, PM_BLOCK_STUNNED) == 1 && pl_block_lines(&m, 2) == 2);
+    CHECK(pl_weapon_block(&m, 0) == PM_BLOCK_MOVING);
+    CHECK(pl_weapon_block(&m, 1) == PM_BLOCK_DISABLED);
+    CHECK(pl_weapon_block(&m, 2) == PM_BLOCK_STUNNED);
     render(1, &m, "build/panel-fire-status-s100.ppm");
     render(1.5f, &m, "build/panel-fire-status-s150.ppm");
     m.enemy = 1;
-    CHECK(!pl_block_lines(&m, 2));
+    CHECK(!pl_weapon_block(&m, 2));
     m.enemy = 0;
 
     /* Four vehicles need both their bar and time to fit in every chip. Fuel: empty (red dashes), just under and
