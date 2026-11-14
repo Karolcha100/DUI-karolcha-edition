@@ -303,6 +303,7 @@ static pm_model g_pm;
 #include "panel_buttons.h"
 #else
 static void wb_relocate(u8 *panel) { (void)panel; }
+static void install_panel_input(void) {}
 #endif
 
 /* Horizontal centre of the game window's client area (UI coordinates are window pixels), found once from the
@@ -428,7 +429,6 @@ static void install_panel_redraw(void)
     static const u8 c_clip[3] = {0x8B, 0x7A, 0x34};                               /* FillRect: clip = [ctx+0x34] */
     static const u8 c_style_obj[6] = {0x8B, 0x01, 0x85, 0xC0, 0x75, 0x09};        /* 0x117CDD0 */
     static const u8 c_layout[9] = {0x53, 0x56, 0x8B, 0xF1, 0xBB, 0xAC, 0xFF, 0xFF, 0xFF}; /* 0x10C4250 Layout(w) */
-    static const u8 c_clipin[7] = {0x80, 0xBF, 0xEA, 0x00, 0x00, 0x00, 0x00};      /* 0x10D4796 cmp [edi+0xea],0 */
     /* FillRect body (0x10D792F..0x10D798C): layer, manager, format, material and allocation as pb_flush repeats them */
     static const u8 c_fill_body[] = {
         0x8B, 0x4A, 0x40, 0x8D, 0x75, 0xDC, 0x6A, 0x01, 0x56, 0x52, 0x8B, 0x01, 0x8B, 0x40, 0x28, 0xFF, 0xD0,
@@ -449,8 +449,7 @@ static void install_panel_redraw(void)
         !bytes_match(0x11E3F0F, c_chain, 9) || !bytes_match(0x11E3F18, c_scale, 13) ||
         !bytes_match(0x11E3F37, c_flags, 4) || !bytes_match(0x5A3840, c_rect, 4) ||
         !bytes_match(0x10DF610, c_fill, 5) || !bytes_match(0x10DF6A0, c_clip, 3) ||
-        !bytes_match(0x117CDD0, c_style_obj, 6) || !bytes_match(0x10C4250, c_layout, 9) ||
-        !bytes_match(0x10D4796, c_clipin, 7)) {
+        !bytes_match(0x117CDD0, c_style_obj, 6) || !bytes_match(0x10C4250, c_layout, 9)) {
         log_s("wgmod: panel redraw disabled (expected WarGame3.exe build 131544)\n");
         return;
     }
@@ -463,7 +462,9 @@ static void install_panel_redraw(void)
     }
     QueryPerformanceFrequency(&g_pd_freq);
     orig_panel_draw = (fn_panel_draw)hook(PANEL_DRAW, b_draw, 8, (void *)hk_panel_draw);
-    if (orig_panel_draw && g_panel_redraw)
+    if (orig_panel_draw && g_panel_redraw) {
         log_s(g_panel_batch ? "wgmod: panel redraw enabled (batched)\n"
                             : "wgmod: panel redraw enabled (one FillRect per rectangle)\n");
+        install_panel_input();
+    }
 }

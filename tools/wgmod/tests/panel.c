@@ -304,11 +304,11 @@ int main(void)
         m.u[0].w[0] = wpn(1, 512, 750, 32, 160, -1);
         m.u[0].w[1] = wpn(1, 3, 38, 0, 4, 0.55f);
         m.u[0].w[2] = wpn(0, 0, 14, 0, 2, -1);
-        g_pl_click.cols = 1;
+        g_pl_click.col[1] = 1;
         g_ui_mouse[0] = W / 2; g_ui_mouse[1] = H - 20 - 70; g_ui_mouse_ok = 1;
         render(1.0f, &m, "build/panel-hover-s100.ppm");
         if (!pl_in(g_pl_hits.col[1], g_ui_mouse[0], g_ui_mouse[1])) { printf("FAIL: hover point misses column 2\n"); fails++; }
-        g_ui_mouse_ok = 0; g_pl_click.cols = 0;
+        g_ui_mouse_ok = 0; g_pl_click.col[1] = 0;
     }
     return fails ? 1 : 0;
 }

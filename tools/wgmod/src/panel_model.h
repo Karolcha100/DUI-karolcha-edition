@@ -376,6 +376,7 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int
         for (u32 w = 0; w < nw; w++, wp += 0x34) {
             u32 c = *(const u32 *)(wp + 0x20);
             if (c >= PM_COLS) continue;
+            if (slot == 0) pm->wcol[t][w] = (u8)(c + 1);
             pm_wpn *o = &u->w[c];
             int first = !o->valid;
             /* the first weapon of a column names it, unless its turret is using another weapon of the column */

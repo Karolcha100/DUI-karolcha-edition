@@ -5,33 +5,41 @@
  * of reimplementing what they do, every frame after Update this moves them onto the cells the new panel drew, so
  * the game's own hit test and click handlers keep doing the work (the weapon toggle's network action and its
  * instant icon, the unit info window):
- *   UnitInfoButton (the looking glass)          -> the identity cell (unit name)
- *   ToggableWeaponButton, one per weapon slot    -> the weapon columns, left to right, when the counts match
+ *   UnitInfoButton (the name strip)              -> the identity cell (unit name)
+ *   ToggableWeaponButton [W+0xD0] of each WeaponInfoComponent W = [P+0x124][k] -> the column of W's weapons
  *   TransportableButton of unit i [[P+0x110] + 4 * (3 - i)] -> the passenger's cell in the cargo row
- *   supply vehicles: the toggles of the first three WeaponInfoComponents [P+0x124] (ammo, fuel, repair; see
+ *   supply vehicles: the toggles of the first three WeaponInfoComponents (ammo, fuel, repair; see
  *   pm_supply_toggles) -> the supply toggle cells
- * When the toggle count doesn't match the weapon columns, the weapon toggles stay where vanilla put them.
- * The toggles sit 7 levels down (P > containers > WeaponInfoComponent > toggle), so the walk goes 10 deep.
  *
- * Clipping: two containers in P (vtable 0x19EA3B0 / 0x19EA460, input 0x10D4780) clip their children's input to
- * their own rectangle while +0xEA is set (0x10CEB70 pushes the intersection as the input context's clip, [in+0x34],
- * and a button's hit test 0x10C1200 -> 0x10E87D0 rejects points outside it). Their rectangles are vanilla's (the
- * weapons area is 797..1281 on a 1920 px screen), so a button moved onto the new panel only took clicks where it
- * overlapped them. Their clip flag is cleared every frame; nothing of theirs is drawn anyway.
+ * Weapon toggles are matched by weapon, not by position: Update (0x11E10C3..0x11E125B) groups the first unit's
+ * weapons by salvo stock index (UI weapon +0x1C, < 0 skipped) and hands the k-th non-empty group's (turret, weapon)
+ * pairs to component k (0x11DEA30; pairs at W+0xF4, count W+0xF8), while our columns are the weapon's column index
+ * (+0x20). The two orders usually agree but needn't, so each component goes to the column of its own weapons
+ * (pm_model.wcol), one by one.
+ *
+ * Input: moving them in Draw is not enough. A GenericList invalidates itself whenever a child's size changes
+ * (vt[14] 0x10D4730 -> 0x10C11A0), and the input pass (0x10C5290 for P and the containers, 0x1169D00 for buttons)
+ * lays out anything dirty right before hit testing, which puts the buttons back at vanilla's places. Every other
+ * vanilla child (unit cells, the WeaponInfoComponents' own hover rectangles +0x110 / +0x120, 0x11E4AD0) also kept
+ * taking input where nothing is drawn any more. So P's input (vtable slot 3, 0x10C5290) is replaced: while the new
+ * panel is drawn it hands the event only to the buttons placed on the last frame, putting each back on its cell
+ * right before (after the layout that would have moved it), the way 0x10C5290 hands an event to one child; the
+ * new panel's frame then takes the event so it doesn't fall through to the map.
  *
  * Widget tree: a container's children are an intrusive list, sentinel node at W+0x54, first node [W+0x5C], next
  * [node+8], child = node - 8 (DrawChildren 0x10C4B90, which draws a child when +0x26 bit 0 is set and +0x27 bit 0
- * is clear). Containers have vt[10] = 0x10C4DC0, leaf widgets 0x10C4DF0. A widget's screen rectangle is W+0x14;
- * buttons (base layout 0x116A020) copy it to their hit rectangle at W+0x98, which is what this writes too.
- * Classes by vtable: TUIWargame2InGameHUDSelectedCompanyInfoPanel... UnitInfoButton 0x1A00EE0,
- * WeaponInfoComponent 0x1A011B4 (its click listener 0x11DCF00 sends the weapon toggle), ToggableWeaponButton
- * 0x1A01998 (+0xF8 checked), TransportableButton 0x1A0107C (+0x104 has a passenger).
+ * is clear; input walks the other way and wants +0x26 bit 1). Containers have vt[10] = 0x10C4DC0, leaf widgets
+ * 0x10C4DF0. A widget's screen rectangle is W+0x14; buttons (base layout 0x116A020) copy it to their hit rectangle
+ * at W+0x98 (= the clickable at +0x74, rect +0x24, tested by 0x10C1200), which is what this writes too.
+ * Classes by vtable: TUIWargame2InGameHUDSelectedCompanyInfoPanel... UnitInfoButton 0x1A00EE8 (0x1A00EE0 is its
+ * secondary vtable, never at +0), WeaponInfoComponent 0x1A011B4 (its click listener 0x11DCF00 sends the weapon
+ * toggle), ToggableWeaponButton 0x1A01998 (+0xF8 checked), TransportableButton 0x1A0107C (+0x104 has a passenger).
  *
  * With [panel] dump=1 the tree is logged whenever its shape or the selection changes.
  */
 
 #define WB_VT_KIDS      0x010C4DC0
-#define WB_VT_INFO      0x01A00EE0
+#define WB_VT_INFO      0x01A00EE8
 #define WB_VT_WEAPON    0x01A011B4
 #define WB_VT_TOGGLE    0x01A01998
 #define WB_VT_TRANSPORT 0x01A0107C
@@ -39,8 +47,20 @@
 #define WB_HIT          0x98
 #define WB_MAX          256
 #define WB_DEPTH        10
-#define WB_VT_CLIPIN    0x010D4780      /* input of a container that clips its children (flag +0xEA) */
+#define WB_SPOTS        12
 #define WbLayout        ((fn_void)0x010C4250) /* Layout(w): parent first if dirty, own rect, children; sets +0x26 bit 3 */
+#define WbAfterInput    ((fn_void)0x010C4300) /* after a child's input: visibility change bookkeeping */
+#define WbFlushDeferred ((fn_void)0x010C0B00) /* end of a container's input: deferred child list changes */
+typedef void(THISCALL *fn_wb_input)(void *w, void *in, u8 *event);
+#define WbChildrenInput ((fn_wb_input)0x010C5290)
+
+static void patch_u32(u32 at, u32 value);
+
+/* The buttons placed on the last drawn frame, for the input hook. */
+typedef struct { u8 *w; u32 vt; float r[4]; } wb_spot;
+static wb_spot g_wb_spot[WB_SPOTS];
+static u32 g_wb_nspot, g_wb_tick;
+static u8 *g_wb_panel;
 
 typedef struct { u8 *w; u8 *parent; u32 vt, depth; int shown; } wb_node;
 static wb_node g_wb[WB_MAX];
@@ -109,15 +129,28 @@ static int wb_shown(const u8 *w)
     return 0;
 }
 
+static void wb_place(u8 *w, const float *r)
+{
+    if (!readable(w, WB_HIT + 0x10)) return;
+    wb_put(w, r);
+    if (g_wb_nspot >= WB_SPOTS) return;
+    wb_spot *s = &g_wb_spot[g_wb_nspot++];
+    s->w = w; s->vt = *(const u32 *)w;
+    memcpy(s->r, r, 16);
+}
+
 /* Called after the new panel is drawn (g_pl_hits holds where its cells are). Records in g_pl_click which cells
- * really got a button, for the next frame's hover highlight. */
+ * really got a button, for the next frame's hover highlight, and in g_wb_spot where each button went. */
 static void wb_relocate(u8 *panel)
 {
     memset(&g_pl_click, 0, sizeof g_pl_click);
+    g_wb_nspot = 0;
+    g_wb_panel = panel;
     g_wb_n = 0;
     wb_walk(panel, 0, 0, 1);
     if (g_panel_dump) wb_dump(panel);
     if (!g_pl_hits.shown) return;
+    g_wb_tick = GetTickCount();
 
     /* Lay out whatever is dirty first, parents before children, as the skipped DrawChildren would have: a button
      * still dirty when the mouse arrives lays itself out again from its vanilla parent (0x1169D00 -> 0x10C4250),
@@ -125,39 +158,41 @@ static void wb_relocate(u8 *panel)
     for (u32 i = 0; i < g_wb_n; i++)
         if (g_wb[i].shown && !(g_wb[i].w[0x26] & 8)) WbLayout(g_wb[i].w);
 
-    u8 *tog[8];
-    u32 nt = 0;
-    for (u32 i = 0; i < g_wb_n; i++) {
-        wb_node *n = &g_wb[i];
-        const u32 *vt = (const u32 *)(__SIZE_TYPE__)n->vt;
-        if (i && readable(vt + 3, 4) && vt[3] == WB_VT_CLIPIN && readable(n->w, 0xEB)) n->w[0xEA] = 0;
-        if (n->vt == WB_VT_INFO && n->shown && !g_pl_click.name) { wb_put(n->w, g_pl_hits.name); g_pl_click.name = 1; }
-        else if (n->vt == WB_VT_TOGGLE && n->shown && nt < 8) tog[nt++] = n->w;
-    }
+    for (u32 i = 0; i < g_wb_n; i++)
+        if (g_wb[i].vt == WB_VT_INFO && g_wb[i].shown) { wb_place(g_wb[i].w, g_pl_hits.name); g_pl_click.name = 1; break; }
+
+    u8 **wc = *(u8 ***)(panel + PM_WCOMPS);
+    u32 nw = *(const u32 *)(panel + PM_NWCOMPS);
+    if (nw > 64 || !readable(wc, 4 * nw)) nw = 0;
 
     if (g_pl_hits.sup_shown) {
-        u8 **wc = *(u8 ***)(panel + PM_WCOMPS);
-        u32 n = *(const u32 *)(panel + PM_NWCOMPS);
-        if (n >= 3 && n <= 64 && readable(wc, 12))
-            for (u32 k = 0; k < 3; k++) {
-                u8 *b = readable(wc[k], 0xD4) ? *(u8 **)(wc[k] + 0xD0) : 0;
-                if (!readable(b, WB_HIT + 0x10) || *(const u32 *)b != WB_VT_TOGGLE || !wb_shown(b)) continue;
-                wb_put(b, g_pl_hits.sup[k]);
-                g_pl_click.sup[k] = 1;
-            }
+        for (u32 k = 0; k < 3 && k < nw; k++) {
+            u8 *b = readable(wc[k], 0xD4) ? *(u8 **)(wc[k] + 0xD0) : 0;
+            if (!readable(b, WB_HIT + 0x10) || *(const u32 *)b != WB_VT_TOGGLE || !wb_shown(b)) continue;
+            wb_place(b, g_pl_hits.sup[k]);
+            g_pl_click.sup[k] = 1;
+        }
         return;
     }
 
-    /* toggles left to right (by where they are now: the vanilla order on the first frame, ours after) */
-    for (u32 i = 1; i < nt; i++)
-        for (u32 j = i; j && *(float *)(tog[j - 1] + WB_RECT) > *(float *)(tog[j] + WB_RECT); j--) {
-            u8 *t = tog[j]; tog[j] = tog[j - 1]; tog[j - 1] = t;
-        }
-    u32 cols[PM_COLS], nc = 0;
-    for (u32 k = 0; k < PM_COLS; k++) if (g_pl_hits.col_shown[k]) cols[nc++] = k;
-    if (nc == nt && nt) {
-        for (u32 i = 0; i < nt; i++) wb_put(tog[i], g_pl_hits.col[cols[i]]);
-        g_pl_click.cols = 1;
+    /* weapon toggles: each component to the column of its weapons */
+    int placed[PM_COLS] = {0};
+    for (u32 k = 0; k < nw; k++) {
+        u8 *W = wc[k];
+        if (!readable(W, 0x108) || *(const u32 *)W != WB_VT_WEAPON || W[0xE8]) continue;
+        const u32 *pr = *(const u32 *const *)(W + 0xF4);
+        u32 np = *(const u32 *)(W + 0xF8);
+        if (!np || np > 64 || !readable(pr, 8 * np)) continue;
+        int col = -1;
+        for (u32 i = 0; i < np && col < 0; i++)
+            if (pr[2 * i] < 16 && pr[2 * i + 1] < 16 && g_pm.wcol[pr[2 * i]][pr[2 * i + 1]])
+                col = g_pm.wcol[pr[2 * i]][pr[2 * i + 1]] - 1;
+        if (col < 0 || placed[col] || !g_pl_hits.col_shown[col]) continue;
+        u8 *b = *(u8 **)(W + 0xD0);
+        if (!readable(b, WB_HIT + 0x10) || *(const u32 *)b != WB_VT_TOGGLE || !wb_shown(b)) continue;
+        wb_place(b, g_pl_hits.col[col]);
+        placed[col] = 1;
+        g_pl_click.col[col] = W[0xFE] && W[0x104];   /* the click listener's own checks: ready, own unit */
     }
 
     /* transport buttons, one per selected unit */
@@ -165,9 +200,62 @@ static void wb_relocate(u8 *panel)
     if (readable(tb, 16))
         for (u32 i = 0; i < 4; i++) {
             u8 *b = tb[3 - i];
-            if (readable(b, 0x108) && *(const u32 *)b == WB_VT_TRANSPORT && b[0x104] && g_pl_hits.cargo_shown[i]) {
-                wb_put(b, g_pl_hits.cargo[i]);
-                g_pl_click.cargo[i] = wb_shown(b);
+            if (readable(b, 0x108) && *(const u32 *)b == WB_VT_TRANSPORT && b[0x104] && g_pl_hits.cargo_shown[i] &&
+                wb_shown(b)) {
+                wb_place(b, g_pl_hits.cargo[i]);
+                g_pl_click.cargo[i] = 1;
             }
         }
+}
+
+/* Hands the event to one placed button the way 0x10C5290 hands it to a child, after putting it back on its cell. */
+static void wb_input(const wb_spot *s, void *in, u8 *event)
+{
+    u8 *w = s->w;
+    if (!readable(w, WB_HIT + 0x10) || *(const u32 *)w != s->vt) return;
+    if (!(w[0x26] & 2) || (w[0x27] & 1)) return;
+    w[0x26] = (u8)((w[0x26] & 0x7F) | (event[0x2C] ? 0 : 0x80));
+    if (!(w[0x26] & 8)) WbLayout(w);
+    wb_put(w, s->r);
+    w[0x26] |= 0x40;
+    ((fn_wb_input)(*(void ***)w)[3])(w, in, event);
+    w[0x26] &= (u8)~0x40;
+    WbAfterInput(w);
+}
+
+static void THISCALL hk_panel_input(void *panel, void *in, u8 *event)
+{
+    u8 *p = panel;
+    if (p != g_wb_panel || !g_pl_hits.shown || !p[P_SHOWN] || GetTickCount() - g_wb_tick > 250 ||
+        !readable(event, 0x40)) {
+        WbChildrenInput(panel, in, event);
+        return;
+    }
+    if (!(p[0x26] & 8)) WbLayout(p);
+    p[0x50] |= 1;
+    for (u32 i = 0; i < g_wb_nspot; i++) wb_input(&g_wb_spot[i], in, event);
+    p[0x50] &= (u8)~1;
+    WbFlushDeferred(p);
+    float x = *(const float *)(event + 0x20), y = *(const float *)(event + 0x24);
+    if (!event[0x2C] && !event[0x33] && !*(const u32 *)(event + 0x34) && pl_in(g_pl_hits.frame, x, y)) {
+        event[0x33] = 1;
+        *(u32 *)(event + 0x34) = 0;
+    }
+}
+
+static void install_panel_input(void)
+{
+    static const u8 c_children[10] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xB0, 0x95, 0x80, 0x01}; /* 0x10C5290 */
+    static const u8 c_after[9] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC, 0x9C};          /* 0x10C4300 */
+    static const u8 c_flush[10] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x18, 0x68, 0x8B, 0x01};    /* 0x10C0B00 */
+    static const u8 c_button[9] = {0x53, 0x8B, 0xD9, 0xF6, 0x43, 0x26, 0x08, 0x75, 0x05};          /* 0x1169D00 */
+    if (*(const u32 *)(PANEL_VTABLE + 12) != 0x010C5290 || !bytes_match(0x10C5290, c_children, 10) ||
+        !bytes_match(0x10C4300, c_after, 9) || !bytes_match(0x10C0B00, c_flush, 10) ||
+        !bytes_match(0x1169D00, c_button, 9) || *(const u32 *)(WB_VT_TOGGLE + 12) != 0x01169D00 ||
+        *(const u32 *)(WB_VT_INFO + 12) != 0x01169D00 || *(const u32 *)(WB_VT_TRANSPORT + 12) != 0x01169D00) {
+        log_s("wgmod: panel clicks disabled (expected WarGame3.exe build 131544)\n");
+        return;
+    }
+    patch_u32(PANEL_VTABLE + 12, (u32)hk_panel_input);
+    log_s("wgmod: panel clicks go to the new panel's buttons\n");
 }

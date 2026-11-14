@@ -281,8 +281,11 @@ named with the game's "unknown" text (`HUD_UNKN`) and shows no weapons and no su
 Clicks: the game's own buttons, which the redraw doesn't draw, are moved onto the new panel every frame
 (`src/panel_buttons.h`): the unit info button (looking glass) onto the unit name, the weapon toggles onto the weapon
 columns, the supply vehicle's toggles onto *AMMO* / *FUEL* / *REPAIR*, each unit's transport button onto its
-passenger's name. Two of the panel's containers clip their children's mouse input to vanilla's rectangles; their clip
-flag is cleared so the moved buttons take clicks everywhere on their new cells. A control that really got a button is
+passenger's name. Each weapon toggle goes to the column of its own weapons (the game orders its toggles by salvo
+stock, our columns by the weapon's column index). The panel's mouse input is replaced too: while the new panel is
+drawn, events go only to the moved buttons, each put back on its cell right before (the game's lists re-run their
+layout whenever a child changes size, which would put the buttons back at vanilla's places), and the new panel's
+frame takes the click so it doesn't reach the map; the undrawn vanilla parts no longer react. A control that really got a button is
 highlighted while the mouse is over it (the mouse position comes from the in-game root's input, `src/rail.h`, which is
 installed for this even with `[rail] redraw=0`). `[panel] dump=1` logs the panel's widget tree.
 

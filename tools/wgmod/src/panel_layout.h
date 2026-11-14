@@ -57,6 +57,7 @@ typedef struct {
     int enemy;                /* not own or allied: rounds left, salvo, countdowns and suppression are hidden */
     int sup_toggles;          /* identified supply vehicle: the game's ammo / fuel / repair toggles are shown */
     int sup_on[3];            /* ammo, fuel, repair: supplying (the toggle's state, so a click shows at once) */
+    u8 wcol[16][16];          /* first unit: column + 1 of (turret, weapon), 0 none; matches the game's toggles */
 } pm_model;
 
 /* Unit names carry the game's text markup: "#command", "#reco2" and other "#tag" words (drawn as icons in vanilla),
@@ -551,7 +552,7 @@ static pl_hits g_pl_hits;
 
 /* Which of those parts the game's own buttons were moved onto on the last frame (panel_buttons.h), i.e. which
  * really take a click; only these get a hover highlight. */
-typedef struct { int name, cols, sup[3], cargo[4]; } pl_clicks;
+typedef struct { int name, col[PM_COLS], sup[3], cargo[4]; } pl_clicks;
 static pl_clicks g_pl_click;
 
 static const char *const pl_sup_label[3] = {"AMMO", "FUEL", "REPAIR"};
@@ -676,7 +677,7 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
         const float *h = 0;
         float in = 0;
         for (u32 k = 0; k < PM_COLS && !h; k++)
-            if (g_pl_click.cols && g_pl_hits.col_shown[k] && !supply_only && pl_in(g_pl_hits.col[k], mx, my))
+            if (g_pl_click.col[k] && g_pl_hits.col_shown[k] && !supply_only && pl_in(g_pl_hits.col[k], mx, my))
                 h = g_pl_hits.col[k], in = g;
         for (u32 k = 0; k < 3 && !h; k++)
             if (g_pl_click.sup[k] && g_pl_hits.sup_shown && pl_in(g_pl_hits.sup[k], mx, my)) h = g_pl_hits.sup[k], in = g;
