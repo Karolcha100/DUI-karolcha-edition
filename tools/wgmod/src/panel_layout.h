@@ -501,7 +501,7 @@ static float pl_chip_h(const pl_ctx *c, int cargo, int fuel)
 }
 
 /* The chip readouts that get a tooltip naming them (there are no labels) */
-enum { PL_TIP_HPNUM, PL_TIP_HPSEG, PL_TIP_MORALE, PL_TIP_FUEL, PL_TIPS };
+enum { PL_TIP_VET, PL_TIP_HPNUM, PL_TIP_HPSEG, PL_TIP_MORALE, PL_TIP_FUEL, PL_TIPS };
 
 /* Where the last drawn panel put its clickable parts (screen rectangles x0, y0, x1, y1), for the click hook. */
 typedef struct {
@@ -513,8 +513,8 @@ typedef struct {
     float cargo[4][4];        /* the passenger line of unit i's chip */
     int sup_shown;
     float sup[3][4];          /* the supply toggles: ammo, fuel, repair */
-    /* Unlabelled readouts of unit i's chip, for the hover tooltips: health (its number, then its segments),
-     * morale and fuel rows; x1 <= x0 when not drawn. */
+    /* Unlabelled readouts of unit i's chip, for the hover tooltips: veterancy tag, health (its number, then its
+     * segments), morale and fuel rows; x1 <= x0 when not drawn. */
     float tip[4][PL_TIPS][4];
 } pl_hits;
 static pl_hits g_pl_hits;
@@ -568,6 +568,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
                            PX_XP);
         pd_frame(d, bx0, by0, bx1, by1, t, PX_MUTE);
         pd_text(d, c->vet, bx0 + padt, pl_base(c->vet, by0, by1), rk, PX_MUTE);
+        pl_set(g_pl_hits.tip[i][PL_TIP_VET], bx0 - pl_px(c, 3), y, bx1 + pl_px(c, 3), y + l1 + hg);
         lx = bx1 + pl_px(c, 6);
     }
     float base1 = pl_base(c->hp, y, y + l1);
@@ -670,7 +671,7 @@ static void pl_cell(float x0, float x1, float g, u32 k, u32 n, float *a, float *
 /* What the readout under the mouse is, or 0. */
 static const char *pl_tip_text(const pm_model *m, float mx, float my)
 {
-    static const char *const tip[PL_TIPS] = {"HEALTH", "HEALTH", "SUPPRESSION", "AUTONOMY"};
+    static const char *const tip[PL_TIPS] = {"VETERANCY", "HEALTH", "HEALTH", "SUPPRESSION", "AUTONOMY"};
     for (u32 i = 0; i < m->n && i < 4; i++)
         for (u32 k = 0; k < PL_TIPS; k++) {
             const float *r = g_pl_hits.tip[i][k];

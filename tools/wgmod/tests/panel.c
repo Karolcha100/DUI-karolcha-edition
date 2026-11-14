@@ -445,6 +445,7 @@ int main(void)
 
         /* tooltips: each chip readout under the mouse is named */
         static const struct { int k; const char *tip, *out; } tips[] = {
+            {PL_TIP_VET, "VETERANCY", "build/panel-tip-vet-s100.ppm"},
             {PL_TIP_HPNUM, "HEALTH", "build/panel-tip-health-s100.ppm"},
             {PL_TIP_HPSEG, "HEALTH", 0},
             {PL_TIP_MORALE, "SUPPRESSION", "build/panel-tip-morale-s100.ppm"},
