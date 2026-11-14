@@ -6,7 +6,7 @@
  * (912 px for our 600), so its sizes are scaled by 1/1.52 at a HUD scale of 1. The smallest texts are kept
  * readable at 9-10 px instead of the mockup's 7. No outer frame: flat opaque blocks with 3 px gaps, bottom up:
  *   units row     150 px identity block (type name, xN), then one chip per unit: index (stacks), veterancy tag
- *                 (filled by the XP progress), exact health (blank at full); health segments (grouped
+ *                 (filled by the XP progress), exact health (muted near full); health segments (grouped
  *                 for more points), coloured by health; four-part morale bar coloured by the morale state, with
  *                 the suppression number (blank at 0; one unit adds the state word); under it the fuel bar and
  *                 movement time (amber below 40 %, red dashes when out), numbers in one column. A unit below
@@ -546,7 +546,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
         y += lh + pl_px(c, PL_C_GAP);
     }
 
-    /* line 1: index (stacks), veterancy tag filled by its progress; health on the right (blank when full) */
+    /* line 1: index (stacks), veterancy tag filled by its progress; health on the right (muted when near full) */
     float l1 = pl_px(c, PL_C_L1), lx = x;
     if (!one) {
         sb_i(&b, (int)i + 1);
@@ -566,9 +566,10 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     }
     float base1 = pl_base(c->hp, y, y + l1);
     float frac = u->has_hp && u->hp_max > 0 ? u->hp / u->hp_max : 1;
-    if (u->has_hp && frac < 0.95f) {
+    if (u->has_hp) {
         sb_1(&b, u->hp);
-        pd_text_r(d, c->hp, r, base1, b.b, frac >= 0.7f ? PX_TEXT : frac >= 0.4f ? PX_AMBER : PX_CRIT);
+        pd_text_r(d, c->hp, r, base1, b.b,
+                  frac >= 0.95f ? PX_MUTE : frac >= 0.7f ? PX_TEXT : frac >= 0.4f ? PX_AMBER : PX_CRIT);
         sb_clear(&b);
     }
     y += l1 + pl_px(c, PL_C_GAP);

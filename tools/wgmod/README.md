@@ -264,7 +264,7 @@ multiplied by the game's HUD scale. `scale=100` restores the original 600 px wid
 and takes effect after restarting the game. The panel is centred on the game window at the bottom of the game's panel (whose own
 rectangle is off centre), flat opaque olive blocks with 3 px gaps and no outer frame. Bottom up: a 150 px identity
 block (type name, ×N) and one chip per unit (index in a stack, veterancy tag filled by the XP progress, exact
-health, blank at full; health segments coloured by health; a morale bar split into four quarters at the 25%, 50%
+health, muted green at 95 % and up; health segments coloured by health; a morale bar split into four quarters at the 25%, 50%
 and 75% thresholds, coloured by the morale state, with the suppression number, blank at 0; under it, built the same
 way, a fuel level bar with the remaining movement time in minutes:seconds, amber below 40 % and a red dashed track
 once the tank is empty). A unit below 40 % health is critical: red top edge, warm
