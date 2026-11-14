@@ -122,11 +122,12 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
      * hardly matters, so no cone; also none if the armor can't be read. */
     if ((out->flags & LOS_CONTROL_ARMOR) && unit.spatial_kind < 4 && los_front_armor(unit.id) >= 2) {
         const u8 *spatial = (const u8 *)unit.spatial;
-        /* B51F70 constructs the transposed hull rotation at +A0/+B0/+C0;
-         * B54BE3 copies it into the armor query. Its first column is the hull
-         * longitudinal world axis. Incoming -X is front (C84253), so the
-         * sector from the hull towards the attacker points along +X. */
-        float x = *(const float *)(spatial+0xA0), y = *(const float *)(spatial+0xB0);
+        /* B51F70 stores 540AE0's world-to-hull rotation at +A0/+B0/+C0;
+         * B54BE3 copies it into the armor query. The first ROW is the hull's
+         * longitudinal world axis (+A0/+A4/+A8). Reading +B0 for Y instead
+         * mirrors turns on flat ground and mixes axes on slopes. Incoming
+         * -X is front (C84253), so the display points along positive hull X. */
+        float x = *(const float *)(spatial+0xA0), y = *(const float *)(spatial+0xA4);
         float squared = x*x+y*y, threshold = *g_los_front_threshold;
         if (los_finite(squared) && squared > .0001f && squared < 4 &&
             los_finite(threshold) && threshold > 0 && threshold <= 1) {

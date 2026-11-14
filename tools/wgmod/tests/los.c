@@ -1067,6 +1067,14 @@ static void THISCALL damage_view(void *self, u32 *view, void *extra)
 static void THISCALL extras_table(void *self, u32 *view, void *extra)
 { CHECK(self == extra_table && !extra); view[0] = (u32)extra_modules; view[1] = 32; }
 
+/* Full world-to-hull rotation, as stored by B51F70/540AE0. Opposite off-diagonal
+ * signs matter: filling only the two offsets under test hid mirrored turns. */
+static void set_hull_heading(float c, float s)
+{
+    const float rotation[12] = {c,s,0,0, -s,c,0,0, 0,0,1,0};
+    memcpy(shooter_spatial+0xA0,rotation,sizeof rotation);
+}
+
 static void check_extra_features(void)
 {
     const u32 held = LOS_CONTROL_HELD;
@@ -1093,8 +1101,7 @@ static void check_extra_features(void)
     CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
 
     g_los_front_threshold = &front_threshold;
-    *(float *)(shooter_spatial+0xA0) = 1;
-    *(float *)(shooter_spatial+0xB0) = 0;
+    set_hull_heading(1,0);
     *(u32 *)(module_descriptor+0x38) = 2; module_tables[2] = (u32)damage_table;
     damage_table[0] = (u32)damage_vtable; damage_vtable[0x3C/4] = (u32)damage_view;
     damage_modules[7] = (u32)damage_module; *(u32 *)damage_module = LOS_DAMAGE_MODULE_VT;
@@ -1158,15 +1165,35 @@ static void check_extra_features(void)
     f->header = h;
     for (u32 i = 0; i < h.total; i++) los_extras_sample(f,i);
     /* Both boundaries are +/-45 degrees from hull +X. A turret rotation does
-     * not enter this capture path. Slope/scale in the hull axis normalizes out. */
+     * not enter this capture path. */
     float x = f->points[0].position[0]-h.origin[0], y = f->points[0].position[1]-h.origin[1];
     CHECK(x > 0 && y < 0 && los_close(x,-y,.01f));
     CHECK(los_close(f->points[48].position[0]-h.origin[0],
                     f->points[48].position[1]-h.origin[1],.01f));
     /* The weapon ring is not capped by the existing 13,000-unit optics limit. */
     CHECK(los_close(f->points[LOS_ARMOR_POINTS].position[0]-h.origin[0],30000-h.units*2,.1f));
-    *(float *)(shooter_spatial+0xA0) = 0;
-    *(float *)(shooter_spatial+0xB0) = .5f;
+    /* Check a full turn with valid rotations, including oblique headings.
+     * The centre of the arc must stay in front of the hull in every quadrant. */
+    static const float headings[][2] = {
+        {1,0}, {.6f,.8f}, {0,1}, {-.8f,.6f}, {-1,0},
+        {-.6f,-.8f}, {0,-1}, {.8f,-.6f}, {1,0}
+    };
+    for (u32 i = 0; i < sizeof headings/sizeof headings[0]; i++) {
+        set_hull_heading(headings[i][0],headings[i][1]);
+        CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR) && invalid.armor);
+        CHECK(los_close(invalid.forward[0],headings[i][0],.0001f) &&
+              los_close(invalid.forward[1],headings[i][1],.0001f));
+        f->header = invalid; los_extras_sample(f,24);
+        float r = h.units*(250-2);
+        CHECK(los_close(f->points[24].position[0]-h.origin[0],r*headings[i][0],.02f) &&
+              los_close(f->points[24].position[1]-h.origin[1],r*headings[i][1],.02f));
+    }
+    /* Pitch on a slope changes the projected length, not the ground heading. */
+    const float pitched[12] = {.36f,.48f,.8f,0, -.8f,.6f,0,0, -.48f,-.64f,.6f,0};
+    memcpy(shooter_spatial+0xA0,pitched,sizeof pitched);
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR) && invalid.armor);
+    CHECK(los_close(invalid.forward[0],.6f,.0001f) && los_close(invalid.forward[1],.8f,.0001f));
+    set_hull_heading(0,1);
     CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR) && invalid.armor);
     f->header = invalid; los_extras_sample(f,24);
     CHECK(los_close(f->points[24].position[0],h.origin[0],.01f) && f->points[24].position[1] > h.origin[1]);
@@ -1178,7 +1205,7 @@ static void check_extra_features(void)
     *(u32 *)(shooter_spatial+0xE4) = 4;
     CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR) && !invalid.armor && !invalid.total);
     *(u32 *)(shooter_spatial+0xE4) = 2;
-    *(float *)(shooter_spatial+0xA0) = 1; *(float *)(shooter_spatial+0xB0) = 0;
+    set_hull_heading(1,0);
     front_threshold = 2;
     CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR) && !invalid.armor);
     front_threshold = .70710678118f;
@@ -1198,7 +1225,7 @@ static void check_extra_features(void)
     los_toggle_weapons(); emitted = 0; los_render_extras(batch); CHECK(!emitted);
     tick += 10; los_update(cursor);
     CHECK(f->header.armor && !f->header.count && f->header.next == LOS_ARMOR_POINTS);
-    *(float *)(shooter_spatial+0xA0) = 0; *(float *)(shooter_spatial+0xB0) = 1;
+    set_hull_heading(0,1);
     tick += 10; los_update(cursor);
     CHECK(f->header.forward[1] == 1 && f->header.next == LOS_ARMOR_POINTS);
     emitted = 0; los_render_extras(batch); CHECK(emitted == 40);

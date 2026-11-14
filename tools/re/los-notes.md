@@ -278,10 +278,14 @@ as well. These are armor-direction sectors, not weapon traverse limits.
   equality. Separate branches handle special/top-hit cases.
 
 `los_extras.h` now implements the terrain-following outline with the live front
-threshold. `B51F70..B5201F` converts the hull quaternion at spatial+60 into the
-transposed rotation at+A0/+B0/+C0. `B54BE3..B54C03` copies those three rows to
-the armor query's+30/+40/+50. The longitudinal world axis therefore comes from
-spatial+A0 and+B0, normalized in XY. The incoming negative local-X half-space
+threshold. `B51F70..B5201F` converts the hull quaternion at spatial+60 (WXYZ)
+through `540AE0..540BDE` into the world-to-hull rotation at+A0/+B0/+C0. Its
+shuffle sequence leaves the conversion helper's three rows in the same order.
+`B54BE3..B54C03` copies those rows to the armor query's+30/+40/+50. The first
+row is the longitudinal world axis: spatial+A0/+A4/+A8, normalized in XY from
++A0 and+A4. Reading+A0 and+B0 instead mixes rows, mirroring heading on level
+ground and distorting it on slopes. Host regressions use complete rotation
+matrices through a full turn and a pitched hull to catch this. The incoming negative local-X half-space
 is front, so the outgoing display points along positive hull X. No turret
 module is read. Ground/ship spatial kinds<4 support the cone; higher kinds omit it.
 
