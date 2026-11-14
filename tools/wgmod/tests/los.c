@@ -481,7 +481,7 @@ static void check_terrain_reuse_and_profile(void)
     los_ground_context ground;
     CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
-    los_detection_profile detection = {LOS_MODE_SPOTTING,2,{128,128},0};
+    los_detection_profile detection = {LOS_MODE_SPOTTING,2,{128,128}};
     los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection);
     los_overlay_frame *frame = &g_los_overlay_work;
     u32 count = los_overlay_point_count(frame), segments = los_overlay_ring_segments(frame);
@@ -536,7 +536,7 @@ static void check_contour_islands(void)
     los_ground_context ground;
     CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
-    los_detection_profile detection = {LOS_MODE_SPOTTING,0,{0},0};
+    los_detection_profile detection = {LOS_MODE_SPOTTING,0,{0}};
     los_overlay_begin(&unit,ground.snapshot,256,64,tick,0,&detection);
     los_overlay_frame *frame = &g_los_overlay_work;
     frame->header.units_per_metre = 1;
@@ -929,17 +929,16 @@ static void check_detection_modes(void)
     CHECK(context.optical_strength == 80 && context.forest == .75f);
     CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
     CHECK(profile.count == 5 && los_close(los_detection_radius(&profile),expected[0],1));
-    /* No ground optics (AS532 Cougar): no rings, but the grid still covers sight. */
+    /* Air optics (+34) never matter: the tool tracks ground targets only. */
+    *(float *)(optics+0x34) = 0;
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) && context.optical_strength == 80);
+    *(float *)(optics+0x34) = 120;
+    /* No ground optics (supply helicopters): neither mode is available. */
     *(float *)(optics+0x30) = 0;
-    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
-    CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
-    CHECK(!profile.count && los_detection_radius(&profile) == 260000);
-    los_detection_profile other = profile;
-    CHECK(los_detection_equal(&profile,&other));
-    other.sight = 200000; CHECK(!los_detection_equal(&profile,&other));
+    CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_EXPOSURE));
     *(float *)(optics+0x30) = -1;
-    CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) ||
-          !los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
+    CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
     *(float *)(optics+0x30) = 80;
     *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 2;
     *(float *)(optics+0x30) = 220;
@@ -950,8 +949,11 @@ static void check_detection_modes(void)
     CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
     CHECK(profile.ranges[4] == 259000); minimum_range = 0;
     *(float *)(optics+0x30) = 80;
-    /* Exposure needs no optics on the selected unit, even if it is blinded. */
-    u32 saved_optics = optics_array[7]; optics_array[7] = 0; optics_range = 0;
+    /* Exposure ignores the selected unit's live sight range, even if it is
+     * blinded, but still needs its optics module (supply helicopters are out). */
+    u32 saved_optics = optics_array[7]; optics_array[7] = 0;
+    CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_EXPOSURE));
+    optics_array[7] = saved_optics; optics_range = 0;
     CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_EXPOSURE));
     CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
     *(float *)(visibility_module+0x24) = 2*stealth_distance_scale;

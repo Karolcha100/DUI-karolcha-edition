@@ -66,8 +66,8 @@ static int los_ground_prepare(los_ground_context *out, void *shooter, const void
     out->obstacles = *g_los_obstacles_enabled != 0;
     out->forest = unit.spatial_kind == 4 ? g_los_altitude(out->spatial, out->snapshot[11]) : 0;
     if (!los_finite(out->forest)) return 0;
-    /* Exposure depends on the selected unit's visibility, never its optics. */
-    if (mode == LOS_MODE_EXPOSURE) { out->range = g_los_reference_ground_sight; return 1; }
+    /* Both modes read the optics module: units without ground optics (supply
+     * helicopters) do not get the tool at all, exposure included. */
     if (!heap_ptr(*g_los_module_descriptor)) return 0;
     u32 module_index = *(u32 *)((u8 *)*g_los_module_descriptor + 0xB4);
     if (module_index >= 4096) return 0;
@@ -79,17 +79,20 @@ static int los_ground_prepare(los_ground_context *out, void *shooter, const void
     if (index >= view[1] || !view[0]) return 0;
     void *optics = (void *)((u32 *)view[0])[index];
     if (!heap_ptr(optics)) return 0;
+    /* Scanner configuration's live ground OpticalStrength, the value CAAAD0
+     * uses against ground targets (target kinds 2/3) for every observer,
+     * helicopters included. The tool tracks ground only: OpticalStrengthAltitude
+     * (+34, against helicopter targets) is never read. Every supply helicopter
+     * shares a scanner config without OpticalStrength, which the descriptor
+     * constructor (B5A0E0) leaves at 0: they cannot spot ground units. */
+    out->optical_strength = *(float *)((u8 *)optics+0x30);
+    if (!los_finite(out->optical_strength) || out->optical_strength <= 0) return 0;
+    /* Exposure depends on the selected unit's visibility, never its optics. */
+    if (mode == LOS_MODE_EXPOSURE) { out->range = g_los_reference_ground_sight; return 1; }
     out->range = g_los_ground_range(out->spatial, out->snapshot, optics);
     if (!los_finite(out->range)) return 0;
     if (*g_los_overlay_minimum_range > out->range) out->range = *g_los_overlay_minimum_range;
-    if (out->range <= 0) return 0;
-    /* Scanner configuration's live OpticalStrength, the value CAAAD0 uses
-     * against ground targets (target kinds 2/3) for every observer, helicopters
-     * included. OpticalStrengthAltitude (+34) is interpolated by the TARGET's
-     * altitude (B9C4B0(target)+7C) and only applies to helicopter targets.
-     * Zero is valid: some transports (AS532 Cougar) have no ground optics. */
-    out->optical_strength = *(float *)((u8 *)optics+0x30);
-    return los_finite(out->forest) && los_finite(out->optical_strength);
+    return out->range > 0;
 }
 
 /* Inline Eugen vectors: allocation flag/capacity +80, data +88, count +8C.

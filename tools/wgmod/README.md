@@ -30,7 +30,7 @@ helicopter and hold left Alt. The viewing team must have identified the unit; me
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
 (`grid_m`, default 100 tactical metres) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
-Planes do not activate either tool.
+Planes and supply helicopters (which have no ground optics) do not activate either tool.
 
 Right Alt does nothing. The tool exists only while left Alt is held: it opens in spotting mode,
 the rail buttons (`SLT` / `OPT` / `WPN` / `FA`, below) change what it shows, and releasing Alt clears
@@ -38,9 +38,8 @@ everything, so the next press starts again from spotting.
 
 - **OPT — spotting** (the default): the selected unit's live optics against open-ground enemy stealth
   1 (Poor), 1.5 (Medium), 2 (Good), 2.5 (Very Good), and 3 (Exceptional), with one ring per tier.
-  Helicopters use their ground `OpticalStrength`, as the game does against ground targets.
-  A unit with no ground optics (the AS532 Cougar transports) gets no rings; the hidden-ground grid
-  still shows its line of sight out to its sight limit.
+  Helicopters use their ground `OpticalStrength`, as the game does against ground targets. The tool
+  tracks ground only; air optics (`OpticalStrengthAltitude`) are never used.
 - **SLT — exposure:** enemy optics 40 (Bad), 60 (Poor), 80 (Medium), 120 (Good), 170 (Very Good),
   and 220 (Exceptional) against the selected unit's live stealth, including current cover and firing
   modifiers, with one ring per tier. These reference enemies have stock ground sight (3500 tactical
@@ -158,7 +157,7 @@ The source INI leaves the overlay disabled by default.
 They cover hills and cover/forest costs, ground/helicopter optics, minimum range, engine allocation
 cleanup, slow movement and stopping, refreshes longer than the render timeout, sparse boundary
 refinement and worst-case queue bounds, Alt sessions and rail toggles, obstacles (smoke) appearing and clearing
-beside a stationary unit, zero-optics observers, selection/plane clears, all detection tiers, live cover/noise,
+beside a stationary unit, helicopter ground optics and supply-helicopter exclusion, selection/plane clears, all detection tiers, live cover/noise,
 clipped red fill, independent white contours, every cell classification including saddle cases,
 queried transition heights and edge deduplication/saturation, missing transition terrain,
 coincident-circle terrain reuse, profiling counters, disk-edge projection,

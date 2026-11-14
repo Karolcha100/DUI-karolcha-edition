@@ -85,7 +85,7 @@ static void los_update(void *cursor)
     if (!mode) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
     los_ground_context ground;
     if (!(los_units_per_metre() > 0) || !los_ground_prepare(&ground,shooter,0,mode)) {
-        los_overlay_reject("no ground/helicopter sight module"); return;
+        los_overlay_reject("no ground/helicopter sight module or no ground optics (supply helicopter)"); return;
     }
     los_detection_profile detection;
     if (!los_detection_prepare(&detection,mode,shooter,&ground)) {

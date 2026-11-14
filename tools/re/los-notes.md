@@ -90,9 +90,13 @@ mode against the copied frame, suppressing obsolete modes before the producer ca
   larger and the target passes CE1E80/CE1EC0); kind5 uses B597A0(4); helicopter targets interpolate
   +30 -> +34 by the target's altitude (B9C4B0(target)+7C through BB12B0). So a helicopter OBSERVER
   spotting ground uses plain +30, with no altitude blend. Earlier builds blended by the observer's
-  altitude, which was wrong. OpticalStrength is absent (0) on 21 of 99 stock scanner configs,
-  including AS532 Cougar transports. Spotting then has no rings and the disk falls back to the
-  BAF220 sight limit (profile.sight). The BAF220 limit still caps spotting.
+  altitude, which was wrong. The tool tracks ground only and never reads +34.
+  Ground OpticalStrength is absent on 21 of 99 stock scanner configs: 19 planes/FOBs/fake targets,
+  HEMTT_E3 (#113411), and #43749, shared by all 26 supply helicopters (CH-47 family, Mi-26, Mi-6,
+  Mi-8T, CH-53, AS.532 VRACHT = Descriptor_Unit_AS532_Cougar_NL, SA 330L, ...). The descriptor
+  constructor B5A0E0 zeroes every field, so absent means 0: they cannot spot ground units.
+  los_ground_prepare rejects optics <= 0 in BOTH modes, so supply helicopters get no tool.
+  The BAF220 limit still caps spotting.
 - BA9DF0 publishes visibility module+24 = descriptor+18(UnitStealthBonus) * module+1C(live cover)
   * float[2026264] / module+20(noise/firing modifier). Unit+140 is that module (BB0DCE).
   Read the published value for exposure; do not mutate/recompute the simulation module or reapply cover.
@@ -101,7 +105,7 @@ mode against the copied frame, suppressing obsolete modes before the producer ca
   and the existing minimum. Spotting tests stealth {1,1.5,2,2.5,3}; exposure tests optics
   {40,60,80,120,170,220} against the live effective visibility value.
 - Reference observers use stock ground sight260000 engine units (3500 tactical metres with .35).
-  Exposure can prepare geometry without the selected unit's optics module or usable sight range.
+  Exposure needs the optics module (ground optics > 0) but not a usable live sight range.
   These are hypothetical opponents; the rings do not inspect enemies or their terrain/altitude/modifiers.
 - Category colours, ARGB: Bad/Poor FFFF5454, Medium FFFFA845, Good/Very Good FF7FFF75,
   Exceptional FF75FFFF (stock UI text palette). Equal/clamped radii occupy the same circle.
