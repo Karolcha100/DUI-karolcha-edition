@@ -251,7 +251,7 @@ salvo), *EMPTY* for a unit out of that ammo. Aim and reload bars and countdowns 
 times (turret aim start/end, the weapon's last shot and the stock's next-shot time), so veterancy, morale and other
 modifiers are included exactly as in the game's own bars; the sim clock is run on smoothly between its 0.2 s ticks. Supply vehicles
 show their supply in the weapons row and, once identified, the game's *AMMO* / *FUEL* / *REPAIR* toggles beside it
-(grey when that kind of supply is switched off; clickable on your own only); unarmed units have no weapons row and no veterancy. Health segments are grouped
+(grey when that kind of supply is switched off; clickable on your own only); unarmed units have no weapons row. Every unit shows its veterancy. Health segments are grouped
 (2, 5, 10... points each) when one per point wouldn't fit. Command units get a CMD tag before the name; the game's
 other name markup (`#reco2` and any other word starting with `#`, wherever it is in the name) is removed. When a unit
 of your own stack carries another (UI transport module, key `+0x1A0`: passenger id at `+0x18`), a cargo row between

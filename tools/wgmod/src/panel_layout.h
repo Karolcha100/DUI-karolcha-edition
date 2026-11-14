@@ -10,8 +10,8 @@
  *                 bottom. A weapon that is off is a grey button. Left out when no unit in the stack has a weapon.
  *   cargo row     only when a unit of the stack carries another: the passenger's name above that unit's chip.
  *   units row     150 px identity cell (type name, xN), then one chip per unit: health segments + exact health,
- *                 morale bar in 4 bands + suppression, veterancy rank (+ progress bar with one unit; left out for
- *                 unarmed units) and fuel. Health segments are grouped when one per point would not fit.
+ *                 morale bar in 4 bands + suppression, veterancy rank (+ progress bar with one unit; every unit,
+ *                 armed or not, identified or not) and fuel. Health segments are grouped when one per point would not fit.
  *   fire panels   in combat, one per weapon column, floating above it: a row per unit with hit chance, aim bar,
  *                 salvo bar and the time to the next shot (reload or aim countdown, else the rounds left in the
  *                 salvo); "EMPTY" for a unit out of ammo, empty rows for units not firing that weapon so the rows
@@ -439,14 +439,14 @@ static int pl_hp_segs(float max, float w)
     return 1;
 }
 
-static void pl_chip(pdraw *d, const pl_ctx *c, const pm_unit *u, int one, int armed, float x0, float y0, float x1,
+static void pl_chip(pdraw *d, const pl_ctx *c, const pm_unit *u, int one, float x0, float y0, float x1,
                     float y1)
 {
     float padx = pl_px(c, 7), x = x0 + padx, r = x1 - padx, y = y0 + pl_px(c, 5);
     const pf_size *f = c->f11;
     char hp[16], mo[24], fu[24];
     sbuf b = {{0}, 0};
-    int rank = armed ? u->rank : -1;     /* unarmed units gain no experience worth showing */
+    int rank = u->rank;     /* every unit, armed or not, identified or not: the game's panel shows it too */
 
     /* right column texts, measured first so the bars get the rest */
     if (u->has_hp) { sb_1(&b, u->hp); if (one) { sb_s(&b, "/"); sb_i(&b, (int)(u->hp_max + 0.5f)); } }
@@ -666,7 +666,7 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
         for (u32 i = 0; i < m->n; i++) {
             float cx0 = snap(idx1 + i * cw), cx1 = i == m->n - 1 ? ix1 : snap(idx1 + (i + 1) * cw);
             pd_rect(d, cx0, uy, cx0 + t, y1 - t, PL_LINE);
-            pl_chip(d, &c, &m->u[i], m->n == 1, pl_armed(&m->u[i]), cx0 + t, uy, cx1, y1 - t);
+            pl_chip(d, &c, &m->u[i], m->n == 1, cx0 + t, uy, cx1, y1 - t);
         }
     }
 
