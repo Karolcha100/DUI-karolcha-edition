@@ -30,7 +30,8 @@ helicopter and hold left Alt. The viewing team must have identified the unit; me
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
 (`grid_m`, default 100 tactical metres) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
-Planes and supply helicopters (which have no ground optics) do not activate either tool.
+Planes do not activate either detection mode. Supply helicopters and FOBs have no ground optics and get
+nothing from the tool, including the FA cone and weapon rings; planes keep their weapon rings.
 
 Right Alt does nothing. The tool exists only while left Alt is held: it opens in spotting mode,
 the rail buttons (`SLT` / `OPT` / `WPN` / `FA`, below) change what it shows, and releasing Alt clears
@@ -157,7 +158,8 @@ The source INI leaves the overlay disabled by default.
 They cover hills and cover/forest costs, ground/helicopter optics, minimum range, engine allocation
 cleanup, slow movement and stopping, refreshes longer than the render timeout, sparse boundary
 refinement and worst-case queue bounds, Alt sessions and rail toggles, obstacles (smoke) appearing and clearing
-beside a stationary unit, helicopter ground optics and supply-helicopter exclusion, selection/plane clears, all detection tiers, live cover/noise,
+beside a stationary unit, helicopter ground optics, exclusion of units without ground optics
+(FOB/supply helicopter) from every overlay while planes keep weapon rings, selection/plane clears, all detection tiers, live cover/noise,
 clipped red fill, independent white contours, every cell classification including saddle cases,
 queried transition heights and edge deduplication/saturation, missing transition terrain,
 coincident-circle terrain reuse, profiling counters, disk-edge projection,

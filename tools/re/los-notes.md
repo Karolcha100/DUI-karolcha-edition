@@ -95,7 +95,9 @@ mode against the copied frame, suppressing obsolete modes before the producer ca
   HEMTT_E3 (#113411), and #43749, shared by all 26 supply helicopters (CH-47 family, Mi-26, Mi-6,
   Mi-8T, CH-53, AS.532 VRACHT = Descriptor_Unit_AS532_Cougar_NL, SA 330L, ...). The descriptor
   constructor B5A0E0 zeroes every field, so absent means 0: they cannot spot ground units.
-  los_ground_prepare rejects optics <= 0 in BOTH modes, so supply helicopters get no tool.
+  The FOB config (#47206) is the same. los_update rejects any spatial kind <= 4 with ground optics
+  <= 0 before the extras producer, so supply helicopters and FOBs get no detection mode, FA cone or
+  weapon rings. Planes (kind > 4) keep weapon rings; los_ground_prepare still rejects them.
   The BAF220 limit still caps spotting.
 - BA9DF0 publishes visibility module+24 = descriptor+18(UnitStealthBonus) * module+1C(live cover)
   * float[2026264] / module+20(noise/firing modifier). Unit+140 is that module (BB0DCE).

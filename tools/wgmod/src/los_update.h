@@ -76,6 +76,17 @@ static void los_update(void *cursor)
         los_log_once(LOS_DIAG_IDENTIFICATION,"wgmod: LOS unavailable: selected unit is not identified by the viewing team\n");
         los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
     }
+    /* Ground units and helicopters without ground optics (supply helicopters,
+     * FOBs) get nothing, not even the FA cone or weapon rings. Planes (kind > 4)
+     * also lack ground optics but keep their weapon rings. */
+    {
+        los_unit kind;
+        los_capture_unit(&kind,shooter,0);
+        if (kind.spatial_kind <= 4 && !(los_ground_optical_strength(kind.id) > 0)) {
+            los_log_once(LOS_DIAG_NO_OPTICS,"wgmod: LOS unavailable: selected unit has no ground optics (supply helicopter, FOB)\n");
+            los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+        }
+    }
     g_los_authorized_id = *(u32 *)((u8 *)shooter+0x20);
     g_los_extras_authorized_id = g_los_authorized_id;
     los_log_once(LOS_DIAG_SELECTED,"wgmod: LOS single unit accepted\n");

@@ -1203,6 +1203,15 @@ static void check_extra_features(void)
     CHECK(!g_los_overlay_work.header.active && g_los_extras_authorized_id == 7);
     emitted = 0; los_render_extras(batch); CHECK(emitted == 40);
     *(float *)(visibility_module+0x24) = visibility;
+    /* No ground optics (FOBs, supply helicopters): not even the FA cone. */
+    *(float *)(optics+0x30) = 0; tick += 10; los_update(cursor);
+    CHECK(g_los_extras_authorized_id == 0xFFFFFFFFu && !g_los_overlay_work.header.active);
+    emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    /* Planes have no ground optics either, but keep their weapon rings. */
+    *(u32 *)(shooter_spatial+0xE4) = 5; los_toggle_weapons(); tick += 10; los_update(cursor);
+    CHECK(g_los_extras_authorized_id == 7 && !g_los_overlay_work.header.active);
+    los_toggle_weapons(); *(u32 *)(shooter_spatial+0xE4) = 2; *(float *)(optics+0x30) = 80;
+    tick += 10; los_update(cursor); CHECK(g_los_extras_authorized_id == 7);
     los_toggle_front_armor();
     los_toggle_stealth(); los_update(cursor); CHECK(!g_los_overlay_work.header.active);
     hold_mode(1);

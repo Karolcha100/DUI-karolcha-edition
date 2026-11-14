@@ -47,6 +47,35 @@ static fn_los_allocator_free g_los_allocator_free = (fn_los_allocator_free)0x52B
 
 static const float g_los_reference_ground_sight = 260000.0f;
 
+/* The registered unit's live scanner configuration (BB1CB0's lookup), or 0. */
+static u8 *los_ground_optics(u32 id)
+{
+    if (!heap_ptr(*g_los_module_descriptor)) return 0;
+    u32 module_index = *(u32 *)((u8 *)*g_los_module_descriptor + 0xB4);
+    if (module_index >= 4096) return 0;
+    void *table = (void *)g_los_module_tables[module_index];
+    if (!heap_ptr(table)) return 0;
+    u32 view[2] = {0,0};
+    ((fn_los_table)((u32 *)*(u32 *)table)[0x3C/4])(table, view, 0);
+    u32 index = id & 0xFFFF;
+    if (index >= view[1] || !view[0]) return 0;
+    u8 *optics = (u8 *)((u32 *)view[0])[index];
+    return heap_ptr(optics) ? optics : 0;
+}
+
+/* Scanner configuration's live ground OpticalStrength, the value CAAAD0 uses
+ * against ground targets (target kinds 2/3) for every observer, helicopters
+ * included. The tool tracks ground only: OpticalStrengthAltitude (+34, against
+ * helicopter targets) is never read. Supply helicopters and FOBs have scanner
+ * configs without OpticalStrength, which the descriptor constructor (B5A0E0)
+ * leaves at 0: they cannot spot ground units. Returns 0 for those, or no module. */
+static float los_ground_optical_strength(u32 id)
+{
+    const u8 *optics = los_ground_optics(id);
+    float strength = optics ? *(const float *)(optics+0x30) : 0;
+    return los_finite(strength) && strength > 0 ? strength : 0;
+}
+
 static int los_ground_prepare(los_ground_context *out, void *shooter, const void *snapshot, u32 mode)
 {
     los_unit unit;
@@ -66,27 +95,11 @@ static int los_ground_prepare(los_ground_context *out, void *shooter, const void
     out->obstacles = *g_los_obstacles_enabled != 0;
     out->forest = unit.spatial_kind == 4 ? g_los_altitude(out->spatial, out->snapshot[11]) : 0;
     if (!los_finite(out->forest)) return 0;
-    /* Both modes read the optics module: units without ground optics (supply
-     * helicopters) do not get the tool at all, exposure included. */
-    if (!heap_ptr(*g_los_module_descriptor)) return 0;
-    u32 module_index = *(u32 *)((u8 *)*g_los_module_descriptor + 0xB4);
-    if (module_index >= 4096) return 0;
-    void *table = (void *)g_los_module_tables[module_index];
-    if (!heap_ptr(table)) return 0;
-    u32 view[2] = {0,0};
-    ((fn_los_table)((u32 *)*(u32 *)table)[0x3C/4])(table, view, 0);
-    u32 index = unit.id & 0xFFFF;
-    if (index >= view[1] || !view[0]) return 0;
-    void *optics = (void *)((u32 *)view[0])[index];
-    if (!heap_ptr(optics)) return 0;
-    /* Scanner configuration's live ground OpticalStrength, the value CAAAD0
-     * uses against ground targets (target kinds 2/3) for every observer,
-     * helicopters included. The tool tracks ground only: OpticalStrengthAltitude
-     * (+34, against helicopter targets) is never read. Every supply helicopter
-     * shares a scanner config without OpticalStrength, which the descriptor
-     * constructor (B5A0E0) leaves at 0: they cannot spot ground units. */
-    out->optical_strength = *(float *)((u8 *)optics+0x30);
-    if (!los_finite(out->optical_strength) || out->optical_strength <= 0) return 0;
+    /* Both modes need ground optics: units without them (supply helicopters,
+     * FOBs) do not get the tool at all, exposure included. */
+    u8 *optics = los_ground_optics(unit.id);
+    out->optical_strength = los_ground_optical_strength(unit.id);
+    if (!optics || !(out->optical_strength > 0)) return 0;
     /* Exposure depends on the selected unit's visibility, never its optics. */
     if (mode == LOS_MODE_EXPOSURE) { out->range = g_los_reference_ground_sight; return 1; }
     out->range = g_los_ground_range(out->spatial, out->snapshot, optics);
