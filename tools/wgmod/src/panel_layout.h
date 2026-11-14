@@ -138,8 +138,8 @@ static int pm_strip_tags(char *s)
 #define PX_DIM       GP_TEXT_21      /* a unit's weapon that is off, in the fire detail */
 #define PX_OFF_BG    GP_BLOCK_25     /* a weapon or supply toggle that is off */
 #define PX_OFF_T     GP_TEXT_2
-/* morale state colours, exactly as the game's panel colours the state word (0x11DE900) */
-static const u32 px_band[4] = {GP_TEXT_9, GP_TEXT_12, GP_TEXT_3, GP_TEXT_6};
+/* Calm uses normal HUD text green; other morale states keep the game's warning colours. */
+static const u32 px_band[4] = {PX_TEXT, GP_TEXT_12, GP_TEXT_3, GP_TEXT_6};
 static const char *const pl_band_word[4] = {"CALM", "WORRIED", "SHAKEN", "PANICKED"};
 static const char *const pl_rank[5] = {"RKI", "TRD", "HRD", "VET", "ELI"};
 

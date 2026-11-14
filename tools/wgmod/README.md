@@ -25,7 +25,8 @@ Each feature checks its own patch sites, so a mismatch disables only that featur
 alpha values from the in-game cockpit style guide (`TUIWargame2CockpitStyleGuide` #76 in `ui\components.ndfbin`).
 New UI picks the palette entry with the matching role (text, line, block, warning, morale state...) rather than a
 colour of its own. The morale colours are the ones the game's panel gives each state's word: calm cyan, worried
-green, shaken orange, panicked red.
+green, shaken orange, panicked red. The redrawn selected-unit panel uses normal HUD text green for calm
+morale instead of cyan, so the calm label and bar blend into the rest of the panel.
 
 The **selected-unit panel redesign** is in progress. `[panel] redraw=1` replaces the panel with the new layout
 (see *Panel redraw* below); set it to 0 to keep the game's panel. For the game's own HUD font, put `bombard.ttf`
