@@ -500,6 +500,9 @@ static float pl_chip_h(const pl_ctx *c, int cargo, int fuel)
     return h;
 }
 
+/* The chip readouts that get a tooltip naming them (there are no labels) */
+enum { PL_TIP_HPNUM, PL_TIP_HPSEG, PL_TIP_MORALE, PL_TIP_FUEL, PL_TIPS };
+
 /* Where the last drawn panel put its clickable parts (screen rectangles x0, y0, x1, y1), for the click hook. */
 typedef struct {
     int shown;
@@ -510,6 +513,9 @@ typedef struct {
     float cargo[4][4];        /* the passenger line of unit i's chip */
     int sup_shown;
     float sup[3][4];          /* the supply toggles: ammo, fuel, repair */
+    /* Unlabelled readouts of unit i's chip, for the hover tooltips: health (its number, then its segments),
+     * morale and fuel rows; x1 <= x0 when not drawn. */
+    float tip[4][PL_TIPS][4];
 } pl_hits;
 static pl_hits g_pl_hits;
 
@@ -547,7 +553,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     }
 
     /* line 1: index (stacks), veterancy tag filled by its progress; health on the right (muted when near full) */
-    float l1 = pl_px(c, PL_C_L1), lx = x;
+    float l1 = pl_px(c, PL_C_L1), lx = x, hg = pl_px(c, PL_C_GAP) / 2;   /* hover areas reach half a gap out */
     if (!one) {
         sb_i(&b, (int)i + 1);
         lx = pd_text(d, c->idx, x, pl_base(c->idx, y, y + l1), b.b, crit ? PX_CRIT : PX_MUTE) + pl_px(c, 5);
@@ -568,9 +574,10 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     float frac = u->has_hp && u->hp_max > 0 ? u->hp / u->hp_max : 1;
     if (u->has_hp) {
         sb_1(&b, u->hp);
-        pd_text_r(d, c->hp, r, base1, b.b,
-                  frac >= 0.95f ? PX_MUTE : frac >= 0.7f ? PX_TEXT : frac >= 0.4f ? PX_AMBER : PX_CRIT);
+        float hx = pd_text_r(d, c->hp, r, base1, b.b,
+                             frac >= 0.95f ? PX_MUTE : frac >= 0.7f ? PX_TEXT : frac >= 0.4f ? PX_AMBER : PX_CRIT);
         sb_clear(&b);
+        pl_set(g_pl_hits.tip[i][PL_TIP_HPNUM], hx - pl_px(c, 3), y, x1, y + l1 + hg);
     }
     y += l1 + pl_px(c, PL_C_GAP);
 
@@ -582,6 +589,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
         if (segs * (gap + 2) > r - x) gap = 0;
         u32 hc = frac >= 0.95f ? PX_MUTE : frac >= 0.7f ? PX_TEXT : frac >= 0.4f ? PX_AMBER : PX_CRIT;
         pl_seg_bar(d, x, y, r, y + sh, u->hp, u->hp_max, segs, gap, hc, PX_TRACK);
+        pl_set(g_pl_hits.tip[i][PL_TIP_HPSEG], x0, y - hg, x1, y + sh + hg);
     }
     y += sh + pl_px(c, PL_C_GAP);
 
@@ -612,6 +620,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
             if (bw <= nw) pd_text_r(d, c->num, r, pl_base(c->num, y, y + l3), b.b, px_band[st]);
             else pl_text_fit(d, c->num, r - nw, pl_base(c->num, y, y + l3), b.b, nw, px_band[st]);
         }
+        pl_set(g_pl_hits.tip[i][PL_TIP_MORALE], x0, y - hg, x1, y + l3 + hg);
     }
     y += l3 + pl_px(c, PL_C_GAP);
 
@@ -630,8 +639,8 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
             pl_bar(d, x, by, bar_r, by + bh, p, fc);
         }
         if (fb.n) pd_text_r(d, c->num, r, pl_base(c->num, y, y + l3), fb.b, fc);
+        pl_set(g_pl_hits.tip[i][PL_TIP_FUEL], x0, y - hg, x1, y1);
     }
-    (void)y1;
 }
 
 /* ---- the panel ---- */
@@ -656,6 +665,32 @@ static void pl_cell(float x0, float x1, float g, u32 k, u32 n, float *a, float *
     float w = (x1 - x0 - (n - 1) * g) / n;
     *a = snap(x0 + k * (w + g));
     *b = k == n - 1 ? x1 : snap(x0 + k * (w + g) + w);
+}
+
+/* What the readout under the mouse is, or 0. */
+static const char *pl_tip_text(const pm_model *m, float mx, float my)
+{
+    static const char *const tip[PL_TIPS] = {"HEALTH", "HEALTH", "SUPPRESSION", "AUTONOMY"};
+    for (u32 i = 0; i < m->n && i < 4; i++)
+        for (u32 k = 0; k < PL_TIPS; k++) {
+            const float *r = g_pl_hits.tip[i][k];
+            if (r[2] > r[0] && pl_in(r, mx, my)) return tip[k];
+        }
+    return 0;
+}
+
+/* A small box like the rail's tooltips (but opaque), just above the mouse and kept within the panel's width. */
+static void pl_tooltip(pdraw *d, const pl_ctx *c, const pm_model *m, float mx, float my, float px0, float px1)
+{
+    const char *tip = pl_tip_text(m, mx, my);
+    if (!tip) return;
+    float pad = pl_px(c, 5), w = snap(pl_text_w(c->small, tip) + 2 * pad), h = pl_px(c, 16);
+    float tx = snap(mx - w / 2), ty1 = snap(my - pl_px(c, 10)), ty = ty1 - h;
+    if (tx + w > px1) tx = px1 - w;
+    if (tx < px0) tx = px0;
+    pd_rect(d, tx, ty, tx + w, ty1, PX_BLOCK);     /* opaque: it sits over the chip's own readouts */
+    pd_frame(d, tx, ty, tx + w, ty1, c->t, PL_EDGE);
+    pd_text(d, c->small, tx + pad, pl_base(c->small, ty, ty1), tip, PL_TEXT);
 }
 
 /* Draws the panel centred on cx with its bottom at y = bottom. */
@@ -768,4 +803,7 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
             pl_cell(x0, x1, g, k, PM_COLS, &cx0, &cx1);
             pl_detail(d, &c, m, k, cx0, cx1, y0 - g);
         }
+
+    /* tooltip naming the chip readout under the mouse, drawn last so nothing covers it */
+    if (g_ui_mouse_ok) pl_tooltip(d, &c, m, g_ui_mouse[0], g_ui_mouse[1], x0, x1);
 }

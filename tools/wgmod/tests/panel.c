@@ -442,6 +442,30 @@ int main(void)
         render(1.0f, &m, "build/panel-hover-s100.ppm");
         if (!pl_in(g_pl_hits.col[1], g_ui_mouse[0], g_ui_mouse[1])) { printf("FAIL: hover point misses column 2\n"); fails++; }
         g_ui_mouse_ok = 0; g_pl_click.col[1] = 0;
+
+        /* tooltips: each chip readout under the mouse is named */
+        static const struct { int k; const char *tip, *out; } tips[] = {
+            {PL_TIP_HPNUM, "HEALTH", "build/panel-tip-health-s100.ppm"},
+            {PL_TIP_HPSEG, "HEALTH", 0},
+            {PL_TIP_MORALE, "SUPPRESSION", "build/panel-tip-morale-s100.ppm"},
+            {PL_TIP_FUEL, "AUTONOMY", "build/panel-tip-fuel-s100.ppm"},
+        };
+        m.u[0].has_fuel = 1; m.u[0].fuel = 300; m.u[0].fuel_max = 500; m.u[0].autonomy_s = 200;
+        render(1.0f, &m, "build/panel-tip-none-s100.ppm");
+        for (u32 t = 0; t < sizeof tips / sizeof tips[0]; t++) {
+            const float *r = g_pl_hits.tip[0][tips[t].k];
+            float mx = (r[0] + r[2]) / 2, my = (r[1] + r[3]) / 2;
+            const char *got = r[2] > r[0] ? pl_tip_text(&m, mx, my) : 0;
+            if (!got || strcmp(got, tips[t].tip)) {
+                printf("FAIL: tooltip %d is '%s', want '%s'\n", tips[t].k, got ? got : "(none)", tips[t].tip); fails++;
+            }
+            if (tips[t].out) {
+                g_ui_mouse[0] = mx; g_ui_mouse[1] = my; g_ui_mouse_ok = 1;
+                render(1.0f, &m, tips[t].out);
+                g_ui_mouse_ok = 0;
+            }
+        }
+        if (pl_tip_text(&m, g_pl_hits.name[0] + 2, g_pl_hits.name[1] + 2)) { printf("FAIL: tooltip on the name\n"); fails++; }
     }
     return fails ? 1 : 0;
 }
