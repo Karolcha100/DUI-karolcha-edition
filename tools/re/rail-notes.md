@@ -111,7 +111,7 @@ forwards only to its visible editor. No OS mouse polling or window procedure hoo
 LoS activation uses `los_input_active` only after successful LoS installation.
 SLT/OPT/WPN/FA call `los_control_toggle` with the existing 1/2/4/8 bits. Stealth and
 optics exclude each other; weapons and armor combine. The tool exists only while Alt
-(either key) is held: `los_controls_sync` sets bit 16 (`LOS_CONTROL_HELD`) plus OPT
+(left Alt only) is held: `los_controls_sync` sets bit 16 (`LOS_CONTROL_HELD`) plus OPT
 on the press and clears every bit on release, so the rail highlights the bits as-is
 and the marker icons return as soon as Alt is released.
 

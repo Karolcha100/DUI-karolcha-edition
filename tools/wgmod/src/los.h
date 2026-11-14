@@ -12,10 +12,10 @@ static fn_key_state g_los_key_state;
 static long long g_los_frequency;
 enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
 #include "los_controls.h"
-/* Either Alt key; both open the same tool. Read the two keys separately:
- * generic VK_MENU also reports AltGr on some layouts. */
+/* Left Alt (VK_LMENU) only. Right Alt is deliberately not read: generic
+ * VK_MENU would include it, and AltGr reports as right Alt on some layouts. */
 static int los_alt_held(void)
-{ return ((g_los_key_state(0xA4) | g_los_key_state(0xA5)) & 0x8000) != 0; }
+{ return (g_los_key_state(0xA4) & 0x8000) != 0; }
 
 /* The tool exists only while Alt is held. Pressing Alt starts a session in
  * spotting mode (OPT lit); the rail buttons change it while Alt stays down;
@@ -191,7 +191,7 @@ static void install_los(void)
     if (!orig_cursor_feedback) { g_los_overlay = 0; return; }
     install_los_render_task();
     if (g_los_overlay) {
-        log_s("wgmod: LOS enabled; hold either Alt (rail SLT/OPT/WPN/FA); ground units/helicopters only\n");
+        log_s("wgmod: LOS enabled; hold left Alt (rail SLT/OPT/WPN/FA); ground units/helicopters only\n");
         log_s("wgmod: LOS contour renderer; white grid = hidden, white line = visibility boundary\n");
         log_s("wgmod: LOS runtime diagnostics v1 (each milestone/reason logged once)\n");
     }

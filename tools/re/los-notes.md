@@ -1,6 +1,6 @@
 # Ground line-of-sight overlay — WarGame3.exe build 131544
 
-Hold either Alt with one ground unit/helicopter selected. Each press starts in spotting mode; the
+Hold left Alt with one ground unit/helicopter selected (right Alt is not read). Each press starts in spotting mode; the
 rail's SLT/OPT buttons switch to exposure and back while Alt is held, and release clears everything.
 The current viewing team must have identified the selection (see Identification below).
 Planes (spatial kind>4) are rejected in both modes. The current runtime has one query/render path;
@@ -80,7 +80,7 @@ Temporary engine layouts, matching B3B860 initialization and cleanup:
 
 ## Detection modes
 
-`los_detection.h` adds value-only mode/radius metadata to each frame. VK_LMENU(A4) or VK_RMENU(A5)
+`los_detection.h` adds value-only mode/radius metadata to each frame. VK_LMENU(A4)
 held opens an Alt session in spotting mode; the rail's SLT/OPT choose the mode. The renderer also compares the current
 mode against the copied frame, suppressing obsolete modes before the producer catches up.
 

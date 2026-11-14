@@ -10,7 +10,7 @@ typedef int BOOL;
 typedef void *HANDLE;
 #define WINAPI __attribute__((stdcall))
 #define THISCALL __attribute__((thiscall))
-static int failed, alt, right_alt;
+static int failed, alt;
 static float stealth_distance_scale = .000385f;
 static u8 visibility_module[0x1C0];
 static u32 tick = 1000, counter_step, forward_calls, height_cost = 4;
@@ -37,11 +37,12 @@ static int g_los_profile;
 extern int puts(const char *);
 extern int printf(const char *,...);
 #define CHECK(c) do { if (!(c) && !failed) { failed=__LINE__; printf("Failed line %d: %s\n",__LINE__,#c); } } while(0)
-static short WINAPI key_state(int key) { CHECK(key==0xA4 || key==0xA5); return (key==0xA5 ? right_alt : alt) ? (short)0x8000 : 0; }
+/* Only left Alt may be read: right Alt does nothing. */
+static short WINAPI key_state(int key) { CHECK(key==0xA4); return alt ? (short)0x8000 : 0; }
 /* Hold Alt with OPT (1) or SLT (2) selected on the rail; 0 releases Alt. */
 static void hold_mode(u32 mode)
 {
-    alt = mode != 0; right_alt = 0;
+    alt = mode != 0;
     g_los_controls = mode ? LOS_CONTROL_HELD | (mode == 2 ? LOS_CONTROL_STEALTH : LOS_CONTROL_OPTICS) : 0;
 }
 static float terrain_z(float x,float y)
@@ -548,7 +549,7 @@ static void check_contour_islands(void)
         los_contour_sample(frame,&ground);
     CHECK(frame->header.edge_next == frame->header.edge_count);
     frame->header.next = count; frame->header.complete = frame->header.sampled = 1;
-    alt = 1; right_alt = 0; g_los_authorized_id = unit.id;
+    alt = 1; g_los_authorized_id = unit.id;
     los_overlay_publish(tick,1);
     for (u32 i = 0; i < 512*512; i++) contour_pixels[i] = 0x20372B;
     u32 queries = ground_queries;
@@ -847,7 +848,7 @@ static void check_fast_motion(void)
     *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 2;
     memset(shooter_spatial+0x30,0,12); *(float *)(shooter_spatial+0x38) = terrain_z(0,0);
     *(float *)(optics+0x30) = 80; *(float *)(optics+0x34) = 120;
-    optics_range = 260000; alt = 1; right_alt = 0;
+    optics_range = 260000; alt = 1;
     los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu;
 }
 
@@ -902,14 +903,11 @@ static void check_detection_modes(void)
 {
     los_ground_context context;
     los_detection_profile profile;
-    /* Either Alt opens the tool in spotting mode; neither is an exposure shortcut. */
-    alt = right_alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE && !los_controls_state());
+    /* Left Alt opens the tool in spotting mode; key_state fails if right Alt is read. */
+    alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE && !los_controls_state());
     alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
-    right_alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
-    alt = 0; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
-    right_alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE);
-    right_alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
-    alt = 1; right_alt = 0;
+    alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE);
+    alt = 1;
     endpoint_oracle = 0; run_count = 0; optics_range = 260000;
     distance_multiplier = .35f; g_los_overlay_cells = 16;
     *(float *)(optics+0x30) = 80;
@@ -1038,7 +1036,7 @@ static void check_detection_modes(void)
         CHECK(!g_los_overlay_published.header.active);
     }
     *(u32 *)(shooter_spatial+0xE4) = 2;
-    alt = right_alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
+    alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
     /* Fill has a uniform white wash alpha; visibility is clipped geometry. */
     los_overlay_point hidden = {{0,0,0},2}, clear = {{0,0,0},1};
     u32 quads = 0; g_los_overlay_opacity = 50;
@@ -1065,7 +1063,7 @@ static void THISCALL extras_table(void *self, u32 *view, void *extra)
 static void check_extra_features(void)
 {
     const u32 held = LOS_CONTROL_HELD;
-    alt = right_alt = 0;
+    alt = 0;
     CHECK(!los_input_active() && !los_controls_state());
     /* Without Alt there is no tool, so a stray toggle never takes effect. */
     los_toggle_stealth(); CHECK(!los_input_mode()); CHECK(!los_controls_state());
@@ -1081,11 +1079,8 @@ static void check_extra_features(void)
     los_toggle_stealth(); los_toggle_stealth();
     CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
     los_control_toggle(3); CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
-    /* Changing which Alt is down keeps the session; releasing both clears every
-     * toggle, and the next press starts afresh. */
-    right_alt = 1; alt = 0;
-    CHECK(los_input_active() && los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
-    right_alt = 0; CHECK(!los_input_active() && !los_controls_state() && !los_input_mode());
+    /* Releasing Alt clears every toggle, and the next press starts afresh. */
+    alt = 0; CHECK(!los_input_active() && !los_controls_state() && !los_input_mode());
     alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
     los_toggle_optics(); los_toggle_weapons(); los_toggle_front_armor();
     CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));

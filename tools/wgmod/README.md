@@ -26,13 +26,13 @@ The **selected-unit panel redesign** is in progress. `[panel] redraw=1` replaces
 next to `version.dll` (see *Panel font*); without it the panel uses its built-in font.
 
 The **ground line-of-sight overlay** is available with `[los] enabled=1`. Select one ground unit or
-helicopter and hold either Alt key. The viewing team must have identified the unit; merely spotted,
+helicopter and hold left Alt. The viewing team must have identified the unit; merely spotted,
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
 (`grid_m`, default 100 tactical metres) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
 Planes do not activate either tool.
 
-Both Alt keys do the same thing. The tool exists only while Alt is held: it opens in spotting mode,
+Right Alt does nothing. The tool exists only while left Alt is held: it opens in spotting mode,
 the rail buttons (`SLT` / `OPT` / `WPN` / `FA`, below) change what it shows, and releasing Alt clears
 everything, so the next press starts again from spotting.
 
@@ -179,7 +179,7 @@ the game's 32-bit pointer fields. Mocks do not establish native Windows ABI or g
 3. Launch normally. `wgmod.log` appears next to the exe. No launch options are required.
 
 Alternatively, extract `build/wgmod.zip` and copy both files beside `WarGame3.exe`; its INI enables
-the overlay. Select one ground unit/helicopter and hold either Alt. No Fire Pos. command or special launch option is needed.
+the overlay. Select one ground unit/helicopter and hold left Alt. No Fire Pos. command or special launch option is needed.
 To uninstall, remove the copied `version.dll` (or restore your backup).
 
 ## Install (Steam + Proton)
@@ -373,7 +373,7 @@ Markers use arrow, shield, cross and message icons with hover labels. Their acti
 custom message editor, use the game's handlers. Every rail button is highlighted under the mouse and names its
 action. The editor opens left of MSG while the game is in custom-message mode, is hidden once Enter starts placing
 the message, and custom-message mode ends when the message is placed or cancelled. With `[los] enabled=1`, holding
-either Alt replaces the marker icons with `SLT`, `OPT`, `WPN` and `FA`. These call the LoS toggles:
+left Alt replaces the marker icons with `SLT`, `OPT`, `WPN` and `FA`. These call the LoS toggles:
 stealth/exposure and optics/spotting exclude each other, while weapons and front armor combine.
 Each Alt press starts with `OPT` lit; releasing Alt clears every toggle and brings the markers back. Entering LoS cancels marker placement and its editor. The roster
 stays independently collapsible. Match teardown resets the rail and LoS toggles.
