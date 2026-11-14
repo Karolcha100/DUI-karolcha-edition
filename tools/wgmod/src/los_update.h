@@ -5,6 +5,51 @@ static float g_los_sweep_snapshot[13], g_los_motion_position[3];
 static float g_los_sweep_forest, g_los_sweep_range;
 static u32 g_los_motion_id = 0xFFFFFFFFu, g_los_motion_tick;
 static int g_los_retain_detail;
+
+/* A stationary rescan resamples the whole fine grid, which takes many seconds
+ * at 512 cells, and keeps the previous mesh on screen until it finishes. Smoke
+ * (a dynamic obstacle the smoke module adds to the same cell grid the sight walk
+ * reads, D10AF0 -> A7D790) therefore stayed invisible for most of its lifetime.
+ * While the unit holds still, recheck a fixed subset of the published lattice
+ * (the 65x65 level for 512 cells) a few points per callback. Two changed points
+ * mean something moved in or out of the way: re-sweep like a moving unit, which
+ * publishes a boundary-refined result within about 100ms, then refines again. */
+#define LOS_WATCH_PER_CALL 24
+static u32 g_los_watch_next, g_los_watch_sequence, g_los_watch_changes;
+static int los_watch_changed(const los_overlay_frame *frame, const los_ground_context *ground, long long start)
+{
+    const los_overlay_frame *published = &g_los_overlay_published;
+    const los_overlay_header *h = &published->header;
+    /* Only the producer writes the published frame, so reading it here is safe. */
+    if (!h->active || !h->complete || h->shooter_id != frame->header.shooter_id ||
+        h->cells != frame->header.cells || h->step != frame->header.step ||
+        h->grid[0] != frame->header.grid[0] || h->grid[1] != frame->header.grid[1] ||
+        h->radius != frame->header.radius || h->detection.mode != frame->header.detection.mode) return 0;
+    /* Same sight point to the engine unit: a re-test then differs only if the world did. */
+    for (u32 i = 0; i < 3; i++) if (!los_close(h->eye[i],ground->eye[i],1)) return 0;
+    if (g_los_watch_sequence != h->sequence) {
+        g_los_watch_sequence = h->sequence; g_los_watch_changes = 0;
+    }
+    u32 cells = h->cells, stride = los_overlay_coarse_stride(cells), n = cells/stride;
+    u32 watched = stride >= 2 ? (2*n+1)*(2*n+1) : (n+1)*(n+1);
+    for (u32 tried = 0, probed = 0; tried < 4*LOS_WATCH_PER_CALL && probed < LOS_WATCH_PER_CALL; tried++) {
+        if (g_los_watch_next >= watched) { g_los_watch_next = 0; g_los_watch_changes = 0; }
+        u32 index = los_overlay_grid_index_stride(cells,g_los_watch_next++,stride);
+        const los_overlay_point *old = &published->points[index];
+        if (old->state != 1 && old->state != 2) continue;
+        los_overlay_point fresh = *old;
+        los_overlay_classify(&fresh,ground);
+        probed++;
+        if ((fresh.state == 1 || fresh.state == 2) && fresh.state != old->state && ++g_los_watch_changes >= 2) {
+            g_los_watch_changes = 0;
+            return 1;
+        }
+        long long now;
+        QueryPerformanceCounter(&now);
+        if (los_elapsed_us(start,now) >= g_los_overlay_budget/4) break;
+    }
+    return 0;
+}
 static void los_update(void *cursor)
 {
     g_los_authorized_id = 0xFFFFFFFFu;
@@ -116,7 +161,6 @@ static void los_update(void *cursor)
         g_los_sweep_range = ground.range;
     }
     g_los_overlay_last_query_tick = tick;
-    if (frame->header.complete) { los_overlay_publish(tick,0); return; }
     /* Freeze the sight point for a coherent sweep, even across movement chunks.
      * These copied values contain no engine pointer. Live context pointers remain local. */
     memcpy(ground.snapshot,g_los_sweep_snapshot,sizeof ground.snapshot);
@@ -124,6 +168,12 @@ static void los_update(void *cursor)
     memcpy(ground.eye,frame->header.eye,sizeof ground.eye);
     /* Optics caps the sampled disk, not the engine's forest-cost budget. */
     ground.range = g_los_sweep_range;
+    if (!moving && los_watch_changed(frame,&ground,start)) {
+        /* Treat it as movement: the next callback starts a fast adaptive sweep. */
+        g_los_motion_tick = tick;
+        los_log_once(LOS_DIAG_WATCH,"wgmod: LOS obstacle change seen while stationary; re-sweeping\n");
+    }
+    if (frame->header.complete) { los_overlay_publish(tick,0); return; }
     u32 count = los_overlay_point_count(frame);
     u32 ring_points = los_overlay_ring_points(frame);
     u32 decorations = los_overlay_decoration_points(frame);

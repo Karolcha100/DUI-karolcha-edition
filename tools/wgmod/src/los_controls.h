@@ -1,9 +1,12 @@
-/* Future button callbacks. No panel widgets, bindings or game orders here.
+/* Rail button callbacks (SLT / OPT / WPN / FA). No game orders here.
  * Stealth = selected unit's exposure; optics = selected unit's spotting.
- * One atomic word makes their mutual exclusion visible to both threads. */
+ * One atomic word makes their mutual exclusion visible to every thread.
+ * LOS_CONTROL_HELD marks an Alt session: los_controls_sync() (los.h) starts one
+ * in spotting mode when either Alt goes down and clears every toggle on release. */
 enum {
     LOS_CONTROL_STEALTH = 1, LOS_CONTROL_OPTICS = 2,
-    LOS_CONTROL_WEAPONS = 4, LOS_CONTROL_ARMOR = 8
+    LOS_CONTROL_WEAPONS = 4, LOS_CONTROL_ARMOR = 8,
+    LOS_CONTROL_TOGGLES = 15, LOS_CONTROL_HELD = 16
 };
 static volatile u32 g_los_controls;
 

@@ -32,9 +32,16 @@ unidentified enemies cannot activate either tool. Hidden ground carries a world-
 explicit white contour between them. Fire Pos. is not required.
 Planes do not activate either tool.
 
-- **Left Alt — spotting:** the selected unit's live optics against open-ground enemy stealth
+Both Alt keys do the same thing. The tool exists only while Alt is held: it opens in spotting mode,
+the rail buttons (`SLT` / `OPT` / `WPN` / `FA`, below) change what it shows, and releasing Alt clears
+everything, so the next press starts again from spotting.
+
+- **OPT — spotting** (the default): the selected unit's live optics against open-ground enemy stealth
   1 (Poor), 1.5 (Medium), 2 (Good), 2.5 (Very Good), and 3 (Exceptional), with one ring per tier.
-- **Right Alt — exposure:** enemy optics 40 (Bad), 60 (Poor), 80 (Medium), 120 (Good), 170 (Very Good),
+  Helicopters use their ground `OpticalStrength`, as the game does against ground targets.
+  A unit with no ground optics (the AS532 Cougar transports) gets no rings; the hidden-ground grid
+  still shows its line of sight out to its sight limit.
+- **SLT — exposure:** enemy optics 40 (Bad), 60 (Poor), 80 (Medium), 120 (Good), 170 (Very Good),
   and 220 (Exceptional) against the selected unit's live stealth, including current cover and firing
   modifiers, with one ring per tier. These reference enemies have stock ground sight (3500 tactical
   metres at the stock distance multiplier); the selected unit's own optics do not limit this tool.
@@ -43,26 +50,24 @@ Rings use the stock UI palette: Bad/Poor red, Medium orange, Good/Very Good gree
 Each has a small ground-aligned category label on a dark background; labels occupy different angles
 so coincident rings remain distinguishable. They mark detection limits before intervening terrain/forests;
 use the hidden-ground grid alongside those rings. Equal distances share a ring location and reuse
-terrain heights within a sweep. Left Alt
+terrain heights within a sweep. Spotting
 stops at the maximum detection distance against Poor (1) stealth, capped by the live ground/helicopter
-sight limit. Right Alt stops at its outermost reference detection distance, capped by stock ground sight.
-The shading, ring widths and labels all stay inside the resulting disk. Right Alt takes precedence if
-both keys are held. Release both to hide the overlay when no persistent mode is selected.
+sight limit. Exposure stops at its outermost reference detection distance, capped by stock ground sight.
+The shading, ring widths and labels all stay inside the resulting disk.
 A mode, optics, or cover change refreshes the corresponding rings.
 
-Four future button callbacks are implemented in `src/los_controls.h`, with **no panel buttons or new
-key bindings attached**. All start off. They require `[los] enabled=1` and an identified single selection.
+The rail buttons call these toggles in `src/los_controls.h`. They only act during an Alt session.
 
 | Callback | Behavior |
 | --- | --- |
-| `los_toggle_stealth()` | Latches exposure mode, using the selected unit's live stealth. Turns optics mode off. |
-| `los_toggle_optics()` | Latches spotting mode, using the selected unit's live optics. Turns stealth mode off. |
+| `los_toggle_stealth()` | Exposure mode, using the selected unit's live stealth. Turns optics mode off. |
+| `los_toggle_optics()` | Spotting mode, using the selected unit's live optics. Turns stealth mode off. |
 | `los_toggle_weapons()` | Independently toggles mounted weapon range envelopes. |
 | `los_toggle_front_armor()` | Independently toggles the hull's front armor sector. |
 
-Calling an active toggle again switches it off. `los_controls_state()` exposes the four `LOS_CONTROL_*`
-bits for future button highlights. Held Alt shortcuts temporarily override the persistent detection mode;
-releasing them restores it. Weapon ranges and the cone can coexist with either detection mode or work alone.
+Calling an active toggle again switches it off. `los_controls_sync()` (in `src/los.h`) starts a session
+(`LOS_CONTROL_HELD | LOS_CONTROL_OPTICS`) when Alt goes down and clears all bits when it is released.
+Weapon ranges and the cone can coexist with either detection mode or work alone.
 
 Weapon rings show ground (gold), helicopter (cyan), and aircraft (violet) maximum ranges; dim dashed
 rings mark positive minimum ranges. Identical envelopes of the same category are merged. These are
@@ -92,7 +97,11 @@ Preview sampling itself can take longer on expensive terrain. Small optics/altit
 are adopted on the next sweep instead of continually restarting an unfinished helicopter preview.
 Features falling between the initial probes can still be missed while moving. After 400ms without
 movement, every endpoint of the configured grid is sampled and rings return to 360 segments. Finished
-stationary detail stays visible during the two-second refresh cycle. Each sweep freezes its sight point
+stationary detail stays visible during the two-second refresh cycle. Because a full stationary re-sweep
+takes many seconds, the producer also rechecks the published 65x65 lattice level (for 512 cells) a few
+points per callback, within a quarter of the query budget. Two changed points (smoke landing or
+clearing in the sight lines) trigger a moving-style sweep, which shows the change within about 100ms
+and then refines back to the full grid. Each sweep freezes its sight point
 for consistent queries. Terrain vertices stay at their actual world coordinates. Heights and visibility
 between probes are approximate, including the four interpolated terrain corners of each label; coarse triangles
 can cross steep relief before refinement arrives. Boundary cells use projected terrain endpoints
@@ -148,7 +157,8 @@ The source INI leaves the overlay disabled by default.
 `sh tests/run-los.sh` runs the current query, producer, mesh and task-lifecycle regression checks.
 They cover hills and cover/forest costs, ground/helicopter optics, minimum range, engine allocation
 cleanup, slow movement and stopping, refreshes longer than the render timeout, sparse boundary
-refinement and worst-case queue bounds, left/right Alt switching and precedence, selection/plane clears, all detection tiers, live cover/noise,
+refinement and worst-case queue bounds, Alt sessions and rail toggles, obstacles (smoke) appearing and clearing
+beside a stationary unit, zero-optics observers, selection/plane clears, all detection tiers, live cover/noise,
 clipped red fill, independent white contours, every cell classification including saddle cases,
 queried transition heights and edge deduplication/saturation, missing transition terrain,
 coincident-circle terrain reuse, profiling counters, disk-edge projection,
@@ -169,7 +179,7 @@ the game's 32-bit pointer fields. Mocks do not establish native Windows ABI or g
 3. Launch normally. `wgmod.log` appears next to the exe. No launch options are required.
 
 Alternatively, extract `build/wgmod.zip` and copy both files beside `WarGame3.exe`; its INI enables
-the overlay. Select one ground unit/helicopter and hold left or right Alt. No Fire Pos. command or special launch option is needed.
+the overlay. Select one ground unit/helicopter and hold either Alt. No Fire Pos. command or special launch option is needed.
 To uninstall, remove the copied `version.dll` (or restore your backup).
 
 ## Install (Steam + Proton)
@@ -362,11 +372,10 @@ and visible native dropdown allow them; the game supplies the available speeds a
 Markers use arrow, shield, cross and message icons with hover labels. Their actions, including the
 custom message editor, use the game's handlers. Every rail button is highlighted under the mouse and names its
 action. The editor opens left of MSG while the game is in custom-message mode, is hidden once Enter starts placing
-the message, and custom-message mode ends when the message is placed or cancelled. With `[los] enabled=1`, either Alt or a latched LoS
-toggle replaces the marker icons with `SLT`, `OPT`, `WPN` and `FA`. These call the existing LoS toggles:
+the message, and custom-message mode ends when the message is placed or cancelled. With `[los] enabled=1`, holding
+either Alt replaces the marker icons with `SLT`, `OPT`, `WPN` and `FA`. These call the LoS toggles:
 stealth/exposure and optics/spotting exclude each other, while weapons and front armor combine.
-Alt has its existing temporary mode precedence. Clicked toggles remain active after releasing Alt;
-clear them to return to markers. Entering LoS cancels marker placement and its editor. The roster
+Each Alt press starts with `OPT` lit; releasing Alt clears every toggle and brings the markers back. Entering LoS cancels marker placement and its editor. The roster
 stays independently collapsible. Match teardown resets the rail and LoS toggles.
 
 Implementation: `src/rail.h` (native integration), `src/rail_layout.h` (drawing and hit geometry).

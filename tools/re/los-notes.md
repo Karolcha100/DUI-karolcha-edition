@@ -1,8 +1,9 @@
 # Ground line-of-sight overlay — WarGame3.exe build 131544
 
-Hold left Alt (spotting) or right Alt (exposure) with one ground unit/helicopter selected.
+Hold either Alt with one ground unit/helicopter selected. Each press starts in spotting mode; the
+rail's SLT/OPT buttons switch to exposure and back while Alt is held, and release clears everything.
 The current viewing team must have identified the selection (see Identification below).
-Planes (spatial kind>4) are rejected in both modes; right Alt wins when both are held. The current runtime has one query/render path;
+Planes (spatial kind>4) are rejected in both modes. The current runtime has one query/render path;
 former probes, test geometry, diagnostic detours and Fire Pos. compatibility modes are removed.
 Earlier Fire Pos. shading was confirmed accurate and visible on native Windows. Alt-only activation
 and movement are implemented and pass local regression checks. The current clipped white wash/grid and
@@ -43,8 +44,7 @@ It creates no target unit and changes no simulation object. The original LOS fun
 
 Optics lookup follows BB1CB0: descriptor[201E6A0]+B4 selects manager[2026F10+index*4];
 manager vt+3C(&data_count,0) provides the registered shooterID.low16 module. BAF220 uses live optics
-and current modifiers. Helicopter spatial kind4 interpolates its low/high optics limits from relative
-altitude. Spatial kinds>4 are unsupported. The ground fake has no optics module/category, so BB1CB0
+and current modifiers. Spatial kinds>4 are unsupported. The ground fake has no optics module/category, so BB1CB0
 uses the BAF220 branch. Ground sight is clamped to live float[202625C].
 
 Spatial base XYZ is+30, kind+E4, relative terrain altitude+7C; descriptor+4 gives sight offset+34.
@@ -80,33 +80,40 @@ Temporary engine layouts, matching B3B860 initialization and cleanup:
 
 ## Detection modes
 
-`los_detection.h` adds value-only mode/radius metadata to each frame. VK_LMENU(A4) selects spotting;
-VK_RMENU(A5) selects exposure and wins when both are down. The renderer also compares the current
-key mode against the copied frame, suppressing obsolete modes before the producer catches up.
+`los_detection.h` adds value-only mode/radius metadata to each frame. VK_LMENU(A4) or VK_RMENU(A5)
+held opens an Alt session in spotting mode; the rail's SLT/OPT choose the mode. The renderer also compares the current
+mode against the copied frame, suppressing obsolete modes before the producer catches up.
 
-- Scanner configuration+30/+34 contains live OpticalStrength/OpticalStrengthAltitude; CAAAD0 uses
-  these, with BB12B0 helicopter altitude interpolation. The existing BAF220 limit still caps left Alt.
+- Scanner configuration+30/+34 contains live OpticalStrength/OpticalStrengthAltitude. CAAAD0
+  (observer optics vs one target, called from CA68B7) picks by TARGET: B59990 first returns the
+  specialized strength optics[48+key*4] for keys 3..8; ground target kinds 2/3 use +30 (or +38 when
+  larger and the target passes CE1E80/CE1EC0); kind5 uses B597A0(4); helicopter targets interpolate
+  +30 -> +34 by the target's altitude (B9C4B0(target)+7C through BB12B0). So a helicopter OBSERVER
+  spotting ground uses plain +30, with no altitude blend. Earlier builds blended by the observer's
+  altitude, which was wrong. OpticalStrength is absent (0) on 21 of 99 stock scanner configs,
+  including AS532 Cougar transports. Spotting then has no rings and the disk falls back to the
+  BAF220 sight limit (profile.sight). The BAF220 limit still caps spotting.
 - BA9DF0 publishes visibility module+24 = descriptor+18(UnitStealthBonus) * module+1C(live cover)
   * float[2026264] / module+20(noise/firing modifier). Unit+140 is that module (BB0DCE).
-  Read the published value for right Alt; do not mutate/recompute the simulation module or reapply cover.
+  Read the published value for exposure; do not mutate/recompute the simulation module or reapply cover.
 - float[2026264] is GD's MultiplicateurDistancePourBonusDissimulation (B91654; stock .000385).
   Open-ground detection range is optics / (stealth * this scale), in engine units, clamped to sight
-  and the existing minimum. Left Alt tests stealth {1,1.5,2,2.5,3}; right Alt tests optics
+  and the existing minimum. Spotting tests stealth {1,1.5,2,2.5,3}; exposure tests optics
   {40,60,80,120,170,220} against the live effective visibility value.
 - Reference observers use stock ground sight260000 engine units (3500 tactical metres with .35).
-  Right Alt can prepare geometry without the selected unit's optics module or usable sight range.
+  Exposure can prepare geometry without the selected unit's optics module or usable sight range.
   These are hypothetical opponents; the rings do not inspect enemies or their terrain/altitude/modifiers.
 - Category colours, ARGB: Bad/Poor FFFF5454, Medium FFFFA845, Good/Very Good FF7FFF75,
   Exceptional FF75FFFF (stock UI text palette). Equal/clamped radii occupy the same circle.
 
-The displayed disk ends at the largest active detection radius: Poor stealth for left Alt and
-Exceptional reference optics for right Alt. Ring thickness is clipped at this cap too. Preserve the
+The displayed disk ends at the largest active detection radius: Poor stealth for spotting and
+Exceptional reference optics for exposure. Ring thickness is clipped at this cap too. Preserve the
 separate frozen BAF220/reference sight range for geometric forest-cost queries; replacing that budget
 with the smaller detection radius would subtract forest costs from the wrong starting distance.
 
 The hidden-ground wash/grid and white contour remain the geometric terrain/forest overlay from the selected sight point. Rings are
 open-path detection limits, not terrain-clipped detection contours. Left-Alt reference targets have no
-cover; right Alt includes the selected target's actual cover/noise. While stationary, ring changes over
+cover; exposure includes the selected target's actual cover/noise. While stationary, ring changes over
 one tactical metre restart sampling without retaining old detail, even when the outer radius is fixed.
 While moving, small detection/range changes are adopted on the next sweep to avoid starvation during
 climbs. A mode/selection/scale change still invalidates old geometry immediately. Ring and label probes

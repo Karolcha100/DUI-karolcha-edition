@@ -33,7 +33,14 @@ static int los_detection_prepare(los_detection_profile *out, u32 mode, const u8 
         ground->range = g_los_reference_ground_sight;
         out->count = 6;
     } else {
-        if (!los_finite(ground->optical_strength) || ground->optical_strength <= 0) return 0;
+        if (!los_finite(ground->optical_strength) || ground->optical_strength < 0) return 0;
+        if (ground->optical_strength == 0) {
+            /* No ground optics (AS532 Cougar transports): it spots nothing itself,
+             * so there are no rings, but the hidden-ground grid still shows its
+             * line of sight out to the live sight limit. */
+            out->sight = ground->range;
+            return los_finite(out->sight) && out->sight > 0;
+        }
         out->count = 5;
     }
     for (u32 i = 0; i < out->count; i++) {
@@ -50,6 +57,7 @@ static int los_detection_prepare(los_detection_profile *out, u32 mode, const u8 
 static int los_detection_equal(const los_detection_profile *a, const los_detection_profile *b)
 {
     if (a->mode != b->mode || a->count != b->count) return 0;
+    if (!a->count) return los_close(a->sight,b->sight,los_units_per_metre());
     /* Refresh even when only an inner ring changes; the outer sight cap can
      * stay constant when optics or cover changes. */
     for (u32 i = 0; i < a->count; i++) if (!los_close(a->ranges[i],b->ranges[i],los_units_per_metre())) return 0;
@@ -58,7 +66,7 @@ static int los_detection_equal(const los_detection_profile *a, const los_detecti
 
 static float los_detection_radius(const los_detection_profile *profile)
 {
-    float radius = 0;
+    float radius = profile->count ? 0 : profile->sight;
     for (u32 i = 0; i < profile->count; i++)
         if (profile->ranges[i] > radius) radius = profile->ranges[i];
     return radius;

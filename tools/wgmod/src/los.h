@@ -12,20 +12,39 @@ static fn_key_state g_los_key_state;
 static long long g_los_frequency;
 enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
 #include "los_controls.h"
+/* Either Alt key; both open the same tool. Read the two keys separately:
+ * generic VK_MENU also reports AltGr on some layouts. */
+static int los_alt_held(void)
+{ return ((g_los_key_state(0xA4) | g_los_key_state(0xA5)) & 0x8000) != 0; }
+
+/* The tool exists only while Alt is held. Pressing Alt starts a session in
+ * spotting mode (OPT lit); the rail buttons change it while Alt stays down;
+ * releasing Alt clears every toggle, so nothing survives into the next press.
+ * Every thread that asks for the input state runs this, so whichever sees the
+ * key change first applies it. Returns the session's toggles, 0 when released. */
+static u32 los_controls_sync(void)
+{
+    int held = los_alt_held();
+    for (;;) {
+        u32 before = los_controls_state(), after = before;
+        if (!held) after = 0;
+        else if (!(before & LOS_CONTROL_HELD)) after = LOS_CONTROL_HELD | LOS_CONTROL_OPTICS;
+        if (after == before || __sync_bool_compare_and_swap(&g_los_controls,before,after))
+            return after & LOS_CONTROL_TOGGLES;
+    }
+}
+
 static u32 los_input_mode(void)
 {
-    /* Right Alt wins if both are down. Do not use generic VK_MENU: it loses
-     * the distinction between the two tools (and includes AltGr). */
-    if (g_los_key_state(0xA5) & 0x8000) return LOS_MODE_EXPOSURE;
-    if (g_los_key_state(0xA4) & 0x8000) return LOS_MODE_SPOTTING;
-    u32 controls = los_controls_state();
+    u32 controls = los_controls_sync();
     if (controls & LOS_CONTROL_STEALTH) return LOS_MODE_EXPOSURE;
     if (controls & LOS_CONTROL_OPTICS) return LOS_MODE_SPOTTING;
     return LOS_MODE_NONE;
 }
 
+/* Alt held: the rail shows the LoS buttons even when every toggle is off. */
 static int los_input_active(void)
-{ return los_input_mode() || (los_controls_state() & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR)); }
+{ los_controls_sync(); return (los_controls_state() & LOS_CONTROL_HELD) != 0; }
 
 /* One line per runtime milestone/reason, shared safely by query and render threads.
  * Hook installation alone does not establish that either callback is running. */
@@ -35,7 +54,7 @@ enum {
     LOS_DIAG_PROXY, LOS_DIAG_MANAGER, LOS_DIAG_RESOURCE, LOS_DIAG_TASK,
     LOS_DIAG_TASK_FAILED, LOS_DIAG_RENDER, LOS_DIAG_RENDER_ALT,
     LOS_DIAG_BATCH, LOS_DIAG_FRAME, LOS_DIAG_EMPTY, LOS_DIAG_SUBMITTED,
-    LOS_DIAG_ALLOCATION, LOS_DIAG_IDENTIFICATION
+    LOS_DIAG_ALLOCATION, LOS_DIAG_IDENTIFICATION, LOS_DIAG_WATCH
 };
 static volatile u32 g_los_diagnostics;
 static void los_log_once(u32 stage, const char *message)
@@ -172,7 +191,7 @@ static void install_los(void)
     if (!orig_cursor_feedback) { g_los_overlay = 0; return; }
     install_los_render_task();
     if (g_los_overlay) {
-        log_s("wgmod: LOS enabled; left Alt = spotting, right Alt = exposure; ground units/helicopters only\n");
+        log_s("wgmod: LOS enabled; hold either Alt (rail SLT/OPT/WPN/FA); ground units/helicopters only\n");
         log_s("wgmod: LOS contour renderer; white grid = hidden, white line = visibility boundary\n");
         log_s("wgmod: LOS runtime diagnostics v1 (each milestone/reason logged once)\n");
     }

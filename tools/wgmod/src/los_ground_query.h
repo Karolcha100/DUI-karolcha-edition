@@ -83,12 +83,13 @@ static int los_ground_prepare(los_ground_context *out, void *shooter, const void
     if (!los_finite(out->range)) return 0;
     if (*g_los_overlay_minimum_range > out->range) out->range = *g_los_overlay_minimum_range;
     if (out->range <= 0) return 0;
-    /* Scanner configuration's live OpticalStrength / OpticalStrengthAltitude.
-     * CAAAD0 uses BB12B0 to interpolate helicopter optics. */
+    /* Scanner configuration's live OpticalStrength, the value CAAAD0 uses
+     * against ground targets (target kinds 2/3) for every observer, helicopters
+     * included. OpticalStrengthAltitude (+34) is interpolated by the TARGET's
+     * altitude (B9C4B0(target)+7C) and only applies to helicopter targets.
+     * Zero is valid: some transports (AS532 Cougar) have no ground optics. */
     out->optical_strength = *(float *)((u8 *)optics+0x30);
-    if (unit.spatial_kind == 4)
-        out->optical_strength += (*(float *)((u8 *)optics+0x34)-out->optical_strength)*out->forest;
-    return los_finite(out->forest);
+    return los_finite(out->forest) && los_finite(out->optical_strength);
 }
 
 /* Inline Eugen vectors: allocation flag/capacity +80, data +88, count +8C.

@@ -38,6 +38,12 @@ extern int puts(const char *);
 extern int printf(const char *,...);
 #define CHECK(c) do { if (!(c) && !failed) { failed=__LINE__; printf("Failed line %d: %s\n",__LINE__,#c); } } while(0)
 static short WINAPI key_state(int key) { CHECK(key==0xA4 || key==0xA5); return (key==0xA5 ? right_alt : alt) ? (short)0x8000 : 0; }
+/* Hold Alt with OPT (1) or SLT (2) selected on the rail; 0 releases Alt. */
+static void hold_mode(u32 mode)
+{
+    alt = mode != 0; right_alt = 0;
+    g_los_controls = mode ? LOS_CONTROL_HELD | (mode == 2 ? LOS_CONTROL_STEALTH : LOS_CONTROL_OPTICS) : 0;
+}
 static float terrain_z(float x,float y)
 { return 32767.0625f+x*.002f+y*.003f+(high_terrain ? 10000 : 0)+
     (bumpy_terrain && x > 12 && x < 24 ? 100 : 0); }
@@ -474,7 +480,7 @@ static void check_terrain_reuse_and_profile(void)
     los_ground_context ground;
     CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
-    los_detection_profile detection = {LOS_MODE_SPOTTING,2,{128,128}};
+    los_detection_profile detection = {LOS_MODE_SPOTTING,2,{128,128},0};
     los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection);
     los_overlay_frame *frame = &g_los_overlay_work;
     u32 count = los_overlay_point_count(frame), segments = los_overlay_ring_segments(frame);
@@ -529,7 +535,7 @@ static void check_contour_islands(void)
     los_ground_context ground;
     CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
-    los_detection_profile detection = {LOS_MODE_SPOTTING,0,{0}};
+    los_detection_profile detection = {LOS_MODE_SPOTTING,0,{0},0};
     los_overlay_begin(&unit,ground.snapshot,256,64,tick,0,&detection);
     los_overlay_frame *frame = &g_los_overlay_work;
     frame->header.units_per_metre = 1;
@@ -709,6 +715,46 @@ static void check_stationary_refresh(void)
     CHECK(g_los_overlay_published.header.sequence != sequence);
 }
 
+static u32 hidden_points(const los_overlay_frame *frame)
+{
+    u32 hidden = 0, count = los_overlay_point_count(frame);
+    for (u32 i = 0; i < count; i++) hidden += frame->points[i].state == 2;
+    return hidden;
+}
+
+/* Smoke lands beside a unit that holds still (the smoke module adds it to the
+ * obstacle grid the sight walk reads). A full stationary re-sweep would keep the
+ * old mesh up until it finished; the watch must show the change within a few
+ * callbacks, and must not churn while nothing changes. */
+static void check_obstacle_watch(void)
+{
+    const los_overlay_frame *published = &g_los_overlay_published;
+    for (u32 i = 0; i < 700 && !g_los_overlay_work.header.complete; i++) update_cursor();
+    CHECK(published->header.complete && !published->header.adaptive);
+    u32 clear_hidden = hidden_points(published);
+    for (u32 i = 0; i < 300; i++) { update_cursor(); CHECK(!g_los_overlay_work.header.adaptive); }
+    run_count = 3; run_lengths[0] = 30; run_lengths[1] = 40; run_lengths[2] = 50;
+    run_types[0] = 0; run_types[1] = 1; run_types[2] = 0; terrain_types[1][0x56] = 1;
+    u32 seen = 0;
+    for (u32 i = 0; i < 40 && !seen; i++) {
+        update_cursor();
+        if (published->header.adaptive && hidden_points(published) > clear_hidden) seen = i+1;
+    }
+    CHECK(seen);
+    /* It then refines back to the full stationary grid with the smoke in it. */
+    for (u32 i = 0; i < 1400 && (published->header.adaptive || !published->header.complete); i++) update_cursor();
+    CHECK(published->header.complete && !published->header.adaptive && hidden_points(published) > clear_hidden);
+    /* The smoke clears. */
+    run_count = 0; terrain_types[1][0x56] = 0; seen = 0;
+    for (u32 i = 0; i < 40 && !seen; i++) {
+        update_cursor();
+        if (published->header.adaptive && hidden_points(published) == 0) seen = 1;
+    }
+    CHECK(seen);
+    for (u32 i = 0; i < 1400 && (published->header.adaptive || !published->header.complete); i++) update_cursor();
+    CHECK(published->header.complete && hidden_points(published) == clear_hidden);
+}
+
 static void check_adaptive_boundaries(void)
 {
     los_ground_context context;
@@ -765,7 +811,7 @@ static void check_fast_motion(void)
     for (u32 mode = 1; mode <= 2; mode++) for (u32 cadence = 16; cadence <= 50; cadence += 34)
     for (u32 configured = 510; configured <= 512; configured += 2) {
         g_los_overlay_cells = configured;
-        alt = mode == 1; right_alt = mode == 2;
+        hold_mode(mode);
         los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu;
         u32 sequence = 0, last_start = tick, updates = 0, finished = 0;
         for (u32 i = 0; i < 120; i++) {
@@ -815,7 +861,7 @@ static void check_identification(void)
 {
     g_los_overlay_cells = 16;
     for (u32 mode = 1; mode <= 2; mode++) {
-        alt = mode == 1; right_alt = mode == 2;
+        hold_mode(mode);
         visibility_module[0x28] = 2; update_cursor();
         for (u32 i = 0; i < 100 && !g_los_overlay_work.header.complete; i++) update_cursor();
         CHECK(g_los_authorized_id == 7 && g_los_overlay_published.header.active);
@@ -849,17 +895,20 @@ static void check_identification(void)
         update_cursor(); CHECK(g_los_overlay_work.header.active);
         *(u32 *)(shooter+0x140) = (u32)visibility_module;
     }
-    alt = 1; right_alt = 0; los_overlay_clear();
+    hold_mode(1); los_overlay_clear();
 }
 
 static void check_detection_modes(void)
 {
     los_ground_context context;
     los_detection_profile profile;
-    alt = right_alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE);
+    /* Either Alt opens the tool in spotting mode; neither is an exposure shortcut. */
+    alt = right_alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE && !los_controls_state());
     alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
-    right_alt = 1; CHECK(los_input_mode() == LOS_MODE_EXPOSURE);
-    alt = 0; CHECK(los_input_mode() == LOS_MODE_EXPOSURE);
+    right_alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
+    alt = 0; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
+    right_alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE);
+    right_alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
     alt = 1; right_alt = 0;
     endpoint_oracle = 0; run_count = 0; optics_range = 260000;
     distance_multiplier = .35f; g_los_overlay_cells = 16;
@@ -875,18 +924,25 @@ static void check_detection_modes(void)
     const char *const optics_names[6] = {"Bad","Poor","Medium","Good","Very Good","Exceptional"};
     for (u32 i = 0; i < 5; i++) CHECK(text_is(los_detection_label(LOS_MODE_SPOTTING,i),stealth_names[i]));
     for (u32 i = 0; i < 6; i++) CHECK(text_is(los_detection_label(LOS_MODE_EXPOSURE,i),optics_names[i]));
-    /* Helicopter optics must use their current altitude interpolation. */
+    /* Helicopters spot ground targets with plain OpticalStrength (CAAAD0, target
+     * kinds 2/3); OpticalStrengthAltitude is for helicopter targets only. */
     *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 4;
     CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
-    CHECK(context.optical_strength == 110);
+    CHECK(context.optical_strength == 80 && context.forest == .75f);
     CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
-    CHECK(los_close(los_detection_radius(&profile),260000,1));
-    /* Low helicopter optics cap the overlay just like ground optics do. */
-    *(float *)(optics+0x34) = 80;
+    CHECK(profile.count == 5 && los_close(los_detection_radius(&profile),expected[0],1));
+    /* No ground optics (AS532 Cougar): no rings, but the grid still covers sight. */
+    *(float *)(optics+0x30) = 0;
     CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
     CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
-    CHECK(los_close(los_detection_radius(&profile),expected[0],1));
-    *(float *)(optics+0x34) = 120;
+    CHECK(!profile.count && los_detection_radius(&profile) == 260000);
+    los_detection_profile other = profile;
+    CHECK(los_detection_equal(&profile,&other));
+    other.sight = 200000; CHECK(!los_detection_equal(&profile,&other));
+    *(float *)(optics+0x30) = -1;
+    CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) ||
+          !los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
+    *(float *)(optics+0x30) = 80;
     *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 2;
     *(float *)(optics+0x30) = 220;
     CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
@@ -934,8 +990,8 @@ static void check_detection_modes(void)
     for (u32 i = 0; i < 100 && !g_los_overlay_work.header.complete; i++) update_cursor();
     CHECK(g_los_overlay_work.points[8*17+16].state == 1);
     run_count = 0;
-    /* Switching keys hides the old mode before the query thread catches up. */
-    alt = 0; right_alt = 1; emitted = 0; los_render_overlay(batch); CHECK(!emitted);
+    /* Switching modes hides the old one before the query thread catches up. */
+    los_toggle_stealth(); emitted = 0; los_render_overlay(batch); CHECK(!emitted);
     update_cursor();
     CHECK(g_los_overlay_published.header.detection.mode == LOS_MODE_EXPOSURE);
     CHECK(!g_los_overlay_published.header.complete && !g_los_retain_detail);
@@ -976,7 +1032,7 @@ static void check_detection_modes(void)
     CHECK(!g_los_overlay_published.header.active);
     *(float *)(visibility_module+0x24) = 2*stealth_distance_scale;
     for (u32 mode = 1; mode <= 2; mode++) {
-        alt = mode == 1; right_alt = mode == 2;
+        hold_mode(mode);
         *(u32 *)(shooter_spatial+0xE4) = 2; update_cursor();
         *(u32 *)(shooter_spatial+0xE4) = 5; update_cursor();
         CHECK(!g_los_overlay_published.header.active);
@@ -1008,22 +1064,31 @@ static void THISCALL extras_table(void *self, u32 *view, void *extra)
 
 static void check_extra_features(void)
 {
+    const u32 held = LOS_CONTROL_HELD;
     alt = right_alt = 0;
-    CHECK(!los_controls_state() && !los_input_active());
+    CHECK(!los_input_active() && !los_controls_state());
+    /* Without Alt there is no tool, so a stray toggle never takes effect. */
+    los_toggle_stealth(); CHECK(!los_input_mode()); CHECK(!los_controls_state());
+    /* Pressing Alt starts in spotting mode; the buttons only change the session. */
+    alt = 1;
+    CHECK(los_input_active() && los_controls_state() == (held|LOS_CONTROL_OPTICS));
     los_toggle_stealth();
-    CHECK(los_controls_state() == LOS_CONTROL_STEALTH && los_input_mode() == LOS_MODE_EXPOSURE);
+    CHECK(los_controls_state() == (held|LOS_CONTROL_STEALTH) && los_input_mode() == LOS_MODE_EXPOSURE);
     los_toggle_weapons(); los_toggle_front_armor(); los_toggle_optics();
-    CHECK(los_controls_state() == (LOS_CONTROL_OPTICS|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    CHECK(los_controls_state() == (held|LOS_CONTROL_OPTICS|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
     CHECK(los_input_mode() == LOS_MODE_SPOTTING);
     los_toggle_optics(); CHECK(!los_input_mode() && los_input_active());
     los_toggle_stealth(); los_toggle_stealth();
-    CHECK(los_controls_state() == (LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
-    los_control_toggle(3); CHECK(los_controls_state() == (LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
-    /* Existing held shortcuts temporarily override the latched detection mode. */
-    los_toggle_optics(); right_alt = 1;
-    CHECK(los_input_mode() == LOS_MODE_EXPOSURE);
-    right_alt = 0; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
-    los_toggle_optics();
+    CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    los_control_toggle(3); CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    /* Changing which Alt is down keeps the session; releasing both clears every
+     * toggle, and the next press starts afresh. */
+    right_alt = 1; alt = 0;
+    CHECK(los_input_active() && los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    right_alt = 0; CHECK(!los_input_active() && !los_controls_state() && !los_input_mode());
+    alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
+    los_toggle_optics(); los_toggle_weapons(); los_toggle_front_armor();
+    CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
 
     g_los_front_threshold = &front_threshold;
     *(float *)(shooter_spatial+0xA0) = 1;
@@ -1128,13 +1193,13 @@ static void check_extra_features(void)
     CHECK(counter-before <= g_los_overlay_budget+400 && f->header.next < f->header.total);
     height_cost = 4;
     los_toggle_weapons(); los_toggle_front_armor();
-    CHECK(!los_controls_state() && !los_input_active());
+    CHECK(los_controls_state() == held && los_input_active() && !los_input_mode());
     memset(shooter_spatial+0x30,0,12);
     los_toggle_optics(); tick += 10; los_update(cursor);
     CHECK(g_los_overlay_work.header.active && g_los_overlay_work.header.detection.mode == LOS_MODE_SPOTTING);
     los_toggle_stealth(); tick += 10; los_update(cursor);
     CHECK(g_los_overlay_work.header.active && g_los_overlay_work.header.detection.mode == LOS_MODE_EXPOSURE);
-    CHECK(los_controls_state() == LOS_CONTROL_STEALTH);
+    CHECK(los_controls_state() == (held|LOS_CONTROL_STEALTH));
     los_toggle_front_armor();
     float visibility = *(float *)(visibility_module+0x24);
     *(float *)(visibility_module+0x24) = 0; tick += 10; los_update(cursor);
@@ -1143,7 +1208,7 @@ static void check_extra_features(void)
     *(float *)(visibility_module+0x24) = visibility;
     los_toggle_front_armor();
     los_toggle_stealth(); los_update(cursor); CHECK(!g_los_overlay_work.header.active);
-    alt = 1;
+    hold_mode(1);
 }
 
 static int los_test_main(void)
@@ -1248,6 +1313,7 @@ static int los_test_main(void)
           !g_los_overlay_work.header.adaptive);
     CHECK(los_close(g_los_overlay_work.header.origin[0],200,0.1f));
     check_stationary_refresh();
+    check_obstacle_watch();
     alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
     alt = 1; update_cursor(); *(u32 *)(selection+0x30) = 2;
     update_cursor(); CHECK(!g_los_overlay_published.header.active); *(u32 *)(selection+0x30) = 1;

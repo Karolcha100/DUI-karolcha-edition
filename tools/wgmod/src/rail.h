@@ -114,14 +114,7 @@ static int rh_collect(rh_model *m)
     }
     m->open = g_rh_open;
     m->los = g_los_overlay && g_los_key_state && los_input_active();
-    m->controls = los_controls_state();
-    /* Reflect the actual key mode too, with the same Right-Alt precedence as the renderer. */
-    if (m->los) {
-        u32 mode = los_input_mode();
-        m->controls &= ~(LOS_CONTROL_STEALTH|LOS_CONTROL_OPTICS);
-        if (mode == LOS_MODE_EXPOSURE) m->controls |= LOS_CONTROL_STEALTH;
-        if (mode == LOS_MODE_SPOTTING) m->controls |= LOS_CONTROL_OPTICS;
-    }
+    m->controls = los_controls_state() & LOS_CONTROL_TOGGLES;
     if (rh_widget(g_rh_flare,RH_FLARE_VT,0xE5)) {
         m->markers = 1;
         int marker = *(int *)(g_rh_flare+0xDC);
@@ -262,7 +255,7 @@ static void rh_action(int action)
 {
     if (action == RH_PLAYERS_TOGGLE) { g_rh_open = !g_rh_open; return; }
     if (action >= RH_LOS0 && action <= RH_LOS3) {
-        if (g_los_overlay && g_los_key_state) los_control_toggle(1u<<(action-RH_LOS0));
+        if (g_los_overlay && g_los_key_state && los_input_active()) los_control_toggle(1u<<(action-RH_LOS0));
         return;
     }
     if (action == RH_FASTER || action == RH_SLOWER) {

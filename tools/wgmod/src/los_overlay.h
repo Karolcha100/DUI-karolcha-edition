@@ -16,6 +16,7 @@ typedef struct {
 typedef struct {
     u32 mode, count;
     float ranges[LOS_OVERLAY_MAX_RINGS];
+    float sight; /* disk radius when count is 0 (an observer without ground optics) */
 } los_detection_profile;
 typedef struct {
     float position[3];
