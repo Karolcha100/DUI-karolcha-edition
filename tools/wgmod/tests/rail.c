@@ -126,7 +126,7 @@ static void render_rail_h(rh_model *m, float scale, const char *name, int hover)
     CHECK(rh_hit(&l,W-7,25) == RH_NONE);
     CHECK(l.button[m->los ? RH_MARK0 : RH_LOS0][2] == 0);
     if (!m->speeds) CHECK(l.button[RH_FASTER][2] == 0);
-    if (m->open && m->count[0]+m->count[1] == 20)
+    if (m->open == 1 && m->count[0]+m->count[1] == 20)
         CHECK(l.players[3] >= l.players[1]+392*l.s);
 
     static float ref[H][W][3];
@@ -193,6 +193,29 @@ int main(void)
     m.speeds = 0; m.open = 1; render_rail(&m,1.5f,"multiplayer");
     render_rail(&m,2,"fit-gap");
 
+    m.los = 0; m.speeds = 6; m.open = 2; m.events_enabled = 1;
+    eq_queue events = {0}; m.events = &events;
+    render_rail(&m,1,"event-log-empty");
+    for (u32 i = 0; i < 20; i++) {
+        float pos[3] = {100+(float)i,200,30};
+        char text[EQ_TEXT]; u32 kind = i%EQ_KINDS;
+        snprintf(text,sizeof text,"%s%s",eq_labels[kind],kind == EQ_DAMAGED || kind == EQ_DESTROYED ? ": LEOPARD 2A5" : "");
+        eq_push(&events,kind,text,kind == EQ_HALF || kind == EQ_QUARTER ? 0 : pos,1000+i*5000,0);
+    }
+    eq_push(&events,EQ_BEACON,events.row[0].text,events.row[0].position,96500,3000);
+    render_rail_h(&m,1,"event-log-s100",RH_EVENT0);
+    render_rail_h(&m,1.5f,"event-log-s150",RH_EVENT0);
+    rh_layout log_layout;
+    CHECK(rh_arrange(&log_layout,W-8,24,H-24,1,&m));
+    CHECK(log_layout.event_count == 20 && log_layout.players[3] <= log_layout.rect[3]);
+    for (u32 i = 0; i < events.count; i++) {
+        float x = log_layout.players[0]+50, y = log_layout.players[1]+(30+17*i+8)*log_layout.s;
+        CHECK(rh_event_hit(&log_layout,x,y) == (events.row[i].located ? (int)i : -1));
+        CHECK(rh_hit(&log_layout,x,y) == (events.row[i].located ? RH_EVENT0+(int)i : RH_NONE));
+    }
+    CHECK(rh_event_hit(&log_layout,log_layout.players[0]+5,log_layout.players[1]+5) == -1);
+    CHECK(rh_cycle(0,1) == 1 && rh_cycle(1,1) == 2 && rh_cycle(2,1) == 0);
+    CHECK(rh_cycle(0,0) == 1 && rh_cycle(1,0) == 0);
     rh_layout l;
     CHECK(rh_arrange(&l,1280,200,480,1.5f,&m));
     CHECK(l.rect[2] == 1280 && l.rect[3] <= 480.01f && l.s < 1);

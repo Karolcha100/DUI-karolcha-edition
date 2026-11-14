@@ -69,6 +69,9 @@ int memcmp(const void *a, const void *b, u32 n)
     return 0;
 }
 
+#include "event_queue.h"
+static void events_config(const char *path);
+
 /* ------------------------------------------------------------------------------------------------ */
 /* Logging and config                                                                                */
 
@@ -126,6 +129,7 @@ static void load_config(HANDLE self)
     g_log = CreateFileA(path, 0x40000000 /*GENERIC_WRITE*/, 1 /*SHARE_READ*/, 0, 2 /*CREATE_ALWAYS*/, 0x80, 0);
 
     path[0] = 0; scat(path, g_dir); scat(path, "wgmod.ini");
+    events_config(path);
     g_mode = (int)GetPrivateProfileIntA("morale", "display", MODE_RAW, path);
     g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
     g_label_colour = (int)GetPrivateProfileIntA("labels", "morale_colour", 1, path);
@@ -897,6 +901,7 @@ static void install_weapon_icons(void)
     log_s("wgmod: instant weapon icons enabled\n");
 }
 
+#include "events.h"
 #include "rail.h"
 
 BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)

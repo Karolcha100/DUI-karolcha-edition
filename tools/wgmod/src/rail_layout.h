@@ -1,8 +1,9 @@
 /* Right HUD: the icon-rail mockup, using the selected-unit panel's drawing/font/palette.
  * Pure layout and hit testing; no engine objects or input polling here. */
+#include "event_queue.h"
 #define RH_PLAYERS 20
 enum { RH_NONE, RH_FASTER, RH_SLOWER, RH_MARK0, RH_MARK1, RH_MARK2, RH_MARK3,
-       RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE };
+       RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_EVENT0 };
 typedef struct { char name[64]; int score, ping; } rh_player;
 typedef struct {
     int score[2], target[2], count[2];
@@ -10,12 +11,18 @@ typedef struct {
     rh_player player[2][RH_PLAYERS];
     int speed, speeds, markers, marker, los, open;
     u32 controls;
+    int events_enabled;
+    const eq_queue *events;
 } rh_model;
 typedef struct {
     float rect[4], players[4], button[RH_PLAYERS_TOGGLE + 1][4];
     float s;
     int los, open;
+    u32 event_count, navigable;
 } rh_layout;
+
+static int rh_cycle(int current, int events_enabled)
+{ return (current+1) % (events_enabled ? 3 : 2); }
 
 static int rh_contains(const float *r, float x, float y)
 { return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]; }
@@ -51,14 +58,30 @@ static int rh_arrange(rh_layout *l, float right, float top, float bottom, float 
     l->players[0] = x-215*s; l->players[1] = top;
     l->players[2] = x+s; l->players[3] = top+(52+17*(m->count[0]+m->count[1]))*s;
     if (l->players[3] > l->rect[3]) l->players[3] = l->rect[3];
+    if (m->open == 2) {
+        l->players[0] = x-360*s;
+        l->event_count = m->events ? m->events->count : 0;
+        if (l->event_count > EQ_CAPACITY) l->event_count = EQ_CAPACITY;
+        l->players[3] = top+(36+17*(l->event_count ? l->event_count : 1))*s;
+        for (u32 i = 0; i < l->event_count; i++)
+            if (m->events->row[i].located) l->navigable |= 1u<<i;
+    }
     return 1;
+}
+
+static int rh_event_hit(const rh_layout *l, float x, float y)
+{
+    if (l->open != 2 || !rh_contains(l->players,x,y) || y < l->players[1]+30*l->s) return -1;
+    int row = (int)((y-l->players[1]-30*l->s)/(17*l->s));
+    return row >= 0 && (u32)row < l->event_count && (l->navigable & (1u<<row)) ? row : -1;
 }
 
 static int rh_hit(const rh_layout *l, float x, float y)
 {
     for (int i = 1; i <= RH_PLAYERS_TOGGLE; i++)
         if (rh_contains(l->button[i],x,y)) return i;
-    return RH_NONE;
+    int row = rh_event_hit(l,x,y);
+    return row >= 0 ? RH_EVENT0+row : RH_NONE;
 }
 
 /* Only a press and release on the same live control constitute a click. */
@@ -177,10 +200,11 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
     const float *r = l->button[RH_PLAYERS_TOGGLE];
     rh_rect(d,x+7*s,r[1]-6*s,right-7*s,r[1]-5*s,PL_LINE);
     rh_button(d,r[0],r[1],r[2],r[3],s,!m->open);
-    b.n = 0; b.b[0] = 0; sb_s(&b,m->open ? "> " : "< "); sb_i(&b,m->count[0]+m->count[1]);
+    b.n = 0; b.b[0] = 0; sb_s(&b,m->open ? "> " : "< ");
+    if (m->open == 2) sb_s(&b,"LOG"); else sb_i(&b,m->count[0]+m->count[1]);
     rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,m->open ? PL_TEXT : PL_OFF_T,1);
     if (hover == RH_PLAYERS_TOGGLE) rh_hover(d,r,s);
-    if (m->open) {
+    if (m->open == 1) {
         float px = l->players[0], pr = l->players[2], py = top+6*s;
         rh_rect(d,px,top,pr,l->players[3],PL_BG);
         rh_frame(d,px,top,pr,l->players[3],s,PL_EDGE);
@@ -202,12 +226,41 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
             py += 4*s;
         }
     }
+    if (m->open == 2) {
+        float px = l->players[0], pr = l->players[2], py = top+30*s;
+        /* Chat-like translucent dark window, compact timestamped lines, thin frame. */
+        rh_rect(d,px,top,pr,l->players[3],GP_BLOCK_10);
+        rh_frame(d,px,top,pr,l->players[3],s,PL_EDGE);
+        rh_text(d,px+10*s,top+17*s,170*s,11,"BATTLEFIELD LOG",PL_TEXT,0);
+        b.n = 0; b.b[0] = 0;
+        sb_i(&b,(int)l->event_count); sb_s(&b," / 20");
+        rh_text(d,pr-70*s,top+17*s,60*s,9,b.b,PL_MUTE,2);
+        rh_rect(d,px+6*s,top+24*s,pr-6*s,top+25*s,PL_LINE);
+        if (!l->event_count) rh_text(d,px+10*s,py+12*s,320*s,10,"No events yet",PL_MUTE,0);
+        for (u32 i = 0; i < l->event_count; i++,py+=17*s) {
+            const eq_event *e = &m->events->row[i];
+            if (hover == RH_EVENT0+(int)i) rh_rect(d,px+s,py,pr-s,py+17*s,PL_HEAD);
+            u32 seconds = e->time_ms/1000;
+            b.n = 0; b.b[0] = 0; sb_i(&b,(int)(seconds/60));
+            sb_s(&b,seconds%60 < 10 ? ":0" : ":"); sb_i(&b,(int)(seconds%60));
+            rh_text(d,px+7*s,py+12*s,36*s,9,b.b,PL_MUTE,0);
+            rh_text(d,px+44*s,py+12*s,8*s,10,e->located ? ">" : "",PL_MUTE,0);
+            u32 color = e->kind == EQ_DESTROYED || e->kind == EQ_FOB_LOST || e->kind == EQ_SUPPLY_LOST ||
+                        e->kind == EQ_BOAT_LOST ? PL_BAD : PL_TEXT;
+            rh_text(d,px+56*s,py+12*s,(e->count > 1 ? 255 : 295)*s,10,e->text,color,0);
+            if (e->count > 1) {
+                b.n = 0; b.b[0] = 0; sb_s(&b,"x"); sb_i(&b,e->count > 9999 ? 9999 : (int)e->count);
+                if (e->count > 9999) sb_s(&b,"+");
+                rh_text(d,pr-48*s,py+12*s,40*s,9,b.b,PL_MUTE,2);
+            }
+        }
+    }
     int speed_off = (hover == RH_FASTER && m->speed >= m->speeds-1) || (hover == RH_SLOWER && m->speed <= 0);
     if (rh_tip(hover) && !speed_off && !(hover == RH_PLAYERS_TOGGLE && m->open)) {
         const float *h = l->button[hover];
         float w = 140*s, tx = (m->open ? l->players[0] : x)-w-4*s;
         rh_rect(d,tx,h[1],tx+w,h[1]+24*s,PL_BG);
         rh_frame(d,tx,h[1],tx+w,h[1]+24*s,s,PL_EDGE);
-        rh_text(d,tx+4*s,h[1]+16*s,w-8*s,10,rh_tip(hover),PL_TEXT,1);
+        rh_text(d,tx+4*s,h[1]+16*s,w-8*s,10,hover == RH_PLAYERS_TOGGLE && m->events_enabled ? "PLAYERS / EVENT LOG" : rh_tip(hover),PL_TEXT,1);
     }
 }

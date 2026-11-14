@@ -1,9 +1,60 @@
 # Unified battlefield event notifications: inventory and replacement map
 
-Scope: the proposed scrollable event widget, click-to-location, configurable
-notification sounds and transient minimap alerts. This is research and design;
-no runtime hooks or INI settings are implemented here. Findings are static
-analysis of build 131544 and its shipped NDF resources, not native playtesting.
+Scope: the unified event widget, click-to-location, configurable notification
+sounds and transient minimap alerts. The inventory below originated as research;
+`tools/wgmod/src/events.h` now implements the baseline queue and replacement
+outputs. Native Windows playtesting remains pending. Findings here are static
+analysis of build 131544 and its shipped NDF resources unless stated otherwise.
+
+## Implemented baseline (2026-11-14)
+
+The first implementation uses a 20-row copied-data queue, a configurable burst
+merge window, per-category opt-in alarm cues and the rail's hidden/roster/log
+cycle. Rows with saved coordinates navigate through the native modern-warfare
+camera descriptor. See `tools/wgmod/README.md` and `wgmod.ini` for behavior and
+host regression coverage. No extension categories or new minimap-pulse output
+are implemented yet.
+
+Additional tracing for this implementation resolved several earlier gaps:
+
+- `0xC95040` is the actual damage-batch entry (not `0xC95030`, the preceding
+  routine's epilogue). A wrapper compares actual suppression before/after,
+  excluding lethal outcomes; physical damage/death use callbacks `0xA95120`
+  and `0xA951A0`. Own-unit scope is checked explicitly. The old death callback's
+  unidentified module exclusion is not inherited.
+- `TCommandementZone` vtable `0x19ABE54` stores representative XY at `+0x1C/+0x20`.
+  Constructor `0xBBD9D0` receives those floats. At `0xBC4B90..0xBC4BE2` they come
+  from geometry lookup `0x958970` (which delegates to `0xDD1760`). Objective and
+  corridor rows can therefore save a map target; Z is zero and the camera
+  operation computes terrain-relative altitude. The ownership callback
+  `0xBFEDE0` is replaced, preserving its owner/team/mode predicates. Both applicable
+  corridor facts are recorded on a loss, including the case where stock code's
+  `else if` would only display the air-corridor loss.
+- The flare-placement entry is `0xAA6650`, `thiscall(item, notify)`. Existing
+  `item+0x24` denotes an already-created marker; notify=false initialization does
+  not create log events. The copied argument at `item+0x20` is the same native
+  string passed to the named beacon popup helper.
+- `TDescriptorPositionEventsModernWarfare` vtable `0x19873E8`, method `+0x28`
+  (`0x9AABD0`), takes an optional-float result followed by a vec3 pointer. It
+  performs the camera operation used by Space, without requiring an old history
+  entry. Row revisions prevent a stale press from navigating after aggregation.
+- Notification cues use the existing sound-manager descriptor's audio resource:
+  `0x6C15B0(asset, 0)` obtains an instance; `0x6D3390(instance, -1, 1, -1)` plays it.
+  This is the `0xAD65A0` playback sequence after its latency check. Calling it on
+  the UI thread bypasses both old gates without modifying shared descriptors.
+- Minimap suppression jumps `0x120BA40 -> 0x120BC5A` after snapshot copies, skipping
+  both health/suppression warning forms. Removal suppression jumps
+  `0x120850B -> 0x120864D`, skipping only the trail append and retaining normal
+  icon/map cleanup. It covers all removals through this callback, not a newly
+  inferred death-versus-contact-loss classification.
+- At `0x120F3A6`, the beacon draw path's animated scale calculation is replaced by
+  constant 1, continuing at `0x120F405`. Its animation evaluation, visibility,
+  marker data, and removal lifecycle continue. Normal appearance effects remain.
+
+The original inventory below retains its research status/uncertainty descriptions
+where useful; the resolutions above supersede its pending baseline integration
+and zone/camera items. Native payload/calling-convention correctness still needs
+in-game validation, beyond the static fingerprints and 32-bit mocked tests.
 
 Executable SHA-256:
 `5eaa6d6168c9570ff9789bffb3b2cc16fd908be61263b12fcc1e8b2f09efc75d`.

@@ -25,6 +25,8 @@ static fn_dtor rh_main_dtor = (fn_dtor)0x011EBA30;
 static u8 *g_rh_root, *g_rh_score, *g_rh_flare, *g_rh_speed, *g_rh_minimap, *g_rh_orders;
 static int g_rh_replacing, g_rh_visible, g_rh_open, g_rh_pressed, g_rh_hover, g_rh_custom_placing;
 static u32 g_rh_tick, g_rh_nodes;
+static eq_queue g_rh_events;
+static u32 g_rh_event_press;
 static rh_model g_rh_model;
 static rh_layout g_rh_layout;
 
@@ -113,6 +115,8 @@ static int rh_collect(rh_model *m)
         }
     }
     m->open = g_rh_open;
+    m->events_enabled = g_events_active;
+    m->events = &g_rh_events;
     m->los = g_los_overlay && g_los_key_state && los_input_active();
     m->controls = los_controls_state() & LOS_CONTROL_TOGGLES;
     if (rh_widget(g_rh_flare,RH_FLARE_VT,0xE5)) {
@@ -174,6 +178,8 @@ static void THISCALL rh_score_children(void *w, void *ctx)
 static void rh_reset(void)
 {
     wb_controls_clear();
+    events_reset();
+    g_rh_event_press = 0;
     g_rh_visible = g_rh_replacing = g_rh_open = g_rh_pressed = g_rh_hover = g_rh_custom_placing = 0;
     g_rh_root = g_rh_score = g_rh_flare = g_rh_speed = g_rh_minimap = g_rh_orders = 0;
     __sync_lock_test_and_set(&g_los_controls,0);
@@ -197,6 +203,7 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
                             : g_rh_score ? ((float *)(g_rh_score+0x14))[1] : 0;
     float bottom = g_rh_orders ? ((float *)(g_rh_orders+0x14))[1]-6*s : screen[3]-190*s;
     float rs = s * (g_panel_scale / 100.0f);   /* same [panel] scale multiplier as the selected-unit panel */
+    if (g_events_active) events_snapshot(&g_rh_events);
     rh_model preliminary;
     rh_layout previous = g_rh_layout;
     g_rh_replacing = ctx && s > 0 && s <= 8 && rh_collect(&preliminary) &&
@@ -250,12 +257,16 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
         if (memcmp(to,r,sizeof to)) RH_SET_RECT(edit,to);
         ((fn_panel_draw)(*(void ***)edit)[2])(edit,ctx);
     }
+    events_audio();
     g_rh_replacing = 0; g_rh_visible = 1; g_rh_tick = GetTickCount();
 }
 
 static void rh_action(int action)
 {
-    if (action == RH_PLAYERS_TOGGLE) { g_rh_open = !g_rh_open; return; }
+    if (action == RH_PLAYERS_TOGGLE) {
+        g_rh_open = rh_cycle(g_rh_open,g_events_active);
+        g_rh_event_press = 0; return;
+    }
     if (action >= RH_LOS0 && action <= RH_LOS3) {
         if (g_los_overlay && g_los_key_state && los_input_active()) los_control_toggle(1u<<(action-RH_LOS0));
         return;
@@ -300,7 +311,16 @@ static void THISCALL rh_input_main(void *root, void *input, u8 *event)
         float x = *(float *)(event+0x20), y = *(float *)(event+0x24);
         int current_los = g_los_overlay && g_los_key_state && los_input_active();
         int hit = current_los == g_rh_layout.los ? rh_hit(&g_rh_layout,x,y) : 0;
-        int action = rh_click(&g_rh_pressed,hit,*(int *)(event+0x38),blocked);
+        int left = *(int *)(event+0x38);
+        int row = rh_event_hit(&g_rh_layout,x,y);
+        u32 revision = row >= 0 && (u32)row < g_rh_events.count ? g_rh_events.row[row].revision : 0;
+        if (blocked) g_rh_event_press = 0;
+        else if (left == 1) g_rh_event_press = revision;
+        else if (left == 2) {
+            if (revision && revision == g_rh_event_press) events_navigate(revision);
+            g_rh_event_press = 0;
+        }
+        int action = rh_click(&g_rh_pressed,hit,left,blocked);
         g_rh_hover = blocked ? 0 : hit;
         if (action) rh_action(action);
         u8 *edit = rh_editor();
@@ -310,7 +330,7 @@ static void THISCALL rh_input_main(void *root, void *input, u8 *event)
             event[0x33] = 1; *(u32 *)(event+0x34) = 0;
             return;
         }
-    } else { g_rh_pressed = g_rh_hover = 0; }
+    } else { g_rh_pressed = g_rh_hover = 0; g_rh_event_press = 0; }
 }
 
 /* The invisible old widgets must not retain their old mouse targets. The native
@@ -403,6 +423,7 @@ static void install_rail(void)
         }
     patch_u32(RH_MAIN_VT+12,(u32)rh_input_main);
     if (!g_rail_redraw) { log_s("wgmod: hover tracking enabled for the selected-unit panel\n"); return; }
+    install_events();
     patch_u32(RH_MAIN_VT+8,(u32)rh_draw_main);
     patch_u32(RH_MAIN_VT,(u32)rh_destroy_main);
     patch_u32(RH_SCORE_VT+12,(u32)rh_input_score);

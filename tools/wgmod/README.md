@@ -425,7 +425,7 @@ Bombardier font configuration, falling back to built-in Noto. The rail stays aga
 between the minimap and order selector. It follows the same `[panel] scale` as the selected-unit panel (125 by
 default: 55 px wide instead of the mockup's 44, times the game's HUD scale) and scales down uniformly if the gap
 is smaller than its height (400 HUD pixels at `scale=100`, 500 at the default 125).
-The player-count button opens/closes the roster to the left; twenty rows fit with either speed-control
+The player-count button cycles hidden → roster → event log → hidden; twenty rows fit with either speed-control
 visibility. Scores, score targets, gains, names and pings come from the native score widgets after
 their regular update. The speed arrows appear only when the base game's skirmish speed capability
 and visible native dropdown allow them; the game supplies the available speeds and handles changes.
@@ -436,8 +436,8 @@ action. The editor opens left of MSG while the game is in custom-message mode, i
 the message, and custom-message mode ends when the message is placed or cancelled. With `[los] enabled=1`, holding
 left Alt replaces the marker icons with `SLT`, `OPT`, `WPN` and `FA`. These call the LoS toggles:
 stealth/exposure and optics/spotting exclude each other, while weapons and front armor combine.
-Each Alt press starts with `OPT` lit; releasing Alt clears every toggle and brings the markers back. Entering LoS cancels marker placement and its editor. The roster
-stays independently collapsible. Match teardown resets the rail and LoS toggles.
+Each Alt press starts with `OPT` lit; releasing Alt clears every toggle and brings the markers back. Entering LoS cancels marker placement and its editor. The roster/log cycle
+stays available while Alt is held. Match teardown resets the rail and LoS toggles.
 
 Implementation: `src/rail.h` (native integration), `src/rail_layout.h` (drawing and hit geometry).
 The native widgets keep updating; only their drawing and old mouse targets are replaced. The main
@@ -450,3 +450,69 @@ collapsed/expanded rosters, LoS combinations, hidden speed controls and constrai
 renders previews to `build/rail-*.ppm` and checks FillRect against both batch index widths with no
 dropped rectangles. The bottom-panel and LoS regressions also pass. Native Windows playtesting of
 the new rail is still pending, particularly modal input, custom-message focus and live mode changes.
+
+### Battlefield event log
+
+`[events] enabled=1` (default) adds a chat-like window in the roster's position, opened by pressing
+the player-count button twice from its closed state. It requires `[rail] redraw=1`. The window holds
+at most **20 rows**, newest first; an incoming distinct row removes the oldest when full. Rows do
+not expire and visiting them does not erase them. A `>` marks a row with a saved location: click it
+to move the camera there, including after the unit is destroyed. Space visits the most recent
+located row in this same queue. Modal windows retain priority over log clicks.
+
+The initial scope covers the 19 baseline categories in the [notification inventory](../re/notification-notes.md):
+own-unit surviving physical damage, suppression increases and combat deaths; player beacons;
+half-time and quarter-time announcements; secured/lost/enemy-secured objectives; captured/lost
+FOBs, supply vehicles and supply boats; and secured/lost air and naval corridors. Objective and
+corridor locations use the zone's representative XY. Timer rows have no map target. Beacon creation
+includes own and unnamed markers when the native placement requests notification; initialization
+rebuilds are ignored. Extensions such as ammo/fuel thresholds, enemy contacts and critical effects
+are not in this first version.
+
+Identical event kind and displayed message within `[events] merge_ms=3000` simulation milliseconds
+roll into one `xN` row. It moves to the top, adopts the latest timestamp and keeps only the latest
+occurrence's location. Different unit types/names or objectives remain separate. `merge_ms=0`
+disables merging; accepted range is 0–60000. Each occurrence gets a new revision, so a merged or
+evicted entry invalidates an already-held click. Match teardown, viewer changes and backwards
+replay seeks clear the queue; time announcements occur once per threshold between resets.
+
+Sounds are **off by default**. Enable an alarm for any category in `[event_sounds]`, for example:
+
+```ini
+[event_sounds]
+unit_destroyed=1
+fob_lost=1
+```
+
+Every enabled category uses the game's existing `Alerte.wav` cue through its audio engine. A merged
+row does not replay its cue. `[events] sound_cooldown_ms=1500` sets a shared wall-clock interval
+(0–60000); simultaneous enabled events produce one cue. Cooldowns discard sound requests only,
+without dropping history or leaving a backlog of stale alarms. Change INI settings before restarting
+the game.
+
+When enabled, the log replaces all 17 native battlefield text popup categories, their independent
+HUD alert sounds, the death/time event-specific HQ requests, and the separate Space history.
+Minimap health/suppression warnings and removal/death trails are suppressed while icon tracking and
+cleanup continue. Beacon markers retain their visibility/lifecycle with constant scale instead of
+the attention pulse. Normal unit appearance effects, unit icons, objective displays, chat, unit
+selection/order speech and other state displays remain. No new configurable minimap pulse is added
+in this version. `[events] enabled=0` restores stock notifications and the two-state roster button
+after restart; disabling the rail also leaves stock notifications in place.
+
+Implementation: `src/event_queue.h` is the allocation-free copied-data queue; `src/events.h` collects
+native events and replaces legacy outputs; `src/rail_layout.h` draws/hit-tests the window. Engine
+pointers never enter queued rows. A short lock serializes producers and UI snapshots, and no camera
+or sound engine call runs under that lock. All event-hook sites and recovered layouts are guarded
+by executable fingerprints before installation, alongside the rail's existing checks.
+
+Validation: `sh tests/run-events.sh` checks the executable and all INI categories, bounded history,
+merging, copied text/positions, stale navigation, the 19 producer categories, ownership filters,
+objective/corridor relationships, beacon initialization, timer latches, camera/audio calling
+conventions against 32-bit stubs, sound cooldowns, lifecycle resets and concurrent producers.
+The native-boundary test requires 32-bit libc and an environment that permits 32-bit executables.
+`sh tests/run-rail.sh` additionally renders empty/full logs at two scales, checks every row's hit
+geometry and the three-state button, and compares both batch index formats with FillRect rendering.
+These are host regressions: **live Windows validation remains pending**, particularly native event
+payloads, camera/audio integration, replay/observer transitions and minimap suppression. Event labels
+are English and use the shared HUD font's ASCII repertoire; unsupported characters in native names
+currently display as `?`.
