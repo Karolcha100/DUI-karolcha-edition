@@ -168,7 +168,7 @@ static void render(float s, const pm_model *m, const char *path)
 static pm_wpn wpn(int on, int rounds, int cap, int left, int n, float reload)
 {
     pm_wpn w = {1, on, 0, rounds, cap, left, n, reload, 0, 0, reload >= 0 ? (1 - reload) * 8.6f : 0, 0,
-                reload >= 0 && left > 0};
+                reload >= 0 && left > 0, 0, 0};
     return w;
 }
 
@@ -309,13 +309,31 @@ static void check_indicators(void)
     pm_real(&timing, weapon.bytes, 10, 13);
     CHECK(timing.salvo_left == 3 && timing.reload < 0);
     CHECK(!timing.shot_reload && timing.reload_s == 0);
+
+    /* A guided last shot is outstanding, not a magically reloaded salvo, even with an expired stock clock. */
+    *(int *)(stock.bytes + 0x00) = 50;
+    *(int *)(stock.bytes + 0x04) = 10;
+    *(int *)(stock.bytes + 0x08) = 0;
+    *(int *)(stock.bytes + 0x28) = 3;
+    pm_real(&timing, weapon.bytes, 10, 13);
+    CHECK(timing.wait == PM_WAIT_GUID && timing.reload_s == 0 && timing.salvo_left == 0);
+    *(int *)(stock.bytes + 0x00) = 0;
+    pm_real(&timing, weapon.bytes, 10, 13);
+    CHECK(timing.wait == PM_WAIT_GUID && timing.rounds == 0);
+    *(int *)(stock.bytes + 0x04) = 0;
+    *(int *)(stock.bytes + 0x28) = 1;
+    *(int *)(stock.bytes + 0x00) = 50;
+    *(float *)(stock.bytes + 0x20) = 33;
+    pm_real(&timing, weapon.bytes, 13, 13);
+    CHECK(timing.wait == PM_WAIT_NONE && timing.reload == 0 && timing.reload_s == 20);
+    *(float *)(stock.bytes + 0x20) = 12;
     *(int *)(stock.bytes + 0x00) = 0;
     pm_real(&timing, weapon.bytes, 10, 11);
     CHECK(timing.rounds == 0 && timing.reload < 0);
     CHECK(!timing.shot_reload && timing.reload_s == 0);
 
     /* With no known last shot, use the appropriate base duration, never the salvo duration for a shot. */
-    union { void *align; u8 bytes[0x18]; } mounted = {0};
+    union { void *align; u8 bytes[0x30]; } mounted = {0};
     union { float align; u8 bytes[0xD4]; } ammo = {0};
     *(void **)(weapon.bytes + 0x14) = mounted.bytes;
     *(void **)(mounted.bytes + 0xC) = ammo.bytes;
@@ -327,6 +345,49 @@ static void check_indicators(void)
     *(int *)(stock.bytes + 0x08) = 0;
     pm_real(&timing, weapon.bytes, -1, 11);
     CHECK(!timing.shot_reload && timing.reload == .95f && timing.reload_s == 1);
+
+    /* ALGN requires an eligible assigned target and an active turret of a verified alignment kind.
+     * Movement/crit/stun are weapon restrictions and never masquerade as alignment or guidance tips. */
+    union { void *align; u8 bytes[0x140]; } turret = {0};
+    *(u32 *)turret.bytes = 0x019BEF94;
+    *(const u8 **)(turret.bytes + 0x80) = weapon.bytes;
+    *(u32 *)(turret.bytes + 0x120) = 42;
+    turret.bytes[0x88] = 1;
+    mounted.bytes[0x1C] = 1;
+    timing.on = timing.engaged = 1;
+    timing.wait = 0;
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, 0, 0);
+    CHECK(timing.wait == PM_WAIT_ALGN && !timing.blocked);
+    timing.wait = 0; turret.bytes[0xB5] = 1;
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, 0, 0);
+    CHECK(!timing.wait);
+    turret.bytes[0xB5] = 0; turret.bytes[0x88] = 0;
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, 0, 0);
+    CHECK(!timing.wait);      /* range/visibility/target failures are not ALGN */
+    turret.bytes[0x88] = 1; *(u32 *)turret.bytes = 0;
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, 0, 0);
+    CHECK(!timing.wait);      /* unclassified turret readiness must not invent a cause */
+    *(u32 *)turret.bytes = 0x019BEF94;
+    mounted.bytes[0x1C] = 0;
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, 1, 0);
+    CHECK(timing.blocked == PM_BLOCK_MOVING && !timing.wait);
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, -1, 0);
+    CHECK(!timing.blocked);   /* unavailable movement data is not movement */
+    timing.wait = 0; mounted.bytes[0x1C] = 1;
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, 1, 0);
+    CHECK(!timing.blocked);   /* a stabilised weapon can fire on the move */
+    timing.wait = 0; weapon.bytes[0x68] = 1;
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, 1, 0);
+    CHECK(timing.blocked == PM_BLOCK_MOVING);
+    weapon.bytes[0x69] = 1;
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, 1, 0);
+    CHECK(timing.blocked == PM_BLOCK_DISABLED);
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, 1, PM_BLOCK_STUNNED);
+    CHECK(timing.blocked == PM_BLOCK_STUNNED);
+    weapon.bytes[0x68] = weapon.bytes[0x69] = 0;
+    *(u32 *)(weapon.bytes + 0x28) = 1;
+    pm_fire_status(&timing, weapon.bytes, turret.bytes, 0, 0);
+    CHECK(timing.wait == PM_WAIT_GUID && !timing.blocked);
 
     CHECK(fabsf(pm_autonomy(500, 1000.f / 1800 * .2f, 0, 1) - 900) < .01f);   /* fuel / capacity * duration */
     CHECK(pm_autonomy(0, 1, 0, 1) == 0);
@@ -414,6 +475,57 @@ static void check_indicators(void)
         CHECK(digits > 0);
         CHECK(shot_digits == 0);
     }
+
+    /* Both waits fill the lower track white and replace the numeric tip, preserving the cyan aim track. */
+    for (int wait = PM_WAIT_GUID; wait <= PM_WAIT_ALGN; wait++) {
+        pm_wpn *w = &m.u[0].w[0];
+        w->wait = wait; w->blocked = 0;
+        w->aim = .4f; w->aim_s = 9; w->reload = .7f; w->reload_s = 3;
+        g_pb_n = 0;
+        pl_detail(&d, &c, &m, 0, 0, 240, 50);
+        u32 bars = 0, tips = 0;
+        for (u32 k = 0; k + 1 < g_pb_n; k++) {
+            const pb_quad *q = &g_pb[k], *f = q + 1;
+            if (q->argb == track && q->y1-q->y0 == 2 && q->x1-q->x0 > 20) {
+                CHECK(f->argb == GP_ARGB(bars ? PX_WAIT : PX_AIM));
+                CHECK(f->x1 == (bars ? q->x1 : snap(q->x0 + (q->x1-q->x0)*.4f)));
+                bars++;
+            }
+            if (q->x0 > 200 && q->argb == GP_ARGB(PX_WAIT)) tips++;
+        }
+        CHECK(bars == 2 && tips > 0);
+        int aiming = 1;
+        CHECK(pl_next(w, &aiming) == 0 && !aiming);
+        w->blocked = PM_BLOCK_MOVING;
+        CHECK(pl_wait(w) == PM_WAIT_NONE && !pl_firing(w));
+        w->blocked = 0; w->on = 0;
+        CHECK(pl_wait(w) == PM_WAIT_NONE);
+        w->on = 1;
+    }
+    m.u[0].w[0].wait = 0;
+
+    /* Preview all states and mixed-stack counts at both display scales. */
+    m.n = 2;
+    strcpy(m.wname[0], "MAIN GUN"); strcpy(m.wname[1], "ATGM"); strcpy(m.wname[2], "MACHINE GUN");
+    for (u32 i = 0; i < m.n; i++) {
+        m.u[i] = unit(10, 10, 0, 2, .4f, 1000);
+        for (u32 j = 0; j < PM_COLS; j++) {
+            m.u[i].w[j] = wpn(1, 20, 40, 2, 3, .5f);
+            fire(&m.u[i], j, 65, .6f);
+        }
+    }
+    m.u[0].w[0].wait = PM_WAIT_ALGN;
+    m.u[0].w[1].wait = PM_WAIT_GUID;
+    m.u[1].w[0].blocked = PM_BLOCK_MOVING;
+    m.u[1].w[1].blocked = PM_BLOCK_DISABLED;
+    m.u[0].w[2].blocked = PM_BLOCK_STUNNED;
+    m.u[1].w[2].blocked = PM_BLOCK_MOVING;
+    CHECK(pl_block_count(&m, 2, PM_BLOCK_STUNNED) == 1 && pl_block_lines(&m, 2) == 2);
+    render(1, &m, "build/panel-fire-status-s100.ppm");
+    render(1.5f, &m, "build/panel-fire-status-s150.ppm");
+    m.enemy = 1;
+    CHECK(!pl_block_lines(&m, 2));
+    m.enemy = 0;
 
     /* Four vehicles need both their bar and time to fit in every chip. Fuel: empty (red dashes), just under and
      * just over the 40 % amber threshold, full. */

@@ -328,6 +328,8 @@ static void pm_real(pm_wpn *o, const u8 *W, float last, float now)
     o->reload = -1;
     o->reload_s = 0;
     o->shot_reload = 0;
+    o->wait = *(const int *)(S + 0x28) == 3 && *(const int *)(S + 4) > 0 ? PM_WAIT_GUID : PM_WAIT_NONE;
+    if (o->wait) return;      /* reload has not started; never synthesize a loaded salvo from an old clock */
     if (o->rounds > 0) {
         if (now >= 0 && ready > now) {
             o->shot_reload = o->salvo_left > 0;
@@ -364,8 +366,30 @@ static void pm_aim(pm_wpn *o, const u8 *T, float now)
     o->aim_s = end > now ? end - now : 0;
 }
 
+/* Pure snapshot classification: no aiming / movement / firing routines are invoked by the UI.
+ * The two-axis and hull-mounted turret predicates test alignment; other turret kinds have different
+ * readiness meanings, so a failed generic readiness flag must not be labelled ALGN indiscriminately. */
+static void pm_fire_status(pm_wpn *o, const u8 *W, const u8 *T, int moving, int unit_block)
+{
+    o->blocked = PM_BLOCK_NONE;
+    if (!readable(W, 0x70)) return;
+    const u8 *mount = *(const u8 *const *)(W + 0x14);
+    if (unit_block > 0) o->blocked = unit_block;
+    else if (W[0x69]) o->blocked = PM_BLOCK_DISABLED;
+    else if (moving > 0 && (W[0x68] || (readable(mount, 0x1D) && !mount[0x1C]))) o->blocked = PM_BLOCK_MOVING;
+
+    if (*(const u32 *)(W + 0x28) > 0) o->wait = PM_WAIT_GUID;
+    if (unit_block < 0 || o->blocked || o->wait || !o->on || o->rounds == 0 || !o->engaged || !readable(T, 0x124)) return;
+    u32 vt = *(const u32 *)T;
+    if (vt != 0x019BEF94 && vt != 0x019BF1E4) return;
+    if (*(const u8 *const *)(T + 0x80) == W && T[0x88] && !T[0xB5] && *(const u32 *)(T + 0x120) != 0xFFFFFFFFu)
+        o->wait = PM_WAIT_ALGN;
+}
+
 /* Full load of a weapon from its sim stock (rounds), or 0. */
 #ifndef PANEL_MODEL_TIMING_ONLY
+#include "panel_status.h"
+
 static int pm_cap(const u8 *W)
 {
     const u8 *S = readable(W, 0x70) ? *(const u8 *const *)(W + 0x6C) : 0;
@@ -378,7 +402,7 @@ static int pm_cap(const u8 *W)
 static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int enemy)
 {
     pm_unit *u = &pm->u[slot];
-    const u8 *simw[PM_COLS] = {0, 0, 0}, *aim_t[PM_COLS] = {0, 0, 0};
+    const u8 *simw[PM_COLS] = {0, 0, 0}, *statew[PM_COLS] = {0, 0, 0}, *aim_t[PM_COLS] = {0, 0, 0};
     float last[PM_COLS] = {-1, -1, -1}, ui_reload[PM_COLS] = {1, 1, 1};
     u32 which;
     u8 *m = sim_weapons(slot, wd, &which);
@@ -406,6 +430,7 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int
                 o->aim = (float)*(const int *)(tur + 8) / 100.0f;
                 ui_reload[c] = (float)*(const int *)(tur + 0xC) / 100.0f;
                 aim_t[c] = T;
+                statew[c] = sim_weapon(T, w);
             }
             /* weapons of one column share a stock: count it once, but the reload starts at any one's last shot */
             const u8 *W = sim_weapon(T, w);
@@ -434,6 +459,9 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int
         }
         pm_real(o, simw[c], last[c], now);
         pm_aim(o, aim_t[c], now);
+        const u8 *T = aim_t[c];
+        const u8 *unit = readable(T, 0xBC) ? *(const u8 *const *)(T + 0xB8) : 0;
+        pm_fire_status(o, statew[c], T, pm_moving(unit), pm_unit_block(unit));
     }
 }
 
@@ -632,6 +660,15 @@ static int install_panel_model(void)
     static const u8 c_aimui[12] = {0xF3, 0x0F, 0x10, 0x5B, 0x2C, 0x0C, 0x04, 0xF3, 0x0F, 0x10, 0x53, 0x28}; /* 0xD8FDBB */
     static const u8 c_rld[10] = {0xF3, 0x0F, 0x10, 0x52, 0x20, 0xF3, 0x0F, 0x10, 0x59, 0x30};  /* 0xCE5A12 */
     static const u8 c_shotbase[11] = {0x8B, 0x46, 0x14, 0x8B, 0x40, 0x0C, 0xF3, 0x0F, 0x10, 0x40, 0x5C}; /* 0xCD75E6 */
+    static const u8 c_guid[8] = {0x83, 0x79, 0x28, 0x00, 0x0F, 0x95, 0xC0, 0xC3};
+    static const u8 c_align[27] = {0x83, 0xB9, 0x80, 0x00, 0x00, 0x00, 0x00, 0x74, 0x25, 0x80, 0xB9, 0xB5, 0x00,
+                                  0x00, 0x00, 0x00, 0x74, 0x1C, 0x80, 0xB9, 0x88, 0x00, 0x00, 0x00, 0x00, 0x74, 0x13};
+    static const u8 c_disable[7] = {0x8A, 0x44, 0x24, 0x04, 0x88, 0x41, 0x69};
+    static const u8 c_movecrit[7] = {0x8A, 0x44, 0x24, 0x04, 0x88, 0x41, 0x68};
+    static const u8 c_stun[6] = {0x88, 0x9F, 0xC7, 0x01, 0x00, 0x00};
+    static const u8 c_stunprop[9] = {0x6A, 0x44, 0x6A, 0x00, 0x68, 0xCC, 0x5E, 0x9B, 0x01};
+    static const u8 c_moving[10] = {0x83, 0xB9, 0x70, 0x01, 0x00, 0x00, 0x07, 0x0F, 0x94, 0xC0};
+    static const u8 c_spans[13] = {0x8B, 0x01, 0x8D, 0x55, 0xE8, 0x52, 0x8D, 0x55, 0xE0, 0x52, 0xFF, 0x50, 0x40};
     /* supply toggles (pm_supply_toggles) */
     static const u8 c_sown[6] = {0x8A, 0x86, 0xDE, 0x00, 0x00, 0x00};                 /* 0x11E11DB mov al,[esi+0xde] */
     static const u8 c_smode[13] = {0xC6, 0x86, 0x40, 0x01, 0x00, 0x00, 0x01, 0x8B, 0x86, 0x24, 0x01, 0x00, 0x00};
@@ -665,6 +702,10 @@ static int install_panel_model(void)
         !bytes_match(0xC7182C, c_burn, 37) || !bytes_match(0xC73EA9, c_frate, 18) ||
         !bytes_match(0xCA04D8, c_dpub, 6) || !bytes_match(0xD8DD5D, c_aimst, 19) ||
         !bytes_match(0xCD75E6, c_shotbase, 11) ||
+        !bytes_match(0xCD1BD0, c_guid, 8) || !bytes_match(0xD8E020, c_align, 27) ||
+        !bytes_match(0xCEA470, c_disable, 7) || !bytes_match(0xCEA480, c_movecrit, 7) ||
+        !bytes_match(0xC9F01D, c_stun, 6) || !bytes_match(0xC9D719, c_stunprop, 9) ||
+        !bytes_match(0xB17250, c_moving, 10) || !bytes_match(0xA73E38, c_spans, 13) ||
         !bytes_match(0xD8FDBB, c_aimui, 12) || !bytes_match(0xCE5A12, c_rld, 10) || !bytes_match(0xB1C6D0, c_ktr, 11) ||
         !bytes_match(0x11E0BD8, c_tpid, 3) || !bytes_match(0x11E0BF5, c_thide, 4) || !bytes_match(0x11E02AF, c_own, 6) ||
         !bytes_match(0x11E0C37, c_tarr, 6) || !bytes_match(0x11E05A2, c_ti0, 7) || !bytes_match(0x11E1086, c_tdec, 4) ||

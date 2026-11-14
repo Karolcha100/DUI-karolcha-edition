@@ -286,6 +286,16 @@ times (turret aim start/end, the weapon's last shot and the stock's next-shot ti
 modifiers are included exactly as in the game's own bars. Between shots within a salvo, shot reload replaces
 salvo reload on the same track in the palette's light green. It has no countdown: the number slot keeps showing
 the rounds left in the salvo, and the weapon block shows no time for it when fire detail is hidden.
+While guiding a non-fire-and-forget missile, the reload track fills white and its number slot reads **GUID**.
+While a two-axis turret or hull-mounted weapon is aligning with an otherwise eligible assigned target, it uses
+the same white track with **ALGN**. The aim track stays independent. These waits have no countdown; outstanding
+guided shots no longer appear to have already reloaded just because the previous stock clock expired.
+Pre-aim restrictions appear as prominent labels attached above the weapon name/ammo: **MOVING** (only when
+motion actually prevents this weapon from firing), **DISABLED**, or **STUNNED**. Stacks show the affected count
+per cause; disabled or stunned takes precedence over movement for each unit. Manual weapon-off keeps its grey
+block. These additional statuses use own/allied sim data only, and add no target-specific range warnings.
+Alignment is deliberately limited to the turret kinds whose readiness check has been traced; native Windows
+validation of these statuses is pending.
 The sim clock is run on smoothly between its 0.2 s ticks. Movement autonomy (seconds left / on a full tank)
 follows the sim's own burn (0xC7182C): per 0.2 s tick a moving unit burns rate * multiplier + idle * 0.2, with rate =
 FuelCapacity / FuelMoveDuration * 0.2 and the multiplier / idle leak set only by the fuel crits (the fuel row turns

@@ -20,7 +20,9 @@
  *                 per unit with its index, hit chance, separate aim (cyan, top) and reload (dark green, bottom) bars,
  *                 with shot reload replacing salvo reload in light green on the same track (bar only, no
  *                 countdown), and the time to the next shot, else the rounds left in the salvo; EMPTY for a
- *                 unit out of that ammo. Critical units' rows are marked as in their chips.
+ *                 unit out of that ammo. GUID/ALGN fills the lower track white with that tip, independently
+ *                 of aim; MOVING/DISABLED/STUNNED labels attach to the weapon block. Critical units' rows are
+ *                 marked as in their chips.
  * Supply vehicles show their supply (and, identified, the AMMO / FUEL / REPAIR toggles) in the weapons row.
  * Enemy units (not own or allied) show only what the game's panel does (panel_model.h drops the rest): each
  * weapon's full load without the rounds left, in the fire detail the hit chance with the game's aim and reload
@@ -32,6 +34,9 @@
 
 #define PM_COLS 3
 
+enum { PM_WAIT_NONE, PM_WAIT_GUID, PM_WAIT_ALGN };
+enum { PM_BLOCK_NONE, PM_BLOCK_MOVING, PM_BLOCK_DISABLED, PM_BLOCK_STUNNED };
+
 typedef struct {
     int valid, on, engaged;
     int rounds, cap;          /* real rounds left / full load; rounds < 0: the sim weapon was not found */
@@ -42,6 +47,8 @@ typedef struct {
     float reload_s;           /* seconds until reloaded (valid while reload >= 0) */
     float aim_s;              /* seconds until aimed; <= 0: unknown or aimed */
     int shot_reload;          /* active reload is between shots within a salvo, rather than between salvos */
+    int wait;                 /* GUID / ALGN replaces the reload track, without changing the aim clock */
+    int blocked;              /* a pre-aim restriction, shown on the weapon block */
 } pm_wpn;
 
 typedef struct {
@@ -151,6 +158,7 @@ static int pm_strip_tags(char *s)
 #define PX_AIM       GP_TEXT_9       /* cyan aim bar and countdown */
 #define PX_CD        GP_TEXT_19      /* dark green salvo reload bar and countdown */
 #define PX_SHOT      GP_TEXT_12      /* light green shot reload, on the same track */
+#define PX_WAIT      GP_TEXT_15      /* white: guiding or aligning, no timed reload implied */
 #define PX_FILL      GP_BLOCK_1      /* fuel and supply bars */
 #define PX_XP        GP_BLOCK_23     /* veterancy progress inside the tag */
 #define PX_AMBER     GP_TEXT_3
@@ -258,6 +266,7 @@ static void sb_autonomy_max(sbuf *s, float seconds)
  * A shot reload (between shots within a salvo) has its bar only, never a countdown: 0 while it is the longer. */
 static float pl_next(const pm_wpn *w, int *aiming)
 {
+    if (w->wait || w->blocked) { *aiming = 0; return 0; }
     float r = w->reload >= 0 ? w->reload_s : 0, a = w->aim < 1 && w->aim_s > 0 ? w->aim_s : 0;
     *aiming = a > r;
     return a > r ? a : w->shot_reload ? 0 : r;
@@ -318,6 +327,29 @@ static u32 pl_reload_col(const pm_wpn *w) { return w->shot_reload ? PX_SHOT : PX
 
 static int pl_crit(const pm_unit *u) { return u->has_hp && u->hp_max > 0 && u->hp < u->hp_max * 0.4f; }
 
+static int pl_wait(const pm_wpn *w) { return w->on && !w->blocked ? w->wait : PM_WAIT_NONE; }
+static const char *pl_wait_word(int wait) { return wait == PM_WAIT_GUID ? "GUID" : "ALGN"; }
+static const char *const pl_block_word[] = {"", "MOVING", "DISABLED", "STUNNED"};
+
+/* One line per cause; stack counts refer only to enabled weapons actually affected by that cause. */
+static int pl_block_count(const pm_model *m, u32 col, int cause)
+{
+    int n = 0;
+    if (!m->enemy)
+        for (u32 i = 0; i < m->n; i++) {
+            const pm_wpn *w = &m->u[i].w[col];
+            n += w->valid && w->on && w->blocked == cause;
+        }
+    return n;
+}
+
+static int pl_block_lines(const pm_model *m, u32 col)
+{
+    int n = 0;
+    for (int cause = PM_BLOCK_MOVING; cause <= PM_BLOCK_STUNNED; cause++) n += pl_block_count(m, col, cause) > 0;
+    return n;
+}
+
 /* ---- weapons row ---- */
 
 static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int detail, float x0, float y0,
@@ -357,7 +389,8 @@ static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int
         } else if (empty) {
             sb_i(&b, empty); sb_s(&b, " EMPTY");
             right = pd_text_r(d, c->small, right - pl_px(c, 6), base, b.b, off ? PX_OFF_T : PX_CRIT);
-        } else if (m->n == 1 && !detail && w0->reload >= 0 && !w0->shot_reload && w0->reload_s > 0) {
+        } else if (m->n == 1 && !detail && !w0->wait && !w0->blocked && w0->reload >= 0 &&
+                   !w0->shot_reload && w0->reload_s > 0) {
             sb_secs(&b, w0->reload_s);
             right = pd_text_r(d, c->small, right - pl_px(c, 6), base, b.b, off ? PX_OFF_T : PX_CD);
         }
@@ -373,6 +406,26 @@ static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int
     char nm[32];
     pl_text_fit(d, c->wname, x0 + pad, base, pl_up(nm, sizeof nm, m->wname[col]), right - pl_px(c, 6) - (x0 + pad),
                 off ? PX_OFF_T : PX_TEXT);
+}
+
+/* Prominent status strip attached to the weapon, below the fire-detail bars and above its name/ammo. */
+static void pl_weapon_status(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, float x0, float y0, float x1)
+{
+    float rh = pl_px(c, 15), pad = pl_px(c, 6);
+    for (int cause = PM_BLOCK_STUNNED; cause >= PM_BLOCK_MOVING; cause--) {
+        int n = pl_block_count(m, col, cause);
+        if (!n) continue;
+        sbuf b = {{0}, 0};
+        if (m->n > 1) { sb_i(&b, n); sb_s(&b, " "); }
+        sb_s(&b, pl_block_word[cause]);
+        pd_rect(d, x0, y0, x1, y0 + rh, PX_TRACK);
+        u32 color = cause == PM_BLOCK_MOVING ? PX_AMBER : PX_CRIT;
+        pd_rect(d, x0, y0, x0 + pl_px1(c, 2), y0 + rh, color);
+        float w = pl_text_w(c->wname, b.b), x = snap(x0 + (x1 - x0 - w) / 2);
+        pl_text_fit(d, c->wname, x > x0 + pad ? x : x0 + pad,
+                    pl_base(c->wname, y0, y0 + rh), b.b, x1 - x0 - 2 * pad, color);
+        y0 += rh;
+    }
 }
 
 static void pl_supply(pdraw *d, const pl_ctx *c, const pm_model *m, float x0, float y0, float x1, float y1)
@@ -409,7 +462,11 @@ static void pl_supply_toggle(pdraw *d, const pl_ctx *c, const char *label, int o
 
 /* ---- fire detail ---- */
 
-static int pl_firing(const pm_wpn *w) { return w->valid && w->on && w->engaged && w->rounds != 0; }
+static int pl_firing(const pm_wpn *w)
+{
+    return w->valid && w->on && !w->blocked && (w->engaged || w->wait == PM_WAIT_GUID) &&
+           (w->rounds != 0 || w->wait == PM_WAIT_GUID);
+}
 
 /* Whether weapon column col gets its fire detail: engaged by a unit, or always ([panel] fire_detail=1). */
 static int pl_detail_on(const pm_model *m, u32 col)
@@ -478,13 +535,16 @@ static void pl_detail(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, flo
         float by = snap(ry + (rh - ch - g2 - ah) / 2);
         int aiming = 0;
         float next = m->enemy ? 0 : pl_next(w, &aiming);
+        int wait = m->enemy ? PM_WAIT_NONE : pl_wait(w);
         pl_bar(d, bx0, by, bx1, by + ah, firing ? w->aim : 0, PL_D(PX_AIM));
         pl_bar(d, bx0, by + ah + g2, bx1, by + ah + g2 + ch,
-               w->reload >= 0 ? w->reload : 1, PL_D(pl_reload_col(w)));
+               wait ? 1 : w->reload >= 0 ? w->reload : 1, PL_D(wait ? PX_WAIT : pl_reload_col(w)));
 
         /* EMPTY, else the time to the next shot, else the rounds left in the salvo (not for an enemy) */
         float vr = x1 - padr, vb = pl_base(c->val, ry, ry1);
-        if (w->rounds == 0) {
+        if (wait) {
+            pd_text_r(d, c->val, vr, vb, pl_wait_word(wait), PL_D(PX_WAIT));
+        } else if (w->rounds == 0) {
             pd_text_r(d, c->val, vr, vb, "EMPTY", PL_D(PX_CRIT));
         } else if (m->enemy) {
         } else if (next > 0) {
@@ -765,7 +825,14 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
     int supply_only = !armed && supply;
     float uy = y1 - pl_chip_h(&c, cargo, fuel);              /* top of the units row */
     float wy1 = uy - g, wy = wy1 - pl_px(&c, PL_WH);           /* weapons row */
-    float y0 = armed || supply ? wy : uy;
+    int block_lines = 0;
+    if (armed)
+        for (u32 k = 0; k < PM_COLS; k++) {
+            int n = pl_block_lines(m, k);
+            if (n > block_lines) block_lines = n;
+        }
+    float status_top = wy - pl_px(&c, 15 * block_lines);
+    float y0 = armed ? status_top : supply ? wy : uy;
 
     memset(&g_pl_hits, 0, sizeof g_pl_hits);
     g_pl_hits.shown = 1;
@@ -791,8 +858,9 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
             pl_cell(x0, x1, g, k, PM_COLS, &cx0, &cx1);
             detail[k] = pl_detail_on(m, k);
             pl_weapon(d, &c, m, k, detail[k], cx0, wy, cx1, wy1);
+            pl_weapon_status(d, &c, m, k, cx0, status_top, cx1);
             for (u32 i = 0; i < m->n; i++) g_pl_hits.col_shown[k] |= m->u[i].w[k].valid;
-            pl_set(g_pl_hits.col[k], cx0, wy, cx1, wy1);
+            pl_set(g_pl_hits.col[k], cx0, status_top, cx1, wy1);
         }
     }
 

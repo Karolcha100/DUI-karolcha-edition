@@ -350,9 +350,12 @@ static void dump_model(const u8 *panel)
             if (w->reload >= 0) { sb_s(&b, " rl "); sb_f2(&b, w->reload); sb_s(&b, " "); sb_f2(&b, w->reload_s); sb_s(&b, "s"); }
             if (w->engaged) { sb_s(&b, " eng hit "); sb_i(&b, w->hit); sb_s(&b, " aim "); sb_f2(&b, w->aim); }
             if (w->aim_s > 0) { sb_s(&b, " aim in "); sb_f2(&b, w->aim_s); sb_s(&b, "s"); }
+            if (w->wait) { sb_s(&b, " "); sb_s(&b, pl_wait_word(w->wait)); }
+            if (w->blocked) { sb_s(&b, " "); sb_s(&b, pl_block_word[w->blocked]); }
             lb_sb(&l, &b);
             SIG(w->on); SIG(w->rounds); SIG(w->salvo_left); SIG(w->reload >= 0); SIG(w->engaged); SIG(w->hit);
             SIG((int)(w->aim * 4));
+            SIG(w->wait); SIG(w->blocked);
         }
     }
 #undef SIG
