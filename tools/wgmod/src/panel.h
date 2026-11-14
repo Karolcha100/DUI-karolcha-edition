@@ -33,6 +33,8 @@
  *      rectangles) and allocates vertices in chunks. Other callers (0x10E1484) allocate variable counts too.
  */
 
+#include "game_palette.h"
+
 #ifndef PF_FIRST
 #include "panel_font.h"
 #endif

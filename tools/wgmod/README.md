@@ -21,6 +21,12 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
 
 Each feature checks its own patch sites, so a mismatch disables only that feature.
 
+**Colours.** Everything wgmod draws uses the game's own olive HUD palette (`src/game_palette.h`), copied with its
+alpha values from the in-game cockpit style guide (`TUIWargame2CockpitStyleGuide` #76 in `ui\components.ndfbin`).
+New UI picks the palette entry with the matching role (text, line, block, warning, morale state...) rather than a
+colour of its own. The morale colours are the ones the game's panel gives each state's word: calm cyan, worried
+green, shaken orange, panicked red.
+
 The **selected-unit panel redesign** is in progress. `[panel] redraw=1` replaces the panel with the new layout
 (see *Panel redraw* below); set it to 0 to keep the game's panel. For the game's own HUD font, put `bombard.ttf`
 next to `version.dll` (see *Panel font*); without it the panel uses its built-in font.
@@ -69,7 +75,7 @@ Calling an active toggle again switches it off. `los_controls_sync()` (in `src/l
 (`LOS_CONTROL_HELD | LOS_CONTROL_OPTICS`) when Alt goes down and clears all bits when it is released.
 Weapon ranges and the cone can coexist with either detection mode or work alone.
 
-Weapon rings show ground (gold), helicopter (cyan), and aircraft (violet) maximum ranges; dim dashed
+Weapon rings show ground (yellow), helicopter (cyan), and aircraft (white) maximum ranges; dim dashed
 rings mark positive minimum ranges. Identical envelopes of the same category are merged. These are
 mounted ammunition limits, including disabled, empty, and reloading weapons; they do not promise a
 valid shot or account for target armor, obstruction or turret traverse. Ranges remain independent of the
@@ -251,31 +257,43 @@ order does neither, so its icons wait for the simulation to report back.
 
 ### Panel redraw (in progress)
 
-The new panel follows the "fixed frame" mockup: 600 × 82 px at 1× whatever the stack size, centred on the game
-window at the bottom of the game's panel (whose own rectangle is off centre), styled like the game's HUD (olive
-panels, pale green text and borders, weapons as buttons that turn grey when off). Weapons go across the top (name,
-**real** rounds left / full load summed over the stack, the current salvo and its reload countdown with one unit,
-how many units of a stack are empty, *REARM* when all are, an ammo line), units below (type name, then one chip per
-unit with health segments and exact health, morale in four bands with the suppression number, veterancy rank and
-progress, fuel). In combat a fire panel floats above each firing weapon with a row per unit: hit chance, aim bar,
-salvo bar and the time to the next shot (the longer of the reload and aim countdowns, else the rounds left in the
-salvo), *EMPTY* for a unit out of that ammo. Aim and reload bars and countdowns all use the sim's own start and end
+The new panel follows the "hierarchy revision" mockup (`Unit overview panel – hierarchy revision.html`, drawn at
+1.52× the game's size): 750 px wide by default (`[panel] scale=125`, 25% larger than the original redesign),
+multiplied by the game's HUD scale. `scale=100` restores the original 600 px width; the setting accepts 50–200 percent
+and takes effect after restarting the game. The panel is centred on the game window at the bottom of the game's panel (whose own
+rectangle is off centre), flat opaque olive blocks with 3 px gaps and no outer frame. Bottom up: a 150 px identity
+block (type name, ×N) and one chip per unit (index in a stack, veterancy tag filled by the XP progress, exact
+health, blank at full; health segments coloured by health; a fuel level bar with remaining movement time in
+minutes:seconds; a morale bar split into four quarters at the 25%, 50% and 75% thresholds, coloured by the morale
+state, with the suppression number, blank at 0). A unit below 40 % health is critical: red top edge, warm
+background and red index, in its chip and its fire-detail rows. Above that, three weapon blocks: name and **real**
+rounds left / full load summed over the stack, the count muted at ≥ 90 %, normal at ≥ 40 %, amber at ≥ 15 %, else
+red; *REARM* when all is gone, "N EMPTY" in a stack, one unit's salvo reload countdown while its fire detail is down; a
+weapon that is off is a grey block. While a weapon is engaged (`[panel] fire_detail=1`: always) a fire-detail block
+sits above it with a row per unit: numerical hit chance, separate aim (cyan, top) and reload (dark green, bottom) bars,
+and time to the next shot (the longer of the salvo reload and aim countdowns), else the rounds left in the salvo;
+*EMPTY* for a unit out of that ammo. Aim and reload bars and countdowns all use the sim's own start and end
 times (turret aim start/end, the weapon's last shot and the stock's next-shot time), so veterancy, morale and other
-modifiers are included exactly as in the game's own bars; the sim clock is run on smoothly between its 0.2 s ticks. Supply vehicles
+modifiers are included exactly as in the game's own bars. Between shots within a salvo, shot reload replaces
+salvo reload on the same track in the palette's light green. It has no countdown: the number slot keeps showing
+the rounds left in the salvo, and the weapon block shows no time for it when fire detail is hidden.
+The sim clock is run on smoothly between its 0.2 s ticks. Movement autonomy uses the fuel snapshot's descriptor
+capacity and `FuelMoveDuration`, multiplied by current fuel / capacity; raw fuel counts are kept in the debug log.
+Supply vehicles
 show their supply in the weapons row and, once identified, the game's *AMMO* / *FUEL* / *REPAIR* toggles beside it
 (grey when that kind of supply is switched off; clickable on your own only); unarmed units have no weapons row. Every unit shows its veterancy. Health segments are grouped
 (2, 5, 10... points each) when one per point wouldn't fit. Command units get a CMD tag before the name; the game's
 other name markup (`#reco2` and any other word starting with `#`, wherever it is in the name) is removed. When a unit
-of your own stack carries another (UI transport module, key `+0x1A0`: passenger id at `+0x18`), a cargo row between
-the weapons and the units shows the passenger's name above that unit; like the game's panel, enemy cargo isn't
+of your own stack carries another (UI transport module, key `+0x1A0`: passenger id at `+0x18`), every chip gets a
+top line and the passenger's name goes in its carrier's; like the game's panel, enemy cargo isn't
 shown. Sections
 whose UI module is missing are left out rather than shown as zero (seen for selections with small positive ids, which
 look like unit cards rather than units on the map). The game's weapon icons are textures and are left out.
 
 The panel shows nothing the game's own panel doesn't (flags from its Update, see `src/panel_model.h`). An
 **enemy** (not your own or an ally's, `P+0xE0`) shows each weapon's full load without the rounds left, and in the
-fire panels the hit chance with the game's own aim and reload bars (UI turret `+0x8` / `+0xC`), with no salvo and no
-countdowns; its morale is the state alone, without the suppression number. An **unidentified** unit (`P+0xDE`) is
+fire detail the hit chance with the game's own aim and reload bars (UI turret `+0x8` / `+0xC`), with no salvo and no
+countdowns; its morale is the state word alone, without the suppression number. An **unidentified** unit (`P+0xDE`) is
 named with the game's "unknown" text (`HUD_UNKN`) and shows no weapons and no supply, like vanilla. Untested in game.
 
 Clicks: the game's own buttons, which the redraw doesn't draw, are moved onto the new panel every frame
@@ -285,7 +303,10 @@ passenger's name. Each weapon toggle goes to the column of its own weapons (the 
 stock, our columns by the weapon's column index). The panel's mouse input is replaced too: while the new panel is
 drawn, events go only to the moved buttons, each put back on its cell right before (the game's lists re-run their
 layout whenever a child changes size, which would put the buttons back at vanilla's places), and the new panel's
-frame takes the click so it doesn't reach the map; the undrawn vanilla parts no longer react. A control that really got a button is
+frame takes the click so it doesn't reach the map; the undrawn vanilla parts no longer react. The ownership and
+enemy-lock updates normally performed by the skipped weapon-component Draw are also applied, so selecting an enemy
+and then your own unit does not leave its weapon buttons disabled. Button rectangles follow the panel scale.
+A control that really got a button is
 highlighted while the mouse is over it (the mouse position comes from the in-game root's input, `src/rail.h`, which is
 installed for this even with `[rail] redraw=0`). `[panel] dump=1` logs the panel's widget tree.
 

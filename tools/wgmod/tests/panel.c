@@ -16,8 +16,8 @@ typedef void (*fn_void)(void *);
 typedef void *(*fn_ptr)(void *);
 typedef float (*fn_float)(void *);
 
-#define W 960
-#define H 260
+#define W 1200
+#define H 320
 static float fb[H][W][3];
 static long rect_calls;
 
@@ -55,10 +55,20 @@ static int g_panel_redraw = 1;
 static int g_panel_batch;
 #define PANEL_NO_GAME
 static int g_panel_dump;
+static int g_panel_detail_always;
+static u32 g_panel_scale = 125;
 enum { MODE_RAW = 0, MODE_PERCENT = 1 };
 static int g_mode = MODE_RAW;
 
 #include "../src/panel.h"
+
+/* Exercise the real snapshot readers without the engine's unit/descriptor lookups. */
+#undef W
+#define PANEL_MODEL_TIMING_ONLY
+static int readable(const void *p, u32 n) { (void)n; return p != 0; }
+#include "../src/panel_model.h"
+#undef PANEL_MODEL_TIMING_ONLY
+#define W 1200
 
 static int fails;
 
@@ -156,7 +166,8 @@ static void render(float s, const pm_model *m, const char *path)
 
 static pm_wpn wpn(int on, int rounds, int cap, int left, int n, float reload)
 {
-    pm_wpn w = {1, on, 0, rounds, cap, left, n, reload, 0, 0, reload >= 0 ? (1 - reload) * 8.6f : 0, 0};
+    pm_wpn w = {1, on, 0, rounds, cap, left, n, reload, 0, 0, reload >= 0 ? (1 - reload) * 8.6f : 0, 0,
+                reload >= 0 && left > 0};
     return w;
 }
 
@@ -167,7 +178,8 @@ static pm_unit unit(float hp, float max, int supp, int rank, float xp, float fue
     u.has_hp = 1; u.hp = hp; u.hp_max = max; u.has_morale = 1;
     u.supp = supp; u.supp_max = 800; u.morale = supp >= 600 ? 3 : supp >= 400 ? 2 : supp >= 200 ? 1 : 0;
     u.rank = rank; u.rank_top = rank >= 4; u.xp = xp;
-    if (fuel >= 0) { u.has_fuel = 1; u.fuel = fuel; u.fuel_max = 1000; }
+    u.autonomy_s = -1;
+    if (fuel >= 0) { u.has_fuel = 1; u.fuel = fuel; u.fuel_max = 1000; u.autonomy_s = fuel / 1000 * 1800; }
     return u;
 }
 
@@ -178,14 +190,14 @@ static void fire(pm_unit *u, int col, int hit, float aim)
 
 static void samples(void)
 {
-    static const char *const names[] = {"one", "fire", "four", "supply", "ship", "unarmed", "enemy", "unknown"};
-    for (int k = 0; k < 8; k++) {
+    static const char *const names[] = {"one", "fire", "four", "supply", "ship", "unarmed", "enemy", "unknown", "always"};
+    for (int k = 0; k < 9; k++) {
         pm_model m;
         memset(&m, 0, sizeof m);
         strcpy(m.wname[0], "M197 20mm Gatling");
         strcpy(m.wname[1], "Hydra 70");
         strcpy(m.wname[2], "FFAR");
-        if (k == 0 || k == 1) {
+        if (k == 0 || k == 1 || k == 8) {
             m.n = 1;
             strcpy(m.name, k == 1 ? "#command AH-1J Cobra" : "AH-1J Cobra");
             m.command = pm_strip_tags(m.name);
@@ -197,7 +209,7 @@ static void samples(void)
         } else if (k == 2) {
             m.n = 4;
             strcpy(m.name, "Fanteria de Linea '90");
-            float hp[4] = {9.2f, 6.9f, 6.25f, 9.66f};
+            float hp[4] = {9.2f, 6.9f, 3.1f, 10};
             int supp[4] = {150, 275, 450, 650}, rk[4] = {2, 1, 4, 0};
             for (int i = 0; i < 4; i++) {
                 m.u[i] = unit(hp[i], 10, supp[i], rk[i], 0.3f, -1);
@@ -255,12 +267,130 @@ static void samples(void)
             }
             m.sup_toggles = 1; m.sup_on[0] = 1; m.sup_on[1] = 0; m.sup_on[2] = 1;   /* fuel switched off */
         }
+        g_panel_detail_always = k == 8;     /* [panel] fire_detail=1: detail for a weapon that isn't engaged */
         char path[64];
         sprintf(path, "build/panel-%s-s100.ppm", names[k]);
         render(1.0f, &m, path);
         sprintf(path, "build/panel-%s-s150.ppm", names[k]);
         render(1.5f, &m, path);
     }
+    g_panel_detail_always = 0;
+}
+
+static void check_indicators(void)
+{
+#define CHECK(x) do { if (!(x)) { printf("FAIL panel indicators line %d: %s\n", __LINE__, #x); fails++; } } while (0)
+    /* Reload between shots within a salvo, between salvos, then ready and empty. */
+    union { void *align; u8 bytes[0x80]; } weapon = {0};
+    union { float align; u8 bytes[0x50]; } stock = {0};
+    *(void **)(weapon.bytes + 0x6C) = stock.bytes;
+    *(int *)(stock.bytes + 0x00) = 50; *(int *)(stock.bytes + 0x08) = 30;
+    *(int *)(stock.bytes + 0x10) = 10; *(int *)(stock.bytes + 0x14) = 3;
+    *(int *)(stock.bytes + 0x18) = 100; *(float *)(stock.bytes + 0x20) = 12;
+    pm_wpn timing = {0};
+    pm_real(&timing, weapon.bytes, 10, 11);
+    CHECK(timing.salvo_left == 3 && timing.reload == .5f && timing.reload_s == 1);
+    CHECK(timing.shot_reload);
+    *(int *)(stock.bytes + 0x08) = 0;
+    pm_real(&timing, weapon.bytes, 10, 11);
+    CHECK(timing.salvo_left == 0 && timing.reload == .5f && timing.reload_s == 1);
+    CHECK(!timing.shot_reload);
+    pm_real(&timing, weapon.bytes, 10, 13);
+    CHECK(timing.salvo_left == 3 && timing.reload < 0);
+    CHECK(!timing.shot_reload && timing.reload_s == 0);
+    *(int *)(stock.bytes + 0x00) = 0;
+    pm_real(&timing, weapon.bytes, 10, 11);
+    CHECK(timing.rounds == 0 && timing.reload < 0);
+    CHECK(!timing.shot_reload && timing.reload_s == 0);
+
+    /* With no known last shot, use the appropriate base duration, never the salvo duration for a shot. */
+    union { void *align; u8 bytes[0x18]; } mounted = {0};
+    union { float align; u8 bytes[0xD4]; } ammo = {0};
+    *(void **)(weapon.bytes + 0x14) = mounted.bytes;
+    *(void **)(mounted.bytes + 0xC) = ammo.bytes;
+    *(float *)(ammo.bytes + 0x5C) = 2;
+    *(float *)(ammo.bytes + 0xD0) = 20;
+    *(int *)(stock.bytes + 0x00) = 50; *(int *)(stock.bytes + 0x08) = 20;
+    pm_real(&timing, weapon.bytes, -1, 11);
+    CHECK(timing.shot_reload && timing.reload == .5f && timing.reload_s == 1);
+    *(int *)(stock.bytes + 0x08) = 0;
+    pm_real(&timing, weapon.bytes, -1, 11);
+    CHECK(!timing.shot_reload && timing.reload == .95f && timing.reload_s == 1);
+
+    CHECK(pm_autonomy(500, 1000, 1800) == 900);
+    CHECK(pm_autonomy(0, 1000, 1800) == 0);
+    CHECK(pm_autonomy(500, 0, 1800) < 0);
+    CHECK(pm_autonomy(500, 1000, 0) < 0);
+    const float times[] = {0, 9.9f, 59.9f, 60, 900, 3601};
+    const char *labels[] = {"0:00", "0:09", "0:59", "1:00", "15:00", "60:01"};
+    for (u32 k = 0; k < sizeof times / sizeof times[0]; k++) {
+        sbuf b = {{0}, 0}; sb_autonomy(&b, times[k]); CHECK(!strcmp(b.b, labels[k]));
+    }
+
+    pm_model m = {0};
+    m.n = 1; strcpy(m.name, "Tank"); strcpy(m.wname[0], "Gun");
+    m.u[0] = unit(10, 10, 600, 1, .4f, -1);
+    m.u[0].w[0] = wpn(1, 40, 50, 0, 4, .7f);
+    fire(&m.u[0], 0, 17, .4f);
+    g_panel_batch = 1;
+    pdraw d = {0, 0, 1, 0};
+    g_panel_scale = 100; g_pb_n = 0; pd_panel(&d, W/2, H-20, &m);
+    CHECK(g_pl_hits.frame[2] - g_pl_hits.frame[0] == 600);
+    g_panel_scale = 125; g_pb_n = 0; pd_panel(&d, W/2, H-20, &m);
+    CHECK(g_pl_hits.frame[2] - g_pl_hits.frame[0] == 750);
+    CHECK(g_pl_hits.frame[3] == H-20);
+    CHECK(g_pl_hits.col[0][0] == g_pl_hits.frame[0]);
+    CHECK(g_pl_hits.col[0][2] - g_pl_hits.col[0][0] == 247);
+
+    /* Four visible morale quarters, including when suppression has filled three of them. */
+    u32 track = (PX_TRACK >> 8) | (PX_TRACK << 24), quarters = 0;
+    for (u32 k = 0; k < g_pb_n; k++) {
+        const pb_quad *q = &g_pb[k];
+        if (q->argb == track && q->y1-q->y0 == 4 && q->x1-q->x0 > 20) quarters++;
+    }
+    CHECK(quarters == 4);
+
+    /* Simultaneous aim/reload must remain on two independent tracks, regardless of the longer countdown. */
+    pl_ctx c = {0}; c.s = c.t = 1;
+    c.idx = c.val = pf_pick(10); c.acc = pf_pick(11);
+    for (int shot = 0; shot < 2; shot++) for (int longer_aim = 0; longer_aim < 2; longer_aim++) {
+        m.u[0].w[0].shot_reload = shot;
+        m.u[0].w[0].salvo_left = shot ? 3 : 0;      /* a shot reload only happens with rounds left in the salvo */
+        m.u[0].w[0].aim_s = longer_aim ? 9 : 1;
+        m.u[0].w[0].reload_s = 3;
+        g_pb_n = 0;
+        pl_detail(&d, &c, &m, 0, 0, 240, 50);
+        u32 bars = 0;
+        for (u32 k = 0; k + 1 < g_pb_n; k++) {
+            const pb_quad *q = &g_pb[k], *f = q + 1;
+            if (q->argb != track || q->y1-q->y0 != 2 || q->x1-q->x0 < 20) continue;
+            u32 color = bars == 0 ? GP_TEXT_9 : shot ? GP_TEXT_12 : GP_TEXT_19;
+            float p = bars == 0 ? .4f : .7f;
+            CHECK(f->argb == ((color >> 8) | (color << 24)));
+            CHECK(f->x1 == snap(q->x0 + (q->x1-q->x0)*p));
+            bars++;
+        }
+        CHECK(bars == 2);
+        /* The right-hand countdown follows the clock that actually limits the next shot; a shot reload has no
+         * countdown, so the slot keeps the rounds left in the salvo. */
+        int salvo = shot && !longer_aim;
+        u32 timer_col = longer_aim ? GP_TEXT_9 : salvo ? (pl_low(&m.u[0].w[0]) ? PX_AMBER : PX_MUTE) : GP_TEXT_19;
+        u32 timer_argb = (timer_col >> 8) | (timer_col << 24), shot_argb = (GP_TEXT_12 >> 8) | (GP_TEXT_12 << 24);
+        u32 digits = 0, shot_digits = 0;
+        for (u32 k = 0; k < g_pb_n; k++) {
+            if (g_pb[k].x0 > 200 && g_pb[k].argb == timer_argb) digits++;
+            if (g_pb[k].x0 > 200 && g_pb[k].argb == shot_argb) shot_digits++;
+        }
+        CHECK(digits > 0);
+        CHECK(shot_digits == 0);
+    }
+
+    /* Four vehicles need both their bar and time to fit in every chip. */
+    m.n = 4;
+    for (u32 i = 0; i < m.n; i++) m.u[i] = unit(10, 10, 100 + i*150, 2, .4f, i*300);
+    render(1, &m, "build/panel-four-vehicles-s100.ppm");
+    render(1.5f, &m, "build/panel-four-vehicles-s150.ppm");
+#undef CHECK
 }
 
 int main(void)
@@ -292,6 +422,7 @@ int main(void)
         }
     }
 
+    check_indicators();
     samples();
 
     /* hover: the mouse over the middle weapon button of a single unit */
@@ -305,7 +436,7 @@ int main(void)
         m.u[0].w[1] = wpn(1, 3, 38, 0, 4, 0.55f);
         m.u[0].w[2] = wpn(0, 0, 14, 0, 2, -1);
         g_pl_click.col[1] = 1;
-        g_ui_mouse[0] = W / 2; g_ui_mouse[1] = H - 20 - 70; g_ui_mouse_ok = 1;
+        g_ui_mouse[0] = W / 2; g_ui_mouse[1] = H - 20 - 85; g_ui_mouse_ok = 1;
         render(1.0f, &m, "build/panel-hover-s100.ppm");
         if (!pl_in(g_pl_hits.col[1], g_ui_mouse[0], g_ui_mouse[1])) { printf("FAIL: hover point misses column 2\n"); fails++; }
         g_ui_mouse_ok = 0; g_pl_click.col[1] = 0;

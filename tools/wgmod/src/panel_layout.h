@@ -1,25 +1,29 @@
 /* ------------------------------------------------------------------------------------------------ */
-/* Selected-unit panel redesign: layout ("Unit HUD: fixed frame" mockup, design "Fixed frame")       */
+/* Selected-unit panel redesign: layout ("Unit overview panel - hierarchy revision" mockup)           */
 /*
- * Pure drawing from a pm_model, so the host test can render it. Sizes are the mockup's CSS pixels at 1x,
- * multiplied by the HUD scale. The look follows the game's own HUD (olive panels, pale green text and 1 px
- * borders, grey for a button that is off, the game's font when build.sh finds src/panel_font_game.h). The frame is
- * 600 x 82 at 1x whatever the stack size, centred on the screen:
- *   weapons row   3 equal columns drawn as buttons: name, real rounds left / max (stack sum), the current salvo
- *                 (one unit only) with the reload countdown, "REARM" when empty, a 2 px ammo line along the
- *                 bottom. A weapon that is off is a grey button. Left out when no unit in the stack has a weapon.
- *   cargo row     only when a unit of the stack carries another: the passenger's name above that unit's chip.
- *   units row     150 px identity cell (type name, xN), then one chip per unit: health segments + exact health,
- *                 morale bar in 4 bands + suppression, veterancy rank (+ progress bar with one unit; every unit,
- *                 armed or not, identified or not) and fuel. Health segments are grouped when one per point would not fit.
- *   fire panels   in combat, one per weapon column, floating above it: a row per unit with hit chance, aim bar,
- *                 salvo bar and the time to the next shot (reload or aim countdown, else the rounds left in the
- *                 salvo); "EMPTY" for a unit out of ammo, empty rows for units not firing that weapon so the rows
- *                 line up.
- * Supply vehicles show their supply in the weapons row instead of weapon columns.
+ * Pure drawing from a pm_model, so the host test can render it. Colours come only from the game's olive HUD palette
+ * (game_palette.h): the mockup's colours are mapped to the palette entry with the same role. The mockup is drawn at 1.52x the game's panel
+ * (912 px for our 600), so its sizes are scaled by 1/1.52 at a HUD scale of 1. The smallest texts are kept
+ * readable at 9-10 px instead of the mockup's 7. No outer frame: flat opaque blocks with 3 px gaps, bottom up:
+ *   units row     150 px identity block (type name, xN), then one chip per unit: index (stacks), veterancy tag
+ *                 (filled by the XP progress), exact health (blank at full); health segments (grouped
+ *                 for more points), coloured by health; fuel bar and movement time; four-part morale bar coloured by the morale
+ *                 state, with the suppression number (blank at 0; one unit adds the state word). A unit below
+ *                 40 % health is critical: red top edge, warm background, red index.
+ *                 When a unit of the stack carries another, every chip gets a top line with the passenger.
+ *   weapons row   3 equal blocks: name, real rounds left / full load (stack sum) coloured by how much is left
+ *                 (>= 90 % muted, >= 40 % normal, >= 15 % amber, else red). REARM when all is gone, "N EMPTY"
+ *                 for a stack, the salvo reload countdown (one unit) while its fire detail isn't up. A weapon that is
+ *                 off is a grey block. Left out when no unit has a weapon.
+ *   fire detail   above each weapon block while that weapon is engaged ([panel] fire_detail=1: always): one row
+ *                 per unit with its index, hit chance, separate aim (cyan, top) and reload (dark green, bottom) bars,
+ *                 with shot reload replacing salvo reload in light green on the same track (bar only, no
+ *                 countdown), and the time to the next shot, else the rounds left in the salvo; EMPTY for a
+ *                 unit out of that ammo. Critical units' rows are marked as in their chips.
+ * Supply vehicles show their supply (and, identified, the AMMO / FUEL / REPAIR toggles) in the weapons row.
  * Enemy units (not own or allied) show only what the game's panel does (panel_model.h drops the rest): each
- * weapon's full load without the rounds left, and in the fire panels the hit chance with the game's aim and
- * reload bars, no salvo and no countdowns.
+ * weapon's full load without the rounds left, in the fire detail the hit chance with the game's aim and reload
+ * bars and no times or salvo, and the morale state word instead of the suppression number.
  * Weapon icons are left out: the game's icons are textures we can't draw.
  */
 
@@ -29,11 +33,12 @@ typedef struct {
     int valid, on, engaged;
     int rounds, cap;          /* real rounds left / full load; rounds < 0: the sim weapon was not found */
     int salvo_left, salvo_n;  /* rounds left in the current salvo / per full salvo */
-    float reload;             /* < 0 not reloading, else salvo reload progress 0..1 */
+    float reload;             /* < 0 ready, else progress to the next shot 0..1 (including between salvos) */
     int hit;                  /* % */
     float aim;                /* 0..1 */
     float reload_s;           /* seconds until reloaded (valid while reload >= 0) */
     float aim_s;              /* seconds until aimed; <= 0: unknown or aimed */
+    int shot_reload;          /* active reload is between shots within a salvo, rather than between salvos */
 } pm_wpn;
 
 typedef struct {
@@ -42,6 +47,7 @@ typedef struct {
     int morale, supp, supp_max;        /* morale state 0..3; supp < 0: suppression unknown (morale feature off) */
     int rank, rank_top; float xp;      /* rank < 0: unknown */
     int has_fuel; float fuel, fuel_max;
+    float autonomy_s;                  /* remaining movement time in seconds; < 0 unknown */
     int has_supply; float supply, supply_max;
     char passenger[40];                /* name of the unit it carries, "" for none */
     pm_wpn w[PM_COLS];
@@ -59,6 +65,14 @@ typedef struct {
     int sup_on[3];            /* ammo, fuel, repair: supplying (the toggle's state, so a click shows at once) */
     u8 wcol[16][16];          /* first unit: column + 1 of (turret, weapon), 0 none; matches the game's toggles */
 } pm_model;
+
+/* FuelMoveDuration is the movement time of one descriptor-capacity tank. Keep unknown data distinct from empty. */
+static float pm_autonomy(float fuel, float capacity, float duration)
+{
+    if (!(fuel >= 0 && capacity > 0 && duration > 0 && duration < 1e7f)) return -1;
+    float seconds = fuel / capacity * duration;
+    return seconds >= 0 && seconds < 1e7f ? seconds : -1;
+}
 
 /* Unit names carry the game's text markup: "#command", "#reco2" and other "#tag" words (drawn as icons in vanilla),
  * at the start or after the name. Removes every word starting with '#' in place and returns 1 when one of them was
@@ -86,43 +100,47 @@ static int pm_strip_tags(char *s)
     return cmd;
 }
 
-/* palette, 0xRRGGBBAA: the game HUD's olive panels, pale green text and borders (sampled from screenshots) */
-#define PL_BG        0x343D24D8u
-#define PL_HEAD      0x1C1D1AA0u     /* darker strip, like the game's section headers */
-#define PL_EDGE      0x9DCE97B0u
-#define PL_LINE      0x9DCE9748u
-#define PL_TEXT      0xA6D9A0FFu
-#define PL_MUTE      0x7A9873FFu
-#define PL_BTN       0x4A5632C8u     /* button fill and border */
-#define PL_BTN_EDGE  0x9DCE97A0u
-#define PL_OFF       0x76776FE0u     /* a button that is off: grey, dark border and text */
-#define PL_OFF_EDGE  0x1E1E1CFFu
-#define PL_HP        0x93D483FFu
-#define PL_HP_EMPTY  0x262D1CFFu
-#define PL_HP_CHIP   0xB0584EFFu
-#define PL_VET       0xC9D7B0FFu
-#define PL_AIM       0x8FDCF0FFu
-#define PL_SALVO     0xE6CC88FFu
-#define PL_SALVO_LOW 0xF6803CFFu
-#define PL_WARN      0xEDA44FFFu
-#define PL_BAD       0xEC5E5EFFu
-static const u32 pl_band[4] = {0x93D483FFu, 0xD9D36DFFu, 0xEEA153FFu, 0xF26464FFu};
+/* Colours: only the game's olive HUD palette (game_palette.h), alpha included, so the panel and the rail sit in the
+ * game's HUD without colours of their own. Shared with the right-side rail (rail_layout.h): */
+#define PL_BG        GP_BLOCK_5      /* the vanilla panel's background */
+#define PL_HEAD      GP_OVERBLOCK_0  /* a darker strip */
+#define PL_EDGE      GP_LINE_0
+#define PL_LINE      GP_LINE_0
+#define PL_TEXT      GP_TEXT_0
+#define PL_MUTE      GP_LINE_0
+#define PL_BTN       GP_BLOCK_0
+#define PL_BTN_EDGE  GP_LINE_0
+#define PL_OFF       GP_BLOCK_3
+#define PL_OFF_EDGE  GP_LINE_2
+#define PL_OFF_T     GP_TEXT_2       /* text and icons on a button that is off */
+#define PL_HP_EMPTY  GP_BLOCK_33
+#define PL_WARN      GP_TEXT_3
+#define PL_BAD       GP_TEXT_6
+#define PL_TEAM_OWN  GP_TEXT_9
+#define PL_TEAM_FOE  GP_TEXT_3
+
+/* the panel's roles */
+#define PX_BLOCK     GP_BLOCK_32     /* weapon blocks, identity block, supply */
+#define PX_CHIP      GP_BLOCK_5      /* unit chips, fire detail, an empty weapon slot */
+#define PX_CRIT_BG   GP_BLOCK_26     /* a critical unit (below 40 % health) */
+#define PX_CRIT      GP_TEXT_6       /* red: critical, empty, rearm */
+#define PX_TRACK     GP_BLOCK_33     /* empty part of every bar */
+#define PX_TEXT      GP_TEXT_0
+#define PX_NAME      GP_TEXT_15      /* the unit type's name */
+#define PX_MUTE      GP_LINE_0       /* secondary text, veterancy tag, health at full */
+#define PX_AIM       GP_TEXT_9       /* cyan aim bar and countdown */
+#define PX_CD        GP_TEXT_19      /* dark green salvo reload bar and countdown */
+#define PX_SHOT      GP_TEXT_12      /* light green shot reload, on the same track */
+#define PX_FILL      GP_BLOCK_1      /* fuel and supply bars */
+#define PX_XP        GP_BLOCK_23     /* veterancy progress inside the tag */
+#define PX_AMBER     GP_TEXT_3
+#define PX_DIM       GP_TEXT_21      /* a unit's weapon that is off, in the fire detail */
+#define PX_OFF_BG    GP_BLOCK_25     /* a weapon or supply toggle that is off */
+#define PX_OFF_T     GP_TEXT_2
+/* morale state colours, exactly as the game's panel colours the state word (0x11DE900) */
+static const u32 px_band[4] = {GP_TEXT_9, GP_TEXT_12, GP_TEXT_3, GP_TEXT_6};
 static const char *const pl_band_word[4] = {"CALM", "WORRIED", "SHAKEN", "PANICKED"};
 static const char *const pl_rank[5] = {"RKI", "TRD", "HRD", "VET", "ELI"};
-
-static u32 pl_alpha(u32 rgba, float a)   /* scales the alpha */
-{
-    u32 al = (u32)((rgba & 0xFF) * a + 0.5f);
-    return (rgba & 0xFFFFFF00u) | (al > 255 ? 255 : al);
-}
-
-static u32 pl_dim(u32 rgba, int off)     /* on a weapon button that is off: dark grey, like the game's */
-{
-    if (!off) return rgba;
-    u32 r = rgba >> 24, g = (rgba >> 16) & 0xFF, b = (rgba >> 8) & 0xFF;
-    u32 y = 24 + (((r * 77 + g * 150 + b * 29) >> 8) * 40 >> 8);
-    return (y << 24) | (y << 16) | (y << 8) | (rgba & 0xFF);
-}
 
 /* Upper-case copy, as the game's HUD writes names and labels. */
 static const char *pl_up(char *dst, u32 cap, const char *s)
@@ -133,7 +151,7 @@ static const char *pl_up(char *dst, u32 cap, const char *s)
     return dst;
 }
 
-/* A game-style button: fill and 1 px border; grey when off. */
+/* A game-style button: fill and 1 px border; grey when off. (The rail's buttons.) */
 static void pl_button(pdraw *d, float x0, float y0, float x1, float y1, float t, int off)
 {
     pd_rect(d, x0 + t, y0 + t, x1 - t, y1 - t, off ? PL_OFF : PL_BTN);
@@ -142,7 +160,7 @@ static void pl_button(pdraw *d, float x0, float y0, float x1, float y1, float t,
 
 /* The mouse over a clickable control: a light wash and a bright border, drawn over the control. Shared by the
  * selected-unit panel and the right-side rail so every button reacts the same way. */
-#define PL_HOVER_WASH 0xE8F5E030u
+#define PL_HOVER_WASH GP_OVERBLOCK_1
 static void pl_hover(pdraw *d, float x0, float y0, float x1, float y1, float t)
 {
     pd_rect(d, x0 + t, y0 + t, x1 - t, y1 - t, PL_HOVER_WASH);
@@ -153,8 +171,6 @@ static void pl_hover(pdraw *d, float x0, float y0, float x1, float y1, float t)
  * window has it. Only used for hover highlights. */
 static float g_ui_mouse[2];
 static int g_ui_mouse_ok;
-
-static void sb_secs(sbuf *s, float v);
 
 static float pl_text_w(const pf_size *f, const char *s)
 {
@@ -203,42 +219,40 @@ static void sb_secs(sbuf *s, float v)   /* countdown: 4.3s, 12s, 1:05 */
     sb_i(s, t / 60); sb_s(s, t % 60 < 10 ? ":0" : ":"); sb_i(s, t % 60);
 }
 
-/* Time to the next shot: the longer of the reload and the aim countdowns; *aiming says which. 0: none. */
+static void sb_clear(sbuf *s) { s->n = 0; s->b[0] = 0; }
+
+/* Movement autonomy always uses minutes:seconds, independent of weapon countdown formatting. */
+static void sb_autonomy(sbuf *s, float seconds)
+{
+    int t = seconds > 0 ? (int)seconds : 0;
+    sb_i(s, t / 60); sb_s(s, t % 60 < 10 ? ":0" : ":"); sb_i(s, t % 60);
+}
+
+/* Time to the next shot: the longer of the reload and the aim countdowns; *aiming says which. 0: none.
+ * A shot reload (between shots within a salvo) has its bar only, never a countdown: 0 while it is the longer. */
 static float pl_next(const pm_wpn *w, int *aiming)
 {
     float r = w->reload >= 0 ? w->reload_s : 0, a = w->aim < 1 && w->aim_s > 0 ? w->aim_s : 0;
     *aiming = a > r;
-    return a > r ? a : r;
+    return a > r ? a : w->shot_reload ? 0 : r;
 }
 
 /* ---- pieces ---- */
 
-typedef struct { float s, t; const pf_size *f12, *f11, *f10, *f9, *f13; } pl_ctx;
+typedef struct {
+    float s, t;
+    const pf_size *name, *wname, *ammo, *small, *hp, *num, *idx, *vet, *acc, *val, *tiny;
+} pl_ctx;
 
 static float pl_px(const pl_ctx *c, float v) { return snap(v * c->s); }
+static float pl_px1(const pl_ctx *c, float v) { float p = pl_px(c, v); return p < 1 ? 1 : p; }
 
-/* Salvo bar: rounds left of n, the part the ammo pool can't cover hatched, or a reload timer. */
-static void pl_salvo_bar(pdraw *d, float x0, float y0, float x1, float y1, int left, int n, int cap, float reload,
-                         u32 col, int off)
-{
-    pd_rect(d, x0, y0, x1, y1, pl_dim(pl_alpha(PL_SALVO, 0.16f), off));
-    float w = x1 - x0;
-    if (reload >= 0) {     /* also an enemy's bar, which has no salvo count */
-        pd_rect(d, x0, y0, snap(x0 + w * reload), y1, pl_dim(pl_alpha(col, 0.6f), off));
-        return;
-    }
-    if (n <= 0) return;
-    if (cap < n) {
-        float hx = snap(x0 + w * (float)cap / n);
-        for (float x = hx; x < x1; x += 3)   /* hatching: 1 px stripes, 3 px apart */
-            pd_rect(d, x, y0, x + 1 < x1 ? x + 1 : x1, y1, pl_dim(pl_alpha(PL_BAD, 0.75f), off));
-    }
-    pd_rect(d, x0, y0, snap(x0 + w * (float)left / n), y1, pl_dim(col, off));
-}
+/* Baseline that centres f's capitals between y0 and y1. */
+static float pl_base(const pf_size *f, float y0, float y1) { return snap((y0 + y1) / 2 + f->ascent / 2 - 1); }
 
 /* Segmented bar of v out of max, filled from the left. */
 static void pl_seg_bar(pdraw *d, float x0, float y0, float x1, float y1, float v, float max, int segs, float gap,
-                       u32 fill, u32 empty, u32 part)
+                       u32 fill, u32 empty)
 {
     if (segs < 1) segs = 1;
     float seg = (x1 - x0 - (segs - 1) * gap) / segs, per = max / segs;
@@ -247,181 +261,206 @@ static void pl_seg_bar(pdraw *d, float x0, float y0, float x1, float y1, float v
         float f = per > 0 ? v / per - i : 0;
         if (f < 0) f = 0;
         if (f > 1) f = 1;
-        pd_rect(d, sx, y0, ex, y1, f > 0 && f < 1 && part ? part : empty);
+        pd_rect(d, sx, y0, ex, y1, empty);
         if (f > 0) pd_rect(d, sx, y0, snap(sx + (ex - sx) * f), y1, fill);
     }
 }
 
-static int pl_low(const pm_wpn *w) { return w->reload < 0 && w->salvo_n > 0 && w->salvo_left * 4 <= w->salvo_n; }
+/* A plain bar: track, then p (0..1) of it filled. */
+static void pl_bar(pdraw *d, float x0, float y0, float x1, float y1, float p, u32 fill)
+{
+    if (p < 0) p = 0;
+    if (p > 1) p = 1;
+    pd_rect(d, x0, y0, x1, y1, PX_TRACK);
+    if (p > 0) pd_rect(d, x0, y0, snap(x0 + (x1 - x0) * p), y1, fill);
+}
+
+/* Rounds left of a full load: >= 90 % muted (nothing to see), >= 40 % normal, >= 15 % amber, else red. */
+static u32 pl_ammo_col(float a, float m)
+{
+    if (m <= 0) return PX_TEXT;
+    if (a >= m * 0.9f) return PX_MUTE;
+    if (a >= m * 0.4f) return PX_TEXT;
+    if (a >= m * 0.15f) return PX_AMBER;
+    return PX_CRIT;
+}
+
+static int pl_low(const pm_wpn *w) { return (w->reload < 0 || w->shot_reload) && w->salvo_n > 0 && w->salvo_left * 4 <= w->salvo_n; }
+static u32 pl_reload_col(const pm_wpn *w) { return w->shot_reload ? PX_SHOT : PX_CD; }
+
+static int pl_crit(const pm_unit *u) { return u->has_hp && u->hp_max > 0 && u->hp < u->hp_max * 0.4f; }
 
 /* ---- weapons row ---- */
 
-static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, float x0, float y0, float x1, float y1)
+static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int detail, float x0, float y0,
+                      float x1, float y1)
 {
-    int rounds = 0, cap = 0, known = 1, on = 0, any = 0, engaged = 0, empty = 0, load = 0;
+    int rounds = 0, cap = 0, known = 1, on = 0, any = 0, empty = 0, load = 0;
     for (u32 i = 0; i < m->n; i++) {
         const pm_wpn *w = &m->u[i].w[col];
         if (!w->valid) continue;
         any++;
         on |= w->on;
-        engaged |= w->engaged && w->on;
         load += w->cap;
         if (w->rounds < 0) known = 0;
         else { rounds += w->rounds; cap += w->cap; empty += w->rounds == 0; }
     }
-    if (!any) return;
-    int off = !on;
-    float t = c->t, g = pl_px(c, 2);
-    x0 += g; y0 += g; x1 -= g; y1 -= g;
-    pl_button(d, x0, y0, x1, y1, t, off);
-
-    float pad = pl_px(c, 6), base = snap(y0 + (y1 - y0) / 2 + c->f13->ascent / 2 - 1);
-    float right = x1 - pad;
-
-    /* right to left: Rearm, or the salvo (one unit, not in a fire panel) with its reload countdown, or how many
-     * units of a stack are empty; then the ammo count */
-    sbuf b = {{0}, 0};
-    if (known && rounds == 0) {
-        right = pd_text_r(d, c->f11, right, base, "REARM", pl_dim(PL_BAD, off)) - pl_px(c, 5);
-    } else if (known && m->n == 1 && !engaged && m->u[0].w[col].salvo_n > 0) {
-        const pm_wpn *w = &m->u[0].w[col];
-        int n = w->salvo_n, pool = w->rounds < n ? w->rounds : n, low = pl_low(w);
-        u32 sc = low ? PL_SALVO_LOW : PL_SALVO;
-        float bw = pl_px(c, 30), bh = pl_px(c, 6), by = snap(base - c->f13->ascent / 2 - bh / 2 + pl_px(c, 1));
-        if (w->reload >= 0) {
-            sb_secs(&b, w->reload_s);
-            right = pd_text_r(d, c->f11, right, base, b.b, pl_dim(sc, off)) - pl_px(c, 4);
-            b.n = 0; b.b[0] = 0;
-        }
-        pl_salvo_bar(d, right - bw, by, right, by + bh, w->salvo_left, n, pool, w->reload, sc, off);
-        right -= bw + pl_px(c, 4);
-        if (w->reload < 0) {
-            sb_i(&b, w->salvo_left);
-            right = pd_text_r(d, c->f11, right, base, b.b, pl_dim(sc, off));
-            b.n = 0; b.b[0] = 0;
-        }
-        right -= pl_px(c, 5);
-    } else if (known && empty) {
-        sb_i(&b, empty); sb_s(&b, " EMPTY");
-        right = pd_text_r(d, c->f10, right, base, b.b, pl_dim(PL_BAD, off)) - pl_px(c, 5);
-        b.n = 0; b.b[0] = 0;
+    if (!any) {     /* an empty slot keeps the row whole */
+        pd_rect(d, x0, y0, x1, y1, PX_CHIP);
+        return;
     }
+    int off = !on;
+    pd_rect(d, x0, y0, x1, y1, off ? PX_OFF_BG : PX_BLOCK);
+
+    float pad = pl_px(c, 8), base = pl_base(c->ammo, y0, y1), right = x1 - pad;
+    u32 mute = off ? PX_OFF_T : PX_MUTE;
+    sbuf b = {{0}, 0};
     if (known) {
         sb_s(&b, "/"); sb_i(&b, cap);
-        right = pd_text_r(d, c->f12, right, base, b.b, pl_dim(PL_MUTE, off));
-        b.n = 0; b.b[0] = 0;
+        right = pd_text_r(d, c->small, right, base, b.b, mute);
+        sb_clear(&b);
         sb_i(&b, rounds);
-        u32 ac = rounds == 0 ? PL_BAD : rounds * 10 < cap * 3 ? PL_WARN : PL_TEXT;
-        right = pd_text_r(d, c->f13, right, base, b.b, pl_dim(ac, off));
+        right = pd_text_r(d, c->ammo, right - pl_px(c, 1), base, b.b, off ? PX_OFF_T : pl_ammo_col(rounds, cap));
+        sb_clear(&b);
+        /* left of the count: REARM when all is gone, how many of a stack are empty, or one unit's salvo reload */
+        const pm_wpn *w0 = &m->u[0].w[col];
+        if (rounds == 0) {
+            right = pd_text_r(d, c->small, right - pl_px(c, 6), base, "REARM", off ? PX_OFF_T : PX_CRIT);
+        } else if (empty) {
+            sb_i(&b, empty); sb_s(&b, " EMPTY");
+            right = pd_text_r(d, c->small, right - pl_px(c, 6), base, b.b, off ? PX_OFF_T : PX_CRIT);
+        } else if (m->n == 1 && !detail && w0->reload >= 0 && !w0->shot_reload && w0->reload_s > 0) {
+            sb_secs(&b, w0->reload_s);
+            right = pd_text_r(d, c->small, right - pl_px(c, 6), base, b.b, off ? PX_OFF_T : PX_CD);
+        }
     } else {
         /* rounds left unknown (an enemy's, as the game's panel) or the sim weapon not found: the full load alone */
         if (load > 0) {
             sb_s(&b, "/"); sb_i(&b, load);
-            right = pd_text_r(d, c->f12, right, base, b.b, pl_dim(PL_MUTE, off));
-            b.n = 0; b.b[0] = 0;
+            right = pd_text_r(d, c->small, right, base, b.b, mute);
         }
-        right = pd_text_r(d, c->f13, right, base, "-", pl_dim(PL_MUTE, off));
+        right = pd_text_r(d, c->ammo, right - pl_px(c, 1), base, "-", mute);
     }
 
     char nm[32];
-    pl_text_fit(d, c->f12, x0 + pad, base, pl_up(nm, sizeof nm, m->wname[col]), right - pl_px(c, 5) - (x0 + pad),
-                pl_dim(PL_TEXT, off));
-
-    /* ammo line */
-    float lh = pl_px(c, 2) < 1 ? 1 : pl_px(c, 2);
-    float ly1 = y1 - t, ly0 = ly1 - lh, lx0 = x0 + t, lx1 = x1 - t;
-    pd_rect(d, lx0, ly0, lx1, ly1, pl_dim(0x0000003Cu, off));
-    if (known && cap > 0)
-        pd_rect(d, lx0, ly0, snap(lx0 + (lx1 - lx0) * rounds / cap), ly1,
-                pl_dim(rounds * 10 < cap * 3 ? PL_WARN : PL_MUTE, off));
+    pl_text_fit(d, c->wname, x0 + pad, base, pl_up(nm, sizeof nm, m->wname[col]), right - pl_px(c, 6) - (x0 + pad),
+                off ? PX_OFF_T : PX_TEXT);
 }
 
 static void pl_supply(pdraw *d, const pl_ctx *c, const pm_model *m, float x0, float y0, float x1, float y1)
 {
     float sup = 0, max = 0;
     for (u32 i = 0; i < m->n; i++) if (m->u[i].has_supply) { sup += m->u[i].supply; max += m->u[i].supply_max; }
-    float pad = pl_px(c, 7), base = snap(y0 + (y1 - y0) / 2 + c->f13->ascent / 2 - 1);
-    float x = pd_text(d, c->f12, x0 + pad, base, "SUPPLY", PL_MUTE) + pl_px(c, 8);
+    pd_rect(d, x0, y0, x1, y1, PX_BLOCK);
+    float pad = pl_px(c, 8), base = pl_base(c->ammo, y0, y1);
+    float x = pd_text(d, c->wname, x0 + pad, base, "SUPPLY", PX_MUTE) + pl_px(c, 8);
     sbuf b = {{0}, 0};
     sb_i(&b, (int)(sup + 0.5f));
-    x = pd_text(d, c->f13, x, base, b.b, sup < max * 0.3f ? PL_WARN : PL_TEXT);
-    b.n = 0; b.b[0] = 0;
+    x = pd_text(d, c->ammo, x, base, b.b, pl_ammo_col(sup, max)) + pl_px(c, 1);
+    sb_clear(&b);
     sb_s(&b, "/"); sb_i(&b, (int)(max + 0.5f));
-    x = pd_text(d, c->f12, x, base, b.b, PL_MUTE) + pl_px(c, 10);
-    float bh = pl_px(c, 7), by = snap(base - c->f13->ascent / 2 - bh / 2 + pl_px(c, 1));
-    if (x1 - pad > x) pl_seg_bar(d, x, by, x1 - pad, by + bh, sup, max, 1, 0, PL_SALVO, pl_alpha(PL_SALVO, 0.16f), 0);
+    x = pd_text(d, c->small, x, base, b.b, PX_MUTE) + pl_px(c, 10);
+    float bh = pl_px1(c, 3), by = snap((y0 + y1) / 2 - bh / 2);
+    if (x1 - pad > x) pl_bar(d, x, by, x1 - pad, by + bh, max > 0 ? sup / max : 0, PX_FILL);
 }
 
-/* One of the supply vehicle's toggles (what it hands out): a button like a weapon's, grey while switched off. */
+/* One of the supply vehicle's toggles (what it hands out): a block like a weapon's, grey while switched off. */
 static void pl_supply_toggle(pdraw *d, const pl_ctx *c, const char *label, int on, float x0, float y0, float x1,
                              float y1)
 {
-    float t = c->t, g = pl_px(c, 2);
-    x0 += g; y0 += g; x1 -= g; y1 -= g;
-    pl_button(d, x0, y0, x1, y1, t, !on);
-    float base = snap(y0 + (y1 - y0) / 2 + c->f12->ascent / 2 - 1), w = pl_text_w(c->f12, label);
-    pd_text(d, c->f12, snap(x0 + (x1 - x0 - w) / 2), base, label, pl_dim(PL_TEXT, !on));
+    pd_rect(d, x0, y0, x1, y1, on ? PX_BLOCK : PX_OFF_BG);
+    float base = pl_base(c->wname, y0, y1), w = pl_text_w(c->wname, label);
+    pd_text(d, c->wname, snap(x0 + (x1 - x0 - w) / 2), base, label, on ? PX_TEXT : PX_OFF_T);
 }
 
-/* ---- fire panels ---- */
+/* ---- fire detail ---- */
 
 static int pl_firing(const pm_wpn *w) { return w->valid && w->on && w->engaged && w->rounds != 0; }
 
-static void pl_fire(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, float x0, float x1, float bottom)
+/* Whether weapon column col gets its fire detail: engaged by a unit, or always ([panel] fire_detail=1). */
+static int pl_detail_on(const pm_model *m, u32 col)
 {
     int any = 0;
-    for (u32 i = 0; i < m->n; i++) any |= pl_firing(&m->u[i].w[col]);
-    if (!any) return;
-    int one = m->n == 1;
-    float rh = pl_px(c, one ? 20 : 16), t = c->t;
-    const pf_size *f = one ? pf_pick(11.5f * c->s) : c->f10;
-    float top = bottom - m->n * rh - (m->n - 1) * t - t;
-    pd_rect(d, x0, top, x1, bottom, PL_BG);
-    pd_frame(d, x0, top, x1, bottom + t, t, PL_EDGE);
-
-    float pad = pl_px(c, 6), hitw = pl_px(c, 24), numw = m->enemy ? 0 : pl_text_w(f, "00.0s"), gap = pl_px(c, 5);
     for (u32 i = 0; i < m->n; i++) {
-        float ry = top + t + i * (rh + t);
-        if (i) pd_rect(d, x0 + t, ry - t, x1 - t, ry, PL_LINE);
         const pm_wpn *w = &m->u[i].w[col];
-        float base = snap(ry + rh / 2 + f->ascent / 2 - 1);
-        if (!pl_firing(w)) {
-            pd_rect(d, x0 + t, ry, x1 - t, ry + rh, 0x0000002Eu);
-            if (w->valid && w->on && w->rounds == 0)
-                pd_text(d, f, x0 + pad, base, "EMPTY", PL_BAD);
-            else
-                pd_text_r(d, f, x0 + pad + hitw, base, "-", pl_alpha(PL_MUTE, 0.5f));
-            continue;
+        if (pl_firing(w)) return 1;
+        any |= w->valid && w->on;
+    }
+    return any && g_panel_detail_always;
+}
+
+#define PL_DROW 15     /* fire detail row */
+#define PL_DPAD 3      /* fire detail block's top and bottom padding */
+
+static void pl_detail(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, float x0, float x1, float bottom)
+{
+    u32 n = m->n;
+    float rh = pl_px(c, PL_DROW), padv = pl_px(c, PL_DPAD);
+    float top = bottom - n * rh - 2 * padv;
+    pd_rect(d, x0, top, x1, bottom, PX_CHIP);
+
+    float mark = pl_px1(c, 2), idxw = n > 1 ? pl_px(c, 17) : pl_px(c, 4), accw = pl_px(c, 29), gap = pl_px(c, 5);
+    float padr = pl_px(c, 8), valw = pl_text_w(c->val, "EMPTY");
+    float w2 = pl_text_w(c->val, "00.0s");
+    if (w2 > valw) valw = w2;
+    float ch = pl_px1(c, 2), ah = pl_px1(c, 2), g2 = pl_px1(c, 1);
+
+    for (u32 i = 0; i < n; i++) {
+        float ry = top + padv + i * rh, ry1 = ry + rh;
+        int crit = pl_crit(&m->u[i]);
+        if (crit) {
+            pd_rect(d, x0, ry, x1, ry1, PX_CRIT_BG);
+            pd_rect(d, x0, ry, x0 + mark, ry1, PX_CRIT);
         }
         sbuf b = {{0}, 0};
-        if (w->hit > 0) {     /* artillery and indirect fire report 0 */
+        float x = x0 + mark;
+        if (n > 1) {
+            sb_i(&b, (int)i + 1);
+            float base = pl_base(c->idx, ry, ry1);
+            pd_text(d, c->idx, snap(x + (idxw - pl_text_w(c->idx, b.b)) / 2), base, b.b, crit ? PX_CRIT : PX_MUTE);
+            sb_clear(&b);
+        }
+        x += idxw;
+        float acc_r = x + accw, base = pl_base(c->acc, ry, ry1);
+        const pm_wpn *w = &m->u[i].w[col];
+        if (!w->valid) {      /* this unit lacks the weapon: an empty row keeps the rows in line with the chips */
+            pd_text_r(d, c->acc, acc_r, base, "-", PX_DIM);
+            continue;
+        }
+        int dim = !w->on;
+#define PL_D(col) (dim ? PX_DIM : (col))
+        int firing = pl_firing(w);
+        if (firing && w->hit > 0) {     /* artillery and indirect fire report 0 */
             sb_i(&b, w->hit); sb_s(&b, "%");
-            pd_text_r(d, f, x0 + pad + hitw, base, b.b, PL_TEXT);
+            pd_text_r(d, c->acc, acc_r, base, b.b, PL_D(PX_TEXT));
+            sb_clear(&b);
         } else {
-            pd_text_r(d, f, x0 + pad + hitw, base, "-", PL_MUTE);
+            pd_text_r(d, c->acc, acc_r, base, "-", PL_D(PX_MUTE));
         }
 
-        int n = w->salvo_n, pool = w->rounds < n ? w->rounds : n, low = pl_low(w);
-        u32 sc = low ? PL_SALVO_LOW : PL_SALVO;
-        float bx0 = x0 + pad + hitw + gap, bx1 = x1 - pad - numw - gap;
-        float ah = pl_px(c, one ? 4 : 3), sh = pl_px(c, one ? 6 : 4), g2 = pl_px(c, 2);
-        float by = snap(ry + (rh - ah - g2 - sh) / 2);
-        pd_rect(d, bx0, by, bx1, by + ah, 0xDFE8D624u);
-        pd_rect(d, bx0, by, snap(bx0 + (bx1 - bx0) * w->aim), by + ah, w->aim < 1 ? PL_AIM : 0xE3ECD9FFu);
-        pl_salvo_bar(d, bx0, by + ah + g2, bx1, by + ah + g2 + sh, w->salvo_left, n, pool, w->reload, sc, 0);
+        /* Independent clocks: aim above reload, even when both are progressing at once.
+         * Hit chance is already printed on the left and does not occupy a progress track. */
+        float bx0 = acc_r + gap, bx1 = x1 - padr - valw - gap;
+        float by = snap(ry + (rh - ch - g2 - ah) / 2);
+        int aiming = 0;
+        float next = m->enemy ? 0 : pl_next(w, &aiming);
+        pl_bar(d, bx0, by, bx1, by + ah, firing ? w->aim : 0, PL_D(PX_AIM));
+        pl_bar(d, bx0, by + ah + g2, bx1, by + ah + g2 + ch,
+               w->reload >= 0 ? w->reload : 1, PL_D(pl_reload_col(w)));
 
-        /* the time to the next shot while reloading or aiming, else the rounds left in the salvo */
-        if (m->enemy) continue;
-        b.n = 0; b.b[0] = 0;
-        int aiming;
-        float next = pl_next(w, &aiming);
-        if (next > 0) {
+        /* EMPTY, else the time to the next shot, else the rounds left in the salvo (not for an enemy) */
+        float vr = x1 - padr, vb = pl_base(c->val, ry, ry1);
+        if (w->rounds == 0) {
+            pd_text_r(d, c->val, vr, vb, "EMPTY", PL_D(PX_CRIT));
+        } else if (m->enemy) {
+        } else if (next > 0) {
             sb_secs(&b, next);
-            pd_text_r(d, f, x1 - pad, base, b.b, aiming ? PL_AIM : sc);
-        } else {
-            sb_i(&b, w->reload >= 0 ? pool : w->salvo_left);
-            pd_text_r(d, f, x1 - pad, base, b.b, sc);
+            pd_text_r(d, c->val, vr, vb, b.b, PL_D(aiming ? PX_AIM : pl_reload_col(w)));
+        } else if (w->salvo_n > 0 && w->rounds > 0) {
+            sb_i(&b, w->salvo_left);
+            pd_text_r(d, c->val, vr, vb, b.b, PL_D(pl_low(w) ? PX_AMBER : PX_MUTE));
         }
+#undef PL_D
     }
 }
 
@@ -440,102 +479,26 @@ static int pl_hp_segs(float max, float w)
     return 1;
 }
 
-static void pl_chip(pdraw *d, const pl_ctx *c, const pm_unit *u, int one, float x0, float y0, float x1,
-                    float y1)
+/* chip rows, layout px: top padding, line 1 (index, veterancy, health), health segments, fuel, morale, bottom
+ * padding, gaps between; the cargo line on top when any unit of the stack carries another */
+#define PL_C_PADT  3
+#define PL_C_L1    13
+#define PL_C_GAP   3
+#define PL_C_SEG   7
+#define PL_C_L3    9
+#define PL_C_FUEL  10
+#define PL_C_PADB  5
+#define PL_C_CARGO 12
+#define PL_C_PADX  7
+
+static float pl_chip_h(const pl_ctx *c, int cargo, int fuel)
 {
-    float padx = pl_px(c, 7), x = x0 + padx, r = x1 - padx, y = y0 + pl_px(c, 5);
-    const pf_size *f = c->f11;
-    char hp[16], mo[24], fu[24];
-    sbuf b = {{0}, 0};
-    int rank = u->rank;     /* every unit, armed or not, identified or not: the game's panel shows it too */
-
-    /* right column texts, measured first so the bars get the rest */
-    if (u->has_hp) { sb_1(&b, u->hp); if (one) { sb_s(&b, "/"); sb_i(&b, (int)(u->hp_max + 0.5f)); } }
-    memcpy(hp, b.b, b.n + 1); b.n = 0; b.b[0] = 0;
-    if (u->supp >= 0) {
-        int v = u->supp;
-        if (g_mode == MODE_PERCENT && u->supp_max > 0) v = (v * 100 + u->supp_max - 1) / u->supp_max;
-        sb_i(&b, v);
-        if (one) sb_s(&b, " ");
-    }
-    if (u->has_morale && (one || u->supp < 0)) sb_s(&b, pl_band_word[u->morale & 3]);
-    memcpy(mo, b.b, b.n + 1); b.n = 0; b.b[0] = 0;
-    if (u->has_fuel) { sb_i(&b, (int)(u->fuel + 0.5f)); if (one) { sb_s(&b, "/"); sb_i(&b, (int)(u->fuel_max + 0.5f)); } }
-    memcpy(fu, b.b, b.n + 1);
-    float tw = pl_text_w(f, hp), w2 = pl_text_w(f, mo), w3 = pl_text_w(f, fu);
-    if (w2 > tw) tw = w2;
-    if (w3 > tw) tw = w3;
-    float maxtw = (r - x) * 0.55f;
-    if (tw > maxtw) tw = maxtw;
-    float bar_r = snap(r - tw - pl_px(c, 6)), tx = bar_r + pl_px(c, 6);
-
-    /* health: 13 px line, 8 px segments */
-    float l1 = pl_px(c, 13), base1 = snap(y + l1 / 2 + f->ascent / 2 - 1);
-    if (u->has_hp) {
-        int segs = pl_hp_segs(u->hp_max, bar_r - x);
-        float gap = segs > 10 ? (c->t) : pl_px(c, 2);
-        if (segs * (gap + 2) > bar_r - x) gap = 0;
-        float bh = pl_px(c, 8), by = snap(y + (l1 - bh) / 2);
-        pl_seg_bar(d, x, by, bar_r, by + bh, u->hp, u->hp_max, segs, gap, PL_HP, PL_HP_EMPTY, PL_HP_CHIP);
-        char cur[12];
-        u32 k = 0;
-        while (hp[k] && hp[k] != '/') { cur[k] = hp[k]; k++; }
-        cur[k] = 0;
-        float nx = pd_text(d, f, tx, base1, cur, PL_TEXT);
-        if (hp[k]) pd_text(d, f, nx, base1, hp + k, PL_MUTE);
-    }
-    y += l1 + pl_px(c, 3);
-
-    /* morale: 10 px line, 4 px bar in 4 bands */
-    float l2 = pl_px(c, 10), bh2 = pl_px(c, 4), by2 = snap(y + (l2 - bh2) / 2);
-    float base2 = snap(y + l2 / 2 + f->ascent / 2 - 1);
-    u32 mc = pl_band[u->morale & 3];
-    if (!u->has_morale)
-        ;
-    else if (u->supp >= 0 && u->supp_max > 0)
-        pl_seg_bar(d, x, by2, bar_r, by2 + bh2, (float)u->supp, (float)u->supp_max, 4, pl_px(c, 2), mc, PL_HP_EMPTY, 0);
-    else
-        pl_seg_bar(d, x, by2, bar_r, by2 + bh2, (float)(u->morale + 1), 4, 4, pl_px(c, 2), mc, PL_HP_EMPTY, 0);
-    if (u->has_morale) pl_text_fit(d, f, tx, base2, mo, r - tx, mc);
-    y += l2 + pl_px(c, 3);
-
-    /* veterancy | fuel bar, fuel text */
-    float l3 = pl_px(c, 10), bh3 = pl_px(c, 4), by3 = snap(y + (l3 - bh3) / 2);
-    float base3 = snap(y + l3 / 2 + c->f9->ascent / 2 - 1);
-    float split = snap(x + (bar_r - x) / 3);
-    if (rank >= 0) {
-        const char *rk = rank < 5 ? pl_rank[rank] : "?";
-        float vx = pd_text(d, c->f9, x, base3, rk, PL_VET) + pl_px(c, 3);
-        if (one && split - pl_px(c, 6) > vx + 2) {
-            pd_rect(d, vx, by3, split - pl_px(c, 6), by3 + bh3, PL_HP_EMPTY);
-            float p = u->rank_top ? 1 : u->xp;
-            pd_rect(d, vx, by3, snap(vx + (split - pl_px(c, 6) - vx) * p), by3 + bh3, PL_VET);
-        }
-    }
-    if (u->has_fuel) {
-        float p = u->fuel_max > 0 ? u->fuel / u->fuel_max : 0;
-        int band = p <= 0 ? 3 : p <= 0.33f ? 2 : p <= 0.66f ? 1 : 0;
-        float fx = rank >= 0 ? split : x;
-        pd_rect(d, fx, by3, bar_r, by3 + bh3, PL_HP_EMPTY);
-        pd_rect(d, fx, by3, snap(fx + (bar_r - fx) * p), by3 + bh3, pl_band[band]);
-        float base3t = snap(y + l3 / 2 + f->ascent / 2 - 1);
-        char cur[12];
-        u32 k = 0;
-        while (fu[k] && fu[k] != '/') { cur[k] = fu[k]; k++; }
-        cur[k] = 0;
-        float nx = pd_text(d, f, tx, base3t, cur, pl_band[band]);
-        if (fu[k]) pd_text(d, f, nx, base3t, fu + k, PL_MUTE);
-    }
-    (void)y1;
+    float h = pl_px(c, PL_C_PADT) + pl_px(c, PL_C_L1) + pl_px(c, PL_C_GAP) + pl_px(c, PL_C_SEG) +
+              pl_px(c, PL_C_GAP) + pl_px(c, PL_C_L3) + pl_px(c, PL_C_PADB);
+    if (cargo) h += pl_px(c, PL_C_CARGO) + pl_px(c, PL_C_GAP);
+    if (fuel) h += pl_px(c, PL_C_FUEL) + pl_px(c, PL_C_GAP);
+    return h;
 }
-
-/* ---- the panel ---- */
-
-#define PL_W   600
-#define PL_WH  30     /* weapons row */
-#define PL_UH  51     /* units row */
-#define PL_ID  150
-#define PL_CH  16     /* cargo row */
 
 /* Where the last drawn panel put its clickable parts (screen rectangles x0, y0, x1, y1), for the click hook. */
 typedef struct {
@@ -544,7 +507,7 @@ typedef struct {
     int col_shown[PM_COLS];
     float col[PM_COLS][4];
     int cargo_shown[4];
-    float cargo[4][4];        /* the passenger cell above unit i */
+    float cargo[4][4];        /* the passenger line of unit i's chip */
     int sup_shown;
     float sup[3][4];          /* the supply toggles: ammo, fuel, repair */
 } pl_hits;
@@ -555,10 +518,119 @@ static pl_hits g_pl_hits;
 typedef struct { int name, col[PM_COLS], sup[3], cargo[4]; } pl_clicks;
 static pl_clicks g_pl_click;
 
-static const char *const pl_sup_label[3] = {"AMMO", "FUEL", "REPAIR"};
-
 static void pl_set(float *r, float x0, float y0, float x1, float y1) { r[0] = x0; r[1] = y0; r[2] = x1; r[3] = y1; }
 static int pl_in(const float *r, float x, float y) { return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]; }
+
+static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int cargo, int fuel, float x0, float y0, float x1,
+                    float y1)
+{
+    const pm_unit *u = &m->u[i];
+    int crit = pl_crit(u), one = m->n == 1;
+    pd_rect(d, x0, y0, x1, y1, crit ? PX_CRIT_BG : PX_CHIP);
+    if (crit) pd_rect(d, x0, y0, x1, y0 + pl_px1(c, 2), PX_CRIT);
+    float x = x0 + pl_px(c, PL_C_PADX), r = x1 - pl_px(c, PL_C_PADX), y = y0 + pl_px(c, PL_C_PADT);
+    sbuf b = {{0}, 0};
+
+    /* passenger */
+    if (cargo) {
+        float lh = pl_px(c, PL_C_CARGO);
+        if (u->passenger[0]) {
+            char nm[40];
+            float base = pl_base(c->tiny, y, y + lh), mk = pl_px1(c, 4), my = snap(y + (lh - mk) / 2);
+            pd_rect(d, x, my, x + mk, my + mk, PX_TEXT);     /* marker, like vanilla's icon */
+            pl_text_fit(d, c->tiny, x + mk + pl_px(c, 4), base, pl_up(nm, sizeof nm, u->passenger),
+                        r - (x + mk + pl_px(c, 4)), PX_TEXT);
+            g_pl_hits.cargo_shown[i] = 1;
+            pl_set(g_pl_hits.cargo[i], x0, y0, x1, y + lh);
+        }
+        y += lh + pl_px(c, PL_C_GAP);
+    }
+
+    /* line 1: index (stacks), veterancy tag filled by its progress; health on the right (blank when full) */
+    float l1 = pl_px(c, PL_C_L1), lx = x;
+    if (!one) {
+        sb_i(&b, (int)i + 1);
+        lx = pd_text(d, c->idx, x, pl_base(c->idx, y, y + l1), b.b, crit ? PX_CRIT : PX_MUTE) + pl_px(c, 5);
+        sb_clear(&b);
+    }
+    if (u->rank >= 0) {
+        const char *rk = u->rank < 5 ? pl_rank[u->rank] : "?";
+        float t = c->t, padt = pl_px(c, 3), th = snap(c->vet->ascent + 2 * pl_px1(c, 2) + 2 * t);
+        float bx0 = lx, bx1 = snap(lx + pl_text_w(c->vet, rk) + 2 * padt), by0 = snap(y + (l1 - th) / 2), by1 = by0 + th;
+        float p = u->rank_top ? 1 : u->xp;
+        if (p > 0) pd_rect(d, bx0 + t, by0 + t, snap(bx0 + t + (bx1 - bx0 - 2 * t) * (p > 1 ? 1 : p)), by1 - t,
+                           PX_XP);
+        pd_frame(d, bx0, by0, bx1, by1, t, PX_MUTE);
+        pd_text(d, c->vet, bx0 + padt, pl_base(c->vet, by0, by1), rk, PX_MUTE);
+        lx = bx1 + pl_px(c, 6);
+    }
+    float base1 = pl_base(c->hp, y, y + l1);
+    float frac = u->has_hp && u->hp_max > 0 ? u->hp / u->hp_max : 1;
+    if (u->has_hp && frac < 0.95f) {
+        sb_1(&b, u->hp);
+        pd_text_r(d, c->hp, r, base1, b.b, frac >= 0.7f ? PX_TEXT : frac >= 0.4f ? PX_AMBER : PX_CRIT);
+        sb_clear(&b);
+    }
+    y += l1 + pl_px(c, PL_C_GAP);
+
+    /* health segments */
+    float sh = pl_px(c, PL_C_SEG);
+    if (u->has_hp) {
+        int segs = pl_hp_segs(u->hp_max, r - x);
+        float gap = segs > 10 ? c->t : pl_px(c, 2);
+        if (segs * (gap + 2) > r - x) gap = 0;
+        u32 hc = frac >= 0.95f ? PX_MUTE : frac >= 0.7f ? PX_TEXT : frac >= 0.4f ? PX_AMBER : PX_CRIT;
+        pl_seg_bar(d, x, y, r, y + sh, u->hp, u->hp_max, segs, gap, hc, PX_TRACK);
+    }
+    y += sh + pl_px(c, PL_C_GAP);
+
+    /* Fuel level stays a bar; the counter is movement autonomy, never raw fuel units. */
+    if (fuel) {
+        float fh = pl_px(c, PL_C_FUEL);
+        if (u->has_fuel) {
+            float p = u->fuel_max > 0 ? u->fuel / u->fuel_max : 0;
+            u32 fc = p <= 0 ? PX_CRIT : p < 0.33f ? PX_AMBER : PX_MUTE;
+            float bx = pd_text(d, c->tiny, x, pl_base(c->tiny, y, y + fh), "FUEL", PX_MUTE) + pl_px(c, 5);
+            if (u->autonomy_s >= 0 && !m->enemy) sb_autonomy(&b, u->autonomy_s);
+            float nr = r - (b.n ? pl_text_w(c->tiny, b.b) + pl_px(c, 5) : 0);
+            float bh = pl_px1(c, 3), by = snap(y + (fh - bh) / 2);
+            if (nr > bx) pl_bar(d, bx, by, nr, by + bh, p, fc);
+            if (b.n) pd_text_r(d, c->tiny, r, pl_base(c->tiny, y, y + fh), b.b, fc);
+            sb_clear(&b);
+        }
+        y += fh + pl_px(c, PL_C_GAP);
+    }
+
+    /* morale: suppression / max (an enemy: the state) coloured by the state, the number (blank at 0) or word */
+    if (!u->has_morale) return;
+    float l3 = pl_px(c, PL_C_L3);
+    u32 st = (u32)u->morale & 3;
+    if (u->supp > 0) sb_i(&b, g_mode == MODE_PERCENT && u->supp_max > 0 ? (u->supp * 100 + u->supp_max - 1) / u->supp_max
+                                                                         : u->supp);
+    if (u->supp < 0 || one) { if (b.n) sb_s(&b, " "); sb_s(&b, pl_band_word[st]); }
+    float tw = pl_text_w(c->num, b.b), nw = pl_px(c, 18);
+    if (tw > (r - x) * 0.5f) tw = (r - x) * 0.5f;
+    if (tw > nw) nw = tw;
+    float bar_r = r - nw - pl_px(c, 5), bh = pl_px1(c, 3), by = snap(y + (l3 - bh) / 2);
+    float p = u->supp >= 0 && u->supp_max > 0 ? (float)u->supp / u->supp_max : (st + 1) / 4.0f;
+    pl_seg_bar(d, x, by, bar_r, by + bh, p, 1, 4, pl_px1(c, 2), px_band[st], PX_TRACK);
+    if (b.n) {
+        float bw = pl_text_w(c->num, b.b);
+        if (bw <= nw) pd_text_r(d, c->num, r, pl_base(c->num, y, y + l3), b.b, px_band[st]);
+        else pl_text_fit(d, c->num, r - nw, pl_base(c->num, y, y + l3), b.b, nw, px_band[st]);
+    }
+    (void)y1;
+}
+
+/* ---- the panel ---- */
+
+#define PL_W   600
+#define PL_GAP 3      /* between blocks */
+#define PL_WH  23     /* weapons row */
+#define PL_ID  150    /* identity block */
+#define PL_TOG 80     /* a supply toggle */
+
+static const char *const pl_sup_label[3] = {"AMMO", "FUEL", "REPAIR"};
 
 static int pl_armed(const pm_unit *u)
 {
@@ -566,133 +638,122 @@ static int pl_armed(const pm_unit *u)
     return 0;
 }
 
+/* x range of item k of n equal items with gaps g between them, across x0..x1 */
+static void pl_cell(float x0, float x1, float g, u32 k, u32 n, float *a, float *b)
+{
+    float w = (x1 - x0 - (n - 1) * g) / n;
+    *a = snap(x0 + k * (w + g));
+    *b = k == n - 1 ? x1 : snap(x0 + k * (w + g) + w);
+}
+
 /* Draws the panel centred on cx with its bottom at y = bottom. */
 static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
 {
     pl_ctx c;
-    c.s = d->s;
-    c.t = snap(d->s) < 1 ? 1 : snap(d->s);
-    c.f13 = pf_pick(13.5f * d->s);
-    c.f12 = pf_pick(12 * d->s);
-    c.f11 = pf_pick(11 * d->s);
-    c.f10 = pf_pick(10.5f * d->s);
-    c.f9 = pf_pick(9.5f * d->s);
-    float t = c.t;
+    float s = d->s * (g_panel_scale / 100.0f);
+    c.s = s;
+    c.t = snap(s) < 1 ? 1 : snap(s);
+    c.name = pf_pick(14 * s);
+    c.wname = pf_pick(11 * s);
+    c.ammo = pf_pick(13 * s);
+    c.small = pf_pick(10 * s);
+    c.hp = pf_pick(11 * s);
+    c.num = pf_pick(10 * s);
+    c.idx = pf_pick(10 * s);
+    c.vet = pf_pick(9 * s);
+    c.acc = pf_pick(11 * s);
+    c.val = pf_pick(10 * s);
+    c.tiny = pf_pick(9 * s);
+    float g = pl_px1(&c, PL_GAP);
     float x0 = snap(cx - pl_px(&c, PL_W) / 2), x1 = x0 + pl_px(&c, PL_W), y1 = snap(bottom);
 
-    /* the weapons row: weapon columns, or supply for supply vehicles, or nothing for unarmed units */
-    int armed = 0, supply = 0;
-    for (u32 i = 0; i < m->n; i++) { armed |= pl_armed(&m->u[i]); supply |= m->u[i].has_supply; }
-    int supply_only = !armed && supply, cargo = 0;
-    for (u32 i = 0; i < m->n; i++) cargo |= m->u[i].passenger[0] != 0;
-    float uy = y1 - t - pl_px(&c, PL_UH);
-    float cy = cargo ? uy - t - pl_px(&c, PL_CH) : uy;    /* top of the cargo row */
-    float wy = cy - t - pl_px(&c, PL_WH), y0 = armed || supply ? wy - t : cy - t;
+    int armed = 0, supply = 0, cargo = 0, fuel = 0;
+    for (u32 i = 0; i < m->n; i++) {
+        armed |= pl_armed(&m->u[i]);
+        supply |= m->u[i].has_supply;
+        cargo |= m->u[i].passenger[0] != 0;
+        fuel |= m->u[i].has_fuel;
+    }
+    int supply_only = !armed && supply;
+    float uy = y1 - pl_chip_h(&c, cargo, fuel);              /* top of the units row */
+    float wy1 = uy - g, wy = wy1 - pl_px(&c, PL_WH);           /* weapons row */
+    float y0 = armed || supply ? wy : uy;
 
     memset(&g_pl_hits, 0, sizeof g_pl_hits);
     g_pl_hits.shown = 1;
     pl_set(g_pl_hits.frame, x0, y0, x1, y1);
 
-    pd_rect(d, x0, y0, x1, y1, PL_BG);
-    pd_frame(d, x0, y0, x1, y1, t, PL_EDGE);
-    float ix0 = x0 + t, ix1 = x1 - t;
-
+    /* weapons row: weapon blocks, or supply for supply vehicles, or nothing for unarmed units */
+    int detail[PM_COLS] = {0};
     if (supply_only) {
-        /* the supply readout, then (own vehicles) the game's ammo / fuel / repair toggles on the right */
-        float tx0 = m->sup_toggles ? snap(ix1 - 3 * pl_px(&c, 92)) : ix1;
-        pl_supply(d, &c, m, ix0, wy, tx0, cy - t);
+        float tx0 = m->sup_toggles ? snap(x1 - 3 * pl_px(&c, PL_TOG) - 2 * g) : x1 + g;
+        pl_supply(d, &c, m, x0, wy, tx0 - g, wy1);
         if (m->sup_toggles) {
             g_pl_hits.sup_shown = 1;
-            float tw = (ix1 - tx0) / 3;
             for (u32 k = 0; k < 3; k++) {
-                float bx0 = snap(tx0 + k * tw), bx1 = k == 2 ? ix1 : snap(tx0 + (k + 1) * tw);
-                pl_supply_toggle(d, &c, pl_sup_label[k], m->sup_on[k], bx0, wy, bx1, cy - t);
-                pl_set(g_pl_hits.sup[k], bx0, wy, bx1, cy - t);
+                float bx0, bx1;
+                pl_cell(tx0, x1, g, k, 3, &bx0, &bx1);
+                pl_supply_toggle(d, &c, pl_sup_label[k], m->sup_on[k], bx0, wy, bx1, wy1);
+                pl_set(g_pl_hits.sup[k], bx0, wy, bx1, wy1);
             }
         }
-        pd_rect(d, ix0, cy - t, ix1, cy, PL_LINE);
     } else if (armed) {
-        float cw = (ix1 - ix0) / PM_COLS;
         for (u32 k = 0; k < PM_COLS; k++) {
-            float cx0 = snap(ix0 + k * cw), cx1 = k == PM_COLS - 1 ? ix1 : snap(ix0 + (k + 1) * cw);
-            pl_weapon(d, &c, m, k, cx0, wy, cx1, cy - t);
+            float cx0, cx1;
+            pl_cell(x0, x1, g, k, PM_COLS, &cx0, &cx1);
+            detail[k] = pl_detail_on(m, k);
+            pl_weapon(d, &c, m, k, detail[k], cx0, wy, cx1, wy1);
             for (u32 i = 0; i < m->n; i++) g_pl_hits.col_shown[k] |= m->u[i].w[k].valid;
-            pl_set(g_pl_hits.col[k], cx0, wy, cx1, cy - t);
+            pl_set(g_pl_hits.col[k], cx0, wy, cx1, wy1);
         }
-        pd_rect(d, ix0, cy - t, ix1, cy, PL_LINE);
     }
 
-    float idx1 = ix0 + pl_px(&c, PL_ID);
-
-    /* cargo row: each passenger above the unit carrying it */
-    if (cargo) {
-        float base = snap(cy + (uy - t - cy) / 2 + c.f10->ascent / 2 - 1), pad = pl_px(&c, 7);
-        pd_rect(d, ix0, cy, idx1, uy - t, PL_HEAD);
-        pd_text(d, c.f9, ix0 + pad, base, "CARRYING", PL_MUTE);
-        float cw = (ix1 - idx1) / m->n;
-        for (u32 i = 0; i < m->n; i++) {
-            float cx0 = snap(idx1 + i * cw), cx1 = i == m->n - 1 ? ix1 : snap(idx1 + (i + 1) * cw);
-            pd_rect(d, cx0, cy, cx0 + t, uy - t, PL_LINE);
-            if (!m->u[i].passenger[0]) continue;
-            char nm[40];
-            float px0 = cx0 + t + pad, mk = pl_px(&c, 5);
-            pd_rect(d, px0, snap(base - c.f10->ascent / 2 - mk / 2), px0 + mk,
-                    snap(base - c.f10->ascent / 2 - mk / 2) + mk, PL_SALVO);   /* marker, like vanilla's icon */
-            pl_text_fit(d, c.f10, px0 + mk + pl_px(&c, 5), base, pl_up(nm, sizeof nm, m->u[i].passenger),
-                        cx1 - pad - (px0 + mk + pl_px(&c, 5)), PL_TEXT);
-            g_pl_hits.cargo_shown[i] = 1;
-            pl_set(g_pl_hits.cargo[i], cx0 + t, cy, cx1, uy - t);
-        }
-        pd_rect(d, ix0, uy - t, ix1, uy, PL_LINE);
-    }
-
-    /* identity cell */
-    pd_rect(d, ix0, uy, idx1, y1 - t, PL_HEAD);
-    pl_set(g_pl_hits.name, ix0, uy, idx1, y1 - t);
+    /* identity block */
+    float idx1 = x0 + pl_px(&c, PL_ID);
+    pd_rect(d, x0, uy, idx1, y1, PX_BLOCK);
+    pl_set(g_pl_hits.name, x0, uy, idx1, y1);
     {
-        float pad = pl_px(&c, 7), base = snap(uy + (y1 - t - uy) / 2 + c.f13->ascent / 2 - 1);
+        float pad = pl_px(&c, 9), base = pl_base(c.name, uy, y1);
         char xn[8] = {0}, nm[48];
         if (m->n > 1) { xn[0] = 'x'; xn[1] = (char)('0' + m->n); }
-        float xw = m->n > 1 ? pl_text_w(c.f12, xn) + pl_px(&c, 2) : 0;
-        float nx0 = ix0 + pad;
-        if (m->command) nx0 = pd_text(d, c.f9, nx0, base, "CMD", PL_SALVO) + pl_px(&c, 4);
-        float nx = pl_text_fit(d, c.f13, nx0, base, m->name[0] ? pl_up(nm, sizeof nm, m->name) : "-",
-                               idx1 - pad - xw - nx0, PL_TEXT);
-        if (m->n > 1) pd_text(d, c.f12, nx + pl_px(&c, 2), base, xn, PL_MUTE);
+        float xw = m->n > 1 ? pl_text_w(c.small, xn) + pl_px(&c, 5) : 0;
+        float nx0 = x0 + pad;
+        if (m->command) nx0 = pd_text(d, c.tiny, nx0, base, "CMD", PX_TEXT) + pl_px(&c, 5);
+        const char *name = m->name[0] ? pl_up(nm, sizeof nm, m->name) : "-";
+        const pf_size *nf = c.name;     /* a long name steps down a size before it is cut */
+        if (pl_text_w(nf, name) > idx1 - pad - xw - nx0) nf = pf_pick(12 * s);
+        float nx = pl_text_fit(d, nf, nx0, base, name, idx1 - pad - xw - nx0, PX_NAME);
+        if (m->n > 1) pd_text(d, c.small, nx + pl_px(&c, 5), base, xn, PX_MUTE);
     }
 
     /* unit chips */
-    if (m->n) {
-        float cw = (ix1 - idx1) / m->n;
-        for (u32 i = 0; i < m->n; i++) {
-            float cx0 = snap(idx1 + i * cw), cx1 = i == m->n - 1 ? ix1 : snap(idx1 + (i + 1) * cw);
-            pd_rect(d, cx0, uy, cx0 + t, y1 - t, PL_LINE);
-            pl_chip(d, &c, &m->u[i], m->n == 1, cx0 + t, uy, cx1, y1 - t);
-        }
+    for (u32 i = 0; i < m->n; i++) {
+        float cx0, cx1;
+        pl_cell(idx1 + g, x1, g, i, m->n, &cx0, &cx1);
+        pl_chip(d, &c, m, i, cargo, fuel, cx0, uy, cx1, y1);
     }
 
-    /* hover: whichever clickable part the mouse is over (buttons are drawn 2 px inside their cell) */
+    /* hover: whichever clickable part the mouse is over */
     if (g_ui_mouse_ok) {
-        float mx = g_ui_mouse[0], my = g_ui_mouse[1], g = pl_px(&c, 2);
+        float mx = g_ui_mouse[0], my = g_ui_mouse[1];
         const float *h = 0;
-        float in = 0;
         for (u32 k = 0; k < PM_COLS && !h; k++)
             if (g_pl_click.col[k] && g_pl_hits.col_shown[k] && !supply_only && pl_in(g_pl_hits.col[k], mx, my))
-                h = g_pl_hits.col[k], in = g;
+                h = g_pl_hits.col[k];
         for (u32 k = 0; k < 3 && !h; k++)
-            if (g_pl_click.sup[k] && g_pl_hits.sup_shown && pl_in(g_pl_hits.sup[k], mx, my)) h = g_pl_hits.sup[k], in = g;
+            if (g_pl_click.sup[k] && g_pl_hits.sup_shown && pl_in(g_pl_hits.sup[k], mx, my)) h = g_pl_hits.sup[k];
         for (u32 i = 0; i < 4 && !h; i++)
             if (g_pl_click.cargo[i] && g_pl_hits.cargo_shown[i] && pl_in(g_pl_hits.cargo[i], mx, my)) h = g_pl_hits.cargo[i];
         if (!h && g_pl_click.name && pl_in(g_pl_hits.name, mx, my)) h = g_pl_hits.name;
-        if (h) pl_hover(d, h[0] + in, h[1] + in, h[2] - in, h[3] - in, t);
+        if (h) pl_hover(d, h[0], h[1], h[2], h[3], c.t);
     }
 
-    /* fire panels above the weapon columns */
-    if (armed) {
-        float cw = (ix1 - ix0) / PM_COLS;
+    /* fire detail above the weapon blocks, bottoms in line */
+    if (armed)
         for (u32 k = 0; k < PM_COLS; k++) {
-            float cx0 = snap(ix0 + k * cw), cx1 = k == PM_COLS - 1 ? ix1 : snap(ix0 + (k + 1) * cw);
-            pl_fire(d, &c, m, k, cx0 - t, cx1 + (k == PM_COLS - 1 ? t : 0), y0);
+            if (!detail[k]) continue;
+            float cx0, cx1;
+            pl_cell(x0, x1, g, k, PM_COLS, &cx0, &cx1);
+            pl_detail(d, &c, m, k, cx0, cx1, y0 - g);
         }
-    }
 }

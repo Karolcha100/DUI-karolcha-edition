@@ -30,6 +30,7 @@
 
 typedef unsigned int u32;
 typedef unsigned char u8;
+#include "game_palette.h"
 typedef int BOOL;
 typedef void *HANDLE;
 
@@ -109,6 +110,8 @@ static int g_los_profile;        /* [los] profile: bounded query/render timing l
 static int g_panel_redraw;      /* [panel] redraw (defined with the feature in panel.h) */
 static int g_panel_batch = 1;   /* [panel] batch: one vertex batch per frame instead of one FillRect per rectangle */
 static int g_panel_dump;        /* [panel] dump: log the selected unit's data and the sim ammo state (panel_dump.h) */
+static int g_panel_detail_always;   /* [panel] fire_detail=1: fire detail above every weapon, not only engaged ones */
+static u32 g_panel_scale = 125;     /* [panel] scale: percentage of the redesigned panel's original size */
 static int g_rail_redraw;       /* [rail] redraw: right-side score/marker/player rail */
 static char g_panel_font[64];   /* [panel] font: TTF next to version.dll for the panel text ("" = built-in) */
 static char g_panel_font_face[64]; /* [panel] font_face: its family name, checked against what GDI picks */
@@ -136,6 +139,9 @@ static void load_config(HANDLE self)
     g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 0, path);
     g_panel_batch = (int)GetPrivateProfileIntA("panel", "batch", 1, path);
     g_panel_dump = (int)GetPrivateProfileIntA("panel", "dump", 0, path);
+    g_panel_detail_always = (int)GetPrivateProfileIntA("panel", "fire_detail", 0, path) == 1;
+    g_panel_scale = GetPrivateProfileIntA("panel", "scale", 125, path);
+    if (g_panel_scale < 50 || g_panel_scale > 200) g_panel_scale = 125;
     g_rail_redraw = (int)GetPrivateProfileIntA("rail", "redraw", 1, path);
     GetPrivateProfileStringA("panel", "font", "bombard.ttf", g_panel_font, sizeof g_panel_font, path);
     GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
@@ -437,7 +443,7 @@ static void draw_countdown(u8 *icon, void *ctx, int secs)
     float right = snap(r[2] - 4.0f * s), top = snap(r[1] + 4.0f * s);
     float left = right - w;
 
-    static const u8 bg[4] = {0, 0, 0, 170}, fg[4] = {255, 255, 255, 255};
+    static const u8 bg[4] = {0, 0, 0, 179}, fg[4] = {255, 255, 255, 255};   /* palette Block[29], Block[2] */
     float box[4] = {left, top, right, top + h};
     FillRect(drawer, ctx, box, bg, -1);
 
@@ -612,10 +618,10 @@ static u32 mix(u32 a, u32 b, int t /* 0..256 */)
     return out;
 }
 
-/* Game colour at 0, yellow at 25 % of max (the game's "worried"), orange at 50 %, red from 75 %. */
+/* Game colour at 0, then the olive palette's yellow at 25 % of max, orange at 50 %, red from 75 %. */
 static u32 morale_tint(u32 base, int r)
 {
-    static const u32 stop[3] = {0xFFE13C, 0xFF8C1E, 0xFF2D2D};   /* RGB */
+    static const u32 stop[3] = {GP_BLOCK_30 >> 8, GP_TEXT_3 >> 8, GP_TEXT_6 >> 8};   /* RGB */
     u32 rgb = base & 0xFFFFFF;
     if (r >= 750) rgb = stop[2];
     else if (r >= 500) rgb = mix(stop[1], stop[2], (r - 500) * 256 / 250);

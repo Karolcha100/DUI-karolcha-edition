@@ -11,8 +11,10 @@ static const float g_los_reference_optics[6] = {40,60,80,120,170,220};
  * Exceptional cyan-blue. Stored as the mesh's ARGB, not UI RGBA. */
 static u32 los_detection_colour(u32 mode, u32 index)
 {
-    static const u32 stealth[5] = {0xFFFF5454u,0xFFFFA845u,0xFF7FFF75u,0xFF7FFF75u,0xFF75FFFFu};
-    static const u32 optics[6] = {0xFFFF5454u,0xFFFF5454u,0xFFFFA845u,0xFF7FFF75u,0xFF7FFF75u,0xFF75FFFFu};
+    static const u32 stealth[5] = {GP_ARGB(GP_TEXT_6),GP_ARGB(GP_TEXT_3),GP_ARGB(GP_TEXT_12),GP_ARGB(GP_TEXT_12),
+                                   GP_ARGB(GP_TEXT_9)};
+    static const u32 optics[6] = {GP_ARGB(GP_TEXT_6),GP_ARGB(GP_TEXT_6),GP_ARGB(GP_TEXT_3),GP_ARGB(GP_TEXT_12),
+                                  GP_ARGB(GP_TEXT_12),GP_ARGB(GP_TEXT_9)};
     return mode == LOS_MODE_EXPOSURE ? optics[index] : stealth[index];
 }
 

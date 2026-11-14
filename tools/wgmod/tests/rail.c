@@ -6,6 +6,7 @@
 
 typedef unsigned int u32;
 typedef unsigned char u8;
+static u32 g_panel_scale = 125;
 #define THISCALL
 typedef void (*fn_void)(void *);
 typedef void *(*fn_ptr)(void *);
@@ -50,6 +51,7 @@ static int g_panel_redraw = 1;
 static int g_panel_batch;
 #define PANEL_NO_GAME
 static int g_panel_dump;
+static int g_panel_detail_always;
 enum { MODE_RAW = 0, MODE_PERCENT = 1 };
 static int g_mode = MODE_RAW;
 

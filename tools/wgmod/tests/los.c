@@ -172,9 +172,9 @@ static void THISCALL overlay_commit(void *b, u32 handle)
               (grid && los_close(v->position[2],height+32,los_units_per_metre()*.02f+.02f)) ||
               (caption && los_close(v->position[2],height+52,.02f)));
         CHECK(v->u == 13000 && v->v == 0.5f && !v->extrude[0] && !v->extrude[1]);
-        int weapon = rgb == 0xFFD36A || rgb == 0xC79BFF || rgb == 0x75FFFF;
-        CHECK((weapon && ((v->colour >> 24) == 255 || (v->colour >> 24) == 144)) ||
-              (caption && (v->colour >> 24)%17 == 0) || v->colour == 0xC0202428 ||
+        int weapon = rgb == 0xCDD700 || rgb == 0xFAFFFF || rgb == 0x75FFFF;
+        CHECK((weapon && ((v->colour >> 24) == 255 || (v->colour >> 24) == 150)) ||
+              (caption && (v->colour >> 24)%17 == 0) || v->colour == 0xB3222426 ||
               v->colour == 0xFFFFFFFF || grid || v->colour == 0x30FFFFFF || v->colour == 0x18FFFFFF);
     }
     if (capture_contours) for (u32 i = 0; i < allocated_quads; i++) {

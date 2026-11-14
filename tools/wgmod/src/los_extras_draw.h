@@ -3,8 +3,10 @@ static los_extras_frame g_los_extras_render;
 
 static u32 los_weapon_ring_colour(const los_weapon_ring *ring)
 {
-    static const u32 rgb[3] = {0x00FFD36Au,0x0075FFFFu,0x00C79BFFu};
-    return (ring->minimum ? 0x90000000u : 0xFF000000u) | rgb[ring->category];
+    /* ground yellow, helicopters cyan, planes white (the olive palette has no purple); a minimum range at the
+     * palette's 150 alpha */
+    static const u32 rgb[3] = {GP_BLOCK_30 >> 8,GP_TEXT_9 >> 8,GP_TEXT_15 >> 8};
+    return (ring->minimum ? 0x96000000u : 0xFF000000u) | rgb[ring->category];
 }
 
 static int los_extras_draw_strip(void *batch, const los_extras_frame *frame,

@@ -139,7 +139,7 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         y = top+64*s;
         rh_rect(d,x+7*s,y-5*s,right-7*s,y-4*s,PL_LINE);
     }
-    const u32 team[2] = {0x80B9FFFFu,PL_SALVO_LOW};
+    const u32 team[2] = {PL_TEAM_OWN,PL_TEAM_FOE};
     sbuf b = {{0},0}; sb_i(&b,m->score[0]);
     rh_text(d,x+2*s,y+10*s,40*s,10,b.b,team[0],1);
     rh_text(d,x+2*s,y+24*s,40*s,9,m->gain[0],team[0],1);
@@ -170,15 +170,15 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         if (r[2] <= r[0]) continue;
         int on = m->los ? (m->controls & (1u<<i)) != 0 : m->marker == i;
         rh_button(d,r[0],r[1],r[2],r[3],s,!on);
-        if (m->los) rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,los[i],on ? PL_TEXT : 0x20291CFFu,1);
-        else rh_icon(d,r,i,on ? PL_TEXT : 0x20291CFFu);
+        if (m->los) rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,los[i],on ? PL_TEXT : PL_OFF_T,1);
+        else rh_icon(d,r,i,on ? PL_TEXT : PL_OFF_T);
         if (hover == id) rh_hover(d,r,s);
     }
     const float *r = l->button[RH_PLAYERS_TOGGLE];
     rh_rect(d,x+7*s,r[1]-6*s,right-7*s,r[1]-5*s,PL_LINE);
     rh_button(d,r[0],r[1],r[2],r[3],s,!m->open);
     b.n = 0; b.b[0] = 0; sb_s(&b,m->open ? "> " : "< "); sb_i(&b,m->count[0]+m->count[1]);
-    rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,m->open ? PL_TEXT : 0x20291CFFu,1);
+    rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,m->open ? PL_TEXT : PL_OFF_T,1);
     if (hover == RH_PLAYERS_TOGGLE) rh_hover(d,r,s);
     if (m->open) {
         float px = l->players[0], pr = l->players[2], py = top+6*s;

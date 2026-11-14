@@ -7,7 +7,7 @@
  * instant icon, the unit info window):
  *   UnitInfoButton (the name strip)              -> the identity cell (unit name)
  *   ToggableWeaponButton [W+0xD0] of each WeaponInfoComponent W = [P+0x124][k] -> the column of W's weapons
- *   TransportableButton of unit i [[P+0x110] + 4 * (3 - i)] -> the passenger's cell in the cargo row
+ *   TransportableButton of unit i [[P+0x110] + 4 * (3 - i)] -> the passenger line of its chip
  *   supply vehicles: the toggles of the first three WeaponInfoComponents (ammo, fuel, repair; see
  *   pm_supply_toggles) -> the supply toggle cells
  *
@@ -25,6 +25,9 @@
  * panel is drawn it hands the event only to the buttons placed on the last frame, putting each back on its cell
  * right before (after the layout that would have moved it), the way 0x10C5290 hands an event to one child; the
  * new panel's frame then takes the event so it doesn't fall through to the map.
+ * WeaponInfoComponent::Draw (0x11E43D2..0x11E4456) also enables the toggle for the owning player and applies its
+ * enemy lock. Since that Draw is skipped, these state updates must run explicitly, including after changing
+ * selection from an enemy to an own unit. Relocating a disabled button alone cannot restore clicks.
  *
  * Widget tree: a container's children are an intrusive list, sentinel node at W+0x54, first node [W+0x5C], next
  * [node+8], child = node - 8 (DrawChildren 0x10C4B90, which draws a child when +0x26 bit 0 is set and +0x27 bit 0
@@ -48,11 +51,15 @@
 #define WB_MAX          256
 #define WB_DEPTH        10
 #define WB_SPOTS        12
+typedef void(THISCALL *fn_wb_input)(void *w, void *in, u8 *event);
+#ifndef WB_TEST
 #define WbLayout        ((fn_void)0x010C4250) /* Layout(w): parent first if dirty, own rect, children; sets +0x26 bit 3 */
 #define WbAfterInput    ((fn_void)0x010C4300) /* after a child's input: visibility change bookkeeping */
 #define WbFlushDeferred ((fn_void)0x010C0B00) /* end of a container's input: deferred child list changes */
-typedef void(THISCALL *fn_wb_input)(void *w, void *in, u8 *event);
 #define WbChildrenInput ((fn_wb_input)0x010C5290)
+#define WbEnable        ((fn_void_int)0x01169360)
+#define WbEnemyLock     ((fn_void_int)0x011F6F40)
+#endif
 
 static void patch_u32(u32 at, u32 value);
 
@@ -62,9 +69,27 @@ static wb_spot g_wb_spot[WB_SPOTS];
 static u32 g_wb_nspot, g_wb_tick;
 static u8 *g_wb_panel;
 
+static int wb_orders_blocked(void)
+{
+    const u8 *game = *(const u8 *const *)0x0201AC70;
+    return !readable(game, 0x5C) || *(const u32 *)(game + 0x58) != 0;
+}
+
 typedef struct { u8 *w; u8 *parent; u32 vt, depth; int shown; } wb_node;
 static wb_node g_wb[WB_MAX];
 static u32 g_wb_n;
+
+/* The state-setting part of the skipped component Draw. Leave its revision flag alone: other native readers
+ * still own it. Return whether this toggle can act, for hover highlights. */
+static int wb_refresh_toggle(u8 *W, u8 *b, int blocked)
+{
+    if (!readable(W, 0x108) || !W[0xFE] || !readable(b, WB_HIT + 0x10) ||
+        *(const u32 *)b != WB_VT_TOGGLE) return 0;
+    int enabled = W[0x104] && !blocked;
+    WbEnable(b, enabled);
+    WbEnemyLock(b, !W[0x105]);
+    return enabled;
+}
 
 static int wb_container(const u8 *w)
 {
@@ -146,6 +171,16 @@ static void wb_relocate(u8 *panel)
     memset(&g_pl_click, 0, sizeof g_pl_click);
     g_wb_nspot = 0;
     g_wb_panel = panel;
+    u8 **wc = *(u8 ***)(panel + PM_WCOMPS);
+    u32 nw = *(const u32 *)(panel + PM_NWCOMPS);
+    if (nw > 64 || !readable(wc, 4 * nw)) nw = 0;
+    /* 0xE69DC0, used by native Draw, returns game+0x58 != 0 (orders blocked). */
+    int blocked = wb_orders_blocked();
+    for (u32 k = 0; k < nw; k++) {
+        u8 *W = wc[k];
+        if (readable(W, 0x108) && *(const u32 *)W == WB_VT_WEAPON)
+            wb_refresh_toggle(W, *(u8 **)(W + 0xD0), blocked);
+    }
     g_wb_n = 0;
     wb_walk(panel, 0, 0, 1);
     if (g_panel_dump) wb_dump(panel);
@@ -161,16 +196,12 @@ static void wb_relocate(u8 *panel)
     for (u32 i = 0; i < g_wb_n; i++)
         if (g_wb[i].vt == WB_VT_INFO && g_wb[i].shown) { wb_place(g_wb[i].w, g_pl_hits.name); g_pl_click.name = 1; break; }
 
-    u8 **wc = *(u8 ***)(panel + PM_WCOMPS);
-    u32 nw = *(const u32 *)(panel + PM_NWCOMPS);
-    if (nw > 64 || !readable(wc, 4 * nw)) nw = 0;
-
     if (g_pl_hits.sup_shown) {
         for (u32 k = 0; k < 3 && k < nw; k++) {
             u8 *b = readable(wc[k], 0xD4) ? *(u8 **)(wc[k] + 0xD0) : 0;
             if (!readable(b, WB_HIT + 0x10) || *(const u32 *)b != WB_VT_TOGGLE || !wb_shown(b)) continue;
             wb_place(b, g_pl_hits.sup[k]);
-            g_pl_click.sup[k] = 1;
+            g_pl_click.sup[k] = !blocked;
         }
         return;
     }
@@ -192,7 +223,7 @@ static void wb_relocate(u8 *panel)
         if (!readable(b, WB_HIT + 0x10) || *(const u32 *)b != WB_VT_TOGGLE || !wb_shown(b)) continue;
         wb_place(b, g_pl_hits.col[col]);
         placed[col] = 1;
-        g_pl_click.col[col] = W[0xFE] && W[0x104];   /* the click listener's own checks: ready, own unit */
+        g_pl_click.col[col] = W[0xFE] && W[0x104] && !blocked;   /* the click listener's checks: ready, own unit */
     }
 
     /* transport buttons, one per selected unit */
@@ -249,10 +280,14 @@ static void install_panel_input(void)
     static const u8 c_after[9] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC, 0x9C};          /* 0x10C4300 */
     static const u8 c_flush[10] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x18, 0x68, 0x8B, 0x01};    /* 0x10C0B00 */
     static const u8 c_button[9] = {0x53, 0x8B, 0xD9, 0xF6, 0x43, 0x26, 0x08, 0x75, 0x05};          /* 0x1169D00 */
+    static const u8 c_blocked[8] = {0x83, 0x79, 0x58, 0x00, 0x0F, 0x95, 0xC0, 0xC3};            /* 0xE69DC0 */
+    static const u8 c_lock[10] = {0x8A, 0x44, 0x24, 0x04, 0x88, 0x81, 0xA8, 0x03, 0x00, 0x00}; /* 0x11F6F40 */
     if (*(const u32 *)(PANEL_VTABLE + 12) != 0x010C5290 || !bytes_match(0x10C5290, c_children, 10) ||
         !bytes_match(0x10C4300, c_after, 9) || !bytes_match(0x10C0B00, c_flush, 10) ||
         !bytes_match(0x1169D00, c_button, 9) || *(const u32 *)(WB_VT_TOGGLE + 12) != 0x01169D00 ||
-        *(const u32 *)(WB_VT_INFO + 12) != 0x01169D00 || *(const u32 *)(WB_VT_TRANSPORT + 12) != 0x01169D00) {
+        *(const u32 *)(WB_VT_INFO + 12) != 0x01169D00 || *(const u32 *)(WB_VT_TRANSPORT + 12) != 0x01169D00 ||
+        *(const u32 *)(WB_VT_TOGGLE + 0x40) != 0x01169360 || !bytes_match(0xE69DC0, c_blocked, 8) ||
+        !bytes_match(0x11F6F40, c_lock, 10)) {
         log_s("wgmod: panel clicks disabled (expected WarGame3.exe build 131544)\n");
         return;
     }

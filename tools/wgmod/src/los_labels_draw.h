@@ -31,7 +31,7 @@ static int los_overlay_draw_labels(void *batch, const los_overlay_frame *frame, 
         if (!valid) continue;
         const char *text = los_detection_label(frame->header.detection.mode,ring);
         float width = los_overlay_label_width(text), pen = 3;
-        if (!los_overlay_label_rect(batch,corners,width,0,0,width,LOS_OVERLAY_LABEL_HEIGHT,0xC0202428u,0,quads)) return 0;
+        if (!los_overlay_label_rect(batch,corners,width,0,0,width,LOS_OVERLAY_LABEL_HEIGHT,GP_ARGB(GP_BLOCK_4),0,quads)) return 0;
         u32 rgb = los_detection_colour(frame->header.detection.mode,ring) & 0xFFFFFF;
         for (; *text; text++) {
             const pf_glyph *glyph = &font->g[(u8)*text-PF_FIRST];
