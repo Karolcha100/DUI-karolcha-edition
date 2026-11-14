@@ -5,6 +5,7 @@
  *                vertex and index buffer, which is then rasterised triangle by triangle.
  * Both renders must be pixel-identical; the result is written as PPM so the font and layout can be looked at.
  * Usage: tests/run-panel.sh  ->  build/panel-<sample>-s100.ppm and -s150.ppm */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -178,8 +179,11 @@ static pm_unit unit(float hp, float max, int supp, int rank, float xp, float fue
     u.has_hp = 1; u.hp = hp; u.hp_max = max; u.has_morale = 1;
     u.supp = supp; u.supp_max = 800; u.morale = supp >= 600 ? 3 : supp >= 400 ? 2 : supp >= 200 ? 1 : 0;
     u.rank = rank; u.rank_top = rank >= 4; u.xp = xp;
-    u.autonomy_s = -1;
-    if (fuel >= 0) { u.has_fuel = 1; u.fuel = fuel; u.fuel_max = 1000; u.autonomy_s = fuel / 1000 * 1800; }
+    u.autonomy_s = u.autonomy_max_s = -1;
+    if (fuel >= 0) {
+        u.has_fuel = 1; u.fuel = fuel; u.fuel_max = 1000;
+        u.autonomy_s = pm_autonomy(fuel, 1000.f / 1800 * .2f, 0, 1); u.autonomy_max_s = pm_autonomy(1000, 1000.f / 1800 * .2f, 0, 1);
+    }
     return u;
 }
 
@@ -317,12 +321,16 @@ static void check_indicators(void)
     pm_real(&timing, weapon.bytes, -1, 11);
     CHECK(!timing.shot_reload && timing.reload == .95f && timing.reload_s == 1);
 
-    CHECK(pm_autonomy(500, 1000, 1800) == 900);
-    CHECK(pm_autonomy(0, 1000, 1800) == 0);
-    CHECK(pm_autonomy(500, 0, 1800) < 0);
-    CHECK(pm_autonomy(500, 1000, 0) < 0);
+    CHECK(fabsf(pm_autonomy(500, 1000.f / 1800 * .2f, 0, 1) - 900) < .01f);   /* fuel / capacity * duration */
+    CHECK(pm_autonomy(0, 1, 0, 1) == 0);
+    CHECK(fabsf(pm_autonomy(500, .2f, 0, 2) - 250) < .01f);                  /* consumption crit: twice the burn */
+    CHECK(fabsf(pm_autonomy(500, .2f, 1, 1) - 250) < .01f);                  /* leak of 1 / s on top of 1 / s */
+    CHECK(fabsf(pm_autonomy(500, 0, 2, 1) - 250) < .01f);                    /* leak only */
+    CHECK(pm_autonomy(500, 0, 0, 1) < 0);
+    CHECK(pm_autonomy(500, -1, 0, 1) < 0);
+    CHECK(pm_autonomy(-1, .2f, 0, 1) < 0);
     const float times[] = {0, 9.9f, 59.9f, 60, 900, 3601};
-    const char *labels[] = {"0:00", "0:09", "0:59", "1:00", "15:00", "60:01"};
+    const char *labels[] = {"0", "9", "59", "60", "900", "3601"};
     for (u32 k = 0; k < sizeof times / sizeof times[0]; k++) {
         sbuf b = {{0}, 0}; sb_autonomy(&b, times[k]); CHECK(!strcmp(b.b, labels[k]));
     }
@@ -392,6 +400,13 @@ static void check_indicators(void)
     for (u32 i = 0; i < m.n; i++) m.u[i] = unit(10, 10, 100 + i*150, 2, .4f, fuel4[i]);
     render(1, &m, "build/panel-four-vehicles-s100.ppm");
     render(1.5f, &m, "build/panel-four-vehicles-s150.ppm");
+
+    /* Fuel crits: the third unit burns twice as fast (solid red row, shorter left and max), the fourth leaks. */
+    m.u[2].fuel_crit = 1; m.u[2].autonomy_s /= 2; m.u[2].autonomy_max_s /= 2;
+    m.u[3].fuel_crit = 1; m.u[3].autonomy_s = pm_autonomy(1000, 1000.f / 1800 * .2f, 2, 1);
+    m.u[3].autonomy_max_s = m.u[3].autonomy_s;
+    render(1, &m, "build/panel-fuel-crit-s100.ppm");
+    render(1.5f, &m, "build/panel-fuel-crit-s150.ppm");
 #undef CHECK
 }
 
@@ -451,7 +466,7 @@ int main(void)
             {PL_TIP_MORALE, "SUPPRESSION", "build/panel-tip-morale-s100.ppm"},
             {PL_TIP_FUEL, "AUTONOMY", "build/panel-tip-fuel-s100.ppm"},
         };
-        m.u[0].has_fuel = 1; m.u[0].fuel = 300; m.u[0].fuel_max = 500; m.u[0].autonomy_s = 200;
+        m.u[0].has_fuel = 1; m.u[0].fuel = 300; m.u[0].fuel_max = 500; m.u[0].autonomy_s = 200; m.u[0].autonomy_max_s = 333;
         render(1.0f, &m, "build/panel-tip-none-s100.ppm");
         for (u32 t = 0; t < sizeof tips / sizeof tips[0]; t++) {
             const float *r = g_pl_hits.tip[0][tips[t].k];

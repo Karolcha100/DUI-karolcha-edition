@@ -48,7 +48,8 @@ typedef struct {
     int morale, supp, supp_max;        /* morale state 0..3; supp < 0: suppression unknown (morale feature off) */
     int rank, rank_top; float xp;      /* rank < 0: unknown */
     int has_fuel; float fuel, fuel_max;
-    float autonomy_s;                  /* remaining movement time in seconds; < 0 unknown */
+    float autonomy_s, autonomy_max_s;  /* movement time left / on a full tank, in seconds; < 0 unknown */
+    int fuel_crit;                     /* a fuel crit is active: higher consumption or a leak */
     int has_supply; float supply, supply_max;
     char passenger[40];                /* name of the unit it carries, "" for none */
     pm_wpn w[PM_COLS];
@@ -67,11 +68,15 @@ typedef struct {
     u8 wcol[16][16];          /* first unit: column + 1 of (turret, weapon), 0 none; matches the game's toggles */
 } pm_model;
 
-/* FuelMoveDuration is the movement time of one descriptor-capacity tank. Keep unknown data distinct from empty. */
-static float pm_autonomy(float fuel, float capacity, float duration)
+/* Seconds of movement that fuel lasts, as the game burns it (0xC7182C): every 0.2 s tick a moving unit burns
+ * rate * multiplier + idle * 0.2, rate = FuelCapacity / FuelMoveDuration * 0.2 (per tick), idle = a leak crit's fuel
+ * per second (else 0), multiplier = the consumption crit's factor (else 1). Unknown (< 0) stays distinct from empty. */
+static float pm_autonomy(float fuel, float rate, float idle, float mult)
 {
-    if (!(fuel >= 0 && capacity > 0 && duration > 0 && duration < 1e7f)) return -1;
-    float seconds = fuel / capacity * duration;
+    if (!(fuel >= 0 && rate >= 0 && idle >= 0 && mult >= 0)) return -1;
+    float per_s = rate * mult * 5 + idle;
+    if (!(per_s > 0 && per_s < 1e30f)) return -1;
+    float seconds = fuel / per_s;
     return seconds >= 0 && seconds < 1e7f ? seconds : -1;
 }
 
@@ -222,11 +227,10 @@ static void sb_secs(sbuf *s, float v)   /* countdown: 4.3s, 12s, 1:05 */
 
 static void sb_clear(sbuf *s) { s->n = 0; s->b[0] = 0; }
 
-/* Movement autonomy always uses minutes:seconds, independent of weapon countdown formatting. */
+/* Movement autonomy in whole seconds, independent of weapon countdown formatting. */
 static void sb_autonomy(sbuf *s, float seconds)
 {
-    int t = seconds > 0 ? (int)seconds : 0;
-    sb_i(s, t / 60); sb_s(s, t % 60 < 10 ? ":0" : ":"); sb_i(s, t % 60);
+    sb_i(s, seconds > 0 ? (int)seconds : 0);
 }
 
 /* Time to the next shot: the longer of the reload and the aim countdowns; *aiming says which. 0: none.
@@ -604,7 +608,10 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
                                                                              : u->supp);
         if (u->supp < 0 || one) { if (b.n) sb_s(&b, " "); sb_s(&b, pl_band_word[st]); }
     }
-    if (fuel && u->has_fuel && u->autonomy_s >= 0 && !m->enemy) sb_autonomy(&fb, u->autonomy_s);
+    if (fuel && u->has_fuel && u->autonomy_s >= 0 && !m->enemy) {
+        sb_autonomy(&fb, u->autonomy_s);
+        if (u->autonomy_max_s >= 0) { sb_s(&fb, "/"); sb_autonomy(&fb, u->autonomy_max_s); }
+    }
     float nw = pl_px(c, 18), tw = pl_text_w(c->num, b.b), fw = pl_text_w(c->num, fb.b);
     if (fw > tw) tw = fw;
     if (tw > (r - x) * 0.5f) tw = (r - x) * 0.5f;
@@ -625,12 +632,12 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     }
     y += l3 + pl_px(c, PL_C_GAP);
 
-    /* fuel: level bar and movement autonomy (never raw fuel units), amber below 40 %; out of fuel, the whole track
-     * turns into red dashes so the unit stands out */
+    /* fuel: level bar and movement autonomy left / on a full tank (never raw fuel units), amber below 40 %, solid red
+     * while a fuel crit burns faster or leaks; out of fuel, the whole track turns into red dashes */
     if (fuel && u->has_fuel) {
         float p = u->fuel_max > 0 ? u->fuel / u->fuel_max : 0;
         int out = !(p > 0);
-        u32 fc = out ? PX_CRIT : p < 0.4f ? PX_AMBER : PX_MUTE;
+        u32 fc = out || (u->fuel_crit && !m->enemy) ? PX_CRIT : p < 0.4f ? PX_AMBER : PX_MUTE;
         float by = snap(y + (l3 - bh) / 2);
         if (out) {
             float dash = pl_px1(c, 4), gap = pl_px1(c, 2);

@@ -280,8 +280,10 @@ times (turret aim start/end, the weapon's last shot and the stock's next-shot ti
 modifiers are included exactly as in the game's own bars. Between shots within a salvo, shot reload replaces
 salvo reload on the same track in the palette's light green. It has no countdown: the number slot keeps showing
 the rounds left in the salvo, and the weapon block shows no time for it when fire detail is hidden.
-The sim clock is run on smoothly between its 0.2 s ticks. Movement autonomy uses the fuel snapshot's descriptor
-capacity and `FuelMoveDuration`, multiplied by current fuel / capacity; raw fuel counts are kept in the debug log.
+The sim clock is run on smoothly between its 0.2 s ticks. Movement autonomy (seconds left / on a full tank)
+follows the sim's own burn (0xC7182C): per 0.2 s tick a moving unit burns rate * multiplier + idle * 0.2, with rate =
+FuelCapacity / FuelMoveDuration * 0.2 and the multiplier / idle leak set only by the fuel crits (the fuel row turns
+solid red while one is active); raw fuel counts are kept in the debug log.
 Supply vehicles
 show their supply in the weapons row and, once identified, the game's *AMMO* / *FUEL* / *REPAIR* toggles beside it
 (grey when that kind of supply is switched off; clickable on your own only); unarmed units have no weapons row. Every unit shows its veterancy. Health segments are grouped

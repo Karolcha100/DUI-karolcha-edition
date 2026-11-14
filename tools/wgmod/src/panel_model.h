@@ -12,9 +12,11 @@
  *          +0x18 level, +0x1C level offset, +0x20 progress to the next level 0..1 (1 at the top level).
  *          The shown rank is clamp(+0x18 - +0x1C, [T+0x20], [T+0x1C]), T = [0x2026C0C] (0xC9BE20).
  *   +0x164 fuel (TModernWarfareUnitLogicFuelModuleData, published by 0xC73970): +0x18 max, +0x1C current,
- *          +0x20 descriptor capacity, +0x24 FuelMoveDuration (seconds). 0xC73940 copies the latter two from
- *          descriptor +0x18/+0x1C; the property registrations are at 0xC6CEE7/0xC6CF00. Movement autonomy is
- *          current / descriptor capacity * FuelMoveDuration; the bar remains current / live max.
+ *          +0x20 burn per 0.2 s tick while moving (FuelCapacity / FuelMoveDuration * 0.2, set by TFuelModule init
+ *          0xC73E50), +0x24 idle burn per second (only TCriticalEffect_LoseFuel's leak, setter 0xC75180),
+ *          +0x28 consumption multiplier (only TCriticalEffect_IncreaseFuelConsumption, setter 0xC75120; 1 otherwise).
+ *          All copied from TFuelModule +0x18..+0x28 by 0xC73970. The sim burns rate * multiplier + idle * 0.2 per
+ *          tick while moving (0xC7182C); autonomy = fuel / that burn * 0.2 s (pm_autonomy).
  *   +0x1A0 transport (getter 0xB1C6D0): +0x18 the passenger's unit id, +0x1C non-zero when it isn't to be shown.
  *          Update (0x11E0B44) shows it only for the player's own units (P+0xDF, set at 0x11E02AF when the unit's
  *          team matches the player's), on the TransportableButton [[P+0x110] + 4 * (3 - i)] of unit i.
@@ -436,7 +438,7 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
     memset(u, 0, sizeof *u);
     u->rank = -1;
     u->supp = -1;
-    u->autonomy_s = -1;
+    u->autonomy_s = u->autonomy_max_s = -1;
 
     const u8 *dm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_DAMAGE));
     if (readable(dm, 0x24)) {
@@ -489,7 +491,12 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
         u->has_fuel = 1;
         u->fuel_max = pm_f(fm, 0x18);
         u->fuel = pm_f(fm, 0x1C);
-        if (!pm->enemy) u->autonomy_s = pm_autonomy(u->fuel, pm_f(fm, 0x20), pm_f(fm, 0x24));
+        if (!pm->enemy) {
+            float rate = pm_f(fm, 0x20), idle = pm_f(fm, 0x24), mult = pm_f(fm, 0x28);
+            u->autonomy_s = pm_autonomy(u->fuel, rate, idle, mult);
+            u->autonomy_max_s = pm_autonomy(u->fuel_max, rate, idle, mult);
+            u->fuel_crit = idle > 0 || (mult >= 0 && mult != 1);
+        }
     }
     if (!identified) return;     /* the game's panel shows no weapons and no supply for these */
     const u8 *sm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_SUPPLY));
@@ -593,8 +600,11 @@ static int install_panel_model(void)
     static const u8 c_rel[6] = {0x51, 0x56, 0x8B, 0xF1, 0x8B, 0x0E};                  /* 0x504300 */
     static const u8 c_tdtor[6] = {0x56, 0x8B, 0xF1, 0x8B, 0x46, 0x0C};                /* 0x732230 */
     static const u8 c_fuel[6] = {0x8B, 0x4E, 0x18, 0x89, 0x48, 0x18};                 /* 0xC73984 */
-    static const u8 c_autonomy[19] = {0x8B, 0x4E, 0x04, 0x8B, 0x49, 0x1C, 0x89, 0x48, 0x24,
-                                     0x8B, 0x4E, 0x04, 0x5E, 0x8B, 0x49, 0x18, 0x89, 0x48, 0x20}; /* 0xC73950 */
+    static const u8 c_burn[37] = {0xF3, 0x0F, 0x10, 0x46, 0x20, 0xF3, 0x0F, 0x59, 0x45, 0xD8,         /* 0xC7182C */
+                                  0xF3, 0x0F, 0x10, 0x4D, 0xE8, 0xF3, 0x0F, 0x59, 0x46, 0x28, 0xF3, 0x0F, 0x58,
+                                  0xC8, 0xEB, 0x05, 0xF3, 0x0F, 0x10, 0x4D, 0xE8, 0xF3, 0x0F, 0x10, 0x46, 0x24, 0x47};
+    static const u8 c_frate[18] = {0xF3, 0x0F, 0x10, 0x40, 0x18, 0xF3, 0x0F, 0x5E, 0x40, 0x1C,      /* 0xC73EA9 */
+                                   0xF3, 0x0F, 0x59, 0x05, 0x68, 0xD7, 0x95, 0x01};
     static const u8 c_xp[6] = {0x8B, 0x4E, 0x14, 0x89, 0x48, 0x1C};                   /* 0xA96A0C experience +0x1C */
     static const u8 c_dpub[6] = {0x8B, 0x8E, 0xB0, 0x01, 0x00, 0x00};                 /* 0xCA04D8 */
     static const u8 c_ktr[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0xA0, 0x01, 0x00, 0x00};
@@ -640,7 +650,7 @@ static int install_panel_model(void)
         !bytes_match(0x11E0D9A, c_loc, 5) || !bytes_match(0xAFC450, c_find, 6) || !bytes_match(0x586670, c_desc, 4) ||
         !bytes_match(0x11E0CF8, c_hpd, 9) || !bytes_match(0x73D49F, c_res, 8) || !bytes_match(0x504300, c_rel, 6) ||
         !bytes_match(0x732230, c_tdtor, 6) || !bytes_match(0xC73984, c_fuel, 6) || !bytes_match(0xA96A0C, c_xp, 6) ||
-        !bytes_match(0xC73950, c_autonomy, 19) ||
+        !bytes_match(0xC7182C, c_burn, 37) || !bytes_match(0xC73EA9, c_frate, 18) ||
         !bytes_match(0xCA04D8, c_dpub, 6) || !bytes_match(0xD8DD5D, c_aimst, 19) ||
         !bytes_match(0xCD75E6, c_shotbase, 11) ||
         !bytes_match(0xD8FDBB, c_aimui, 12) || !bytes_match(0xCE5A12, c_rld, 10) || !bytes_match(0xB1C6D0, c_ktr, 11) ||
