@@ -79,7 +79,8 @@ are omitted), using 60 segments per ring. Terrain heights are sampled progressiv
 The white armor outline extends 250 tactical metres as a visual cue. Its opening reads the live armor
 threshold: stock data gives 90° total, ±45° about **hull facing**. Its extent does not represent an armor
 range. It follows hull rotation through a separate producer, without waiting for the LOS sweep. The cone
-applies to ground/ship spatial kinds; helicopters and aircraft omit it. Weapon rings also work for aircraft.
+applies to ground/ship spatial kinds with at least 2 front armor (as the game shows it); infantry,
+unarmored and armor-1 units, helicopters and aircraft never get it, even with FA on. Weapon rings also work for aircraft.
 These new overlays share identification/selection gating, terrain sampling and the existing query time
 budget. Their static terrain is refreshed every two seconds; moving snapshots freeze for at most 100ms
 after initial geometry is available. Native Windows validation of the new layouts and appearance is pending.

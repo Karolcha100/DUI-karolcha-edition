@@ -37,6 +37,31 @@ static const u8 *los_extra_module(u32 id, u32 offset)
     return heap_ptr(module) ? module : 0;
 }
 
+/* Front armor as the game shows it is BaseBlindage - 4: raw 4 is 0 (unarmored),
+ * infantry is 2-3, M113A1 5 (1), T-80U 24 (20). The sim damage module's key is
+ * [201E6A0]+38 (A7F9F6, DamageControllerName). TModernWarfareDamageModule
+ * (vtable 19B5B08) keeps its descriptor at +4, and CA0990 walks the front armor
+ * exactly like this: descriptor +18 CommonDamageDescriptor (C9D857), +6C
+ * BlindageProperties (C9D7D8), +C ArmorDescriptorFront (C9D5D7), +18
+ * BaseBlindage (A752A6). Returns -1 when anything is missing. */
+#define LOS_DAMAGE_MODULE_VT 0x19B5B08
+#define LOS_ARMOR_DISPLAY_OFFSET 4
+static int los_front_armor(u32 id)
+{
+    const u8 *module = los_extra_module(id,0x38);
+    if (!module || *(const u32 *)module != LOS_DAMAGE_MODULE_VT) return -1;
+    const u8 *descriptor = (const u8 *)*(const u32 *)(module+4);
+    if (!heap_ptr(descriptor)) return -1;
+    const u8 *common = (const u8 *)*(const u32 *)(descriptor+0x18);
+    if (!heap_ptr(common)) return -1;
+    const u8 *blindage = (const u8 *)*(const u32 *)(common+0x6C);
+    if (!heap_ptr(blindage)) return -1;
+    const u8 *front = (const u8 *)*(const u32 *)(blindage+0xC);
+    if (!heap_ptr(front)) return -1;
+    u32 raw = *(const u32 *)(front+0x18);
+    return raw > 1000 ? -1 : (int)raw-LOS_ARMOR_DISPLAY_OFFSET;
+}
+
 static void los_weapon_add_ring(los_extras_header *out, float radius, u32 category, u32 minimum)
 {
     if (!los_finite(radius) || radius <= 0) return;
@@ -93,7 +118,9 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
     memcpy(out->origin,unit.position,sizeof out->origin);
     if (out->flags & LOS_CONTROL_WEAPONS)
         los_weapon_ranges(out,los_extra_module(unit.id,0x208));
-    if ((out->flags & LOS_CONTROL_ARMOR) && unit.spatial_kind < 4) {
+    /* Below 2 front armor (unarmored, infantry, light vehicles) the facing
+     * hardly matters, so no cone; also none if the armor can't be read. */
+    if ((out->flags & LOS_CONTROL_ARMOR) && unit.spatial_kind < 4 && los_front_armor(unit.id) >= 2) {
         const u8 *spatial = (const u8 *)unit.spatial;
         /* B51F70 constructs the transposed hull rotation at +A0/+B0/+C0;
          * B54BE3 copies it into the armor query. Its first column is the hull

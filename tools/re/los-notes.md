@@ -284,6 +284,14 @@ the armor query's+30/+40/+50. The longitudinal world axis therefore comes from
 spatial+A0 and+B0, normalized in XY. The incoming negative local-X half-space
 is front, so the outgoing display points along positive hull X. No turret
 module is read. Ground/ship spatial kinds<4 support the cone; higher kinds omit it.
+
+The cone also needs displayed front armor >= 2. Displayed armor is BaseBlindage - 4: M1A2 26 -> 22,
+T-80U 24 -> 20, T-55A 11 -> 7, M113A1 5 -> 1, trucks/Humvees 4 -> 0, infantry 2-3. Sim path:
+damage module key [201E6A0]+38 (A7F9F6, DamageControllerName), module from the 2026F10 table view
+like optics/weapons, TModernWarfareDamageModule vtable 19B5B08. CA0990 walks
+[[[[module+4]+18]+6C]+C]+18: descriptor -> CommonDamageDescriptor (+18, C9D857) ->
+BlindageProperties (+6C, C9D7D8) -> ArmorDescriptorFront (+C, C9D5D7) -> BaseBlindage (+18, A752A6).
+Sides/rear/top follow at blindage +10/+14/+18. All six sites are fingerprinted in install_los.
 The outline extends250 tactical metres as a display choice, not a damage rule.
 Arc endpoints use sin(half-angle)=live threshold and cos=sqrt(1-sin²).
 

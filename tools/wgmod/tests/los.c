@@ -58,7 +58,7 @@ static void capture_triangle(const los_mesh_vertex *, const los_mesh_vertex *, c
 static u8 visited[LOS_OVERLAY_MAX_POINTS];
 static u8 module_descriptor[0x20C], optics[0x80];
 static void *module_descriptor_ptr = module_descriptor;
-static u32 module_tables[2], table[1], table_vtable[16], optics_array[32];
+static u32 module_tables[3], table[1], table_vtable[16], optics_array[32];
 static u8 relief_enabled = 1, obstacles_enabled = 1;
 static u8 terrain_types[3][0x60];
 static float run_lengths[16];
@@ -1058,7 +1058,12 @@ static void check_detection_modes(void)
 static u8 extra_manager[0x28], extra_turret[0x28], extra_weapons[0xE0];
 static u8 extra_mounted[0x10], extra_ammo[0x84];
 static u32 extra_turrets[1], extra_table[1], extra_vtable[16], extra_modules[32];
+/* Sim damage module -> descriptor -> common damage -> blindage -> front armor. */
+static u32 damage_table[1], damage_vtable[16], damage_modules[32];
+static u8 damage_module[8], damage_descriptor[0x1C], damage_common[0x70], damage_blindage[0x10], damage_front[0x1C];
 static float front_threshold = .70710678118f;
+static void THISCALL damage_view(void *self, u32 *view, void *extra)
+{ CHECK(self == damage_table && !extra); view[0] = (u32)damage_modules; view[1] = 32; }
 static void THISCALL extras_table(void *self, u32 *view, void *extra)
 { CHECK(self == extra_table && !extra); view[0] = (u32)extra_modules; view[1] = 32; }
 
@@ -1090,6 +1095,14 @@ static void check_extra_features(void)
     g_los_front_threshold = &front_threshold;
     *(float *)(shooter_spatial+0xA0) = 1;
     *(float *)(shooter_spatial+0xB0) = 0;
+    *(u32 *)(module_descriptor+0x38) = 2; module_tables[2] = (u32)damage_table;
+    damage_table[0] = (u32)damage_vtable; damage_vtable[0x3C/4] = (u32)damage_view;
+    damage_modules[7] = (u32)damage_module; *(u32 *)damage_module = LOS_DAMAGE_MODULE_VT;
+    *(u32 *)(damage_module+4) = (u32)damage_descriptor;
+    *(u32 *)(damage_descriptor+0x18) = (u32)damage_common;
+    *(u32 *)(damage_common+0x6C) = (u32)damage_blindage;
+    *(u32 *)(damage_blindage+0xC) = (u32)damage_front;
+    *(u32 *)(damage_front+0x18) = 6; /* shown as 2, the lowest that gets a cone */
     *(u32 *)(module_descriptor+0x208) = 1;
     module_tables[1] = (u32)extra_table; extra_table[0] = (u32)extra_vtable;
     extra_vtable[0x3C/4] = (u32)extras_table; extra_modules[7] = (u32)extra_manager;
@@ -1106,6 +1119,22 @@ static void check_extra_features(void)
     los_extras_header h;
     CHECK(los_extras_prepare(&h,shooter,los_controls_state()));
     CHECK(h.armor && h.count == 4 && !h.overflow); /* duplicate mounted ammo deduped */
+    CHECK(los_front_armor(7) == 2);
+    /* Front armor below 2 (raw BaseBlindage below 6), unreadable armor or a
+     * foreign module: no cone, even with FA on. Weapon rings are unaffected. */
+    los_extras_header thin;
+    *(u32 *)(damage_front+0x18) = 5;
+    CHECK(los_front_armor(7) == 1 && los_extras_prepare(&thin,shooter,los_controls_state()) && !thin.armor && thin.count == 4);
+    *(u32 *)(damage_front+0x18) = 2; /* infantry */
+    CHECK(los_extras_prepare(&thin,shooter,LOS_CONTROL_ARMOR) && !thin.armor && !thin.total);
+    *(u32 *)(damage_front+0x18) = 26;
+    CHECK(los_front_armor(7) == 22 && los_extras_prepare(&thin,shooter,LOS_CONTROL_ARMOR) && thin.armor);
+    *(u32 *)damage_module = 0x12345678;
+    CHECK(los_front_armor(7) == -1 && los_extras_prepare(&thin,shooter,LOS_CONTROL_ARMOR) && !thin.armor);
+    *(u32 *)damage_module = LOS_DAMAGE_MODULE_VT;
+    *(u32 *)(damage_blindage+0xC) = 0;
+    CHECK(los_front_armor(7) == -1);
+    *(u32 *)(damage_blindage+0xC) = (u32)damage_front; *(u32 *)(damage_front+0x18) = 6;
     CHECK(h.rings[0].radius == 30000 && !h.rings[0].minimum);
     CHECK(h.rings[1].radius == 1000 && h.rings[1].minimum);
     CHECK(h.rings[2].category == 1 && h.rings[3].category == 2);
