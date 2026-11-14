@@ -398,7 +398,9 @@ stage; a waiting line may describe a temporary state, so also check for later su
 `[rail] redraw=1` replaces the score/player, flare and speed widgets with the supplied icon-rail
 design. It uses the bottom panel's olive palette, rectangle/batch renderer and shared `[panel]`
 Bombardier font configuration, falling back to built-in Noto. The rail stays against the right edge
-between the minimap and order selector and scales down if that gap is smaller than 400 HUD pixels.
+between the minimap and order selector. It follows the same `[panel] scale` as the selected-unit panel (125 by
+default: 55 px wide instead of the mockup's 44, times the game's HUD scale) and scales down uniformly if the gap
+is smaller than its height (400 HUD pixels at `scale=100`, 500 at the default 125).
 The player-count button opens/closes the roster to the left; twenty rows fit with either speed-control
 visibility. Scores, score targets, gains, names and pings come from the native score widgets after
 their regular update. The speed arrows appear only when the base game's skirmish speed capability

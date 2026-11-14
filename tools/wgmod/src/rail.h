@@ -196,10 +196,11 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
     float top = g_rh_minimap ? ((float *)(g_rh_minimap+0x14))[3]+6*s
                             : g_rh_score ? ((float *)(g_rh_score+0x14))[1] : 0;
     float bottom = g_rh_orders ? ((float *)(g_rh_orders+0x14))[1]-6*s : screen[3]-190*s;
+    float rs = s * (g_panel_scale / 100.0f);   /* same [panel] scale multiplier as the selected-unit panel */
     rh_model preliminary;
     rh_layout previous = g_rh_layout;
     g_rh_replacing = ctx && s > 0 && s <= 8 && rh_collect(&preliminary) &&
-        rh_arrange(&g_rh_layout,screen[2],top,bottom,s,&preliminary);
+        rh_arrange(&g_rh_layout,screen[2],top,bottom,rs,&preliminary);
     rh_main_draw(root,ctx);
     if (!g_rh_replacing) return;
     /* Native score Draw refreshed the data. No selected-unit panel is required. */
@@ -218,7 +219,7 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
         g_rh_custom_placing = placing;
     } else g_rh_custom_placing = 0;
     rh_layout next;
-    if (!collected || !rh_arrange(&next,screen[2],top,bottom,s,&g_rh_model)) {
+    if (!collected || !rh_arrange(&next,screen[2],top,bottom,rs,&g_rh_model)) {
         g_rh_replacing = 0; g_rh_pressed = 0;
         RH_CHILDREN(g_rh_score,ctx);
         if (g_rh_flare) RH_CHILDREN(g_rh_flare,ctx);
