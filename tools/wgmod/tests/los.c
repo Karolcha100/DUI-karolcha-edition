@@ -58,7 +58,7 @@ static void capture_triangle(const los_mesh_vertex *, const los_mesh_vertex *, c
 static u8 visited[LOS_OVERLAY_MAX_POINTS];
 static u8 module_descriptor[0x20C], optics[0x80];
 static void *module_descriptor_ptr = module_descriptor;
-static u32 module_tables[3], table[1], table_vtable[16], optics_array[32];
+static u32 module_tables[4], table[1], table_vtable[16], optics_array[32];
 static u8 relief_enabled = 1, obstacles_enabled = 1;
 static u8 terrain_types[3][0x60];
 static float run_lengths[16];
@@ -1067,6 +1067,77 @@ static void THISCALL damage_view(void *self, u32 *view, void *extra)
 static void THISCALL extras_table(void *self, u32 *view, void *extra)
 { CHECK(self == extra_table && !extra); view[0] = (u32)extra_modules; view[1] = 32; }
 
+static u32 supply_table[1], supply_vtable[16], supply_modules[32];
+static u8 supply_module[0x28];
+static void THISCALL supply_view(void *self, u32 *view, void *extra)
+{ CHECK(self == supply_table && !extra); view[0] = (u32)supply_modules; view[1] = 32; }
+
+static void check_supply_radius(void)
+{
+    *(u32 *)(module_descriptor+0x1B0) = 3;
+    module_tables[3] = (u32)supply_table; supply_table[0] = (u32)supply_vtable;
+    supply_vtable[0x3C/4] = (u32)supply_view;
+    supply_modules[7] = (u32)supply_module;
+    *(u32 *)supply_module = LOS_SUPPLY_MODULE_VT;
+    const u32 kinds[] = {2,4,3,2}; /* truck, supply helicopter, supply ship, FOB */
+    const float radii[] = {11000,18000,22000,30000};
+    u32 queries = ground_queries, snapshots = snapshot_calls;
+    for (u32 k = 0; k < 4; k++) {
+        *(u32 *)(shooter_spatial+0xE4) = kinds[k];
+        *(float *)(optics+0x30) = k == 0 ? 80 : 0;
+        *(float *)(supply_module+0x24) = radii[k];
+        for (u32 flags = 0; flags <= LOS_CONTROL_TOGGLES; flags++) {
+            alt = 1; g_los_controls = LOS_CONTROL_HELD | flags;
+            for (u32 i = 0; i < 2; i++) { tick += 10; los_update(cursor); }
+            const los_extras_header *h = &g_los_extras_work.header;
+            CHECK(h->supply && !h->armor && h->count == 1 && h->next == 122 && h->total == 122);
+            CHECK(h->rings[0].radius == radii[k] && !h->rings[0].minimum);
+            CHECK(!g_los_overlay_work.header.active && g_los_authorized_id == 0xFFFFFFFFu);
+            CHECK(g_los_extras_authorized_id == 7 && ground_queries == queries && snapshot_calls == snapshots);
+            const los_overlay_point *p = g_los_extras_work.points;
+            CHECK(los_close(p[0].position[0]-h->origin[0],radii[k]-h->units*2,.1f));
+            emitted = 0; los_render_extras(batch); CHECK(emitted == 60);
+            CHECK(g_los_overlay_vertices[0].colour == 0xFFFFFFFFu);
+        }
+    }
+    /* A changed live radius starts a fresh circle, independent of stock/toggles. */
+    *(float *)(supply_module+0x24) = 40000;
+    tick += 10; los_update(cursor);
+    CHECK(g_los_extras_work.header.rings[0].radius == 40000);
+    /* Invalid radii leave suppliers blank rather than displaying optics/armor. */
+    const u32 invalid[] = {0,0xBF800000,0x7F800000,0x7FC00000};
+    for (u32 i = 0; i < 4; i++) {
+        *(u32 *)(supply_module+0x24) = invalid[i]; tick += 10; los_update(cursor);
+        CHECK(g_los_extras_work.header.supply && !g_los_extras_work.header.count &&
+              !g_los_extras_work.header.armor && !g_los_overlay_work.header.active);
+        emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    }
+    *(float *)(supply_module+0x24) = 30000; tick += 10; los_update(cursor);
+    /* Release hides an already published circle before the query callback. */
+    alt = 0; emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    los_update(cursor); CHECK(g_los_extras_authorized_id == 0xFFFFFFFFu);
+    alt = 1; tick += 10; los_update(cursor);
+    emitted = 0; los_render_extras(batch); CHECK(emitted == 60);
+    /* Identification, viewing team and single-selection gates still apply,
+     * including a stale published frame after a failed publication lock. */
+    visibility_module[0x28] = 1; g_los_extras_exchange = 1;
+    los_update(cursor); g_los_extras_exchange = 0;
+    emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    visibility_module[0x28] = 2;
+    *(u32 *)(selection+0x30) = 2; los_update(cursor);
+    emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    *(u32 *)(selection+0x30) = 1;
+    /* Missing/foreign supply modules return ordinary units to the normal tool. */
+    *(float *)(optics+0x30) = 80; hold_mode(1);
+    *(u32 *)supply_module = 0x12345678; tick += 10; los_update(cursor);
+    CHECK(!los_supply_module(7) && g_los_overlay_work.header.active);
+    supply_modules[7] = 0; tick += 10; los_update(cursor);
+    CHECK(g_los_overlay_work.header.active);
+    *(u32 *)(module_descriptor+0x1B0) = 256;
+    CHECK(!los_supply_module(7));
+    *(u32 *)(module_descriptor+0x1B0) = 3;
+}
+
 /* Full world-to-hull rotation, as stored by B51F70/540AE0. Opposite off-diagonal
  * signs matter: filling only the two offsets under test hid mirrored turns. */
 static void set_hull_heading(float c, float s)
@@ -1311,6 +1382,7 @@ static int los_test_main(void)
     g_los_map_add = ground_map_add; g_los_map_cleanup = ground_map_cleanup;
     g_los_vector_free = ground_free; g_los_allocator = ground_allocator; g_los_allocator_free = ground_allocator_free;
     check_extra_features();
+    check_supply_radius();
     los_ground_context context;
     CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) && context.range == 13000 && context.eye[2] == 520);
     float endpoint[3] = {1000,0,0}, offset[3] = {0,0,520}; u8 blocked;

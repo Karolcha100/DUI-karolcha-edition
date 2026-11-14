@@ -95,9 +95,9 @@ mode against the copied frame, suppressing obsolete modes before the producer ca
   HEMTT_E3 (#113411), and #43749, shared by all 26 supply helicopters (CH-47 family, Mi-26, Mi-6,
   Mi-8T, CH-53, AS.532 VRACHT = Descriptor_Unit_AS532_Cougar_NL, SA 330L, ...). The descriptor
   constructor B5A0E0 zeroes every field, so absent means 0: they cannot spot ground units.
-  The FOB config (#47206) is the same. los_update rejects any spatial kind <= 4 with ground optics
-  <= 0 before the extras producer, so supply helicopters and FOBs get no detection mode, FA cone or
-  weapon rings. Planes (kind > 4) keep weapon rings; los_ground_prepare still rejects them.
+  The FOB config (#47206) is the same. Suppliers now bypass this gate and show their resupply
+  radius alone (see below). Other spatial kinds <= 4 with ground optics <= 0 are rejected before
+  the extras producer. Planes (kind > 4) keep weapon rings; los_ground_prepare still rejects them.
   The BAF220 limit still caps spotting.
 - BA9DF0 publishes visibility module+24 = descriptor+18(UnitStealthBonus) * module+1C(live cover)
   * float[2026264] / module+20(noise/firing modifier). Unit+140 is that module (BB0DCE).
@@ -111,6 +111,27 @@ mode against the copied frame, suppressing obsolete modes before the producer ca
   These are hypothetical opponents; the rings do not inspect enemies or their terrain/altitude/modifiers.
 - Category colours, ARGB: Bad/Poor FFFF5454, Medium FFFFA845, Good/Very Good FF7FFF75,
   Exceptional FF75FFFF (stock UI text palette). Equal/clamped radii occupy the same circle.
+
+### Supply radius
+
+After single-selection and viewing-team identification checks, `los_update` recognizes suppliers
+through the sim module table: A80408 registers `ModernWarfareSupplyControllerName` at
+`[201E6A0]+1B0`; BE6496..BE64C8 obtains its value view through vtable+3C. Instances have vtable
+19B9F60 (`TModuleModernWarfareSupplyInstance`). CF33C4..CF340B resolves descriptor+24
+(`SupplyRange`, registered at CE4F34) to instance+24, falling back to
+descriptor+28 (`SupplyDescriptor`)->+2C (`DefaultSupplyRange`) for nonpositive overrides.
+The overlay reads the resolved instance+24 directly in world units; it never guesses a fixed radius
+or applies the tactical-metres scale to that value again. New executable fingerprints guard these
+layouts and the supply instance vtable.
+
+Suppliers use the existing bounded extras producer and mesh renderer for one white circle with
+60 terrain-following segments. They skip detection preparation, hidden-ground sampling, weapon
+rings and front armor, even with every rail toggle on; holding Alt with every toggle off still
+shows the circle. No ground optics are required, covering trucks, helicopters, ships and FOBs.
+Nonfinite/nonpositive radii yield no geometry. Empty stock and disabled supply do not change its
+geometric reach. Alt release, identification loss, multiple selection and stale-frame timeouts
+hide it through the existing authorization/render gates. Regression coverage exercises these
+paths and return to ordinary LoS; native Windows appearance/ABI validation remains pending.
 
 The displayed disk ends at the largest active detection radius: Poor stealth for spotting and
 Exceptional reference optics for exposure. Ring thickness is clipped at this cap too. Preserve the

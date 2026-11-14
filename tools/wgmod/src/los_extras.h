@@ -1,4 +1,4 @@
-/* Query-side weapon envelopes and hull sector. Independent of optics/LOS sweeps.
+/* Query-side supply radius, weapon envelopes and hull sector. Independent of optics/LOS sweeps.
  * Only copied values cross to the render thread; no retained module pointers. */
 #define LOS_WEAPON_MAX_RINGS 96
 #define LOS_EXTRA_SEGMENTS 60
@@ -6,7 +6,7 @@
 #define LOS_EXTRA_MAX_POINTS (LOS_ARMOR_POINTS + LOS_WEAPON_MAX_RINGS*(LOS_EXTRA_SEGMENTS+1)*2)
 typedef struct { float radius; u32 category, minimum; } los_weapon_ring;
 typedef struct {
-    u32 flags, id, tick, started, next, total, count, overflow, armor;
+    u32 flags, id, tick, started, next, total, count, overflow, armor, supply;
     float origin[3], forward[2], threshold, units;
     los_weapon_ring rings[LOS_WEAPON_MAX_RINGS];
 } los_extras_header;
@@ -35,6 +35,18 @@ static const u8 *los_extra_module(u32 id, u32 offset)
     if (!heap_ptr((void *)view[0]) || index >= view[1]) return 0;
     const u8 *module = (const u8 *)((const u32 *)view[0])[index];
     return heap_ptr(module) ? module : 0;
+}
+
+/* A80408 registers ModernWarfareSupplyControllerName at +1B0. The instance
+ * constructor CF33B0 resolves descriptor SupplyRange (+24), falling back to
+ * SupplyDescriptor->DefaultSupplyRange, into instance+24 in world units.
+ * Read that resolved radius so trucks, helicopters, ships and FOBs use their
+ * own data. Module presence identifies a supplier even when its radius is bad. */
+#define LOS_SUPPLY_MODULE_VT 0x19B9F60
+static const u8 *los_supply_module(u32 id)
+{
+    const u8 *module = los_extra_module(id,0x1B0);
+    return module && *(const u32 *)module == LOS_SUPPLY_MODULE_VT ? module : 0;
 }
 
 /* Front armor as the game shows it is BaseBlindage - 4: raw 4 is 0 (unarmored),
@@ -107,15 +119,25 @@ static void los_weapon_ranges(los_extras_header *out, const u8 *manager)
 static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 flags)
 {
     memset(out,0,sizeof *out);
-    out->flags = flags & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);
-    if (!out->flags) return 0;
     los_unit unit;
     los_capture_unit(&unit,(u8 *)shooter,0);
+    const u8 *supply = los_supply_module(unit.id);
+    out->supply = supply != 0;
+    out->flags = flags & (supply ? LOS_CONTROL_TOGGLES : (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR));
+    if (!supply && !out->flags) return 0;
     out->units = los_units_per_metre();
     if (!unit.has_position || !(out->units > 0)) return 0;
     for (u32 i = 0; i < 3; i++) if (!los_finite(unit.position[i])) return 0;
     out->id = unit.id;
     memcpy(out->origin,unit.position,sizeof out->origin);
+    /* Suppliers always get just their radius while Alt is held, independently
+     * of the saved detection/weapon/armor toggles. Empty/disabled supply still
+     * has the same geometric reach; this does not promise an active transfer. */
+    if (supply) {
+        los_weapon_add_ring(out,*(const float *)(supply+0x24),0,0);
+        out->total = out->count*(LOS_EXTRA_SEGMENTS+1)*2;
+        return 1;
+    }
     if (out->flags & LOS_CONTROL_WEAPONS)
         los_weapon_ranges(out,los_extra_module(unit.id,0x208));
     /* Below 2 front armor (unarmored, infantry, light vehicles) the facing
@@ -144,7 +166,8 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
 static int los_extras_equal(const los_extras_header *a, const los_extras_header *b)
 {
     if (a->flags != b->flags || a->id != b->id || a->count != b->count ||
-        a->armor != b->armor || a->units != b->units || a->threshold != b->threshold) return 0;
+        a->armor != b->armor || a->supply != b->supply ||
+        a->units != b->units || a->threshold != b->threshold) return 0;
     for (u32 i = 0; i < 3; i++) if (!los_close(a->origin[i],b->origin[i],a->units)) return 0;
     for (u32 i = 0; i < 2; i++) if (!los_close(a->forward[i],b->forward[i],.002f)) return 0;
     for (u32 i = 0; i < a->count; i++)
@@ -204,7 +227,8 @@ static u32 los_extras_update(const u8 *shooter, long long start)
     los_extras_frame *frame = &g_los_extras_work;
     u32 tick = GetTickCount();
     int changed = !los_extras_equal(&candidate,&frame->header);
-    int identity = candidate.id != frame->header.id || candidate.flags != frame->header.flags;
+    int identity = candidate.id != frame->header.id || candidate.flags != frame->header.flags ||
+        candidate.supply != frame->header.supply;
     /* Freeze short moving previews so repeated movement cannot discard every
      * unfinished point. Armor is always first, independently of LOS progress. */
     if (identity || (changed && (frame->header.next == frame->header.total ||
@@ -213,7 +237,7 @@ static u32 los_extras_update(const u8 *shooter, long long start)
         frame->header = candidate; frame->header.started = tick;
         memset(frame->points,0,frame->header.total*sizeof frame->points[0]);
     }
-    u32 budget = los_input_mode() ? g_los_overlay_budget/3 : g_los_overlay_budget;
+    u32 budget = !candidate.supply && los_input_mode() ? g_los_overlay_budget/3 : g_los_overlay_budget;
     u32 before = frame->header.next;
     for (u32 i = 0; i < 128 && frame->header.next < frame->header.total; i++) {
         long long now;

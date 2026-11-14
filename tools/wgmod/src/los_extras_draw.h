@@ -23,6 +23,7 @@ static int los_extras_draw_strip(void *batch, const los_extras_frame *frame,
 
 static void los_render_extras(void *batch)
 {
+    if (!los_input_active()) return;
     if (!__sync_bool_compare_and_swap(&g_los_overlay_render_busy,0,1)) return;
     if (!__sync_bool_compare_and_swap(&g_los_extras_exchange,0,1)) goto done;
     los_extras_frame *frame = &g_los_extras_render;
@@ -30,8 +31,10 @@ static void los_render_extras(void *batch)
     los_overlay_copy(frame->points,g_los_extras_published.points,frame->header.next*sizeof frame->points[0]);
     __sync_lock_release(&g_los_extras_exchange);
     const los_extras_header *h = &frame->header;
-    u32 flags = los_controls_state() & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);
-    if (!flags || h->flags != flags || h->id != g_los_extras_authorized_id ||
+    u32 controls = los_controls_state();
+    u32 flags = controls & (h->supply ? LOS_CONTROL_TOGGLES : (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR));
+    if (!(controls & LOS_CONTROL_HELD) || (!h->supply && !flags) ||
+        h->flags != flags || h->id != g_los_extras_authorized_id ||
         GetTickCount()-h->tick > 250) goto done;
     u32 quads = 0;
     if (h->armor) {
@@ -42,7 +45,8 @@ static void los_render_extras(void *batch)
     for (u32 i = 0; i < h->count; i++) {
         u32 start = (h->armor ? LOS_ARMOR_POINTS : 0)+i*(LOS_EXTRA_SEGMENTS+1)*2;
         if (!los_extras_draw_strip(batch,frame,start,LOS_EXTRA_SEGMENTS+1,
-                los_weapon_ring_colour(&h->rings[i]),h->rings[i].minimum,&quads)) goto done;
+                h->supply ? 0xFFFFFFFFu : los_weapon_ring_colour(&h->rings[i]),
+                h->rings[i].minimum,&quads)) goto done;
     }
     if (quads) los_overlay_flush(batch,quads);
 done:

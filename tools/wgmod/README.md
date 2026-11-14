@@ -38,8 +38,12 @@ helicopter and hold left Alt. The viewing team must have identified the unit; me
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
 (`grid_m`, default 100 tactical metres) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
-Planes do not activate either detection mode. Supply helicopters and FOBs have no ground optics and get
-nothing from the tool, including the FA cone and weapon rings; planes keep their weapon rings.
+Supply units (trucks, helicopters, ships and FOBs) show only a white, terrain-following
+resupply-radius circle while left Alt is held, regardless of the rail toggles. The radius comes
+from the game's resolved supply range for that unit, including its default-range fallback.
+It shows geometric reach even when supply is empty or switched off, rather than promising an
+active transfer. Supply units need no ground optics. The same single-unit selection and viewing-team
+identification checks apply. Planes do not activate either detection mode but keep their weapon rings.
 
 Right Alt does nothing. The tool exists only while left Alt is held: it opens in spotting mode,
 the rail buttons (`SLT` / `OPT` / `WPN` / `FA`, below) change what it shows, and releasing Alt clears

@@ -76,14 +76,14 @@ static void los_update(void *cursor)
         los_log_once(LOS_DIAG_IDENTIFICATION,"wgmod: LOS unavailable: selected unit is not identified by the viewing team\n");
         los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
     }
-    /* Ground units and helicopters without ground optics (supply helicopters,
-     * FOBs) get nothing, not even the FA cone or weapon rings. Planes (kind > 4)
-     * also lack ground optics but keep their weapon rings. */
+    int supply = los_supply_module(*(const u32 *)((const u8 *)shooter+0x20)) != 0;
+    /* Suppliers bypass optics and get their resupply radius alone. Other ground
+     * units/helicopters without optics get nothing; planes keep weapon rings. */
     {
         los_unit kind;
         los_capture_unit(&kind,shooter,0);
-        if (kind.spatial_kind <= 4 && !(los_ground_optical_strength(kind.id) > 0)) {
-            los_log_once(LOS_DIAG_NO_OPTICS,"wgmod: LOS unavailable: selected unit has no ground optics (supply helicopter, FOB)\n");
+        if (!supply && kind.spatial_kind <= 4 && !(los_ground_optical_strength(kind.id) > 0)) {
+            los_log_once(LOS_DIAG_NO_OPTICS,"wgmod: LOS unavailable: selected non-supply unit has no ground optics\n");
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }
     }
@@ -93,10 +93,10 @@ static void los_update(void *cursor)
     long long start = 0, end = 0;
     QueryPerformanceCounter(&start);
     u32 extra_slots = los_extras_update(shooter,start);
-    if (!mode) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
+    if (supply || !mode) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
     los_ground_context ground;
     if (!(los_units_per_metre() > 0) || !los_ground_prepare(&ground,shooter,0,mode)) {
-        los_overlay_reject("no ground/helicopter sight module or no ground optics (supply helicopter)"); return;
+        los_overlay_reject("no ground/helicopter sight module or no ground optics"); return;
     }
     los_detection_profile detection;
     if (!los_detection_prepare(&detection,mode,shooter,&ground)) {
