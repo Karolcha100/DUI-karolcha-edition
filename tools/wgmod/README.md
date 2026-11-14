@@ -223,8 +223,9 @@ publishes `floor(max(steps) × 0.2)`, the whole seconds until the plane is ready
 | `0x120AFC0` | plane icon: start refit bar `(T0, done)` | remember `T0 × (1 − done)` = seconds left for that icon |
 | `0x120CF90` | plane icon: draw | while refitting, skip the bar for this call, then draw the number with the game's rectangle drawer (5×7 pixel font) |
 
-The number is the game's value + 1, so it counts down like a timer (3, 2, 1, ready): the game rounds down, and
-otherwise the last second would show 0.
+The number is the game's value as published (3, 2, 1, ready). The panel's own update (`0x11D0288`) marks the plane
+ready as soon as the published value reaches 0, so the icon never draws a refitting 0 and the last number is 1;
+showing the value + 1 instead (for a rounded-up timer) ended the count on 2.
 
 ### Label morale colour
 

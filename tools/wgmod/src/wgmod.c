@@ -478,9 +478,11 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
     }
     if (!slot || *slot < 0) { orig_icon_draw(icon8, ctx, a2, a3); return; }
 
-    /* The game publishes whole seconds rounded down (0 during the last second); show them rounded up like a
-     * countdown: 3, 2, 1, ready. Skipping the published 0 used to end the count on 2. */
-    int secs = *slot + 1;
+    /* The game publishes whole seconds rounded down, but the panel never shows a refitting 0: its update
+     * (0x11D0288) drops the icon out of state 3 the moment the published value reaches 0, so the published 1
+     * is the last number we ever see. Show the value as is (3, 2, 1, ready); adding 1 ended the count on 2.
+     * The one refitting 0 (snapshot +0xD set) is still under a second, so it shows 1. */
+    int secs = *slot > 0 ? *slot : 1;
     u8 stopped = icon[ICON_BAR_STOPPED];
     *state = 0;
     icon[ICON_BAR_STOPPED] = 1;
