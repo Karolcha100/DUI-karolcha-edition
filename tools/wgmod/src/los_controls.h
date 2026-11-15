@@ -2,16 +2,23 @@
  * Stealth = selected unit's exposure; optics = selected unit's spotting.
  * One atomic word makes their mutual exclusion visible to every thread.
  * LOS_CONTROL_HELD marks an Alt session: los_controls_sync() (los.h) starts one
- * in spotting mode when left Alt goes down and clears every toggle on release. */
+ * when left Alt goes down and hides every toggle on release. The released session's
+ * toggles are kept in the SAVED bits of the same word (spotting before the first
+ * session), so the next press restores them without a separate, racy variable. */
 enum {
     LOS_CONTROL_STEALTH = 1, LOS_CONTROL_OPTICS = 2,
     LOS_CONTROL_WEAPONS = 4, LOS_CONTROL_ARMOR = 8,
-    LOS_CONTROL_TOGGLES = 15, LOS_CONTROL_HELD = 16
+    LOS_CONTROL_TOGGLES = 15, LOS_CONTROL_HELD = 16,
+    LOS_CONTROL_SAVED_SHIFT = 8, LOS_CONTROL_SAVED = LOS_CONTROL_TOGGLES << LOS_CONTROL_SAVED_SHIFT
 };
-static volatile u32 g_los_controls;
+static volatile u32 g_los_controls = LOS_CONTROL_OPTICS << LOS_CONTROL_SAVED_SHIFT;
 
-static u32 los_controls_state(void)
+static u32 los_controls_raw(void)
 { return __sync_fetch_and_or(&g_los_controls,0); }
+
+/* The live session only (HELD and the toggles in effect), never the saved bits. */
+static u32 los_controls_state(void)
+{ return los_controls_raw() & (LOS_CONTROL_HELD | LOS_CONTROL_TOGGLES); }
 
 static void los_control_toggle(u32 control)
 {
@@ -19,7 +26,7 @@ static void los_control_toggle(u32 control)
         control != LOS_CONTROL_WEAPONS && control != LOS_CONTROL_ARMOR) return;
     u32 before, after;
     do {
-        before = los_controls_state();
+        before = los_controls_raw();
         after = before ^ control;
         if (after & control) {
             if (control == LOS_CONTROL_STEALTH) after &= ~LOS_CONTROL_OPTICS;

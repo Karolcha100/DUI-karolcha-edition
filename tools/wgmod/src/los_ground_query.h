@@ -1,11 +1,17 @@
 /* Ground-only form of B3B860. Uses the SAME terrain/obstacle/forest helpers,
  * without creating or registering a target unit. All pointers are callback-local.
  * Layouts/call sites and guards are documented in tools/re/los-notes.md. */
+#define LOS_GARRISON_MAX_POINTS 256
+typedef struct {
+    u32 district, count;
+    float eye[LOS_GARRISON_MAX_POINTS][3];
+} los_garrison;
 typedef struct {
     u8 *spatial;
     float snapshot[13], eye[3], range, forest, optical_strength;
     u32 kind;
     int relief, obstacles;
+    los_garrison garrison;
 } los_ground_context;
 typedef void *(THISCALL *fn_los_snapshot)(void *, void *);
 typedef void (THISCALL *fn_los_table)(void *, u32 *, void *);
@@ -76,6 +82,8 @@ static float los_ground_optical_strength(u32 id)
     return los_finite(strength) && strength > 0 ? strength : 0;
 }
 
+#include "los_garrison.h"
+
 static int los_ground_prepare(los_ground_context *out, void *shooter, const void *snapshot, u32 mode)
 {
     los_unit unit;
@@ -91,6 +99,7 @@ static int los_ground_prepare(los_ground_context *out, void *shooter, const void
     memcpy(out->eye, unit.eye, sizeof out->eye);
     for (u32 i = 0; i < 3; i++) if (!los_finite(out->eye[i]) || !los_finite(out->snapshot[i])) return 0;
     out->kind = g_los_kind(shooter);
+    if (!los_garrison_prepare(&out->garrison,unit.id)) return 0;
     out->relief = unit.spatial_kind == 4 || *g_los_relief_enabled;
     out->obstacles = *g_los_obstacles_enabled != 0;
     out->forest = unit.spatial_kind == 4 ? g_los_altitude(out->spatial, out->snapshot[11]) : 0;
@@ -122,22 +131,22 @@ static void los_ground_vector_release(u8 *v, u32 capacity_offset)
         g_los_vector_free(0, (void *)*(u32 *)(v + capacity_offset + 8));
 }
 
-static float los_ground_test(const los_ground_context *context, const float *endpoint,
-                              const float *target_offset, u8 *blocked)
+static float los_ground_test_from(const los_ground_context *context, const float *eye,
+                                   const float *endpoint, const float *target_offset, u8 *blocked)
 {
     float to[3], length_squared = 0, range = context->range, cutoff = range;
     *blocked = 0;
     for (u32 i = 0; i < 3; i++) {
         to[i] = endpoint[i] + target_offset[i];
-        float delta = to[i] - context->eye[i];
+        float delta = to[i] - eye[i];
         length_squared += delta*delta;
     }
     if (length_squared == 0 || !context->obstacles) return range;
     if (context->relief) {
         float hit[3];
-        if (g_los_terrain(*g_los_terrain_manager, context->eye, to, hit, 0)) {
+        if (g_los_terrain(*g_los_terrain_manager, eye, to, hit, 0)) {
             float squared = 0;
-            for (u32 i = 0; i < 3; i++) { float d = hit[i]-context->eye[i]; squared += d*d; }
+            for (u32 i = 0; i < 3; i++) { float d = hit[i]-eye[i]; squared += d*d; }
             float distance;
             __asm__("sqrtss %1, %0" : "=x"(distance) : "x"(squared));
             if (distance < cutoff) { cutoff = distance; *blocked = 1; }
@@ -153,10 +162,10 @@ static float los_ground_test(const los_ground_context *context, const float *end
     los_ground_vector_init(scratch+0x170, 0x180);
     los_ground_vector_init(runs, 0x80);
     *(u32 *)(totals+4) = (u32)(totals+8);
-    g_los_cells(*g_los_cells_manager, cells, context->eye, to);
+    g_los_cells(*g_los_cells_manager, cells, eye, to);
     /* Exactly B3BC24: relief, targetKind<4, 0, flags.bit0|2, 0, cells.
      * Ground fake kind=2, flags.bit0=0. Output and scratch vectors stay owned here. */
-    g_los_walk(scratch, context->eye, to, runs, context->relief, 1, 0, 2, 0, cells);
+    g_los_walk(scratch, eye, to, runs, context->relief, 1, 0, 2, 0, cells);
     u32 count = *(u32 *)(runs+0x8C);
     const u32 *data = (const u32 *)*(u32 *)(runs+0x88);
     u32 last_clear = count ? count-1 : 0;
@@ -198,4 +207,40 @@ static float los_ground_test(const los_ground_context *context, const float *end
     if (*(u32 *)(cells+0x84) && *(u32 *)(cells+0x8C))
         g_los_allocator_free(g_los_allocator(), (void *)*(u32 *)(cells+0x8C));
     return range;
+}
+
+static u32 los_ground_classify_from(const los_ground_context *ground, const float *eye,
+                                    const float *endpoint, const float *offset)
+{
+    u8 blocked;
+    float range = los_ground_test_from(ground,eye,endpoint,offset,&blocked);
+    if (!los_finite(range) || range < 0) return 3;
+    float minimum = *g_los_overlay_minimum_range;
+    if (los_finite(minimum) && minimum > range) range = minimum;
+    range += 2.0f; /* <8 cm endpoint tolerance, in engine units. */
+    float squared = 0;
+    for (u32 axis = 0; axis < 3; axis++) {
+        float delta = endpoint[axis]+offset[axis]-eye[axis];
+        squared += delta*delta;
+    }
+    return squared <= range*range ? 1 : 2;
+}
+
+/* A garrison sees from every available district position, irrespective of its
+ * current physical location. Visibility is their union: one clear ray suffices;
+ * a hidden result requires testing every origin with its own distance/costs. */
+static u32 los_ground_classify(const los_ground_context *ground, const float *endpoint,
+                               const float *offset)
+{
+    const float *first = los_ground_eye(ground,endpoint,offset);
+    u32 state = los_ground_classify_from(ground,first,endpoint,offset);
+    if (state == 1) return 1;
+    for (u32 i = 0; i < ground->garrison.count; i++) {
+        const float *eye = ground->garrison.eye[i];
+        if (eye == first) continue;
+        u32 candidate = los_ground_classify_from(ground,eye,endpoint,offset);
+        if (candidate == 1) return 1;
+        if (candidate == 3) state = 3;
+    }
+    return state;
 }

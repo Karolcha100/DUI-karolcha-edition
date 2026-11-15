@@ -90,9 +90,9 @@ static void log_s(const char *s)
 
 static void log_hex(const char *label, u32 v)
 {
-    char buf[64], *p = buf;
+    char buf[96], *p = buf;
     const char *hex = "0123456789ABCDEF";
-    while (*label) *p++ = *label++;
+    while (*label && p < buf + sizeof buf - 12) *p++ = *label++;   /* room for 0x, 8 digits, \n, 0 */
     *p++ = '0'; *p++ = 'x';
     for (int i = 7; i >= 0; i--) *p++ = hex[(v >> (i * 4)) & 15];
     *p++ = '\n'; *p = 0;
@@ -103,6 +103,9 @@ enum { MODE_RAW = 0, MODE_PERCENT = 1 };
 static int g_mode = MODE_RAW;
 static int g_countdown = 1;   /* [airport] countdown */
 static int g_label_colour = 1;   /* [labels] morale_colour */
+static int g_label_probe;        /* [labels] probe: label redesign step 1 test shapes (labels.h) */
+static int g_label_dump;         /* [labels] dump: label field logger (labels.h) */
+static int g_label_redesign;     /* [labels] redesign: the redesigned label status elements (labels.h) */
 static int g_weapon_icons = 1;   /* [weapons] instant_icons */
 static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
 static u32 g_los_overlay_cells = 512;
@@ -133,6 +136,9 @@ static void load_config(HANDLE self)
     g_mode = (int)GetPrivateProfileIntA("morale", "display", MODE_RAW, path);
     g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
     g_label_colour = (int)GetPrivateProfileIntA("labels", "morale_colour", 1, path);
+    g_label_probe = (int)GetPrivateProfileIntA("labels", "probe", 0, path);
+    g_label_dump = (int)GetPrivateProfileIntA("labels", "dump", 0, path);
+    g_label_redesign = (int)GetPrivateProfileIntA("labels", "redesign", 0, path);
     g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 1, path);
     g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 0, path);
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
@@ -300,11 +306,53 @@ static void publish_packed(u8 *mod, int force)
     if (snap) *(u32 *)(snap + SNAP_STATE) = v;
 }
 
+/* Morale state per unit id, for the battlefield labels. The UI only receives a unit's damage data (and its morale)
+ * while the unit is selected, so the labels can't read it there; the sim's morale module is updated for every unit.
+ * Its bridge's UI data object carries the owner's TObjectId at +0x14 (every UI module data does), so each sim update
+ * records id -> state here. Written only by the sim thread (state before key), read by the UI thread; entries are
+ * never removed (a dead unit's label is gone with it). */
+#define MDATA_OWNER_ID 0x014
+#define MSTATE_SIZE 4096
+static struct { volatile u32 key; volatile u32 state; } g_mstate[MSTATE_SIZE];   /* key = id + 1, 0 = empty */
+static volatile u32 g_mstate_writes, g_mstate_nobridge;
+
+static u32 mstate_hash(u32 id) { return (id ^ (id >> 16)) * 2654435761u; }
+
+static void mstate_record(u8 *mod)
+{
+    u8 *bridge = *(u8 **)(mod + DMG_BRIDGE);
+    u8 *data = (u32)bridge >= 0x10000u ? *(u8 **)(bridge + 0x1C) : 0;
+    if ((u32)data < 0x10000u) { g_mstate_nobridge++; return; }
+    u32 state = *(u32 *)(mod + DMG_STATE), key = *(u32 *)(data + MDATA_OWNER_ID) + 1;
+    if (state > 3 || !key) return;
+    u32 h = mstate_hash(key - 1);
+    for (u32 i = 0; i < 32; i++) {
+        u32 k = (h + i) & (MSTATE_SIZE - 1);
+        if (g_mstate[k].key == key) { g_mstate[k].state = state; break; }
+        if (g_mstate[k].key == 0) { g_mstate[k].state = state; g_mstate[k].key = key; break; }
+    }
+    g_mstate_writes++;
+}
+
+/* Morale state 0..3 of unit id; -1 if not recorded. */
+static int mstate_get(u32 id)
+{
+    u32 key = id + 1, h = mstate_hash(id);
+    for (u32 i = 0; i < 32; i++) {
+        u32 k = (h + i) & (MSTATE_SIZE - 1);
+        u32 kk = g_mstate[k].key;
+        if (kk == key) return (int)g_mstate[k].state;
+        if (kk == 0) return -1;
+    }
+    return -1;
+}
+
 /* sim side */
 static fn_void orig_update_morale;
 static void THISCALL hk_update_morale(void *mod)
 {
     orig_update_morale(mod);
+    mstate_record(mod);
     publish_packed(mod, 0);
 }
 
@@ -312,6 +360,7 @@ static fn_void_ptr orig_publish_all;  /* (module, arg) ret 4 */
 static void THISCALL hk_publish_all(void *mod, void *arg)
 {
     orig_publish_all(mod, arg);
+    mstate_record(mod);
     publish_packed(mod, 1);
 }
 
@@ -511,13 +560,12 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
  * by that id in the gameplay logic's unit map, reached through the in-game selection handler H: its base
  * constructor (0x98DE00) stores H in the global 0x201DF18 and the logic holder at H+0x15C, and its destructor
  * clears both. holder->vt[1]() = logic, logic+0x2C = map (exactly the sequence at 0x98E277 and 0x9B4F4D);
- * 0x131B350(map, id) = unit proxy. The proxy's
- * UI-side modules come from 0x131B2E0(proxy, key): the label module (its +0x48 must be L, which checks the
- * lookup), and the damage module, whose +0x20 is the morale field the morale-number feature packs
- * suppression into. Without that feature the field is the plain 0..3 state, used as a fallback.
+ * 0x131B350(map, id) = unit proxy, and 0x131B2E0(proxy, key) its UI-side modules: the label module's +0x48 must
+ * be L, which checks the id. The proxy carries the damage module (the morale) only while the unit is selected
+ * (seen in game: every label's proxy had only keys +0xA4 and +0x174), so the state comes from mstate_get(id),
+ * which the sim's morale hooks fill for every unit.
  *
- * We remember X -> L in the update hook, then tint slots 2 and 3 in the colour hook. Nothing is called on
- * the simulation side, so this only reads data the UI already has.
+ * We remember X -> L in the update hook, then tint slots 2 and 3 in the colour hook.
  */
 
 #define LBL_CONTAINER   0x1D8   /* label -> C; [C] = X */
@@ -530,8 +578,7 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
 /* Code image of WarGame3.exe: game objects live on the heap, never in here. */
 #define IMAGE_LO        0x00400000u
 #define IMAGE_HI        0x02268000u
-#define MODULE_KEYS     0x02026170  /* +0x3C damage key, +0x174 label key */
-#define KEY_DAMAGE      0x03C
+#define MODULE_KEYS     0x02026170  /* +0x174 label key */
 #define KEY_LABEL       0x174
 #define SLOT_NAME       2
 #define SLOT_NAME_ALT   3
@@ -549,7 +596,8 @@ static void xmap_put(void *x, void *lbl)
     u32 h = ((u32)x >> 4) * 2654435761u;
     for (u32 i = 0; i < 16; i++) {
         u32 k = (h + i) & (XMAP_SIZE - 1);
-        if (g_xmap[k].x == x || g_xmap[k].x == 0) { g_xmap[k].x = x; g_xmap[k].lbl = lbl; return; }
+        /* lbl == 0: dropped by the label redesign's destructor hook (labels.h); reusable */
+        if (g_xmap[k].x == x || g_xmap[k].x == 0 || g_xmap[k].lbl == 0) { g_xmap[k].x = x; g_xmap[k].lbl = lbl; return; }
     }
     u32 k = h & (XMAP_SIZE - 1);   /* crowded: entries of dead labels are the likely losers */
     g_xmap[k].x = x;
@@ -585,13 +633,13 @@ static void *unit_map(void)
 
 /* Why names stay untinted: counted per colour call and logged a few times, so one match shows where the chain from
  * label holder X to the unit's morale breaks (the static checks all pass, yet no tint was ever seen in game). */
-enum { LD_ANY, LD_CALLS, LD_UPDATES, LD_XMAP, LD_CONT, LD_SEL, LD_MAP, LD_UNIT, LD_LBLMOD, LD_DMG, LD_RAW, LD_CALM, LD_TINT,
+enum { LD_ANY, LD_CALLS, LD_UPDATES, LD_XMAP, LD_CONT, LD_SEL, LD_MAP, LD_UNIT, LD_LBLMOD, LD_NOSTATE, LD_CALM, LD_TINT,
        LD_N };
 static u32 g_ld[LD_N];
 static void label_diag_log(void)
 {
     static const char *const nm[LD_N] = {"colour-calls", "name-calls", "updates", "xmap-miss", "container-miss", "no-sel", "no-map",
-                                         "no-unit", "lblmod-miss", "no-dmg", "bad-state", "calm", "tinted"};
+                                         "no-unit", "lblmod-miss", "no-state", "calm", "tinted"};
     char buf[400] = "wgmod: label colour diag";
     for (int i = 0; i < LD_N; i++) {
         char num[12], *q = num + 11;
@@ -600,6 +648,14 @@ static void label_diag_log(void)
         do *--q = (char)('0' + v % 10); while (v /= 10);
         scat(buf, " "); scat(buf, nm[i]); scat(buf, "="); scat(buf, q);
     }
+    char num[12], *q = num + 11;
+    u32 v = g_mstate_writes;
+    *q = 0;
+    do *--q = (char)('0' + v % 10); while (v /= 10);
+    scat(buf, " sim-writes="); scat(buf, q);
+    v = g_mstate_nobridge; q = num + 11;
+    do *--q = (char)('0' + v % 10); while (v /= 10);
+    scat(buf, " sim-nobridge="); scat(buf, q);
     scat(buf, "\n");
     log_s(buf);
 }
@@ -621,13 +677,9 @@ static int label_state(void *x)
     u8 *keys = *(u8 **)MODULE_KEYS;
     u8 *lm = ProxyModule(unit, *(u32 *)(keys + KEY_LABEL));
     if (!lm || *(u8 **)(lm + LBLMOD_LABEL) != lbl) { g_ld[LD_LBLMOD]++; return -1; }
-    u8 *dm = ProxyModule(unit, *(u32 *)(keys + KEY_DAMAGE));
-    if (!dm) { g_ld[LD_DMG]++; return -1; }
-    u32 p = *(u32 *)(dm + SNAP_STATE);
-    if ((p & 0xC0000000u) == PACK_MARK) return (int)(p & 3);
-    if (p <= 3) return (int)p;
-    g_ld[LD_RAW]++;
-    return -1;
+    int st = mstate_get(*(u32 *)(sel + SELPROXY_ID));
+    if (st < 0) g_ld[LD_NOSTATE]++;
+    return st;
 }
 
 /* Calm: the game's colour; worried: the olive palette's yellow; shaken: orange; panicked: red. */
@@ -650,7 +702,7 @@ static u32 *THISCALL hk_label_colour(void *x, u32 *out, int slot)
 {
     u32 *ret = orig_label_colour(x, out, slot);
     if (++g_ld[LD_ANY] == 1) label_diag_log();
-    if (slot == SLOT_NAME || slot == SLOT_NAME_ALT) {
+    if ((slot == SLOT_NAME || slot == SLOT_NAME_ALT) && !g_label_redesign) {   /* the redesign keeps names white */
         u32 n = ++g_ld[LD_CALLS];
         int st = label_state(x);
         if (st == 0) g_ld[LD_CALM]++;
@@ -817,14 +869,12 @@ static void install_label_colour(void)
     static const u8 c_sel[4] = {0x83, 0x79, 0x48, 0x00};                           /* cmp dword [ecx+0x48],0 */
     static const u8 c_id[3] = {0x89, 0x41, 0x08};                                  /* mov [ecx+8],eax */
     static const u8 c_lblmod[3] = {0x8B, 0x40, 0x48};                              /* mov eax,[eax+0x48] */
-    static const u8 c_state[3] = {0xFF, 0x70, 0x20};                               /* push dword [eax+0x20] */
     static const u8 c_logic[19] = {0x8B, 0x8F, 0x5C, 0x01, 0x00, 0x00, 0x85, 0xC9, 0x75, 0x04, 0x33, 0xC0,
                                    0xEB, 0x05, 0x8B, 0x01, 0xFF, 0x50, 0x04};    /* [h+0x15c]->vt[1]() */
     static const u8 c_map[4] = {0x8B, 0x41, 0x2C, 0xC3};                           /* mov eax,[ecx+0x2c]; ret */
     static const u8 c_hset[6] = {0x89, 0x3D, 0x18, 0xDF, 0x01, 0x02};             /* mov [0x201df18],edi */
     static const u8 c_hhold[6] = {0x89, 0x87, 0x5C, 0x01, 0x00, 0x00};            /* mov [edi+0x15c],eax */
     static const u8 c_hclr[10] = {0xC7, 0x05, 0x18, 0xDF, 0x01, 0x02, 0, 0, 0, 0}; /* dtor: global = 0 */
-    static const u8 c_kdmg[8] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x48, 0x3C};  /* damage key */
     static const u8 c_klbl[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0x74, 0x01, 0x00, 0x00}; /* label key */
     static const u8 c_find[10] = {0x51, 0x56, 0x8B, 0xF1, 0xF7, 0x06, 0xFF, 0xFF, 0xFF, 0x07};  /* UnitMapFind */
     static const u8 c_module[8] = {0x51, 0xF7, 0x41, 0x08, 0xFF, 0xFF, 0xFF, 0x07};  /* ProxyModule */
@@ -836,11 +886,10 @@ static void install_label_colour(void)
     if (!bytes_match(0x9B4930, b_update, 5) || !bytes_match(0x11B7A60, b_colour, 5) ||
         !bytes_match(0x9B49F1, c_cont, 6) || !bytes_match(0x11B27D8, c_holder, 2) ||
         !bytes_match(0x9B45D1, c_sel, 4) || !bytes_match(0x98E30E, c_id, 3) ||
-        !bytes_match(0x9B5016, c_lblmod, 3) || !bytes_match(0x11E0997, c_state, 3) ||
+        !bytes_match(0x9B5016, c_lblmod, 3) ||
         !bytes_match(0x98E277, c_logic, 19) || !bytes_match(0x5C6AA0, c_map, 4) ||
         !bytes_match(0x98E069, c_hset, 6) || !bytes_match(0x98E057, c_hhold, 6) ||
-        !bytes_match(0x98EDA3, c_hclr, 10) || !bytes_match(0xB12880, c_kdmg, 8) ||
-        !bytes_match(0xB17290, c_klbl, 11) || !bytes_match(0x131B350, c_find, 10) ||
+        !bytes_match(0x98EDA3, c_hclr, 10) || !bytes_match(0xB17290, c_klbl, 11) || !bytes_match(0x131B350, c_find, 10) ||
         !bytes_match(0x131B2E0, c_module, 8) || !bytes_match(0x11BD8A6, c_slot, 12) ||
         !bytes_match(0x11B97E3, c_name, 6) || !bytes_match(0x11B984E, c_name2, 6) ||
         !bytes_match(0x11B19C7, c_slot2, 2) || !bytes_match(0x11B2173, c_slot3, 2)) {
@@ -903,6 +952,7 @@ static void install_weapon_icons(void)
 
 #include "events.h"
 #include "rail.h"
+#include "labels.h"
 
 BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
 {
@@ -919,6 +969,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         install_panel_dump();
         install_panel_redraw();
         install_rail();
+        install_label_probe();
     }
     return 1;
 }

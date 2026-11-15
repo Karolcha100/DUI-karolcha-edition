@@ -18,20 +18,25 @@ enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
 static int los_alt_held(void)
 { return (g_los_key_state(0xA4) & 0x8000) != 0; }
 
-/* The tool exists only while Alt is held. Pressing Alt starts a session in
- * spotting mode (OPT lit); the rail buttons change it while Alt stays down;
- * releasing Alt clears every toggle, so nothing survives into the next press.
+/* The tool exists only while Alt is held. Pressing Alt starts a session with the
+ * toggles the previous session ended with (spotting mode the first time); the rail
+ * buttons change it while Alt stays down; releasing Alt saves the toggles and hides
+ * them, discarding any stray toggle made without Alt.
  * Every thread that asks for the input state runs this, so whichever sees the
  * key change first applies it. Returns the session's toggles, 0 when released. */
 static u32 los_controls_sync(void)
 {
     int held = los_alt_held();
     for (;;) {
-        u32 before = los_controls_state(), after = before;
-        if (!held) after = 0;
-        else if (!(before & LOS_CONTROL_HELD)) after = LOS_CONTROL_HELD | LOS_CONTROL_OPTICS;
+        u32 before = los_controls_raw(), after = before;
+        if (!held)
+            after = before & LOS_CONTROL_HELD ?
+                (before & LOS_CONTROL_TOGGLES) << LOS_CONTROL_SAVED_SHIFT : before & LOS_CONTROL_SAVED;
+        else if (!(before & LOS_CONTROL_HELD))
+            after = (before & LOS_CONTROL_SAVED) | LOS_CONTROL_HELD |
+                (before & LOS_CONTROL_SAVED) >> LOS_CONTROL_SAVED_SHIFT;
         if (after == before || __sync_bool_compare_and_swap(&g_los_controls,before,after))
-            return after & LOS_CONTROL_TOGGLES;
+            return held ? after & LOS_CONTROL_TOGGLES : 0;
     }
 }
 
@@ -169,6 +174,10 @@ static void install_los(void)
         {0x1308160,0x20E,0x2F8D8EC7u}, {0x588D00,0x40,0x2C7A2E40u},
         {0x58D630,0x40,0xDE56FAF9u}, {0x1305390,0x34,0x9A6AB12Au},
         {0x58E490,0x49,0x45A7C8F6u},
+        /* Garrison firing positions, LinkToDistrict layout and vector cleanup. */
+        {0xB3A080,0x311,0x5308B5E2u}, {0xC824B0,0x270,0x7E9D611Eu},
+        {0xB388F0,0x80,0x97E4B178u}, {0xC80627,0xF,0x0C6EB355u},
+        {0xC85A00,0x8,0x91473025u},
         {0x1304F50,0x24,0x0A4313E8u}, {0x1304F80,0x40,0xE893B81Au},
         /* Weapon module lookup/layout, ammunition properties and hull sector. */
         {0xA80670,0x1C,0xC5046CB6u}, {0xDA0225,0x38,0xDD9AEE07u},

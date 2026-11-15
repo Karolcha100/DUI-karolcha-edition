@@ -182,7 +182,7 @@ static void rh_reset(void)
     g_rh_event_press = 0;
     g_rh_visible = g_rh_replacing = g_rh_open = g_rh_pressed = g_rh_hover = g_rh_custom_placing = 0;
     g_rh_root = g_rh_score = g_rh_flare = g_rh_speed = g_rh_minimap = g_rh_orders = 0;
-    __sync_lock_test_and_set(&g_los_controls,0);
+    __sync_fetch_and_and(&g_los_controls,LOS_CONTROL_SAVED); /* end any session, keep the choice */
 }
 
 static void THISCALL rh_draw_main(void *root, void *ctx)

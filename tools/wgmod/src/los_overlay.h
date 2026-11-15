@@ -273,20 +273,9 @@ static void los_overlay_classify(los_overlay_point *point, const los_ground_cont
 {
     point->state = 3;
     if (!los_ground_height(point->position[0], point->position[1], &point->position[2])) return;
-    u8 blocked;
     long long start = los_profile_begin();
-    float range = los_ground_test(ground,point->position,g_los_ground_offset,&blocked);
+    point->state = los_ground_classify(ground,point->position,g_los_ground_offset);
     los_profile_end(start,&g_los_profile_query.visibility_us,&g_los_profile_query.visibility_calls);
-    float distance_squared = 0;
-    for (u32 i = 0; i < 3; i++) {
-        float delta = point->position[i]+g_los_ground_offset[i]-ground->eye[i];
-        distance_squared += delta*delta;
-    }
-    if (!los_finite(range) || range < 0) return;
-    float minimum = *g_los_overlay_minimum_range;
-    if (los_finite(minimum) && minimum > range) range = minimum;
-    range += 2.0f; /* <8 cm endpoint tolerance, in engine units. */
-    point->state = distance_squared <= range * range ? 1 : 2;
 }
 
 static void los_overlay_sample(los_overlay_frame *frame, u32 index, const los_ground_context *ground)

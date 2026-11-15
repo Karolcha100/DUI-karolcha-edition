@@ -69,6 +69,47 @@ Helicopters force relief. The ground-only caller reproduces these branches:
 Terrain BAED80 converts XYZ to XZY internally. Raw mesh heights use a vertical ray from Z+1e6 to-1e6.
 No spatial setter or quantized simulation-height query is needed by the ground-only branch.
 
+### Garrison origins
+
+Fire Pos. callers B3A793/B3A8E9 first capture a snapshot, then B3A7AA/B3A900 optionally
+call B3A080 to replace it with a district firing position. Merely porting B3B860's
+starts-in-cover rule misses this: a squad's centre can be in a courtyard/open run with
+its own walls in the middle of the ray.
+
+`los_garrison.h` reads the registered LinkToDistrict module via descriptor[201E6A0]+1A4
+and the usual manager vt+3C view (B3A148). Link+10 is the district index; -1 means
+outside a district (C85A00; the RTTI-identified LinkToDistrict constructor C80627 sets
+vtable19B49F0 and initializes +10 to -1). C824B0 cdecl(district,&points,0,0)
+enumerates the available firing positions, applying the game's destroyed-position
+filter/fallback. Its vector is capacity+0, data+8, count+C, with 20-byte entries
+(XYZ, flags, gfxID); B388F0 destroys it, including allocated storage. The sight
+offset comes from the link descriptor+18, exactly B3A2ED..B3A358, rather than the
+ordinary spatial descriptor+34.
+
+The overlay copies up to256 firing eyes and combines their visibility for each ground
+sample: any visible origin makes the sample visible; hidden requires all origins to
+fail. It tries the nearest horizontal eye first and stops once a clear view is found.
+Terrain rays, obstacle walks, forest costs and the final squared-distance comparison
+use each origin independently. This does not depend on which position the squad
+currently occupies. The centre still anchors the detection disk/rings. The union is
+ground-only and does not need C830D0's registered target. It never creates a target or
+edits simulation objects. Empty, oversized or nonfinite garrison lists reject the
+overlay instead of silently reverting to the blocked centre. The engine vector is
+released on every path after enumeration.
+
+Each union sample completes before the outer producer checks its callback budget.
+Consequently a hidden sample can make up to256 sight queries and overrun the nominal
+budget. There is no per-sample ray cap or timeout that could misclassify an untested
+origin as hidden. Lattice and contour probes, including stationary obstacle watches,
+all use the same union classifier. Clear samples exit as soon as any origin succeeds.
+
+The producer freezes these copied values per sweep, and compares the live list each
+callback. Entering/leaving a district or changing its available positions starts a
+fast adaptive refresh, even without centre movement. No district pointer crosses
+callbacks or reaches rendering. Fingerprints cover B3A080, C824B0, B388F0 and the
+LinkToDistrict layout evidence. Mock regression tests pass; native Windows appearance,
+ABI and performance validation remain pending.
+
 Temporary engine layouts, matching B3B860 initialization and cleanup:
 
 - Cell iterator0x94: inline+4, allocation flag+84,data+8C,count+90. External storage freed through

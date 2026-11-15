@@ -75,7 +75,8 @@ static void sb_f2(sbuf *s, float v)   /* two decimals */
 }
 
 /* Rectangles queued for the batched path; colour is the vertex colour 0xAARRGGBB. */
-typedef struct { float x0, y0, x1, y1; u32 argb; } pb_quad;
+/* t0 / t1 shift the top corners (y0) right, so a quad can be a trapezoid or a slanted stripe; 0 for a rectangle. */
+typedef struct { float x0, y0, x1, y1; u32 argb; float t0, t1; } pb_quad;
 #define PB_MAX 32768 /* the expanded right HUD can contain twenty player-name/score/ping rows */
 static pb_quad g_pb[PB_MAX];
 static u32 g_pb_n, g_pb_dropped;
@@ -91,6 +92,7 @@ static void pd_rect(pdraw *d, float x0, float y0, float x1, float y1, u32 rgba)
         pb_quad *q = &g_pb[g_pb_n++];
         q->x0 = x0; q->y0 = y0; q->x1 = x1; q->y1 = y1;
         q->argb = (rgba >> 8) | (rgba << 24);
+        q->t0 = q->t1 = 0;
         return;
     }
     u8 c[4] = {(u8)(rgba >> 8), (u8)(rgba >> 16), (u8)(rgba >> 24), (u8)rgba};
@@ -103,7 +105,7 @@ static void pd_rect(pdraw *d, float x0, float y0, float x1, float y1, u32 rgba)
 static void pb_write(const pb_quad *q, u32 n, float *v, void *idx, int idx16, u32 base, const float *m)
 {
     for (u32 k = 0; k < n; k++, q++) {
-        float px[4] = {q->x0, q->x1, q->x0, q->x1}, py[4] = {q->y0, q->y0, q->y1, q->y1};
+        float px[4] = {q->x0 + q->t0, q->x1 + q->t1, q->x0, q->x1}, py[4] = {q->y0, q->y0, q->y1, q->y1};
         for (int j = 0; j < 4; j++, v += 4) {
             float x = px[j], y = py[j], z = 1.0f;
             if (m) {
@@ -153,16 +155,20 @@ static int pb_flush(pdraw *d)
     if (!heap_ptr(clip)) clip = 0;
     for (u32 k = 0; k < g_pb_n; k++) {
         pb_quad q = g_pb[k];
-        if (clip) {
+        float xl = q.x0 + (q.t0 < 0 ? q.t0 : 0), xr = q.x1 + (q.t1 > 0 ? q.t1 : 0);
+        if (clip && (q.t0 != 0 || q.t1 != 0)) {   /* trapezoids (labels only, which have no clip) aren't cut */
+            if (xr <= clip[0] || xl >= clip[2] || q.y1 <= clip[1] || q.y0 >= clip[3]) continue;
+        } else if (clip) {
             if (q.x0 < clip[0]) q.x0 = clip[0];
             if (q.y0 < clip[1]) q.y0 = clip[1];
             if (q.x1 > clip[2]) q.x1 = clip[2];
             if (q.y1 > clip[3]) q.y1 = clip[3];
             if (q.x0 >= q.x1 || q.y0 >= q.y1) continue;
+            xl = q.x0; xr = q.x1;
         }
-        if (q.x0 < u[0]) u[0] = q.x0;
+        if (xl < u[0]) u[0] = xl;
         if (q.y0 < u[1]) u[1] = q.y0;
-        if (q.x1 > u[2]) u[2] = q.x1;
+        if (xr > u[2]) u[2] = xr;
         if (q.y1 > u[3]) u[3] = q.y1;
         g_pb[n++] = q;
     }

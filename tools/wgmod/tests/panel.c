@@ -561,7 +561,7 @@ int main(void)
 {
     /* The context transform: an identity matrix must leave the vertices unchanged. */
     static const float id[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-    pb_quad q = {3, 4, 10, 20, 0x80112233};
+    pb_quad q = {3, 4, 10, 20, 0x80112233, 0, 0};
     float a[16], b[16];
     u32 ia[6], ib[6];
     pb_write(&q, 1, a, ia, 0, 0, 0);

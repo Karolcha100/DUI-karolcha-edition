@@ -3,6 +3,7 @@
  * pointers are reacquired on every callback and never cross into rendering. */
 static float g_los_sweep_snapshot[13], g_los_motion_position[3];
 static float g_los_sweep_forest, g_los_sweep_range;
+static los_garrison g_los_sweep_garrison;
 static u32 g_los_motion_id = 0xFFFFFFFFu, g_los_motion_tick;
 static int g_los_retain_detail;
 
@@ -111,6 +112,9 @@ static void los_update(void *cursor)
     int moved = 0;
     if (same_unit) for (u32 i = 0; i < 3; i++)
         if (!los_close(g_los_motion_position[i],ground.snapshot[i],units*0.1f)) moved = 1;
+    /* Entering/leaving a district, or losing a firing position, needs the fast
+     * preview even when the squad's centre has not moved. */
+    if (same_unit && !los_garrison_equal(&g_los_sweep_garrison,&ground.garrison)) moved = 1;
     if (moved) g_los_motion_tick = tick;
     if (!same_unit) g_los_motion_tick = tick-1000;
     if (moved || !same_unit) memcpy(g_los_motion_position,ground.snapshot,sizeof g_los_motion_position);
@@ -131,6 +135,7 @@ static void los_update(void *cursor)
     int defer_changes = moving && frame->header.adaptive && !frame->header.complete;
     int restart = !frame->header.active || frame->header.shooter_id != unit.id ||
         frame->header.detection.mode != detection.mode ||
+        !los_garrison_equal(&g_los_sweep_garrison,&ground.garrison) ||
         (!defer_changes && !los_detection_equal(&frame->header.detection,&detection)) ||
         frame->header.cells != cells || frame->header.adaptive != (u32)moving ||
         frame->header.units_per_metre != units ||
@@ -170,12 +175,14 @@ static void los_update(void *cursor)
         memcpy(g_los_sweep_snapshot,ground.snapshot,sizeof g_los_sweep_snapshot);
         g_los_sweep_forest = ground.forest;
         g_los_sweep_range = ground.range;
+        g_los_sweep_garrison = ground.garrison;
     }
     g_los_overlay_last_query_tick = tick;
     /* Freeze the sight point for a coherent sweep, even across movement chunks.
      * These copied values contain no engine pointer. Live context pointers remain local. */
     memcpy(ground.snapshot,g_los_sweep_snapshot,sizeof ground.snapshot);
     ground.forest = g_los_sweep_forest;
+    ground.garrison = g_los_sweep_garrison;
     memcpy(ground.eye,frame->header.eye,sizeof ground.eye);
     /* Optics caps the sampled disk, not the engine's forest-cost budget. */
     ground.range = g_los_sweep_range;

@@ -66,6 +66,12 @@ static u32 run_types[16], run_count, ground_queries, snapshot_calls;
 static int terrain_hit, use_heap_vectors, frees, allocator_frees, map_cleanups, endpoint_oracle;
 static float terrain_distance = 100, optics_range = 13000;
 static u32 shooter_kind = 2;
+static u8 district_link[0x70], district_descriptor[0x30];
+static u32 district_table[1], district_vtable[16], district_array[32];
+static float district_points[2][5] = {{-100,0,0,0,0},{100,0,0,0,0}};
+static u32 district_count = 2, district_cleanups;
+static int district_obstacles;
+static float district_clear_eye_x = -100;
 static u8 heap_runs[128], heap_cells[128], heap_scratch[4][128];
 static u8 tasks[4][0x48], proxy[0xB4], task_resources[0x14], task_resource[0x30];
 static u32 tasks_allocated, tasks_registered, tasks_removed, proxy_updates, proxy_destroys;
@@ -195,6 +201,21 @@ static void *THISCALL ground_snapshot(void *out, void *sp)
 }
 static void THISCALL ground_table(void *self, u32 *view, void *extra)
 { CHECK(self == table && !extra); view[0] = (u32)optics_array; view[1] = 32; }
+static void THISCALL ground_district_table(void *self, u32 *view, void *extra)
+{ CHECK(self == district_table && !extra); view[0] = (u32)district_array; view[1] = 32; }
+static void __attribute__((cdecl)) ground_district_points(u32 district, void *out, void *other, int flag)
+{
+    CHECK(district == 42 && !other && !flag);
+    u32 *v = out;
+    CHECK(!v[0] && !v[1] && !v[2] && !v[3]);
+    v[0] = 2; v[2] = (u32)district_points; v[3] = district_count;
+}
+static void THISCALL ground_district_cleanup(void *out)
+{
+    const u32 *v = out;
+    CHECK(v[0] == 2 && v[2] == (u32)district_points && v[3] == district_count);
+    district_cleanups++;
+}
 static float __attribute__((cdecl)) ground_range(void *sp, void *snap, void *op)
 { CHECK(sp == shooter_spatial && op == optics && snap); return optics_range; }
 static u32 THISCALL ground_kind(void *unit) { CHECK(unit == shooter); return shooter_kind; }
@@ -549,7 +570,7 @@ static void check_contour_islands(void)
         los_contour_sample(frame,&ground);
     CHECK(frame->header.edge_next == frame->header.edge_count);
     frame->header.next = count; frame->header.complete = frame->header.sampled = 1;
-    alt = 1; g_los_authorized_id = unit.id;
+    hold_mode(1); g_los_authorized_id = unit.id;
     los_overlay_publish(tick,1);
     for (u32 i = 0; i < 512*512; i++) contour_pixels[i] = 0x20372B;
     u32 queries = ground_queries;
@@ -602,7 +623,27 @@ static void __attribute__((cdecl)) ground_walk(void *scratch,const float *from,c
     if (use_heap_vectors) { *(u32 *)(v+0x80) = 1; *(u32 *)(v+0x88) = (u32)heap_runs; }
     u32 *data = (u32 *)*(u32 *)(v+0x88);
     u32 count = run_count;
-    if (endpoint_oracle) {
+    if (district_obstacles) {
+        /* A centre/courtyard ray encounters its own wall after open ground;
+         * the perimeter ray starts in that wall. A separate house remains. */
+        count = district_obstacles == 2 ? 5 : 3;
+        ((float *)data)[0] = 30; data[1] = from[0] == 0 ? 0 : 1;
+        ((float *)data)[2] = 40; data[3] = from[0] == 0 ? 1 : 0;
+        ((float *)data)[4] = 50; data[5] = 0;
+        if (district_obstacles == 3) {
+            data[1] = from[0] == district_clear_eye_x ? 1 : 0;
+            data[3] = from[0] == district_clear_eye_x ? 0 : 1;
+        }
+        if (district_obstacles == 4) {
+            /* Forest, with no hard blocker; only the farther eye sees through. */
+            count = from[0] == district_clear_eye_x ? 0 : 1;
+            ((float *)data)[0] = 2000; data[1] = 2;
+        }
+        if (count == 5) {
+            ((float *)data)[6] = 60; data[7] = 1;
+            ((float *)data)[8] = 70; data[9] = 0;
+        }
+    } else if (endpoint_oracle) {
         count = oracle_hidden(to[0],to[1]) ? 1 : 0;
         if (count) { ((float *)data)[0] = optics_range; data[1] = 2; }
     } else for (u32 i = 0; i < count; i++) {
@@ -633,6 +674,106 @@ static void __attribute__((cdecl)) ground_free(u32 flags,void *p)
 static void *__attribute__((cdecl)) ground_allocator(void) { return manager; }
 static void THISCALL ground_allocator_free(void *self,void *p)
 { CHECK(self == manager && p == heap_cells); allocator_frees++; }
+
+static void check_garrison(void)
+{
+    *(u32 *)(module_descriptor+0x1A4) = 1;
+    module_tables[1] = (u32)district_table; district_table[0] = (u32)district_vtable;
+    district_vtable[0x3C/4] = (u32)ground_district_table;
+    district_array[7] = (u32)district_link;
+    *(u32 *)(district_link+4) = (u32)district_descriptor;
+    *(float *)(district_descriptor+0x20) = 520;
+    *(u32 *)(district_link+0x10) = 42;
+    g_los_district_points = ground_district_points;
+    g_los_district_points_cleanup = ground_district_cleanup;
+    los_ground_context context;
+    float endpoint[3] = {1000,0,0}, offset[3] = {0,0,520};
+    u8 blocked;
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    CHECK(context.garrison.district == 42 && context.garrison.count == 2 && district_cleanups == 1);
+    CHECK(context.garrison.eye[1][2] == 520);
+    CHECK(los_ground_eye(&context,endpoint,offset) == context.garrison.eye[1]);
+    endpoint[0] = -1000;
+    CHECK(los_ground_eye(&context,endpoint,offset) == context.garrison.eye[0]);
+    endpoint[0] = 1000;
+    terrain_types[1][0x56] = 1; district_obstacles = 1;
+    CHECK(los_ground_test_from(&context,context.garrison.eye[1],endpoint,offset,&blocked) == 13000 && !blocked);
+    district_obstacles = 2;
+    CHECK(los_ground_test_from(&context,context.garrison.eye[1],endpoint,offset,&blocked) == 120 && blocked);
+    district_obstacles = 0; terrain_hit = 1;
+    CHECK(los_ground_test_from(&context,context.garrison.eye[1],endpoint,offset,&blocked) == 100 && blocked);
+    terrain_hit = 0;
+    /* Range comparison must also start at the firing position. */
+    district_obstacles = 0; context.range = 950;
+    los_overlay_point point = {{1000,0,0},0};
+    float z = terrain_z(1000,0);
+    context.eye[2] = z+520;
+    context.garrison.eye[1][2] = z+520;
+    los_overlay_classify(&point,&context); CHECK(point.state == 1);
+    context.garrison.count = 0;
+    los_overlay_classify(&point,&context); CHECK(point.state == 2);
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_EXPOSURE) && context.garrison.count == 2);
+    /* The squad need not occupy the position with the clear view. Both eyes
+     * are tested against the same target, including its actual terrain height. */
+    context.range = 13000;
+    context.garrison.eye[0][2] = context.garrison.eye[1][2] = z+520;
+    district_obstacles = 3; district_clear_eye_x = -100;
+    u32 queries = ground_queries;
+    los_overlay_classify(&point,&context);
+    CHECK(point.state == 1 && ground_queries == queries+2);
+    endpoint[0] = -1000; endpoint[2] = terrain_z(-1000,0); district_clear_eye_x = 100;
+    queries = ground_queries;
+    CHECK(los_ground_classify(&context,endpoint,offset) == 1 && ground_queries == queries+2);
+    endpoint[0] = 1000; endpoint[2] = 0;
+    /* A clear nearest origin stops early; all origins hidden must finish. */
+    queries = ground_queries;
+    los_overlay_classify(&point,&context);
+    CHECK(point.state == 1 && ground_queries == queries+1);
+    district_obstacles = 2;
+    queries = ground_queries;
+    los_overlay_classify(&point,&context);
+    CHECK(point.state == 2 && ground_queries == queries+2);
+    /* Forest exhaustion also needs the other origins, independently of the
+     * hard-blocked flag. Range belongs to each eye, not the squad centre. */
+    district_obstacles = 4; district_clear_eye_x = -100;
+    terrain_types[2][0x55] = 1; *(float *)(terrain_types[2]+0xC) = 2;
+    context.range = 3000;
+    queries = ground_queries;
+    los_overlay_classify(&point,&context);
+    CHECK(point.state == 1 && ground_queries == queries+2);
+    /* Every accepted origin is checked when all are blocked, with no ray cap
+     * that could silently turn unfinished checks into a hidden sample. */
+    district_obstacles = 2; context.garrison.count = LOS_GARRISON_MAX_POINTS;
+    for (u32 i = 2; i < context.garrison.count; i++)
+        memcpy(context.garrison.eye[i],context.garrison.eye[0],12);
+    queries = ground_queries;
+    los_overlay_classify(&point,&context);
+    CHECK(point.state == 2 && ground_queries == queries+LOS_GARRISON_MAX_POINTS);
+    context.garrison.count = 2;
+    district_obstacles = 0; terrain_types[2][0x55] = 0; *(float *)(terrain_types[2]+0xC) = 0;
+    los_garrison frozen = context.garrison;
+    CHECK(los_garrison_equal(&frozen,&context.garrison));
+    context.garrison.eye[0][0]++;
+    CHECK(!los_garrison_equal(&frozen,&context.garrison));
+    district_count = 0;
+    CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    district_count = LOS_GARRISON_MAX_POINTS+1;
+    CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    district_count = 2;
+    district_points[0][0] = __builtin_nanf("");
+    CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
+    district_points[0][0] = -100;
+    u32 cleanups = district_cleanups;
+    *(u32 *)(district_link+0x10) = 0xFFFFFFFFu;
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) && !context.garrison.count);
+    CHECK(context.garrison.district == 0xFFFFFFFFu && district_cleanups == cleanups);
+    district_obstacles = 1;
+    CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 30 && blocked);
+    district_obstacles = 0; terrain_types[1][0x56] = 0;
+    district_array[7] = 0;
+    CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) && !context.garrison.count);
+    *(u32 *)(module_descriptor+0x1A4) = 4096;
+}
 
 static void * __attribute__((cdecl)) task_allocate(u32 size)
 { CHECK(size == 0x48 && tasks_allocated < 4); return tasks[tasks_allocated++]; }
@@ -903,7 +1044,9 @@ static void check_detection_modes(void)
 {
     los_ground_context context;
     los_detection_profile profile;
-    /* Left Alt opens the tool in spotting mode; key_state fails if right Alt is read. */
+    /* Left Alt reopens the tool in the last session's mode (spotting here);
+     * key_state fails if right Alt is read. */
+    hold_mode(1);
     alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE && !los_controls_state());
     alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
     alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE);
@@ -1066,7 +1209,6 @@ static void THISCALL damage_view(void *self, u32 *view, void *extra)
 { CHECK(self == damage_table && !extra); view[0] = (u32)damage_modules; view[1] = 32; }
 static void THISCALL extras_table(void *self, u32 *view, void *extra)
 { CHECK(self == extra_table && !extra); view[0] = (u32)extra_modules; view[1] = 32; }
-
 static u32 supply_table[1], supply_vtable[16], supply_modules[32];
 static u8 supply_module[0x28];
 static void THISCALL supply_view(void *self, u32 *view, void *extra)
@@ -1165,10 +1307,17 @@ static void check_extra_features(void)
     los_toggle_stealth(); los_toggle_stealth();
     CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
     los_control_toggle(3); CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
-    /* Releasing Alt clears every toggle, and the next press starts afresh. */
+    /* Releasing Alt hides every toggle; the next press restores the last session's,
+     * even with no detection mode, and a stray toggle made without Alt is dropped. */
     alt = 0; CHECK(!los_input_active() && !los_controls_state() && !los_input_mode());
-    alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
-    los_toggle_optics(); los_toggle_weapons(); los_toggle_front_armor();
+    los_toggle_stealth(); CHECK(!los_input_mode() && !los_controls_state());
+    alt = 1; CHECK(los_input_active() && !los_input_mode());
+    CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    los_toggle_stealth(); los_toggle_front_armor();
+    alt = 0; CHECK(!los_input_active() && !los_controls_state());
+    alt = 1; CHECK(los_input_mode() == LOS_MODE_EXPOSURE);
+    CHECK(los_controls_state() == (held|LOS_CONTROL_STEALTH|LOS_CONTROL_WEAPONS));
+    los_toggle_stealth(); los_toggle_front_armor();
     CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
 
     g_los_front_threshold = &front_threshold;
@@ -1372,6 +1521,7 @@ static int los_test_main(void)
     *(float *)(descriptor+0x3C) = 520;
     module_tables[0] = (u32)table; table[0] = (u32)table_vtable;
     table_vtable[0x3C/4] = (u32)ground_table; optics_array[7] = (u32)optics;
+    *(u32 *)(module_descriptor+0x1A4) = 4096;
     g_los_module_descriptor = &module_descriptor_ptr; g_los_module_tables = module_tables;
     g_los_snapshot = ground_snapshot; g_los_ground_range = ground_range;
     g_los_kind = ground_kind; g_los_altitude = ground_altitude;
@@ -1383,38 +1533,39 @@ static int los_test_main(void)
     g_los_vector_free = ground_free; g_los_allocator = ground_allocator; g_los_allocator_free = ground_allocator_free;
     check_extra_features();
     check_supply_radius();
+    check_garrison();
     los_ground_context context;
     CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) && context.range == 13000 && context.eye[2] == 520);
     float endpoint[3] = {1000,0,0}, offset[3] = {0,0,520}; u8 blocked;
-    CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 13000 && !blocked);
+    CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 13000 && !blocked);
     context.obstacles = 0; terrain_hit = 1;
     u32 prior_queries = ground_queries;
-    CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 13000 && !blocked && ground_queries == prior_queries);
+    CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 13000 && !blocked && ground_queries == prior_queries);
     context.obstacles = 1; terrain_hit = 0;
     /* Hills cap the range and set blocked. Without relief checks they do neither. */
     terrain_hit = 1;
-    CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 100 && blocked);
+    CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 100 && blocked);
     context.relief = relief_enabled = 0;
-    CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 13000 && !blocked);
+    CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 13000 && !blocked);
     context.relief = relief_enabled = 1; terrain_hit = 0;
     /* A town between clear stretches blocks at its entry. Cover at the two ends
      * is allowed, just as AEDB90 and B3BCCE..B3BCDB prescribe. */
     run_count = 3; run_lengths[0] = 30; run_lengths[1] = 40; run_lengths[2] = 50;
     run_types[0] = 0; run_types[1] = 1; run_types[2] = 0; terrain_types[1][0x56] = 1;
-    CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 30 && blocked);
+    CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 30 && blocked);
     run_types[0] = 1; run_types[1] = 0; run_types[2] = 1;
-    CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 13000 && !blocked);
+    CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 13000 && !blocked);
     /* Forest cost aggregates repeated types, independently of hard blockage. */
     terrain_types[1][0x55] = 1; *(float *)(terrain_types[1]+0xC) = 2;
-    CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 12840 && !blocked);
+    CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 12840 && !blocked);
     minimum_range = 12900;
-    CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 12900 && !blocked); minimum_range = 0;
+    CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 12900 && !blocked); minimum_range = 0;
     use_heap_vectors = 1;
-    los_ground_test(&context,endpoint,offset,&blocked);
+    los_ground_test_from(&context,context.eye,endpoint,offset,&blocked);
     CHECK(frees == 5 && allocator_frees == 1); use_heap_vectors = 0;
     *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 4;
     CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) && context.forest == 0.75f);
-    CHECK(los_ground_test(&context,endpoint,offset,&blocked) == 12840);
+    CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 12840);
     *(u32 *)(shooter_spatial+0xE4) = 5; CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
     *(u32 *)(shooter_spatial+0xE4) = shooter_kind = 2;
     optics_array[7] = 0; CHECK(!los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING)); optics_array[7] = (u32)optics;
@@ -1544,6 +1695,29 @@ static int los_test_main(void)
     check_transition_capacity();
     check_world_lattice_and_grid();
     check_contour_islands();
+
+    /* Garrison changes refresh a stationary squad immediately, and the sweep
+     * owns its coordinates after the engine vector has been released. */
+    hold_mode(1); los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu;
+    *(u32 *)(viewing_player+0x5C) = 0; visibility_module[0x28] = 2;
+    cursor[0x70] = 1; *(u32 *)(selection+0x30) = 1;
+    g_los_overlay_cells = 64;
+    update_cursor();
+    CHECK(g_los_overlay_work.header.active && !g_los_sweep_garrison.count);
+    *(u32 *)(module_descriptor+0x1A4) = 1;
+    district_array[7] = (u32)district_link; *(u32 *)(district_link+0x10) = 42;
+    update_cursor();
+    CHECK(g_los_sweep_garrison.count == 2 && g_los_overlay_work.header.adaptive);
+    CHECK(g_los_overlay_work.header.started_tick == tick);
+    float old_eye = g_los_sweep_garrison.eye[1][0];
+    district_points[1][0] += 10;
+    CHECK(g_los_sweep_garrison.eye[1][0] == old_eye);
+    update_cursor();
+    CHECK(g_los_sweep_garrison.eye[1][0] == old_eye+10 && g_los_overlay_work.header.started_tick == tick);
+    *(u32 *)(district_link+0x10) = 0xFFFFFFFFu;
+    update_cursor();
+    CHECK(!g_los_sweep_garrison.count && g_los_overlay_work.header.started_tick == tick);
+    *(u32 *)(module_descriptor+0x1A4) = 4096; district_points[1][0] = 100;
 
     if (failed) { printf("LOS regression tests FAILED at line %d\n",failed); return 1; }
     puts("LOS regression tests passed"); return 0;

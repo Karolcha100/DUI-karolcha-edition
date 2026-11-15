@@ -46,7 +46,7 @@ static void los_contour_track(los_overlay_frame *frame, u32 index)
     if (y && x+1 < stride) los_contour_track_edge(frame,index-stride+1,index);
 }
 
-/* One job slot makes at most one terrain/visibility query. Termination tolerance
+/* One job slot classifies one terrain point (all garrison origins if needed). Termination tolerance
  * is one tactical metre or eight probes, whichever comes first. Bisection finds
  * one bracketed transition; sub-grid alternating features still need grid probes. */
 static void los_contour_sample(los_overlay_frame *frame, const los_ground_context *ground)

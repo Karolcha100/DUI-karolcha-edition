@@ -38,6 +38,13 @@ helicopter and hold left Alt. The viewing team must have identified the unit; me
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
 (`grid_m`, default 100 tactical metres) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
+For infantry occupying a building, visibility combines every available firing position in
+that building block, using the game's Fire Pos. position list and sight offset. A sampled
+point is visible if any position can see it, regardless of the squad's current position.
+Intervening buildings, hills and forest still count along each ray. Both OPT and SLT use this
+rule. Clear samples stop at the first visible origin; hidden samples check all origins, so
+building overlays can take longer to update. Native Windows validation of garrison sight
+and performance is pending.
 Supply units (trucks, helicopters, ships and FOBs) show only a white, terrain-following
 resupply-radius circle while left Alt is held, regardless of the rail toggles. The radius comes
 from the game's resolved supply range for that unit, including its default-range fallback.
@@ -45,9 +52,9 @@ It shows geometric reach even when supply is empty or switched off, rather than 
 active transfer. Supply units need no ground optics. The same single-unit selection and viewing-team
 identification checks apply. Planes do not activate either detection mode but keep their weapon rings.
 
-Right Alt does nothing. The tool exists only while left Alt is held: it opens in spotting mode,
-the rail buttons (`SLT` / `OPT` / `WPN` / `FA`, below) change what it shows, and releasing Alt clears
-everything, so the next press starts again from spotting.
+Right Alt does nothing. The tool exists only while left Alt is held: the rail buttons
+(`SLT` / `OPT` / `WPN` / `FA`, below) change what it shows, and releasing Alt hides it. The next press
+reopens it with the same buttons on; the first press of a game session opens it in spotting mode.
 
 - **OPT — spotting** (the default): the selected unit's live optics against open-ground enemy stealth
   1 (Poor), 1.5 (Medium), 2 (Good), 2.5 (Very Good), and 3 (Exceptional), with one ring per tier.
@@ -78,7 +85,9 @@ The rail buttons call these toggles in `src/los_controls.h`. They only act durin
 | `los_toggle_front_armor()` | Independently toggles the hull's front armor sector. |
 
 Calling an active toggle again switches it off. `los_controls_sync()` (in `src/los.h`) starts a session
-(`LOS_CONTROL_HELD | LOS_CONTROL_OPTICS`) when Alt goes down and clears all bits when it is released.
+(`LOS_CONTROL_HELD` plus the saved toggles) when Alt goes down. On release it moves the toggles into
+the `LOS_CONTROL_SAVED` bits of the same word and drops any toggle made without Alt. Before the first
+session the saved toggles are `LOS_CONTROL_OPTICS`.
 Weapon ranges and the cone can coexist with either detection mode or work alone.
 
 Weapon rings show ground (yellow), helicopter (cyan), and aircraft (white) maximum ranges; dim dashed
@@ -137,7 +146,8 @@ with Wargame terrain/forest rules; it does not establish WARNO-equivalent calcul
 and optional `profile` (0/1). Opacity scales the red fill's alpha 170; strokes and detection rings
 retain their own colours.
 The default 3000us query budget and 512-slot cap apply per cursor update; one engine call can exceed
-the budget. `cells=256` trades stationary detail for faster refinement. Detection determines the
+the budget. A garrison sample finishes its origin checks before yielding, so a hidden sample
+can also exceed that budget. `cells=256` trades stationary detail for faster refinement. Detection determines the
 displayed radius; engine sight still supplies the forest-cost budget. `profile=1` logs measured
 terrain/visibility call time, frame-copy time, mesh preparation, submission, first-preview latency
 and transition-cache saturation. Query lines report the current sweep; render lines accumulate
@@ -168,7 +178,9 @@ Produces `build/version.dll` (32-bit, no CRT).
 The source INI leaves the overlay disabled by default.
 
 `sh tests/run-los.sh` runs the current query, producer, mesh and task-lifecycle regression checks.
-They cover hills and cover/forest costs, ground/helicopter optics, minimum range, engine allocation
+They cover visibility from all garrison origins (including a blocked nearest origin), per-origin
+range/forest costs, intervening buildings, leaving a garrison,
+invalid/missing firing positions and their allocation cleanup, hills and cover/forest costs, ground/helicopter optics, minimum range, engine allocation
 cleanup, slow movement and stopping, refreshes longer than the render timeout, sparse boundary
 refinement and worst-case queue bounds, Alt sessions and rail toggles, obstacles (smoke) appearing and clearing
 beside a stationary unit, helicopter ground optics, exclusion of units without ground optics
@@ -213,7 +225,7 @@ the 0–3 morale state to the UI. The DLL hooks:
 
 | Address | Function | Change |
 |---|---|---|
-| `0xC95E00` | damage module: recompute morale from suppression | afterwards, publish a packed value (state, suppression, max) in the UI snapshot's state field |
+| `0xC95E00` | damage module: recompute morale from suppression | afterwards, publish a packed value (state, suppression, max) in the UI snapshot's state field, and record the unit's state by id for the labels |
 | `0xCA04C0` | damage module: publish all fields to UI snapshot | same, so fresh units show 0 |
 | `0x11DE900` | selection panel: set morale label | let the game set colour + word for the state, then replace the text with the number |
 
@@ -240,7 +252,7 @@ its colour every time it's drawn. The hooks:
 | Address | Function | Change |
 |---|---|---|
 | `0x9B4930` | label instance: push state to its UI elements | remember which label owns which element holder |
-| `0x11B7A60` | label element holder: colour for an element slot | for the two name slots, tint the game's colour by morale |
+| `0x11B7A60` | label element holder: colour for an element slot | for the two name slots, tint the game's colour by the state recorded for the label's unit id (the UI has a unit's morale only while it is selected) |
 
 To get from a label to its unit's morale, it follows the lookups the game's own selection handler does: the label's
 selection proxy holds the unit id, the unit map (in-game selection handler, global `0x201DF18`, → logic holder
@@ -253,6 +265,42 @@ Only the morale state (0..3, the low bits of that field) picks the colour: worri
 orange, panicked red. In game no tint has been seen yet although the byte checks pass, so the colour hook counts
 where each lookup stops and logs it (`wgmod: label colour diag ...`) on the first colour call, the first label
 update and after 2,000 / 100,000 / 2,000,000 name colour calls.
+
+### Label redesign probe (test build)
+
+Step 1 of the battlefield label redesign (`tools/re/label-notes.md`). Both switches are off by default and only
+for testing:
+
+| Switch | Replaces | Does |
+|---|---|---|
+| `[labels] probe=1` | vtable `0x19FF4DC[2]` (`CompanyLabel::TUnitIcon` draw `0x11BE8A0`) | after the icon draws, queue a white bar left of the icon and an orange frame around the label component's rectangle (`K+0x14`; K = the icon's owner, vtable `0x19FF318`), and send them with the draw context the icon got |
+| `[labels] dump=1` | vtable `0x1987B48[5]` (label instance update `0x9B4930`) | log `L+0x50..+0x1CF` once per label, then each changed dword, with the dirty masks, a timestamp, the unit id and the crit list |
+
+The label container's child draw (`0x10C48D0`) gives its children a context with a 3x4 matrix and `+0x30 = 3`,
+so shapes queued from inside a child's draw should follow the label's 3D placement. The probe logs the first
+eight contexts (`wgmod: label probe: ...`) and its cost every 10 s.
+
+### Label redesign (test build)
+
+`[labels] redesign=1` (off by default) draws the user's label design (`tools/re/label-notes.md`, "Redesign") over
+the vanilla plate. Everything comes from the label's own data except the stun timer and the crit names, which come
+from two read-only simulation hooks.
+
+| Address | Function | Change |
+|---|---|---|
+| call sites `0x11BE4C8`, `0x11BE7C6` | plate draw `0x11B7170` | after the plate: stun stripes, then the morale ring (state `L+0x9C`: shaken orange, panicked red) |
+| vtable `0x19FF4DC[2]` | `TUnitIcon` draw | after the icon: the aim bar, from the aiming icon's own state (`K+0xD4`: textures `+0x74`/`+0x78`, `1 - [+0x7C]` progress) |
+| vtable `0x19FF6F4[2]` | `TAimingIcon` draw | nothing (the bar replaces it) |
+| vtable `0x19FF5BC[2]` | `TFeedbackIcons` draw | packed tiles right of the plate from its list (`+0xB0`, count `+0x114`): shells, missiles, bullets on top; repair, fuel, supply below; light = low, green = refilling |
+| vtable `0x19FF654[2]` | `TMinorCritsList` draw | one red line of words from the crit list `L+0x1A4` |
+| vtable `0x19FF608[2]` | `TTextElement` draw | skip kind `0xC` (STUNNED) while stunned and not routed |
+| vtable `0x1987B48[5]` / `[0]` | label update / destructor | remember / forget K -> L |
+| `0xCA0620` | damage module regen + unstun check (sim) | track the sim clock and its rate |
+| `0xBFE080` / `0xC01980` | one unit's damage into the label's record / the record into L (sim) | keep the longest stun left among the label's units (start `+0x1CC`, duration as `0xCA070F` works it out) and store it under L |
+| `0xC59AB0` | crit module: active crits (sim) | record crit key (`effect+0x20`) -> effect class, which picks the word |
+
+With `dump=1` as well, the log shows each crit key's class (`wgmod: label crit: ...`) and each new stun
+(`wgmod: label stun: ...`).
 
 ### Instant weapon icons
 
