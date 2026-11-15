@@ -18,6 +18,10 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   The letters remain upright while their positions follow map and camera rotation, including snap transitions.
   Enabled by default; `[minimap] compass=0` restores the stock minimap after restarting. Works with either HUD.
   Native Windows appearance/alignment validation is pending.
+- **Decimal points and income**: the purchase button shows one decimal place on available points and income per tick,
+  for example `79.0  +7.0`. The game supplies whole-number UI values, so the fractional digit is always zero.
+  Enabled by default; `[income] decimals=0` restores integer counters after restarting.
+  Native Windows appearance validation is pending.
 
 Each feature checks its own patch sites, so a mismatch disables only that feature.
 Before those checks, wgmod validates the executable's PE layout, load address, and
@@ -189,6 +193,10 @@ Produces `build/version.dll` (32-bit, no CRT).
 
 `sh tests/run-startup.sh` tests image rejection, allocation/protection failures,
 cache-flush rollback, complete hook groups, and label-cache collisions and reuse.
+It also checks all three points/income formatting calls, signed number boundaries,
+allocation-failure fallback, dependency rejection and patch rollback. The text-ownership
+check executes the native copy, reference-count and deleting-destructor paths with mocked
+allocation/string storage, retaining the result beyond the caller's lifetime.
 It also installs every feature against a mapped copy of the supplied executable
 without executing game callbacks. Like the native-boundary regressions, it needs
 32-bit libc and an environment that permits 32-bit executables. These checks do
@@ -251,6 +259,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `patch.h` | Image validation, shared fingerprint checks and atomic patch transactions |
 | `game_api.h` | Shared game calling conventions, UI lookup and drawing primitives |
 | `morale.h` | Packed suppression snapshots, morale label hooks and their guards |
+| `income.h` | One-decimal purchase-button points/income formatting and native text ownership |
 | `airport.h` | Refit countdown state, rendering and installation |
 | `panel_lifecycle.h` | Panel destructor hook shared by click bindings and weapon prediction |
 | `weapon_icons.h` | Weapons-off icon prediction and installation |

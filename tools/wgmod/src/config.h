@@ -20,6 +20,7 @@ static u32 g_panel_scale = 125;     /* [panel] scale: percentage of the redesign
 static int g_rail_redraw;       /* [rail] redraw: right-side score/marker/player rail */
 static int g_rail_timer;        /* [rail] timer: game clock at the top of the rail */
 static int g_minimap_compass = 1; /* [minimap] compass: upright N/E/S/W on the minimap rim */
+static int g_income_decimals = 1; /* [income] decimals: one decimal place on purchase-button counters */
 static char g_panel_font[64];   /* [panel] font: TTF next to version.dll for the panel text ("" = built-in) */
 static char g_panel_font_face[64]; /* [panel] font_face: its family name, checked against what GDI picks */
 
@@ -51,6 +52,7 @@ static void load_config(HANDLE self)
     g_rail_redraw = (int)GetPrivateProfileIntA("rail", "redraw", 1, path);
     g_rail_timer = (int)GetPrivateProfileIntA("rail", "timer", 1, path);
     g_minimap_compass = (int)GetPrivateProfileIntA("minimap", "compass", 1, path);
+    g_income_decimals = (int)GetPrivateProfileIntA("income", "decimals", 1, path);
     GetPrivateProfileStringA("panel", "font", "bombard.ttf", g_panel_font, sizeof g_panel_font, path);
     GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
     if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))

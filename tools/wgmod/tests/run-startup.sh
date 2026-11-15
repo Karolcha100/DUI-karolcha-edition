@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build
+python3 tests/check-income.py
 clang -m32 -O2 -fno-pie -no-pie -fdeclspec -fno-builtin -ffunction-sections -fdata-sections \
     -Wl,--gc-sections -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-ignored-attributes \
     tests/startup.c -o build/test-startup

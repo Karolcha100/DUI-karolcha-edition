@@ -383,8 +383,124 @@ static void executable_checks(void)
     assert(*(u32 *)(LP_LABEL_VT) == (u32)lr_label_dtor);
     assert(*(u32 *)(RH_MAIN_VT+8) == (u32)rh_draw_main);
     assert(*(u32 *)(MM_VT+8) == (u32)mm_draw_minimap);
+    for (u32 i = 0; i < 3; i++)
+        assert(g_income_calls[i]+5+*(u32 *)(g_income_calls[i]+1) == (u32)income_format);
     assert(*(u8 *)0xC95040 == 0xE9 && *(u8 *)0x120BA40 == 0xE9);
     for (u32 i = 0; i < WG_IMAGE_SIZE/4096; i++) assert(protections[i] == 0x20);
+}
+
+static void income_unchanged(void)
+{
+    for (u32 i = 0; i < 3; i++)
+        assert(!memcmp((void *)g_income_calls[i], executable_image()+g_income_calls[i]-WG_IMAGE_BASE, 5));
+}
+
+static u32 income_allocations, income_frees, income_string_frees, income_fallbacks;
+static int income_oom;
+static void *__attribute__((cdecl)) income_alloc_mock(u32 n)
+{
+    assert(n == 0x44);
+    income_allocations++;
+    return income_oom ? 0 : malloc(n);
+}
+static void *THISCALL income_string_mock(void *out, void *string)
+{
+    /* Model the interned string's ownership, retaining the input independently
+     * of income_format's stack. The native copy/text/destructor code stays real. */
+    char *copy = malloc(4+slen(string)+1); assert(copy);
+    *(u32 *)copy = 1;
+    memcpy(copy+4, string, slen(string)+1);
+    *(void **)out = copy;
+    return out;
+}
+static void THISCALL income_string_release_mock(void *value)
+{
+    u32 *string = *(u32 **)value;
+    if (string && !--*string) { free(string); income_string_frees++; }
+}
+static void __attribute__((cdecl)) income_free_mock(void *obj, u32 n)
+{ assert(n == 0x44); free(obj); income_frees++; }
+static void *__attribute__((cdecl)) income_fallback_mock(void *out, void *format, const int *value)
+{
+    assert(format && *value == 79);
+    income_fallbacks++;
+    *(u32 *)out = 0x1234;
+    return out;
+}
+static void income_mock_at(u32 at, void *fn)
+{
+    u8 jump[5] = {0xE9};
+    *(u32 *)(jump+1) = (u32)fn-at-5;
+    patch_bytes(at, jump, sizeof jump);
+}
+
+static void income_checks(void)
+{
+    fixture(); g_income_decimals = 0;
+    patch_begin("income off"); install_income();
+    assert(!g_patch_count && patch_commit()); income_unchanged();
+    g_income_decimals = 1;
+    for (u32 i = 0; i < sizeof g_income_guards/sizeof g_income_guards[0]; i++) {
+        fixture();
+        u32 at = g_income_guards[i].at, page = at&~4095u;
+        assert(!mprotect((void *)page,4096,PROT_READ|PROT_WRITE));
+        *(u8 *)at ^= 1;
+        assert(!mprotect((void *)page,4096,PROT_READ|PROT_EXEC));
+        patch_begin("income dependency"); install_income();
+        assert(!g_patch_count && patch_commit());
+        income_unchanged();
+    }
+    fixture(); fail_protect = 1; /* all three calls share one page */
+    patch_begin("income protection failure"); install_income();
+    assert(!patch_commit()); income_unchanged();
+    fixture(); fail_flush = 1;
+    patch_begin("income flush failure"); install_income();
+    assert(!patch_commit()); income_unchanged();
+
+    fixture();
+    patch_begin("income"); install_income(); assert(g_patch_count == 3 && patch_commit());
+    patch_begin("income engine mocks");
+    income_mock_at(0x528A20, income_alloc_mock);
+    income_mock_at(0x4E6B00, income_string_mock);
+    income_mock_at(0x4F9270, income_string_release_mock);
+    income_mock_at(0x4F92A0, income_string_release_mock);
+    income_mock_at(0x1805FC0, income_free_mock);
+    income_mock_at(0x1184CB0, income_fallback_mock);
+    assert(patch_commit());
+    static const int values[] = {0,7,79,10000,-7,2147483647,(-2147483647-1)};
+    static const char *expected[] = {"0.0","7.0","79.0","10000.0","-7.0","2147483647.0","-2147483648.0"};
+    for (u32 site = 0; site < 3; site++) for (u32 i = 0; i < sizeof values/sizeof values[0]; i++) {
+        income_fn_format fn = (income_fn_format)(g_income_calls[site]+5+*(u32 *)(g_income_calls[site]+1));
+        assert(fn == income_format);
+        u32 format_string_refs = 1;
+        u32 format[4] = {2,0,(u32)&format_string_refs,0}, out[4], held[4];
+        int value = values[i];
+        assert(fn(out, format, &value) == out);
+        u32 *obj = (u32 *)out[3];
+        assert(out[0] == 4 && obj[0] == INCOME_VT_TEXT_STRING && obj[1] == 1);
+        assert(obj[2] == INCOME_VT_ARG_TEXT && obj[7] == INCOME_VT_ARG_STRING);
+        assert(!memcmp(&obj[3],format,sizeof format) && format_string_refs == 2);
+        for (int j = 9; j < 17; j++) assert(obj[j] == VT_ARG_NONE);
+        assert(!__builtin_strcmp((char *)obj[8]+4,expected[i]));
+        /* Retain the result as a widget would, then destroy the caller's text.
+         * Real native copy / refcount / deleting destructor routines execute.
+         * The formatted argument and copied format must survive until held dies. */
+        IncomeTextCopy(held,out);
+        TextDtor(out);
+        memset(format,0,sizeof format); value = 0;
+        assert(obj[1] == 1 && format_string_refs == 2);
+        assert(!__builtin_strcmp((char *)obj[8]+4,expected[i]));
+        TextDtor(held);
+        assert(format_string_refs == 1);
+    }
+    assert(income_allocations == 21 && income_frees == 21 && income_string_frees == 21);
+    income_oom = 1;
+    int value = 79; u32 format[4] = {0}, out[4] = {0};
+    assert(income_format(out,format,&value) == out && out[0] == 0x1234);
+    assert(income_fallbacks == 1 && income_frees == 21);
+    income_oom = 0;
+    fixture();
+    puts("income: all three calls, signed values, retained text ownership, dependency rejection and rollback pass");
 }
 
 int main(void)
@@ -394,6 +510,7 @@ int main(void)
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
     image_checks(); patch_checks(); label_checks(); morale_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks();
+    income_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }
