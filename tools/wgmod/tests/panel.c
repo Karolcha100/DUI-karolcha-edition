@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -69,6 +70,20 @@ static int readable(const void *p, u32 n) { (void)n; return p != 0; }
 #include "../src/panel_model.h"
 #undef PANEL_MODEL_TIMING_ONLY
 #define W 1200
+
+/* The panel reads snapshots: take them from the fake sim objects the way the sim-thread hook does. */
+static void t_real(pm_wpn *o, const u8 *weapon, float last, float now)
+{
+    pm_sim_wpn s;
+    pm_snap_weapon(&s, weapon, 0);
+    pm_real(o, &s, last, now);
+}
+static void t_fire(pm_wpn *o, const u8 *weapon, const u8 *turret, int moving, int block)
+{
+    pm_sim_wpn s;
+    pm_snap_weapon(&s, weapon, turret);
+    pm_fire_status(o, &s, moving, block);
+}
 
 static int fails;
 
@@ -287,6 +302,88 @@ static void samples(void)
     g_panel_detail_always = 0;
 }
 
+/* The sim-thread snapshot table: lookup by any rotating buffer, newest wins, writers in progress, and a reader
+ * racing a writer never sees a mixed copy. */
+static volatile int g_sim_stop;
+static void *sim_writer(void *b)
+{
+    static pm_sim_unit u;
+    for (int n = 1; !g_sim_stop; n++) {
+        u.buf[0] = (void *)0x5000; u.buf[1] = (void *)0x5100; u.buf[2] = (void *)0x5200;
+        u.nt = 1;
+        for (u32 i = 0; i < PM_SIM_W; i++) u.w[i].res = n;
+        pm_sim_store(b, &u);
+    }
+    return 0;
+}
+
+static void check_sim_table(void)
+{
+#define CHECK(x) do { if (!(x)) { printf("FAIL sim table line %d: %s\n", __LINE__, #x); fails++; } } while (0)
+    static pm_sim_unit u, out;
+    static u8 bridge_a[16], bridge_b[16], bridge_c[16];
+    memset(&u, 0, sizeof u);
+    u.buf[0] = (void *)0x1000; u.buf[1] = (void *)0x1100; u.buf[2] = (void *)0x1200;
+    u.nt = 1; u.nw[0] = 1; u.t[0].ok = 1; u.w[0].res = 7;
+    pm_sim_store(bridge_a, &u);
+    CHECK(pm_sim_find((void *)0x1100, &out) && out.w[0].res == 7);
+    CHECK(pm_sim_find((void *)0x1200, &out) && pm_sim_find((void *)0x1000, &out));
+    CHECK(!pm_sim_find((void *)0x1300, &out) && !pm_sim_find(0, &out));
+    CHECK(pm_sim_weapon(&out, 0, 0) == &out.w[0] && !pm_sim_weapon(&out, 0, 1) && !pm_sim_weapon(&out, 1, 0));
+    CHECK(pm_sim_turret(&out, 0) && !pm_sim_turret(&out, 1) && !pm_sim_weapon(0, 0, 0));
+
+    /* the UI rotating the buffers mid-read: a duplicate keeps the last complete set */
+    u.buf[0] = (void *)0x1100; u.buf[1] = (void *)0x1100; u.w[0].res = 8;
+    pm_sim_store(bridge_a, &u);
+    CHECK(pm_sim_find((void *)0x1000, &out) && out.w[0].res == 8);
+    u.buf[0] = (void *)0x1200; u.buf[1] = (void *)0x1000; u.buf[2] = (void *)0x1100; u.w[0].res = 9;
+    pm_sim_store(bridge_a, &u);
+    CHECK(pm_sim_find((void *)0x1000, &out) && out.w[0].res == 9);
+
+    /* a dead unit's buffer reused by another bridge: the newer snapshot wins */
+    u.buf[0] = (void *)0x1000; u.buf[1] = (void *)0x2100; u.buf[2] = (void *)0x2200; u.w[0].res = 20;
+    pm_sim_store(bridge_b, &u);
+    CHECK(pm_sim_find((void *)0x1000, &out) && out.w[0].res == 20);
+    CHECK(pm_sim_find((void *)0x1100, &out) && out.w[0].res == 9);
+
+    /* a writer holding the slot: no copy, and a second writer skips instead of interleaving */
+    pm_sim_slot *e = 0;
+    for (u32 k = 0; k < PM_SIM_SLOTS; k++) if (g_psim[k].b == bridge_b) e = &g_psim[k];
+    CHECK(e != 0);
+    if (e) {
+        e->seq++;
+        CHECK(!pm_sim_find((void *)0x2100, &out));
+        u.w[0].res = 21;
+        pm_sim_store(bridge_b, &u);
+        e->seq++;
+        CHECK(pm_sim_find((void *)0x2100, &out) && out.w[0].res == 20);
+    }
+
+    /* a full probe run evicts rather than failing */
+    for (u32 i = 0; i < 64; i++) {
+        u.buf[0] = (void *)(__SIZE_TYPE__)(0x100000 + 16 * i); u.buf[1] = u.buf[2] = 0; u.w[0].res = (int)i;
+        pm_sim_store((u8 *)bridge_c + 16 * PM_SIM_SLOTS * i, &u);   /* same hash */
+    }
+    CHECK(pm_sim_find((void *)(0x100000 + 16 * 63), &out) && out.w[0].res == 63);
+
+    /* reader against a live writer */
+    static u8 bridge_d[16];
+    pthread_t th;
+    g_sim_stop = 0;
+    pthread_create(&th, 0, sim_writer, bridge_d);
+    u32 copies = 0, mixed = 0;
+    for (u32 i = 0; i < 200000; i++) {
+        if (!pm_sim_find((void *)0x5100, &out)) continue;
+        copies++;
+        for (u32 j = 1; j < PM_SIM_W; j++) if (out.w[j].res != out.w[0].res) { mixed++; break; }
+    }
+    g_sim_stop = 1;
+    pthread_join(th, 0);
+    CHECK(copies > 1000 && mixed == 0);
+    printf("sim table: lookup, rotation, reuse, held slots, eviction; %u racing copies, %u mixed\n", copies, mixed);
+#undef CHECK
+}
+
 static void check_indicators(void)
 {
 #define CHECK(x) do { if (!(x)) { printf("FAIL panel indicators line %d: %s\n", __LINE__, #x); fails++; } } while (0)
@@ -298,14 +395,14 @@ static void check_indicators(void)
     *(int *)(stock.bytes + 0x10) = 10; *(int *)(stock.bytes + 0x14) = 3;
     *(int *)(stock.bytes + 0x18) = 100; *(float *)(stock.bytes + 0x20) = 12;
     pm_wpn timing = {0};
-    pm_real(&timing, weapon.bytes, 10, 11);
+    t_real(&timing, weapon.bytes, 10, 11);
     CHECK(timing.salvo_left == 3 && timing.reload == .5f && timing.reload_s == 1);
     CHECK(timing.shot_reload);
     *(int *)(stock.bytes + 0x08) = 0;
-    pm_real(&timing, weapon.bytes, 10, 11);
+    t_real(&timing, weapon.bytes, 10, 11);
     CHECK(timing.salvo_left == 0 && timing.reload == .5f && timing.reload_s == 1);
     CHECK(!timing.shot_reload);
-    pm_real(&timing, weapon.bytes, 10, 13);
+    t_real(&timing, weapon.bytes, 10, 13);
     CHECK(timing.salvo_left == 3 && timing.reload < 0);
     CHECK(!timing.shot_reload && timing.reload_s == 0);
 
@@ -314,20 +411,20 @@ static void check_indicators(void)
     *(int *)(stock.bytes + 0x04) = 10;
     *(int *)(stock.bytes + 0x08) = 0;
     *(int *)(stock.bytes + 0x28) = 3;
-    pm_real(&timing, weapon.bytes, 10, 13);
+    t_real(&timing, weapon.bytes, 10, 13);
     CHECK(timing.wait == PM_WAIT_GUID && timing.reload_s == 0 && timing.salvo_left == 0);
     *(int *)(stock.bytes + 0x00) = 0;
-    pm_real(&timing, weapon.bytes, 10, 13);
+    t_real(&timing, weapon.bytes, 10, 13);
     CHECK(timing.wait == PM_WAIT_GUID && timing.rounds == 0);
     *(int *)(stock.bytes + 0x04) = 0;
     *(int *)(stock.bytes + 0x28) = 1;
     *(int *)(stock.bytes + 0x00) = 50;
     *(float *)(stock.bytes + 0x20) = 33;
-    pm_real(&timing, weapon.bytes, 13, 13);
+    t_real(&timing, weapon.bytes, 13, 13);
     CHECK(timing.wait == PM_WAIT_NONE && timing.reload == 0 && timing.reload_s == 20);
     *(float *)(stock.bytes + 0x20) = 12;
     *(int *)(stock.bytes + 0x00) = 0;
-    pm_real(&timing, weapon.bytes, 10, 11);
+    t_real(&timing, weapon.bytes, 10, 11);
     CHECK(timing.rounds == 0 && timing.reload < 0);
     CHECK(!timing.shot_reload && timing.reload_s == 0);
 
@@ -339,10 +436,10 @@ static void check_indicators(void)
     *(float *)(ammo.bytes + 0x5C) = 2;
     *(float *)(ammo.bytes + 0xD0) = 20;
     *(int *)(stock.bytes + 0x00) = 50; *(int *)(stock.bytes + 0x08) = 20;
-    pm_real(&timing, weapon.bytes, -1, 11);
+    t_real(&timing, weapon.bytes, -1, 11);
     CHECK(timing.shot_reload && timing.reload == .5f && timing.reload_s == 1);
     *(int *)(stock.bytes + 0x08) = 0;
-    pm_real(&timing, weapon.bytes, -1, 11);
+    t_real(&timing, weapon.bytes, -1, 11);
     CHECK(!timing.shot_reload && timing.reload == .95f && timing.reload_s == 1);
 
     /* ALGN requires an eligible assigned target and an active turret of a verified alignment kind.
@@ -355,37 +452,37 @@ static void check_indicators(void)
     mounted.bytes[0x1C] = 1;
     timing.on = timing.engaged = 1;
     timing.wait = 0;
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, 0, 0);
+    t_fire(&timing, weapon.bytes, turret.bytes, 0, 0);
     CHECK(timing.wait == PM_WAIT_ALGN && !timing.blocked);
     timing.wait = 0; turret.bytes[0xB5] = 1;
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, 0, 0);
+    t_fire(&timing, weapon.bytes, turret.bytes, 0, 0);
     CHECK(!timing.wait);
     turret.bytes[0xB5] = 0; turret.bytes[0x88] = 0;
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, 0, 0);
+    t_fire(&timing, weapon.bytes, turret.bytes, 0, 0);
     CHECK(!timing.wait);      /* range/visibility/target failures are not ALGN */
     turret.bytes[0x88] = 1; *(u32 *)turret.bytes = 0;
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, 0, 0);
+    t_fire(&timing, weapon.bytes, turret.bytes, 0, 0);
     CHECK(!timing.wait);      /* unclassified turret readiness must not invent a cause */
     *(u32 *)turret.bytes = 0x019BEF94;
     mounted.bytes[0x1C] = 0;
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, 1, 0);
+    t_fire(&timing, weapon.bytes, turret.bytes, 1, 0);
     CHECK(timing.blocked == PM_BLOCK_MOVING && !timing.wait);
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, -1, 0);
+    t_fire(&timing, weapon.bytes, turret.bytes, -1, 0);
     CHECK(!timing.blocked);   /* unavailable movement data is not movement */
     timing.wait = 0; mounted.bytes[0x1C] = 1;
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, 1, 0);
+    t_fire(&timing, weapon.bytes, turret.bytes, 1, 0);
     CHECK(!timing.blocked);   /* a stabilised weapon can fire on the move */
     timing.wait = 0; weapon.bytes[0x68] = 1;
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, 1, 0);
+    t_fire(&timing, weapon.bytes, turret.bytes, 1, 0);
     CHECK(timing.blocked == PM_BLOCK_MOVING);
     weapon.bytes[0x69] = 1;
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, 1, 0);
+    t_fire(&timing, weapon.bytes, turret.bytes, 1, 0);
     CHECK(timing.blocked == PM_BLOCK_DISABLED);
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, 1, PM_BLOCK_STUNNED);
+    t_fire(&timing, weapon.bytes, turret.bytes, 1, PM_BLOCK_STUNNED);
     CHECK(timing.blocked == PM_BLOCK_STUNNED);
     weapon.bytes[0x68] = weapon.bytes[0x69] = 0;
     *(u32 *)(weapon.bytes + 0x28) = 1;
-    pm_fire_status(&timing, weapon.bytes, turret.bytes, 0, 0);
+    t_fire(&timing, weapon.bytes, turret.bytes, 0, 0);
     CHECK(timing.wait == PM_WAIT_GUID && !timing.blocked);
 
     CHECK(fabsf(pm_autonomy(500, 1000.f / 1800 * .2f, 0, 1) - 900) < .01f);   /* fuel / capacity * duration */
@@ -586,6 +683,7 @@ int main(void)
     }
 
     check_indicators();
+    check_sim_table();
     samples();
 
     /* hover: the mouse over the middle weapon button of a single unit */

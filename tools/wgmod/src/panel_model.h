@@ -2,8 +2,8 @@
 /* Selected-unit panel redesign: the data model, read from the game                                  */
 /*
  * pm_collect() fills a pm_model (panel_layout.h) for the selected stack: the TObjectId list at P+0xE8, count
- * P+0xEC (1..4 units of one type). Everything is read on the UI thread during the panel's Draw, right after its
- * own Update.
+ * P+0xEC (1..4 units of one type). The UI modules are read on the UI thread during the panel's Draw, right after
+ * its own Update; the sim's values come from snapshots taken on the sim thread (panel_sim.h).
  *
  * UI-side modules: ProxyModule(proxy, key), key from the table at [0x2026170] (the getters 0xB12880 etc.):
  *   +0x03C damage (TModernWarfareUnitLogicDamageModuleData): +0x18 max HP, +0x1C damage taken (floats),
@@ -38,7 +38,8 @@
  * 0x732230 destroys the text.
  *
  * Real ammo comes from the sim (see tools/re/panel-notes.md for the stock S fields): the sim weapon manager M behind the
- * UI weapon data is found through its bridge, which 0xDAF8F0 (hooked) publishes into. A weapon W
+ * UI weapon data publishes into its bridge in 0xDAF8F0, hooked to snapshot M on the sim thread (panel_sim.h); the
+ * panel reads only those snapshots, never a sim object. A weapon W
  * (M+0x20 turrets, turret +0x20 weapons of 0x70 bytes) has its stock at W+0x6C and its ammunition descriptor
  * at [[W+0x14]+0xC], whose +0xD0 is the time between salvos and +0x58 the aim time (the descriptor loader registers
  * the NDF properties by name with their offsets, 0xC2FB3A: TempsDeVisee 0x58, TempsEntreDeuxTirs 0x5C,
@@ -106,70 +107,8 @@ typedef void *(THISCALL *fn_token)(void *token, const char *s);
 #define TextDtor2       ((fn_void)0x00732230)
 #define StrRelease      ((fn_void)0x00504300)
 
-/* ---- sim side: bridge -> weapon manager ---- */
-
-#define WMOD_MAX 4096
 #define VT_SIM_WEAPONS 0x019BF3A8
 #define VT_IATO3D_WPN  0x019BF87C
-static struct { const u8 *volatile b; u8 *m; } g_wmod[WMOD_MAX];
-
-static void wmod_put(const u8 *b, u8 *m)
-{
-    u32 h = (u32)(((__SIZE_TYPE__)b >> 4) * 2654435761u) & (WMOD_MAX - 1);
-    for (u32 i = 0; i < 16; i++) {
-        u32 k = (h + i) & (WMOD_MAX - 1);
-        if (g_wmod[k].b == b) { g_wmod[k].m = m; return; }
-        if (!g_wmod[k].b) { g_wmod[k].m = m; g_wmod[k].b = b; return; }
-    }
-    g_wmod[h].m = m;
-    g_wmod[h].b = b;
-}
-
-static fn_void orig_wpn_publish;
-static void THISCALL hk_wpn_publish(void *mod)   /* sim thread, on unit init and every weapon change */
-{
-    u8 *m = mod;
-    const u8 *b = *(const u8 *const *)(m + 0xC);
-    if (b && *(const u32 *)b == VT_IATO3D_WPN) wmod_put(b, m);
-    orig_wpn_publish(mod);
-}
-
-/* Which bridge buffer is data: 0x18 (the UI copy, the one the panel gets) / 0x1C / 0x20, or 0. */
-static u32 bridge_slot(const u8 *b, const u8 *data)
-{
-    if (!readable(b, 0x24) || *(const u32 *)b != VT_IATO3D_WPN) return 0;
-    for (u32 o = 0x18; o <= 0x20; o += 4)
-        if (*(const u8 *const *)(b + o) == data) return o;
-    return 0;
-}
-
-static int sim_ok(const u8 *m, const u8 *b)
-{
-    return readable(m, 0xD0) && *(const u32 *)m == VT_SIM_WEAPONS && *(const u8 *const *)(m + 0xC) == b;
-}
-
-/* The sim weapon manager behind UI weapon data, checked against its bridge (the unit may have died).
- * Selection slots cache the last match, otherwise the table is scanned. */
-static struct { const u8 *data, *b; u8 *m; } g_real_cache[4];
-
-static u8 *sim_weapons(u32 slot, const u8 *data, u32 *which)
-{
-    *which = 0;
-    if (g_real_cache[slot].data == data && sim_ok(g_real_cache[slot].m, g_real_cache[slot].b) &&
-        (*which = bridge_slot(g_real_cache[slot].b, data)) != 0)
-        return g_real_cache[slot].m;
-    for (u32 k = 0; k < WMOD_MAX; k++) {
-        const u8 *b = g_wmod[k].b;
-        u8 *m = g_wmod[k].m;
-        if (!b) continue;
-        u32 o = bridge_slot(b, data);
-        if (!o || !sim_ok(m, b)) continue;
-        g_real_cache[slot].data = data; g_real_cache[slot].b = b; g_real_cache[slot].m = m;
-        *which = o;
-        return m;
-    }
-    return 0;
-}
 
 /* Sim time in seconds: 0xBB04D0 = ticks [[0x201D318]+0xD0] * 0.2 (0xAAEDF0). -1 outside a match.
  * Between ticks it runs on with the wall clock, by at most one tick (so a paused game stops within 0.2 s), which
@@ -187,27 +126,6 @@ static float sim_now(void)
     u32 dt = ms - last_ms;
     if (dt > 200) dt = 200;
     return (float)tick * 0.2f + (float)dt * 0.001f;
-}
-
-/* Sim turret t of manager m, or 0. */
-static const u8 *sim_turret(const u8 *m, u32 t)
-{
-    if (!m) return 0;
-    const u8 *const *tur = *(const u8 *const *const *)(m + 0x20);
-    u32 nt = *(const u32 *)(m + 0x24);
-    if (t >= nt || nt > 16 || !readable(tur, 4 * nt)) return 0;
-    const u8 *T = tur[t];
-    return readable(T, 0x88) ? T : 0;
-}
-
-/* Sim weapon w of sim turret T, or 0. */
-static const u8 *sim_weapon(const u8 *T, u32 w)
-{
-    if (!T) return 0;
-    const u8 *wp = *(const u8 *const *)(T + 0x20);
-    u32 nw = *(const u32 *)(T + 0x24);
-    if (w >= nw || nw > 16 || !readable(wp, nw * 0x70)) return 0;
-    return wp + w * 0x70;
 }
 
 /* ---- text ---- */
@@ -311,16 +229,16 @@ static void pm_passenger(pm_unit *u, u32 slot, void *unit, void *umap, const u8 
 
 static float pm_f(const u8 *p, u32 o) { float f; memcpy(&f, p + o, 4); return f; }
 
-/* Real ammo of one weapon column of one unit from its sim stock. last: the column's latest shot (sim time, < 0
- * unknown), the start of the reload. */
-static void pm_real(pm_wpn *o, const u8 *W, float last, float now)
+#include "panel_sim.h"
+
+/* Real ammo of one weapon column of one unit from its sim stock (snapshot W, may be 0). last: the column's latest
+ * shot (sim time, < 0 unknown), the start of the reload. */
+static void pm_real(pm_wpn *o, const pm_sim_wpn *W, float last, float now)
 {
-    const u8 *S = readable(W, 0x70) ? *(const u8 *const *)(W + 0x6C) : 0;
-    if (!readable(S, 0x30)) return;
-    int res = *(const int *)S, cur = *(const int *)(S + 8), per = *(const int *)(S + 0x10);
-    int shots = *(const int *)(S + 0x14), cap = *(const int *)(S + 0x18);
+    if (!W || !W->stock) return;
+    int res = W->res, cur = W->loaded, per = W->per, shots = W->shots, cap = W->cap;
     if (per <= 0 || shots <= 0 || res < 0 || cur < 0) return;
-    float ready = pm_f(S, 0x20);
+    float ready = W->ready;
     o->rounds = (res + cur) / per;
     o->cap = cap / per;
     o->salvo_n = shots;
@@ -328,18 +246,14 @@ static void pm_real(pm_wpn *o, const u8 *W, float last, float now)
     o->reload = -1;
     o->reload_s = 0;
     o->shot_reload = 0;
-    o->wait = *(const int *)(S + 0x28) == 3 && *(const int *)(S + 4) > 0 ? PM_WAIT_GUID : PM_WAIT_NONE;
+    o->wait = W->guid_wait ? PM_WAIT_GUID : PM_WAIT_NONE;
     if (o->wait) return;      /* reload has not started; never synthesize a loaded salvo from an old clock */
     if (o->rounds > 0) {
         if (now >= 0 && ready > now) {
             o->shot_reload = o->salvo_left > 0;
             /* the reload's real length (veterancy, morale...) is next shot - last shot, as the game's own bar */
             float dur = last >= 0 && last < ready ? ready - last : 0;
-            if (!(dur > 0 && dur < 600)) {
-                const u8 *mw = *(const u8 *const *)(W + 0x14);
-                const u8 *A = readable(mw, 0x10) ? *(const u8 *const *)(mw + 0xC) : 0;
-                dur = readable(A, 0xD4) ? pm_f(A, o->shot_reload ? 0x5C : 0xD0) : 0;
-            }
+            if (!(dur > 0 && dur < 600)) dur = o->shot_reload ? W->base_shot : W->base_salvo;
             if (dur < ready - now) dur = ready - now;
             o->reload = 1 - (ready - now) / dur;
             o->reload_s = ready - now;
@@ -351,61 +265,84 @@ static void pm_real(pm_wpn *o, const u8 *W, float last, float now)
 }
 
 /* Aim progress and time left from sim turret T (see the header); keeps the UI's value when T is unknown. */
-static void pm_aim(pm_wpn *o, const u8 *T, float now)
+static void pm_aim(pm_wpn *o, const pm_sim_tur *T, float now)
 {
     o->aim_s = 0;
     if (!T || now < 0) return;
-    int st = *(const int *)(T + 0x84);
+    int st = T->state;
     if (st < 0 || st > 6) return;
     if (st < 2) { o->aim = 0; return; }
     if (st > 2) { o->aim = 1; return; }
-    float end = pm_f(T, 0x28), start = pm_f(T, 0x2C);
+    float end = T->end, start = T->start;
     if (!(end > start && end - start < 600)) { o->aim = 1; return; }
     float p = (now - start) / (end - start);
     o->aim = p < 0 ? 0 : p > 1 ? 1 : p;
     o->aim_s = end > now ? end - now : 0;
 }
 
-/* Pure snapshot classification: no aiming / movement / firing routines are invoked by the UI.
- * The two-axis and hull-mounted turret predicates test alignment; other turret kinds have different
- * readiness meanings, so a failed generic readiness flag must not be labelled ALGN indiscriminately. */
-static void pm_fire_status(pm_wpn *o, const u8 *W, const u8 *T, int moving, int unit_block)
+/* Pure snapshot classification: no aiming / movement / firing routines are invoked by the UI. Alignment was
+ * classified on the sim thread (pm_snap_weapon). */
+static void pm_fire_status(pm_wpn *o, const pm_sim_wpn *W, int moving, int unit_block)
 {
     o->blocked = PM_BLOCK_NONE;
-    if (!readable(W, 0x70)) return;
-    const u8 *mount = *(const u8 *const *)(W + 0x14);
+    if (!W) return;
     if (unit_block > 0) o->blocked = unit_block;
-    else if (W[0x69]) o->blocked = PM_BLOCK_DISABLED;
-    else if (moving > 0 && (W[0x68] || (readable(mount, 0x1D) && !mount[0x1C]))) o->blocked = PM_BLOCK_MOVING;
+    else if (W->disabled) o->blocked = PM_BLOCK_DISABLED;
+    else if (moving > 0 && (W->move_crit || W->unstabilised)) o->blocked = PM_BLOCK_MOVING;
 
-    if (*(const u32 *)(W + 0x28) > 0) o->wait = PM_WAIT_GUID;
-    if (unit_block < 0 || o->blocked || o->wait || !o->on || o->rounds == 0 || !o->engaged || !readable(T, 0x124)) return;
-    u32 vt = *(const u32 *)T;
-    if (vt != 0x019BEF94 && vt != 0x019BF1E4) return;
-    if (*(const u8 *const *)(T + 0x80) == W && T[0x88] && !T[0xB5] && *(const u32 *)(T + 0x120) != 0xFFFFFFFFu)
-        o->wait = PM_WAIT_ALGN;
+    if (W->guiding) o->wait = PM_WAIT_GUID;
+    if (unit_block < 0 || o->blocked || o->wait || !o->on || o->rounds == 0 || !o->engaged) return;
+    if (W->align) o->wait = PM_WAIT_ALGN;
 }
 
 /* Full load of a weapon from its sim stock (rounds), or 0. */
 #ifndef PANEL_MODEL_TIMING_ONLY
 #include "panel_status.h"
 
-static int pm_cap(const u8 *W)
+static int pm_cap(const pm_sim_wpn *W)
 {
-    const u8 *S = readable(W, 0x70) ? *(const u8 *const *)(W + 0x6C) : 0;
-    if (!readable(S, 0x30)) return 0;
-    int per = *(const int *)(S + 0x10), cap = *(const int *)(S + 0x18);
-    return per > 0 && cap > 0 ? cap / per : 0;
+    return W && W->stock && W->per > 0 && W->cap > 0 ? W->cap / W->per : 0;
+}
+
+static fn_void orig_wpn_publish;
+static void THISCALL hk_wpn_publish(void *mod)   /* sim thread: every weapon manager Update, and unit init */
+{
+    orig_wpn_publish(mod);
+    const u8 *m = mod;
+    if (!readable(m, 0xD0) || *(const u32 *)m != VT_SIM_WEAPONS) return;
+    const u8 *b = *(const u8 *const *)(m + 0xC);
+    if (!readable(b, 0x24) || *(const u32 *)b != VT_IATO3D_WPN) return;
+    pm_sim_unit snap;            /* on this thread's stack: about 0.9 KB */
+    pm_sim_capture(m, b, &snap);
+    pm_sim_store(b, &snap);
+}
+
+/* UI thread: the selection slot's copy of its unit's snapshot. A store in progress on every retry keeps the last
+ * copy for the same data for up to half a second rather than blanking the ammo for a frame. */
+static struct { const u8 *data; u32 ms; pm_sim_unit u; } g_psim_view[4];
+static const pm_sim_unit *pm_sim_view(u32 slot, const u8 *data)
+{
+    u32 now = GetTickCount();
+    pm_sim_unit fresh;           /* a failed find leaves a torn copy: never in the kept one */
+    if (pm_sim_find(data, &fresh)) {
+        g_psim_view[slot].u = fresh;
+        g_psim_view[slot].data = data;
+        g_psim_view[slot].ms = now;
+        return &g_psim_view[slot].u;
+    }
+    if (g_psim_view[slot].data == data && now - g_psim_view[slot].ms < 500) return &g_psim_view[slot].u;
+    g_psim_view[slot].data = 0;
+    return 0;
 }
 
 /* enemy: keep only what the game's panel shows for a unit that isn't own or allied (see the header). */
 static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int enemy)
 {
     pm_unit *u = &pm->u[slot];
-    const u8 *simw[PM_COLS] = {0, 0, 0}, *statew[PM_COLS] = {0, 0, 0}, *aim_t[PM_COLS] = {0, 0, 0};
+    const pm_sim_wpn *simw[PM_COLS] = {0, 0, 0}, *statew[PM_COLS] = {0, 0, 0};
+    const pm_sim_tur *aim_t[PM_COLS] = {0, 0, 0};
     float last[PM_COLS] = {-1, -1, -1}, ui_reload[PM_COLS] = {1, 1, 1};
-    u32 which;
-    u8 *m = sim_weapons(slot, wd, &which);
+    const pm_sim_unit *su = pm_sim_view(slot, wd);
     const u8 *tur = *(const u8 *const *)(wd + 0x20);
     u32 nt = *(const u32 *)(wd + 0x24);
     if (nt > 16 || !readable(tur, nt * 0x28)) return;
@@ -413,7 +350,7 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int
         const u8 *wp = *(const u8 *const *)(tur + 0x20);
         u32 nw = *(const u32 *)(tur + 0x24);
         int active = *(const int *)(tur + 4);
-        const u8 *T = sim_turret(m, t);
+        const pm_sim_tur *T = pm_sim_turret(su, t);
         if (nw > 16 || !readable(wp, nw * 0x34)) continue;
         for (u32 w = 0; w < nw; w++, wp += 0x34) {
             u32 c = *(const u32 *)(wp + 0x20);
@@ -430,11 +367,11 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int
                 o->aim = (float)*(const int *)(tur + 8) / 100.0f;
                 ui_reload[c] = (float)*(const int *)(tur + 0xC) / 100.0f;
                 aim_t[c] = T;
-                statew[c] = sim_weapon(T, w);
+                statew[c] = pm_sim_weapon(su, t, w);
             }
             /* weapons of one column share a stock: count it once, but the reload starts at any one's last shot */
-            const u8 *W = sim_weapon(T, w);
-            if (W && pm_f(W, 0x30) > last[c]) last[c] = pm_f(W, 0x30);
+            const pm_sim_wpn *W = pm_sim_weapon(su, t, w);
+            if (W && W->last > last[c]) last[c] = W->last;
             if (!first) continue;
             o->valid = 1;
             o->rounds = -1;
@@ -459,9 +396,8 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int
         }
         pm_real(o, simw[c], last[c], now);
         pm_aim(o, aim_t[c], now);
-        const u8 *T = aim_t[c];
-        const u8 *unit = readable(T, 0xBC) ? *(const u8 *const *)(T + 0xB8) : 0;
-        pm_fire_status(o, statew[c], T, pm_moving(unit), pm_unit_block(unit));
+        /* movement and stun belong to the unit; unknown without its turret, as before */
+        pm_fire_status(o, statew[c], aim_t[c] ? su->moving : -1, aim_t[c] ? su->block : -1);
     }
 }
 

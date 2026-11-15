@@ -74,7 +74,54 @@ int main(void)
     CHECK(pm_moving(unit) == -1);
     *(u32 *)(keys + 0xA8) = 256;
     CHECK(pm_moving(unit) == -1);
+
+    /* The sim-thread capture: turret/weapon layout, values, alignment, unit status and the size limits. */
+    {
+        static u8 mgr[0xD0], bridge[0x24], tur0[0x140], tur1[0x140], weps0[2 * 0x70], weps1[0x70], stock[0x30];
+        static u8 mount[0x20], ammo[0xD4];
+        static const u8 *turs[2] = {tur0, tur1};
+        static pm_sim_unit s;
+        for (u32 i = 0; i < 3; i++) *(u32 *)(bridge + 0x18 + 4 * i) = 0x7000 + 0x100 * i;
+        *(const u8 ***)(mgr + 0x20) = (const u8 **)turs; *(u32 *)(mgr + 0x24) = 2;
+        *(u8 **)(tur0 + 0x20) = weps0; *(u32 *)(tur0 + 0x24) = 2;
+        *(u8 **)(tur1 + 0x20) = weps1; *(u32 *)(tur1 + 0x24) = 1;
+        *(u8 **)(tur0 + 0xB8) = unit; *(u8 **)(tur1 + 0xB8) = unit;
+        *(u32 *)(tur0 + 0x84) = 2; *(float *)(tur0 + 0x28) = 14; *(float *)(tur0 + 0x2C) = 10;
+        *(u32 *)(tur1 + 0x84) = 9;
+        *(u32 *)tur1 = 0x019BEF94; *(u8 **)(tur1 + 0x80) = weps1; tur1[0x88] = 1; *(u32 *)(tur1 + 0x120) = 3;
+        u8 *w1 = weps0 + 0x70;
+        *(float *)(w1 + 0x30) = 5; *(u8 **)(w1 + 0x6C) = stock; *(u8 **)(w1 + 0x14) = mount; w1[0x69] = 1;
+        *(u8 **)(mount + 0xC) = ammo; *(float *)(ammo + 0x5C) = 2; *(float *)(ammo + 0xD0) = 20;
+        *(int *)stock = 40; *(int *)(stock + 8) = 4; *(int *)(stock + 0x10) = 2; *(int *)(stock + 0x14) = 2;
+        *(int *)(stock + 0x18) = 60; *(float *)(stock + 0x20) = 7; *(int *)(stock + 0x28) = 3; *(int *)(stock + 4) = 1;
+        *(u32 *)(module + 8) = 0x10002;            /* the damage module from above, still disabled (+0x1C6) */
+        *(u32 *)module = 0x019B5B08;
+        pm_sim_capture(mgr, bridge, &s);
+        CHECK(s.nt == 2 && s.nw[0] == 2 && s.nw[1] == 1 && s.first[1] == 2);
+        CHECK(s.buf[0] == (void *)0x7000 && s.buf[2] == (void *)0x7200);
+        CHECK(s.t[0].ok && s.t[0].state == 2 && s.t[0].end == 14 && s.t[0].start == 10 && s.t[1].state == -1);
+        const pm_sim_wpn *sw = pm_sim_weapon(&s, 0, 1);
+        CHECK(sw && sw->stock && sw->res == 40 && sw->loaded == 4 && sw->per == 2 && sw->cap == 60);
+        CHECK(sw->last == 5 && sw->ready == 7 && sw->guid_wait && sw->disabled && sw->unstabilised);
+        CHECK(sw->base_shot == 2 && sw->base_salvo == 20 && !sw->align);
+        CHECK(!pm_sim_weapon(&s, 0, 0)->stock && pm_sim_weapon(&s, 1, 0)->align);
+        CHECK(s.block == PM_BLOCK_DISABLED && s.moving == -1);   /* movement key left out of range above */
+        /* limits: more than PM_SIM_W weapons, a bogus count, an unreadable turret */
+        static u8 big[16 * 0x70];
+        *(u8 **)(tur0 + 0x20) = big; *(u32 *)(tur0 + 0x24) = 16;
+        pm_sim_capture(mgr, bridge, &s);
+        CHECK(s.nw[0] == 16 && s.nw[1] == 0 && !pm_sim_weapon(&s, 1, 0));
+        *(u32 *)(tur0 + 0x24) = 17;
+        pm_sim_capture(mgr, bridge, &s);
+        CHECK(s.nw[0] == 0 && s.nw[1] == 1);
+        turs[0] = 0;
+        pm_sim_capture(mgr, bridge, &s);
+        CHECK(!pm_sim_turret(&s, 0) && pm_sim_weapon(&s, 1, 0) && s.block == PM_BLOCK_DISABLED);
+        *(u32 *)(mgr + 0x24) = 0x40000000;
+        pm_sim_capture(mgr, bridge, &s);
+        CHECK(s.nt == 0 && s.moving == -1 && s.block == -1);
+    }
     munmap(image, 0x00800000);
-    if (!fails) puts("panel status: current/pending modules, recycled IDs, stun/disable priority and movement predicates pass");
+    if (!fails) puts("panel status: current/pending modules, recycled IDs, stun/disable priority, movement predicates and sim capture pass");
     return fails != 0;
 }

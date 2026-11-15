@@ -4,12 +4,12 @@ set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build
 python3 tests/check-panel.py
-clang -O2 -Wall -Wextra -Wno-unused-function tests/panel.c -lm -o build/test-panel
+clang -O2 -Wall -Wextra -Wno-unused-function tests/panel.c -lm -pthread -o build/test-panel
 ./build/test-panel
 clang -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast \
     tests/panel-input.c -o build/test-panel-input
 ./build/test-panel-input
-clang -m32 -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function tests/panel-status.c -lm -o build/test-panel-status
+clang -m32 -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function tests/panel-status.c -lm -pthread -o build/test-panel-status
 ./build/test-panel-status
 clang -m32 -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function tests/panel-buttons.c -o build/test-panel-buttons
 ./build/test-panel-buttons

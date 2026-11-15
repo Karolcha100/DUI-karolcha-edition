@@ -354,9 +354,11 @@ validation of this replacement input path remains pending.
 
 The data comes from `src/panel_model.h` (addresses and fields in its header comment): the UI modules the game's panel
 reads (damage, experience, fuel, supply, weapons), the unit's descriptor modules (name token, health shown at full
-health), the game's localisation lookup for the name, and the sim stocks for real ammo, salvo and reload, found
-through the weapon manager's UI bridge (`0xDAF8F0` is hooked to map bridge → manager). The layout is
-`src/panel_layout.h`, pure drawing from that model.
+health), the game's localisation lookup for the name, and the sim stocks for real ammo, salvo and reload. The sim
+values are never read from the UI thread: the weapon publish `0xDAF8F0`, which runs at the end of every weapon manager
+Update and at unit init, is hooked to copy each unit's turrets, weapons, stocks and movement/stun state on the sim
+thread into a seqlocked table (`src/panel_sim.h`), keyed by the UI bridge's weapon data buffers. The panel finds its
+unit's copy by the weapon data it already has. The layout is `src/panel_layout.h`, pure drawing from that model.
 
 The selected-unit panel (`TUIWargame2InGameHUDSelectedCompanyInfoPanel`) is laid out in C++, not NDF, so the redesign
 hides it and draws a new one in its place. Its draw, vtable slot 2 at `0x11E3EE0`, runs the panel update `0x11E0040`,
