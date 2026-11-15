@@ -183,41 +183,7 @@ static int load_real_version(void)
 /* ------------------------------------------------------------------------------------------------ */
 /* Hooking                                                                                           */
 
-static u8 *g_tramp_mem;
-static u32 g_tramp_used;
-
-static int bytes_match(u32 at, const u8 *expect, u32 len)
-{
-    for (u32 i = 0; i < len; i++)
-        if (((const u8 *)at)[i] != expect[i]) { log_hex("wgmod: game build mismatch at ", at); return 0; }
-    return 1;
-}
-
-/* Replace the first `len` bytes at `at` (whole, position-independent instructions, len >= 5) with a jmp
- * to `to`; return a trampoline that runs those instructions and jumps back. */
-static void *hook(u32 at, const u8 *expect, u32 len, void *to)
-{
-    u8 *p = (u8 *)at;
-    if (len < 5 || len > 16 || !bytes_match(at, expect, len)) return 0;
-
-    if (!g_tramp_mem) g_tramp_mem = VirtualAlloc(0, 4096, 0x3000 /*COMMIT|RESERVE*/, 0x40 /*RWX*/);
-    if (!g_tramp_mem || g_tramp_used + 32 > 4096) return 0;
-    u8 *t = g_tramp_mem + g_tramp_used;
-    g_tramp_used += 32;
-    memcpy(t, p, len);
-    t[len] = 0xE9;
-    *(u32 *)(t + len + 1) = (at + len) - (u32)(t + len + 5);
-
-    u32 old;
-    VirtualProtect(p, len, 0x40, &old);
-    p[0] = 0xE9;
-    *(u32 *)(p + 1) = (u32)to - (at + 5);
-    for (u32 i = 5; i < len; i++) p[i] = 0x90;
-    VirtualProtect(p, len, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), p, len);
-    log_hex("wgmod: hooked ", at);
-    return t;
-}
+#include "patch.h"
 
 /* ------------------------------------------------------------------------------------------------ */
 /* Game functions and layout                                                                         */
@@ -670,7 +636,7 @@ static void install_morale(void)
     static const u8 b_publish[5] = {0x56, 0xFF, 0x74, 0x24, 0x08};  /* push esi; push [esp+8] */
     static const u8 b_setmor[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};   /* push ebp; mov ebp,esp; push -1 */
 
-    /* All three or nothing: a half-installed mod would show raw packed values. */
+    /* The enclosing patch transaction installs all three or none. */
     if (!bytes_match(0xC95E00, b_update, 5) || !bytes_match(0xCA04C0, b_publish, 5) ||
         !bytes_match(0x11DE900, b_setmor, 5)) {
         log_s("wgmod: morale number disabled (expected WarGame3.exe build 131544)\n");
@@ -716,15 +682,6 @@ static void install_airport(void)
     log_s("wgmod: airport countdown enabled\n");
 }
 
-static void patch_u32(u32 at, u32 value)
-{
-    u32 old;
-    VirtualProtect((void *)at, 4, 0x40, &old);
-    *(u32 *)at = value;
-    VirtualProtect((void *)at, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), (void *)at, 4);
-}
-
 static void install_weapon_icons(void)
 {
     if (!g_weapon_icons) { log_s("wgmod: instant weapon icons off in wgmod.ini\n"); return; }
@@ -766,6 +723,29 @@ static void install_weapon_icons(void)
 #include "rail.h"
 #include "labels.h"
 
+static void install_game_features(void)
+{
+    patch_begin("morale"); install_morale(); patch_commit();
+    patch_begin("airport"); install_airport();
+    if (!patch_commit()) g_countdown = 0;
+    patch_begin("panel destructor"); install_panel_dtor();
+    if (!patch_commit()) g_panel_dtor_ok = 0;
+    patch_begin("weapon icons"); install_weapon_icons();
+    if (!patch_commit()) g_weapon_icons = 0;
+    patch_begin("LOS"); install_los();
+    if (!patch_commit()) g_los_overlay = 0;
+    patch_begin("panel"); install_panel_redraw();
+    if (!patch_commit()) { g_panel_redraw = 0; g_wb_actions_enabled = 0; }
+    if (g_wb_actions_enabled && !g_panel_dtor_ok) {
+        g_wb_actions_enabled = 0;   /* click bindings could outlive the panel */
+        log_s("wgmod: panel clicks disabled (no panel destructor hook)\n");
+    }
+    patch_begin("rail/events"); install_rail();
+    if (!patch_commit()) { g_rail_redraw = 0; g_events_active = 0; }
+    patch_begin("labels"); install_labels();
+    if (!patch_commit()) g_label_redesign = 0;
+}
+
 BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
 {
     (void)reserved;
@@ -773,18 +753,11 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         DisableThreadLibraryCalls(self);
         load_config(self);
         if (!load_real_version()) return 0;
-        install_morale();
-        install_airport();
-        install_panel_dtor();
-        install_weapon_icons();
-        install_los();
-        install_panel_redraw();
-        if (g_wb_actions_enabled && !g_panel_dtor_ok) {
-            g_wb_actions_enabled = 0;   /* click bindings could outlive the panel */
-            log_s("wgmod: panel clicks disabled (no panel destructor hook)\n");
+        if (!validate_game_image()) {
+            log_s("wgmod: unsupported executable image; proxy only, no game hooks\n");
+            return 1;
         }
-        install_rail();
-        install_labels();
+        install_game_features();
     }
     return 1;
 }

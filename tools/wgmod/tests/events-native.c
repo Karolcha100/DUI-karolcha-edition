@@ -26,6 +26,7 @@ static int FlushInstructionCache(void *p, void *a, u32 n) { (void)p; (void)a; (v
 static u32 wall_tick = 1000;
 static u32 GetTickCount(void) { return wall_tick; }
 static u32 los_code_hash(u32 at, u32 n) { (void)at; (void)n; return 0; }
+static void patch_bytes(u32 at, const u8 *v, u32 n) { memcpy((void *)at,v,n); }
 static void patch_u32(u32 at, u32 v) { *(u32 *)at = v; }
 static void *hook(u32 at, const u8 *b, u32 n, void *to) { (void)at; (void)b; (void)n; return to; }
 static u32 GetPrivateProfileIntA(const char *section, const char *key, int fallback, const char *path)

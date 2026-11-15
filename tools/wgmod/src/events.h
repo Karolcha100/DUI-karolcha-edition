@@ -332,11 +332,7 @@ static void events_audio(void)
 
 static void events_patch_bytes(u32 at, const u8 *bytes, u32 n)
 {
-    u32 old;
-    VirtualProtect((void *)at,n,0x40,&old);
-    memcpy((void *)at,bytes,n);
-    VirtualProtect((void *)at,n,old,&old);
-    FlushInstructionCache(GetCurrentProcess(),(void *)at,n);
+    patch_bytes(at,bytes,n);
 }
 static void events_call(u32 at, void *fn) { patch_u32(at+1,(u32)fn-at-5); }
 

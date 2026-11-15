@@ -120,12 +120,16 @@ static u32 id_hash(u32 id) { return (id ^ (id >> 16)) * 2654435761u; }
 
 static void xmap_put(void *x, void *lbl)
 {
-    u32 h = ((u32)x >> 4) * 2654435761u;
+    u32 h = ((u32)x >> 4) * 2654435761u, spare = XMAP_SIZE;
     for (u32 i = 0; i < 16; i++) {
         u32 k = (h + i) & (XMAP_SIZE - 1);
-        if (g_xmap[k].x == x || g_xmap[k].x == 0 || g_xmap[k].lbl == 0) { g_xmap[k].x = x; g_xmap[k].lbl = lbl; return; }
+        if (g_xmap[k].x == x) { g_xmap[k].lbl = lbl; return; }
+        if (!g_xmap[k].lbl && spare == XMAP_SIZE) spare = k;
+        if (!g_xmap[k].x) break;
     }
-    u32 k = h & (XMAP_SIZE - 1);   /* crowded: entries of dead labels are the likely losers */
+    /* Search past deleted slots before reusing one: a duplicate key could
+     * survive destruction and later resurrect the freed label pointer. */
+    u32 k = spare != XMAP_SIZE ? spare : h & (XMAP_SIZE - 1);
     g_xmap[k].x = x;
     g_xmap[k].lbl = lbl;
 }
@@ -587,13 +591,16 @@ static struct { void *e; u8 *k; } g_lr_emap[LR_EMAP];
 static u32 g_lr_scan_logs;
 static void lr_emap_put(void *e, u8 *k)
 {
-    u32 h = ((u32)e >> 4) * 2654435761u;
+    u32 h = ((u32)e >> 4) * 2654435761u, spare = LR_EMAP;
     for (u32 i = 0; i < 16; i++) {
         u32 j = (h + i) & (LR_EMAP - 1);
-        if (g_lr_emap[j].e == e || !g_lr_emap[j].e || !g_lr_emap[j].k) { g_lr_emap[j].e = e; g_lr_emap[j].k = k; return; }
+        if (g_lr_emap[j].e == e) { g_lr_emap[j].k = k; return; }
+        if (!g_lr_emap[j].k && spare == LR_EMAP) spare = j;
+        if (!g_lr_emap[j].e) break;
     }
-    g_lr_emap[h & (LR_EMAP - 1)].e = e;
-    g_lr_emap[h & (LR_EMAP - 1)].k = k;
+    u32 j = spare != LR_EMAP ? spare : h & (LR_EMAP - 1);
+    g_lr_emap[j].e = e;
+    g_lr_emap[j].k = k;
 }
 static u8 *lr_emap_get(void *e)
 {

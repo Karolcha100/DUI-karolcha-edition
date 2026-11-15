@@ -3,6 +3,7 @@ EXPORTS
     LoadLibraryA@4
     GetProcAddress@8
     GetSystemDirectoryA@8
+    VirtualQuery@12
     VirtualProtect@16
     VirtualAlloc@16
     FlushInstructionCache@12

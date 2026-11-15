@@ -16,6 +16,12 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   turns it off.
 
 Each feature checks its own patch sites, so a mismatch disables only that feature.
+Before those checks, wgmod validates the executable's PE layout, load address, and
+readable image ranges. An unsupported image keeps only the system `version.dll`
+proxy. Feature patches are installed as groups: allocation or page-protection
+failure leaves that group's original game code and vtables untouched. Rail and
+event-log patches share a group because their input and notification paths depend
+on each other. Failed instruction-cache flushing rolls the group back.
 
 **Colours.** Everything wgmod draws uses the game's own olive HUD palette (`src/game_palette.h`), copied with its
 alpha values from the in-game cockpit style guide (`TUIWargame2CockpitStyleGuide` #76 in `ui\components.ndfbin`).
@@ -168,6 +174,13 @@ modes have been removed.
 ```
 
 Produces `build/version.dll` (32-bit, no CRT).
+
+`sh tests/run-startup.sh` tests image rejection, allocation/protection failures,
+cache-flush rollback, complete hook groups, and label-cache collisions and reuse.
+It also installs every feature against a mapped copy of the supplied executable
+without executing game callbacks. Like the native-boundary regressions, it needs
+32-bit libc and an environment that permits 32-bit executables. These checks do
+not replace native Windows gameplay and teardown validation.
 
 `sh package.sh` builds `build/wgmod.zip`, containing the DLL and an INI with the overlay enabled.
 The source INI leaves the overlay disabled by default.
