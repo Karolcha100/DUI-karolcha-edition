@@ -23,6 +23,14 @@ failure leaves that group's original game code and vtables untouched. Rail and
 event-log patches share a group because their input and notification paths depend
 on each other. Failed instruction-cache flushing rolls the group back.
 
+The morale feature also fingerprints its complete hook routines, directly called
+helpers, snapshot bridge and parametric-text layouts before staging either
+publisher. Panel pointer cleanup hooks the shared destructor body, covering the
+primary and both secondary-interface deletion paths before native cleanup frees
+the panel's children. `sh tests/run-startup.sh` checks dependency rejection,
+patch failures and all three destructor paths against the supplied executable;
+native cleanup and deallocation are mocked in that test.
+
 **Colours.** Everything wgmod draws uses the game's own olive HUD palette (`src/game_palette.h`), copied with its
 alpha values from the in-game cockpit style guide (`TUIWargame2CockpitStyleGuide` #76 in `ui\components.ndfbin`).
 New UI picks the palette entry with the matching role (text, line, block, warning, morale state...) rather than a

@@ -44,6 +44,18 @@ static int validate_game_image(void)
 static int game_image_range(u32 at, u32 n)
 { return at >= WG_IMAGE_BASE && at < g_game_image_end && n <= g_game_image_end-at && mapped_readable(at,n); }
 
+typedef struct { u32 at, n, hash; } wg_fingerprint;
+static int image_matches(const wg_fingerprint *guard)
+{
+    if (!game_image_range(guard->at,guard->n)) return 0;
+    u32 hash = 2166136261u;
+    for (u32 i = 0; i < guard->n; i++)
+        hash = (hash ^ ((const u8 *)guard->at)[i]) * 16777619u;
+    if (hash == guard->hash) return 1;
+    log_hex("wgmod: game dependency mismatch at ",guard->at);
+    return 0;
+}
+
 static u8 *g_tramp_mem;
 static u32 g_tramp_used;
 #define PATCH_MAX 128

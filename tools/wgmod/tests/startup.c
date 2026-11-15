@@ -1,5 +1,6 @@
 /* Exercise the actual installers/cache code with read-only game-address pages
- * and failing Windows APIs. No game callbacks are executed. */
+ * and failing Windows APIs. Destructor routing executes native wrappers/thunks
+ * with mocked cleanup/free functions; other game callbacks are not executed. */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <stdio.h>
@@ -60,17 +61,35 @@ BOOL WINAPI IsBadReadPtr(const void *p, u32 n) { (void)n; return (u32)p < 0x1000
 static const u32 sites[] = {0x11DE900,0xC95E00,0xCA04C0};
 static const u8 prefixes[3][5] = {{0x55,0x8B,0xEC,0x6A,0xFF}, {0x51,0x56,0x57,0x8B,0xF1}, {0x56,0xFF,0x74,0x24,0x08}};
 
+static const u8 *executable_image(void)
+{
+    static u8 *image;
+    if (image) return image;
+    FILE *file = fopen("../../Wargame Red Dragon/WarGame3.exe","rb");
+    assert(file);
+    assert(!fseek(file,0,SEEK_END));
+    long length = ftell(file); assert(length > 0);
+    rewind(file);
+    u8 *raw = malloc((u32)length); assert(raw);
+    assert(fread(raw,1,(u32)length,file) == (u32)length); fclose(file);
+    image = calloc(1,WG_IMAGE_SIZE); assert(image);
+    u32 pe = *(u32 *)(raw+0x3C), opt = pe+24;
+    assert(*(u32 *)(raw+opt+56) == WG_IMAGE_SIZE);
+    memcpy(image,raw,*(u32 *)(raw+opt+60));
+    u32 section = opt+*(unsigned short *)(raw+pe+20);
+    for (u32 i = 0; i < *(unsigned short *)(raw+pe+6); i++, section += 40) {
+        u32 va = *(u32 *)(raw+section+12), n = *(u32 *)(raw+section+16), off = *(u32 *)(raw+section+20);
+        assert(off+n <= (u32)length && va+n <= WG_IMAGE_SIZE);
+        memcpy(image+va,raw+off,n);
+    }
+    free(raw);
+    return image;
+}
+
 static void fixture(void)
 {
     assert(!mprotect((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE));
-    memset((void *)WG_IMAGE_BASE,0,0x200);
-    *(unsigned short *)WG_IMAGE_BASE = 0x5A4D;
-    *(u32 *)(WG_IMAGE_BASE+0x3C) = 0x80;
-    u8 *nt = (u8 *)(WG_IMAGE_BASE+0x80);
-    *(u32 *)nt = 0x4550; *(unsigned short *)(nt+4) = 0x14C;
-    *(unsigned short *)(nt+20) = 0xE0; *(unsigned short *)(nt+24) = 0x10B;
-    *(u32 *)(nt+24+28) = WG_IMAGE_BASE; *(u32 *)(nt+24+56) = WG_IMAGE_SIZE;
-    for (u32 i = 0; i < 3; i++) memcpy((void *)sites[i],prefixes[i],5);
+    memcpy((void *)WG_IMAGE_BASE,executable_image(),WG_IMAGE_SIZE);
     assert(!mprotect((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_EXEC));
     for (u32 i = 0; i < WG_IMAGE_SIZE/4096; i++) protections[i] = 0x20;
     protect_calls = fail_protect = flush_calls = fail_flush = alloc_calls = 0;
@@ -105,7 +124,8 @@ static void image_checks(void)
     assert(!validate_game_image());
     fixture();
     assert(!mprotect((void *)WG_IMAGE_BASE,4096,PROT_READ|PROT_WRITE));
-    *(u32 *)(WG_IMAGE_BASE+0x80+24+56) = WG_IMAGE_SIZE-4096;
+    u32 pe = *(u32 *)(WG_IMAGE_BASE+0x3C);
+    *(u32 *)(WG_IMAGE_BASE+pe+24+56) = WG_IMAGE_SIZE-4096;
     assert(!validate_game_image());
 }
 
@@ -173,32 +193,95 @@ static void label_checks(void)
     assert(!lr_emap_get(b));
 }
 
+static void morale_checks(void)
+{
+    /* Change each dependency independently, including bytes past the original
+     * five-byte hook prefixes. No writer or UI hook may be staged on mismatch. */
+    for (u32 i = 0; i < sizeof g_morale_guards/sizeof g_morale_guards[0]; i++) {
+        fixture();
+        u32 at = g_morale_guards[i].at+g_morale_guards[i].n/2;
+        assert(!mprotect((void *)(at&~4095u),4096,PROT_READ|PROT_WRITE));
+        *(u8 *)at ^= 1;
+        assert(!mprotect((void *)(at&~4095u),4096,PROT_READ|PROT_EXEC));
+        patch_begin("morale mismatch"); install_morale();
+        assert(!g_patch_count && !g_tramp_used && !alloc_calls && !protect_calls);
+        assert(!orig_set_morale && !orig_update_morale && !orig_publish_all);
+        assert(patch_commit()); unchanged();
+    }
+    fixture();
+    u32 at = 0xBFEA80&~4095u;
+    protections[(at-WG_IMAGE_BASE)/4096] = 1;
+    assert(!mprotect((void *)at,4096,PROT_NONE));
+    patch_begin("morale unreadable helper"); install_morale();
+    assert(!g_patch_count && !g_tramp_used && !alloc_calls && !protect_calls);
+    assert(patch_commit());
+    fixture();
+    assert(!image_matches(&(wg_fingerprint){0xFFFFFFFC,8,0}));
+}
+
+static u8 *panel_destroy_target;
+static u32 panel_destroy_calls, panel_free_calls;
+static void THISCALL panel_destroy_mock(void *panel)
+{
+    assert(panel == panel_destroy_target);
+    /* Clear BEFORE native cleanup: neither its children nor its allocation
+     * need remain readable after this point. */
+    assert(!g_panel && !g_wb_panel && !g_wb_ncontrol && !g_wb_nspot);
+    assert(!g_wb_pressed.button && !g_pl_click.name);
+    panel_destroy_calls++;
+}
+static void __attribute__((cdecl)) panel_free_mock(void *panel, u32 size)
+{
+    assert(panel == panel_destroy_target && size == 0x1A8 && panel_destroy_calls);
+    assert(!g_panel && !g_wb_panel);
+    panel_free_calls++;
+}
+static void panel_destroy_checks(void)
+{
+    fixture();
+    g_panel_redraw = g_weapon_icons = 1;
+    patch_begin("panel destructor"); install_panel_dtor();
+    assert(patch_commit() && g_panel_dtor_ok && orig_panel_destroy);
+    /* Keep the real deleting wrappers and this-adjusting thunks. Only native
+     * cleanup and free are mocked, so routing, return value and flags are real. */
+    orig_panel_destroy = panel_destroy_mock;
+    u8 jump[5] = {0xE9};
+    *(u32 *)(jump+1) = (u32)panel_free_mock-0x1805FC0-5;
+    patch_begin("mock panel free"); patch_bytes(0x1805FC0,jump,sizeof jump);
+    assert(patch_commit());
+    static u8 panel[0x1A8];
+    panel_destroy_target = panel;
+    *(u32 *)panel = PANEL_VTABLE;
+    *(u32 *)(panel+0x68) = 0x1A01250;
+    *(u32 *)(panel+0xB8) = 0x1A01264;
+    static const u32 offsets[] = {0,0x68,0xB8};
+    for (u32 i = 0; i < 3; i++) for (int flags = 0; flags < 2; flags++) {
+        g_panel = g_wb_panel = panel;
+        g_wb_ncontrol = g_wb_nspot = 1;
+        g_wb_pressed.button = panel; g_pl_click.name = 1;
+        u32 before = panel_destroy_calls, freed = panel_free_calls;
+        void *subobject = panel+offsets[i];
+        assert(((fn_dtor)(*(u32 **)subobject)[0])(subobject,flags) == panel);
+        assert(panel_destroy_calls == before+1 && panel_free_calls == freed+(u32)flags);
+    }
+    /* Direct calls to the shared non-deleting body must clear bindings too. */
+    g_panel = g_wb_panel = panel;
+    ((fn_void)0x11D60A0)(panel);
+    assert(panel_destroy_calls == 7 && panel_free_calls == 3);
+
+    fixture(); fail_alloc = 1; g_tramp_mem = 0;
+    patch_begin("panel destructor allocation failure"); install_panel_dtor();
+    assert(!patch_commit() && !g_panel_dtor_ok);
+    assert(!memcmp((void *)0x11D60A0,executable_image()+0x11D60A0-WG_IMAGE_BASE,10));
+    assert(*(u32 *)PANEL_VTABLE == 0x11D6C50);
+    fixture();
+}
+
 static void executable_checks(void)
 {
     /* Install the real feature groups against the shipped PE, without executing
      * its code. This catches interactions between fingerprints and staging. */
-    FILE *file = fopen("../../Wargame Red Dragon/WarGame3.exe","rb");
-    assert(file);
-    assert(!fseek(file,0,SEEK_END));
-    long length = ftell(file); assert(length > 0);
-    rewind(file);
-    u8 *raw = malloc((u32)length); assert(raw);
-    assert(fread(raw,1,(u32)length,file) == (u32)length); fclose(file);
     fixture();
-    assert(!mprotect((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE));
-    memset((void *)WG_IMAGE_BASE,0,WG_IMAGE_SIZE);
-    u32 pe = *(u32 *)(raw+0x3C), opt = pe+24;
-    assert(*(u32 *)(raw+opt+56) == WG_IMAGE_SIZE);
-    memcpy((void *)WG_IMAGE_BASE,raw,*(u32 *)(raw+opt+60));
-    u32 section = opt+*(unsigned short *)(raw+pe+20);
-    for (u32 i = 0; i < *(unsigned short *)(raw+pe+6); i++, section += 40) {
-        u32 va = *(u32 *)(raw+section+12), n = *(u32 *)(raw+section+16), off = *(u32 *)(raw+section+20);
-        assert(off+n <= (u32)length && va+n <= WG_IMAGE_SIZE);
-        memcpy((void *)(WG_IMAGE_BASE+va),raw+off,n);
-    }
-    free(raw);
-    assert(!mprotect((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_EXEC));
-    assert(validate_game_image());
     orig_wpn_publish = 0;
     g_countdown = g_weapon_icons = g_panel_redraw = g_rail_redraw = g_events_enabled = 1;
     g_los_overlay = g_label_redesign = 1;
@@ -209,7 +292,8 @@ static void executable_checks(void)
     assert(orig_wpn_publish && orig_panel_draw && g_wb_actions_enabled);
     assert(g_events_active && g_rail_redraw && g_label_redesign && orig_dmg_label && orig_crit_build);
     assert(*(u8 *)0x11DE900 == 0xE9 && *(u8 *)0xC95E00 == 0xE9 && *(u8 *)0xCA04C0 == 0xE9);
-    assert(*(u32 *)(PANEL_VTABLE) == (u32)hk_panel_dtor);
+    assert(orig_panel_destroy && *(u8 *)0x11D60A0 == 0xE9);
+    assert(*(u32 *)(PANEL_VTABLE) == 0x11D6C50);
     assert(*(u32 *)(LP_LABEL_VT) == (u32)lr_label_dtor);
     assert(*(u32 *)(RH_MAIN_VT+8) == (u32)rh_draw_main);
     assert(*(u8 *)0xC95040 == 0xE9 && *(u8 *)0x120BA40 == 0xE9);
@@ -221,7 +305,7 @@ int main(void)
     assert(sizeof(void *) == 4);
     assert(mmap((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
-    image_checks(); patch_checks(); label_checks(); executable_checks();
-    puts("startup: image rejection, protected-page failures, atomic hooks, rollback and label lifetime checks pass");
+    image_checks(); patch_checks(); label_checks(); morale_checks(); panel_destroy_checks(); executable_checks();
+    puts("startup: image rejection, atomic patches, rollback, morale dependencies and all panel destructor paths pass");
     return 0;
 }

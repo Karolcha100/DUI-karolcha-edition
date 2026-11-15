@@ -552,7 +552,6 @@ typedef void(__attribute__((cdecl)) *fn_send_weapons)(pair_vec *, int off, u32 *
 typedef void *(THISCALL *fn_dtor)(void *, int flags);
 #define SendWeaponsActive ((fn_send_weapons)0x00CFFA10)
 #define ButtonSetOn       ((fn_void_int)0x0118C960)
-#define PanelDtor         ((fn_dtor)0x011D6C50)
 
 static u8 *g_panel;
 
@@ -606,35 +605,74 @@ static void __attribute__((cdecl)) hk_send_all_weapons(pair_vec *v, int off, u32
 #include "los.h"
 #include "panel.h"
 
-/* The panel's deleting destructor (vtable slot 0) forgets every pointer kept into it: the weapon-icon prediction
- * target and the redesign's click bindings (g_wb_panel and the components/buttons bound at the last draw). Installed
- * whenever either feature is on; both refuse to run without it. */
+/* All three deleting-destructor vtables (primary, +68 and +B8) call this
+ * non-deleting destructor body. Hook the body so every path forgets the weapon
+ * prediction target and click bindings BEFORE native cleanup frees children.
+ * Keep the deleting wrappers intact: they own flags, pointer adjustment and free. */
 static int g_panel_dtor_ok;
-static void *THISCALL hk_panel_dtor(void *panel, int flags)
+static fn_void orig_panel_destroy;
+static void THISCALL hk_panel_destroy(void *panel)
 {
     if (panel == g_panel) g_panel = 0;
     if (panel == g_wb_panel) wb_controls_clear();
-    return PanelDtor(panel, flags);
+    orig_panel_destroy(panel);
 }
 
 static void install_panel_dtor(void)
 {
-    static const u8 c_dtor[5] = {0x56, 0x8B, 0xF1, 0xE8, 0x48};     /* panel dtor */
+    static const u8 c_dtor[8] = {0x56, 0x8B, 0xF1, 0xE8, 0x48, 0xF4, 0xFF, 0xFF}; /* calls body */
+    static const u8 c_body[10] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x30, 0x3C, 0x81, 0x01};
     static const u8 c_vt0[4] = {0x50, 0x6C, 0x1D, 0x01};            /* panel vtable[0] = 0x11D6C50 */
     if (!g_panel_redraw && !g_weapon_icons) return;
-    if (!bytes_match(0x11D6C50, c_dtor, 5) || !bytes_match(PANEL_VTABLE, c_vt0, 4)) {
+    g_panel_dtor_ok = 0;
+    if (!bytes_match(0x11D6C50, c_dtor, sizeof c_dtor) ||
+        !bytes_match(0x11D60A0, c_body, sizeof c_body) || !bytes_match(PANEL_VTABLE, c_vt0, 4)) {
         log_s("wgmod: panel destructor hook disabled (expected WarGame3.exe build 131544)\n");
         return;
     }
-    patch_u32(PANEL_VTABLE, (u32)hk_panel_dtor);
-    g_panel_dtor_ok = 1;
+    orig_panel_destroy = (fn_void)hook(0x11D60A0,c_body,5,(void *)hk_panel_destroy);
+    g_panel_dtor_ok = orig_panel_destroy != 0;
 }
+
+/* Build 131544: cover the layouts we read/write, every directly called helper,
+ * and the fabricated parametric text object's vtables and consumers. Check all
+ * of these BEFORE staging either sim publisher; generic hook prefixes alone
+ * cannot establish that the packed snapshot can be consumed safely. */
+static const wg_fingerprint g_morale_guards[] = {
+    {0xC95E00,0xB6,0xACD068C1u}, /* morale update / suppression and state offsets */
+    {0xCA04C0,0x37,0x928E86E3u}, /* damage publish / bridge and snapshot offsets */
+    {0x11DE900,0x12C,0x075631B8u}, /* morale UI / text widget offset and dispatch table */
+    {0xBFEA80,0xE9,0x1208AF4Du}, /* effective max suppression */
+    {0x528A20,0x33,0xC269119Du}, /* game allocator */
+    {0x4E6B00,0x3D,0x2CA96AD9u}, /* format string constructor */
+    {0x7310B0,0x2C,0x7A1E8CD2u}, /* parametric text constructor */
+    {0x10E6300,0x8C,0xACBEA371u}, /* widget text setter */
+    {0x732230,0x26,0xAA7374E0u}, /* text destructor */
+    {0xA64240,0x13,0x4EDBDCA6u}, /* writable bridge snapshot */
+    {0x19B6054,0x28,0xD7FB9AA2u}, /* damage bridge vtable, including writable slot */
+    {0x19FBE74,0x8,0x96501401u}, /* parametric integer text vtable */
+    {0x19FB104,0x14,0x150BC826u}, /* format string argument vtable */
+    {0x19FBE5C,0x14,0xF7DBD5FEu}, /* integer argument vtable */
+    {0x197E9B4,0x14,0x95F7E272u}, /* unused argument vtable */
+    {0x19313C4,0x3,0xB2E0B479u}, /* percent-one format string */
+    {0x117BAA0,0x79,0x0F1F6AB4u}, /* parametric object size and argument offsets */
+    {0x1174290,0x17D,0x18899C54u}, /* parametric formatter */
+    {0x1171380,0x2F,0x36231A34u}, /* format argument destructor */
+    {0x1184A10,0x59,0x1987AB78u}, /* integer argument formatter */
+    {0x1184A70,0x63,0x4E204B59u}, /* integer argument expansion */
+};
 
 static void install_morale(void)
 {
     static const u8 b_update[5] = {0x51, 0x56, 0x57, 0x8B, 0xF1};   /* push ecx; push esi; push edi; mov esi,ecx */
     static const u8 b_publish[5] = {0x56, 0xFF, 0x74, 0x24, 0x08};  /* push esi; push [esp+8] */
     static const u8 b_setmor[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};   /* push ebp; mov ebp,esp; push -1 */
+
+    for (u32 i = 0; i < sizeof g_morale_guards/sizeof g_morale_guards[0]; i++)
+        if (!image_matches(&g_morale_guards[i])) {
+            log_s("wgmod: morale number disabled (build/layout fingerprint mismatch)\n");
+            return;
+        }
 
     /* The enclosing patch transaction installs all three or none. */
     if (!bytes_match(0xC95E00, b_update, 5) || !bytes_match(0xCA04C0, b_publish, 5) ||
