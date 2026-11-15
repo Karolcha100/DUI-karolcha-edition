@@ -203,11 +203,12 @@ vary per unit.
   (`0x11B67B0`) prints the name and, when timed, the seconds left (`COLON_FOR2`, `T_SECOND`): vanilla shows a
   countdown, the redesign doesn't (the spec dropped timed crits). The key is the crit effect's `[+0x20]`
   (`0xC59B96`, crit module `0xC59AB0` walks its `{expiry, effect}` list at `+0x7C`, count `+0x80`); the text is the
-  effect's `Token` (`+0x18`). Effect classes (vtables `0x19B2618..0x19B29C0`) map one-to-one onto the spec's 12
-  words: ReduceSpeed Slowed, ReduceRotation Turret, LimitVision Optics, LimitPrecision Aim, DisableShoot Jammed,
-  DisableShootInMotion Static, IncreaseFuelConsumption Thirsty, LoseFuel Leak, RemoveAmmo Ammo,
-  ReduceIdentification Comms, ReduceHelicoManiability Handling, Disrupt Disrupted. AddDamages, EvacuateAirplane
-  and DieDieDie aren't in the spec. NDF: `gfx\everything.ndfbin`, `TCriticalEffect_*` (Token, TimeOut, Roll).
+  effect's `Token` (`+0x18`). Effect classes (vtables `0x19B2618..0x19B29C0`) map to the label words:
+  ReduceSpeed SLOW, ReduceRotation TURRET, LimitVision BLIND, LimitPrecision -ACC, DisableShoot JAM,
+  DisableShootInMotion -STAB, IncreaseFuelConsumption -FUEL, LoseFuel LEAK, RemoveAmmo -AMMO,
+  ReduceIdentification COMMS, ReduceHelicoManiability -HANDL, Disrupt DSBLD, AddDamages +DMG, DieDieDie DEAD.
+  EvacuateAirplane is omitted because the separate evacuation text already covers it; unknown effects use CRIT.
+  NDF: `gfx\everything.ndfbin`, `TCriticalEffect_*` (Token, TimeOut, Roll).
 - **Stun duration.** `0xCA0637`: `P = [G+0x2C][[G+0x18] + clamp([[m+0x244]+0x10] - [[m+0x244]+0x14], [G+0x20],
   [G+0x1C])]` (the same per-unit profile also scales suppression regen, `P+0x28`). Duration: kind 1 → int
   `[P+0x48]`, kinds 3/4 → int `[P+0x34]`, else 10.0. So it varies per unit and with that clamped value.
@@ -352,8 +353,9 @@ All fields below are on the damage module.
   behaviour, so we reuse its data. No shot flash or burst (too noisy on
   fast-firing units).
 - **Crits:** vanilla's crit list, drawn as one red line of short words joined
-  with " · ". The words are the spec's table (Slowed, Turret, Optics, Aim,
-  Jammed, Static, Thirsty, Leak, Ammo, Comms, Handling, Disrupted), first pass.
+  with " · ". Each effect class gets one word: SLOW, TURRET, BLIND, -ACC,
+  JAM, -STAB, -FUEL, LEAK, -AMMO, COMMS, -HANDL, DSBLD, +DMG, DEAD.
+  Aircraft evacuation keeps its separate text; unknown effects use CRIT.
   They replace the names on labels only; editing the localisation would also
   rename them in the unit panel.
 - **Stun:** the hatched timer (`Stun` artboard, option B). White diagonal stripes

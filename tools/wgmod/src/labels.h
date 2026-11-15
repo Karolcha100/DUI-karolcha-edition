@@ -496,21 +496,21 @@ static const u32 lr_crit_vt0[16] = {0, 0xC4C530, 0xC4C4B0, 0xC4C2B0, 0xC4C230, 0
                                     0xC4C5B0, 0xC4C430, 0xC4C3B0, 0xC4C0B0, 0xC4BEB0, 0xC4C130, 0xC4BF30};
 static const char *const lr_crit_word[16] = {
     "CRIT",      /* not seen by the hook yet */
-    "SLOWED",    /* TCriticalEffect_ReduceSpeed */
+    "SLOW",      /* TCriticalEffect_ReduceSpeed */
     "TURRET",    /* ReduceRotation */
-    "OPTICS",    /* LimitVision */
-    "AIM",       /* LimitPrecision */
-    "JAMMED",    /* DisableShoot */
-    "STATIC",    /* DisableShootInMotion */
-    "THIRSTY",   /* IncreaseFuelConsumption */
+    "BLIND",     /* LimitVision */
+    "-ACC",      /* LimitPrecision */
+    "JAM",       /* DisableShoot */
+    "-STAB",     /* DisableShootInMotion */
+    "-FUEL",     /* IncreaseFuelConsumption */
     "LEAK",      /* LoseFuel */
-    "AMMO",      /* RemoveAmmo */
+    "-AMMO",     /* RemoveAmmo */
     "COMMS",     /* ReduceIdentification */
-    "HANDLING",  /* ReduceHelicoManiability */
-    "DISRUPTED", /* Disrupt */
-    "DAMAGE",    /* AddDamages (not in the spec) */
+    "-HANDL",    /* ReduceHelicoManiability */
+    "DSBLD",     /* Disrupt */
+    "+DMG",      /* AddDamages */
     0,           /* EvacuateAirplane: the evacuation text already says it */
-    "DOWN",      /* DieDieDie (not in the spec) */
+    "DEAD",      /* DieDieDie */
 };
 #define LR_CRIT_KEYS 1024
 static volatile u8 g_lr_crit_kind[LR_CRIT_KEYS];
