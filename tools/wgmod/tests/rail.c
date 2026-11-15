@@ -132,6 +132,7 @@ static void backdrop(void)
 
 #include "../src/los_controls.h"
 #include "../src/rail_layout.h"
+#include "../src/minimap_layout.h"
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n",__LINE__,#c); fails++; } } while (0)
 
@@ -178,6 +179,67 @@ static void render_rail_h(rh_model *m, float scale, const char *name, int hover)
     printf("%s: %.2fx, %u rectangles, both batch index widths match\n",path,l.s,d.rects);
 }
 static void render_rail(rh_model *m, float scale, const char *name) { render_rail_h(m,scale,name,RH_NONE); }
+
+static void test_minimap(void)
+{
+    static const float bearings[][2] = {{1,0},{0,1},{-1,0},{0,-1},{0.70710678f,0.70710678f}};
+    static const char letters[] = "NESW";
+    /* Small/large HUD scales, square/wide minimaps, every quarter turn and an intermediate animation frame. */
+    for (int scale_index = 0; scale_index < 3; scale_index++) for (int wide = 0; wide < 2; wide++) {
+        float scale = 0.75f+0.5f*scale_index;
+        float r[4] = {40,40,40+(wide ? 300 : 180)*scale,40+180*scale};
+        const pf_size *font = pf_pick(12*scale);
+        for (int angle = 0; angle < 5; angle++) {
+            mm_label label[4];
+            CHECK(mm_arrange(label,r,scale,font,bearings[angle][0],bearings[angle][1]));
+            for (int i = 0; i < 4; i++) {
+                const pf_glyph *g = pf_glyph_for(font,letters[i]);
+                float x = label[i].x+g->x, y = label[i].y+g->y;
+                CHECK(x >= r[0]+7*scale && x+g->w+1 <= r[2]-6*scale);
+                CHECK(y >= r[1]+7*scale && y+g->h+1 <= r[3]-6*scale);
+                for (int j = 0; j < i; j++) {
+                    const pf_glyph *other = pf_glyph_for(font,letters[j]);
+                    float ox = label[j].x+other->x, oy = label[j].y+other->y;
+                    CHECK(x+g->w+1 < ox || ox+other->w+1 < x || y+g->h+1 < oy || oy+other->h+1 < y);
+                }
+            }
+            if (angle < 4) {
+                /* The north label cycles top/right/bottom/left; east is one edge clockwise. */
+                for (int i = 0; i < 4; i++) {
+                    const pf_glyph *g = pf_glyph_for(font,letters[i]);
+                    float x = label[i].x+g->x+g->w*0.5f, y = label[i].y+g->y+g->h*0.5f;
+                    int edge = (angle+i)%4;
+                    CHECK(edge == 0 ? y < r[1]+20*scale : edge == 1 ? x > r[2]-20*scale :
+                          edge == 2 ? y > r[3]-20*scale : x < r[0]+20*scale);
+                }
+            }
+            static float ref[H][W][3];
+            pdraw d = {0,0,scale,0};
+            g_panel_batch = 0; backdrop();
+            mm_draw(&d,font,label); memcpy(ref,fb,sizeof fb);
+            for (int idx16 = 0; idx16 < 2; idx16++) {
+                g_panel_batch = 1; g_pb_n = 0; backdrop();
+                mm_draw(&d,font,label); raster_queue(idx16);
+                CHECK(!memcmp(ref,fb,sizeof fb));
+            }
+            if (scale_index == 1 && !wide && angle == 0) {
+                FILE *out = fopen("build/minimap-compass.ppm","wb"); CHECK(out != NULL);
+                if (out) {
+                    fprintf(out,"P6 %d %d 255\n",W,H);
+                    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+                        for (int c = 0; c < 3; c++) fputc((int)(fb[y][x][c]*255+0.5f),out);
+                    fclose(out);
+                }
+            }
+        }
+    }
+    mm_label label[4];
+    const float hidden[4] = {10,10,10,10}, r[4] = {10,10,190,190};
+    CHECK(!mm_arrange(label,hidden,1,pf_pick(12),1,0));
+    CHECK(!mm_arrange(label,r,0,pf_pick(12),1,0));
+    CHECK(!mm_arrange(label,r,1,pf_pick(12),0,0));
+    puts("minimap: rotated bearings, HUD scales, rectangular rims and both batch index widths pass");
+}
 
 /* Game clock: derivation from the raw rules fields, layout and click geometry. */
 static void test_clock(void)
@@ -244,6 +306,7 @@ static void test_clock(void)
 
 int main(void)
 {
+    test_minimap();
     rh_model m = {0};
     m.score[0] = 18420; m.score[1] = 12960;
     m.target[0] = m.target[1] = 25000;

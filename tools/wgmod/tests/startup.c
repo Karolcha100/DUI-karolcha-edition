@@ -248,6 +248,44 @@ static void feature_dependency_checks(void)
     fixture();
 }
 
+static void minimap_checks(void)
+{
+    fixture(); g_minimap_compass = 0;
+    patch_begin("minimap disabled"); install_minimap();
+    assert(!g_patch_count && patch_commit());
+    assert(*(u32 *)(MM_VT+8) == 0x120DF10);
+    g_minimap_compass = 1;
+    const u32 dependencies[] = {0x120DF10,0x1210100,0x531870,0x10D7860};
+    for (u32 i = 0; i < sizeof dependencies/sizeof dependencies[0]; i++) for (int unreadable = 0; unreadable < 2; unreadable++) {
+        fixture();
+        u32 at = dependencies[i], page = at&~4095u;
+        if (unreadable) {
+            protections[(page-WG_IMAGE_BASE)/4096] = 1;
+            assert(!mprotect((void *)page,4096,PROT_NONE));
+        } else {
+            assert(!mprotect((void *)page,4096,PROT_READ|PROT_WRITE));
+            *(u8 *)at ^= 1;
+            assert(!mprotect((void *)page,4096,PROT_READ|PROT_EXEC));
+        }
+        patch_begin("minimap dependency rejection"); install_minimap();
+        assert(!g_patch_count && !g_tramp_used && !alloc_calls && !protect_calls);
+        assert(patch_commit() && *(u32 *)(MM_VT+8) == 0x120DF10);
+    }
+    for (int failure = 0; failure < 3; failure++) {
+        fixture();
+        if (failure == 1) fail_protect = 1;
+        if (failure == 2) fail_flush = 1;
+        /* This feature uses shared rendering without requiring the redesigned panel or rail. */
+        g_panel_redraw = g_rail_redraw = 0;
+        patch_begin("standalone minimap"); install_minimap();
+        assert(g_patch_count == 1 && *(u32 *)(MM_VT+8) == 0x120DF10);
+        assert(patch_commit() == !failure);
+        assert(*(u32 *)(MM_VT+8) == (failure ? 0x120DF10 : (u32)mm_draw_minimap));
+        for (u32 i = 0; i < WG_IMAGE_SIZE/4096; i++) assert(protections[i] == 0x20);
+    }
+    fixture();
+}
+
 static u8 *panel_destroy_target;
 static u32 panel_destroy_calls, panel_free_calls;
 static void THISCALL panel_destroy_mock(void *panel)
@@ -344,6 +382,7 @@ static void executable_checks(void)
     assert(*(u32 *)(PANEL_VTABLE) == 0x11D6C50);
     assert(*(u32 *)(LP_LABEL_VT) == (u32)lr_label_dtor);
     assert(*(u32 *)(RH_MAIN_VT+8) == (u32)rh_draw_main);
+    assert(*(u32 *)(MM_VT+8) == (u32)mm_draw_minimap);
     assert(*(u8 *)0xC95040 == 0xE9 && *(u8 *)0x120BA40 == 0xE9);
     for (u32 i = 0; i < WG_IMAGE_SIZE/4096; i++) assert(protections[i] == 0x20);
 }
@@ -353,7 +392,7 @@ int main(void)
     assert(sizeof(void *) == 4);
     assert(mmap((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
-    image_checks(); patch_checks(); label_checks(); morale_checks(); feature_dependency_checks();
+    image_checks(); patch_checks(); label_checks(); morale_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;

@@ -14,6 +14,10 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   clicking a single weapon does, instead of about a second later. Only the icons change: the weapons themselves
   switch off at the same moment as before (one network turn later, for either method). `[weapons] instant_icons=0`
   turns it off.
+- **Minimap compass**: subtle N/E/S/W labels just inside the minimap edges, aligned with the existing north arrow.
+  The letters remain upright while their positions follow map and camera rotation, including snap transitions.
+  Enabled by default; `[minimap] compass=0` restores the stock minimap after restarting. Works with either HUD.
+  Native Windows appearance/alignment validation is pending.
 
 Each feature checks its own patch sites, so a mismatch disables only that feature.
 Before those checks, wgmod validates the executable's PE layout, load address, and
@@ -254,6 +258,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `panel*.h` | Selected-unit model, simulation snapshots, input, layout and rendering |
 | `events.h` / `event_queue.h` | Native event collection and bounded copied-data history |
 | `rail.h` / `rail_layout.h` | Native rail integration, drawing and hit geometry |
+| `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
 | `labels.h` | Unit-label hooks and status rendering |
 
 Panel lifecycle integration follows `panel.h`, so teardown can clear its click bindings;
@@ -262,6 +267,11 @@ checks; rail and event validation do not depend on the LOS implementation.
 
 Run every host suite with `sh tests/run-all.sh`, or use the individual `run-*.sh` scripts below.
 The combined runner stops on a failure, including environments that cannot run 32-bit tests.
+
+The minimap compass shares `[panel] font` / `font_face` and rectangle batching, but uses the native HUD scale
+independently of `[panel] scale`, panel redraw and rail redraw. `tests/run-rail.sh` also verifies its executable
+fingerprints and rotated label geometry and writes `build/minimap-compass.ppm`. Startup tests cover its
+independent installation and patch rollback. See [`minimap-notes.md`](../re/minimap-notes.md) for native layouts.
 
 ### Morale number
 
