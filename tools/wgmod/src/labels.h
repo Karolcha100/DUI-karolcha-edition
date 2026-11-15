@@ -187,8 +187,8 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  *    0xC59AB0 records key -> effect class from the active effects, and each class has one word.
  *  - STUNNED text (TTextElement kind 0xC, draw wrapped): hidden while the label is stunned and not routed; ROUT and
  *    STUNROUT still show.
- *  - Plate (the plate-draw wrapper): stun stripes, then the morale ring over the plate edge (shaken 2 px orange,
- *    panicked 3 px red, morale state L+0x9C, every relation).
+ *  - Plate (the plate-draw wrapper): stun stripes, then the morale ring over the plate edge (worried 1 px green,
+ *    shaken 2 px orange, panicked 3 px red, morale state L+0x9C, every relation).
  *  - Stun stripes: white diagonal stripes over the plate, width = stun time left. The sim-side hook on 0xCA0620 (the
  *    damage module's per-tick regen and unstun check) records, per unit id, the stun start [+0x1CC], the duration
  *    (worked out the same way as 0xCA070F) and the sim clock. Without a record the stripes are full.
@@ -567,9 +567,10 @@ static void lr_plate(u8 *k, void *ctx, const float *r)
     lr_diag();
     if (!l) { g_lr_n[LR_NOL]++; return; }
     int morale = *(int *)(l + LR_L_MORALE), stunned = l[LR_L_STUNNED];
-    if (!stunned && morale != 2 && morale != 3) return;
+    int ring = morale >= 1 && morale <= 3;
+    if (!stunned && !ring) return;
     if (stunned) g_lr_n[LR_STUN]++;
-    if (morale == 2 || morale == 3) g_lr_n[LR_RING]++;
+    if (ring) g_lr_n[LR_RING]++;
     pdraw d;
     if (!lr_begin(k, ctx, &d)) return;
     float u = lr_unit(r[3] - r[1]);
@@ -578,8 +579,9 @@ static void lr_plate(u8 *k, void *ctx, const float *r)
         if (f >= 0) g_lr_n[LR_TIMER]++;
         lr_hatch(&d, r[0] + 1, r[1] + 1, r[2] - 1, r[3] - 1, f < 0 ? 1 : f, u);
     }
-    if (morale == 2 || morale == 3)
-        pd_frame(&d, r[0], r[1], r[2], r[3], lr_px((morale == 3 ? 3 : 2) * u), morale == 3 ? GP_TEXT_6 : GP_TEXT_3);
+    if (ring)
+        pd_frame(&d, r[0], r[1], r[2], r[3], lr_px(morale * u),
+                 morale == 3 ? GP_TEXT_6 : morale == 2 ? GP_TEXT_3 : GP_TEXT_12);
     lr_end(&d);
 }
 

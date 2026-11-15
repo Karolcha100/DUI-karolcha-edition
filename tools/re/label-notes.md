@@ -333,9 +333,9 @@ All fields below are on the damage module.
 - **Unchanged:** the plate, team tint, vanilla unit icon (texture), stack blocks
   and name. Plane evacuation text, repair cost and unidentified contacts keep
   vanilla behaviour.
-- **Morale ring:** replaces the plate edge. Shaken: 2 px orange `#FFA845`
-  (`GP_TEXT_3`). Panicked: 3 px red `#FF5454` (`GP_TEXT_6`). Calm and worried
-  get no ring. Shown on enemies too: the vanilla unit panel shows identified
+- **Morale ring:** replaces the plate edge. Worried: 1 px green `#7FFF75`
+  (`GP_TEXT_12`). Shaken: 2 px orange `#FFA845` (`GP_TEXT_3`). Panicked: 3 px
+  red `#FF5454` (`GP_TEXT_6`). Calm gets no ring. Shown on enemies too: the vanilla unit panel shows identified
   enemies' morale state. The panic square is dropped. The shaken state is
   worked out from the suppression already in `L+0x90`, using the same states as
   the panel.
