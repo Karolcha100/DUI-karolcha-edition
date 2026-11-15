@@ -25,7 +25,7 @@ at +0x8 that the panel compares to skip unchanged data. Keys the panel reads (ta
          turret 0x28 bytes: +0x0 state, +0x4 weapon index, +0x8 aim and +0xC reload progress (UI multiplies
          by 25), +0x10 hit chance (UI caps at 100), +0x14 flags (bit 7 = engaged), +0x20 weapon array, +0x24
          count; weapon 0x34 bytes: +0x0, four refcounted strings at +0x4..+0x10, +0x14 / +0x18 ammo shown
-         max / current (floats), +0x1C salvo stock index (< 0: none), +0x20 bit index, +0x24 icon,
+         max / current (floats), +0x1C card group (< 0: hidden), +0x20 ammo-deduplication index, +0x24 icon,
          +0x28 enabled, +0x29, +0x2C, +0x30. The weapon widget (0x11DEA30, 0x11DE1C0, 0x11DDF10) prints the
          stack's sum of +0x14 / +0x18 as "cur/max".
 Sim side: the displayed ammo is fake. 0xCD7B50 and 0xCE1780 (two sim weapon classes, same code) compute it as
@@ -57,3 +57,17 @@ Confirmed in game (2026-11-12 log; one unit firing 3-round salvos with a 30 s sa
   UI weapon entry: +0x14 shown max, +0x18 shown current (floats), +0x2C / +0x30 the same as ints (current / max),
   +0x00 = the mounted weapon descriptor (W+0x14), the same for every unit of a type. The UI has no real counts.
 ```
+
+Weapon cards are grouped by the signed UI weapon `+0x1C` (the mounted descriptor's
+`SalvoStockIndex`). Native Update `0x11E1110..0x11E1192` collects `(turret, weapon)`
+pairs by this key, skips negative keys, and `0x11E1201..0x11E125B` assigns nonempty groups in
+ascending key order to the available widgets. Keys are not column positions: both Tomcat variants
+use **0, 2, 3**, so the redraw must compact them to columns **0, 1, 2**. The old `+0x20 < 3`
+column check silently dropped the last group (the reported AIM-9). `+0x20` is the mounted
+descriptor's `SalvoStockIndex_ForInterface`, used as an ammo-deduplication bit index:
+native `0x11DEC97..0x11DECDE` uses it to avoid counting the same stock twice inside a card.
+The redraw's UI weapon reader is in `panel_weapons.h`; `tests/panel-weapons.c` exercises the
+actual reader with 32-bit native records, including sparse and reordered groups, shared-stock
+firing modes, distinct groups sharing a deduplication index, negative groups, stacks, empty ammo,
+missing snapshots and click-column mappings. Real ammo and countdowns still use the group's
+simulation stock, independently of `+0x20`.

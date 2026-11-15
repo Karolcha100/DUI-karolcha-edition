@@ -27,8 +27,8 @@
  *   +0x188 supply (supply vehicles): +0x1C max, +0x20 current. The game's panel shows it, with the fuel's rules and
  *          widget, only for a unit with no fuel module or fuel descriptor (FOBs; 0x11E09D8..0x11E0A2A).
  *   +0x0F4 weapons (see tools/re/panel-notes.md): turret +0x4 active weapon, +0x8 aim and +0xC shot reload (0..100),
- *          +0x10 hit chance, +0x14 bit 7 engaged; weapon +0x4 name (string handle), +0x20 the panel column
- *          (0..2; weapons sharing a stock share a column), +0x28 enabled.
+ *          +0x10 hit chance, +0x14 bit 7 engaged; weapon +0x4 name (string handle), +0x1C interface group
+ *          (< 0 hidden, otherwise sorted/compacted into three columns), +0x20 ammo-deduplication index, +0x28 enabled.
  * Descriptor modules: [proxy+4] is the unit's descriptor map, 0xAFC450(map, &key) the lookup:
  *   +0x0E4 entry +0x28 / +0x2C: the unit name's localisation token (Update 0x11E0D50 builds the text with
  *          0x731110(text, dictionary [0x2013400], token)).
@@ -297,14 +297,9 @@ static void pm_fire_status(pm_wpn *o, const pm_sim_wpn *W, int moving, int unit_
     if (W->align) o->wait = PM_WAIT_ALGN;
 }
 
-/* Full load of a weapon from its sim stock (rounds), or 0. */
+/* Native snapshot capture and selected-unit readers. */
 #ifndef PANEL_MODEL_TIMING_ONLY
 #include "panel_status.h"
-
-static int pm_cap(const pm_sim_wpn *W)
-{
-    return W && W->stock && W->per > 0 && W->cap > 0 ? W->cap / W->per : 0;
-}
 
 static fn_void orig_wpn_publish;
 static void THISCALL hk_wpn_publish(void *mod)   /* sim thread: every weapon manager Update, and unit init */
@@ -337,71 +332,7 @@ static const pm_sim_unit *pm_sim_view(u32 slot, const u8 *data)
     return 0;
 }
 
-/* enemy: keep only what the game's panel shows for a unit that isn't own or allied (see the header). */
-static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int enemy)
-{
-    pm_unit *u = &pm->u[slot];
-    const pm_sim_wpn *simw[PM_COLS] = {0, 0, 0}, *statew[PM_COLS] = {0, 0, 0};
-    const pm_sim_tur *aim_t[PM_COLS] = {0, 0, 0};
-    float last[PM_COLS] = {-1, -1, -1}, ui_reload[PM_COLS] = {1, 1, 1};
-    const pm_sim_unit *su = pm_sim_view(slot, wd);
-    const u8 *tur = *(const u8 *const *)(wd + 0x20);
-    u32 nt = *(const u32 *)(wd + 0x24);
-    if (nt > 16 || !readable(tur, nt * 0x28)) return;
-    for (u32 t = 0; t < nt; t++, tur += 0x28) {
-        const u8 *wp = *(const u8 *const *)(tur + 0x20);
-        u32 nw = *(const u32 *)(tur + 0x24);
-        int active = *(const int *)(tur + 4);
-        const pm_sim_tur *T = pm_sim_turret(su, t);
-        if (nw > 16 || !readable(wp, nw * 0x34)) continue;
-        for (u32 w = 0; w < nw; w++, wp += 0x34) {
-            u32 c = *(const u32 *)(wp + 0x20);
-            if (c >= PM_COLS) continue;
-            if (slot == 0) pm->wcol[t][w] = (u8)(c + 1);
-            pm_wpn *o = &u->w[c];
-            int first = !o->valid;
-            /* the first weapon of a column names it, unless its turret is using another weapon of the column */
-            if (first || (int)w == active) {
-                if (slot == 0) pm_wstr(*(const u32 *)(wp + 4), pm->wname[c], sizeof pm->wname[c]);
-                o->on = wp[0x28] != 0;
-                o->engaged = (tur[0x14] & 0x80) && (active < 0 ? first : (int)w == active);
-                o->hit = *(const int *)(tur + 0x10);
-                o->aim = (float)*(const int *)(tur + 8) / 100.0f;
-                ui_reload[c] = (float)*(const int *)(tur + 0xC) / 100.0f;
-                aim_t[c] = T;
-                statew[c] = pm_sim_weapon(su, t, w);
-            }
-            /* weapons of one column share a stock: count it once, but the reload starts at any one's last shot */
-            const pm_sim_wpn *W = pm_sim_weapon(su, t, w);
-            if (W && W->last > last[c]) last[c] = W->last;
-            if (!first) continue;
-            o->valid = 1;
-            o->rounds = -1;
-            simw[c] = W;
-        }
-    }
-    for (u32 c = 0; c < PM_COLS; c++) {
-        pm_wpn *o = &u->w[c];
-        if (o->hit < 0) o->hit = 0;
-        if (o->hit > 100) o->hit = 100;
-        if (o->aim < 0) o->aim = 0;
-        if (o->aim > 1) o->aim = 1;
-        if (!o->valid) continue;
-        if (enemy) {
-            /* the game's own bars: aim and reload progress, no counts, no times */
-            o->rounds = -1;
-            o->cap = pm_cap(simw[c]);
-            o->salvo_left = o->salvo_n = 0;
-            o->reload = ui_reload[c] < 0 ? 0 : ui_reload[c] > 1 ? 1 : ui_reload[c];
-            o->reload_s = o->aim_s = 0;
-            continue;
-        }
-        pm_real(o, simw[c], last[c], now);
-        pm_aim(o, aim_t[c], now);
-        /* movement and stun belong to the unit; unknown without its turret, as before */
-        pm_fire_status(o, statew[c], aim_t[c] ? su->moving : -1, aim_t[c] ? su->block : -1);
-    }
-}
+#include "panel_weapons.h"
 
 static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, float now, int identified)
 {
@@ -562,6 +493,8 @@ static int install_panel_model(void)
     static const u8 c_kxp[8] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x48, 0x60};
     static const u8 c_khp[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0x80, 0x00, 0x00, 0x00};
     static const u8 c_kwpn[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0xF4, 0x00, 0x00, 0x00};
+    static const u8 c_wgroup[7] = {0x8B, 0x46, 0x20, 0x8B, 0x44, 0x02, 0x1C};      /* 0x11E1110 interface group */
+    static const u8 c_whidden[4] = {0x85, 0xC0, 0x78, 0x6E};                      /* 0x11E1120 skip negatives */
     static const u8 c_kfuel[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0x64, 0x01, 0x00, 0x00};
     static const u8 c_ksup[11] = {0xA1, 0x70, 0x61, 0x02, 0x02, 0x8B, 0x88, 0x88, 0x01, 0x00, 0x00};
     /* Update: name token [entry+0x28/+0x2C] with key +0xE4, dictionary 0x2013400, 0x731110 */
@@ -630,6 +563,7 @@ static int install_panel_model(void)
         !bytes_match(0x11E0121, c_ids, 6) || !bytes_match(0x11E0090, c_cnt, 7) ||
         !bytes_match(0xB12880, c_kdmg, 8) || !bytes_match(0xB15200, c_kxp, 8) || !bytes_match(0xB165D0, c_khp, 11) ||
         !bytes_match(0xB1F740, c_kwpn, 11) || !bytes_match(0xB15CF0, c_kfuel, 11) ||
+        !bytes_match(0x11E1110, c_wgroup, 7) || !bytes_match(0x11E1120, c_whidden, 4) ||
         !bytes_match(0xB1BF00, c_ksup, 11) || !bytes_match(0x11E0D56, c_name, 6) ||
         !bytes_match(0x11E0D73, c_tok, 6) || !bytes_match(0x11E0D85, c_dict, 5) ||
         !bytes_match(0x11E0D9A, c_loc, 5) || !bytes_match(0xAFC450, c_find, 6) || !bytes_match(0x586670, c_desc, 4) ||

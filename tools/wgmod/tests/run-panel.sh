@@ -11,5 +11,7 @@ clang -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function -Wno-pointer-to-in
 ./build/test-panel-input
 clang -m32 -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function tests/panel-status.c -lm -pthread -o build/test-panel-status
 ./build/test-panel-status
+clang -m32 -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function tests/panel-weapons.c -lm -pthread -o build/test-panel-weapons
+./build/test-panel-weapons
 clang -m32 -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function tests/panel-buttons.c -o build/test-panel-buttons
 ./build/test-panel-buttons
