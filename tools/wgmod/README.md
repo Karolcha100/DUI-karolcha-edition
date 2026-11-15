@@ -10,8 +10,8 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   The refuel / rearm / repair icons stay. `[airport] countdown=0` in `wgmod.ini` brings the bar back.
 - **Instant weapon icons**: the weapons-off order now flips the selected unit's weapon buttons straight away, as
   clicking a single weapon does, instead of about a second later. Only the icons change: the weapons themselves
-  switch off at the same moment as before (one network turn later, for either method). `[weapons] instant_icons=0`
-  turns it off.
+  switch off at the same moment as before (one network turn later, for either method). Disabled in the
+  shipped INI; `[weapons] instant_icons=1` enables it.
 - **Minimap compass**: subtle N/E/S/W labels just inside the minimap edges, aligned with the existing north arrow.
   The letters remain upright while their positions follow map and camera rotation, including snap transitions.
   Enabled by default; `[minimap] compass=0` restores the stock minimap after restarting. Works with either HUD.
@@ -207,8 +207,8 @@ without executing game callbacks. Like the native-boundary regressions, it needs
 32-bit libc and an environment that permits 32-bit executables. These checks do
 not replace native Windows gameplay and teardown validation.
 
-`sh package.sh` builds `build/wgmod.zip`, containing the DLL and an INI with the overlay enabled.
-The source INI leaves the overlay disabled by default.
+`sh package.sh` builds `build/wgmod.zip`, containing the DLL and the source INI unchanged.
+The source INI enables the overlay by default; set `[los] enabled=0` to disable it.
 
 `sh tests/run-los.sh` runs the current query, producer, mesh and task-lifecycle regression checks.
 They cover visibility from all garrison origins (including a blocked nearest origin), per-origin
@@ -308,7 +308,7 @@ showing the value + 1 instead (for a rounded-up timer) ended the count on 2.
 
 ### Label redesign (test build)
 
-`[labels] redesign=1` (off by default) draws the user's label design (`tools/re/label-notes.md`, "Redesign") over
+`[labels] redesign=1` (enabled in the shipped INI) draws the user's label design (`tools/re/label-notes.md`, "Redesign") over
 the vanilla plate. Everything comes from the label's own data except the stun timer and the crit names, which come
 from two read-only simulation hooks.
 
@@ -593,19 +593,64 @@ replaced or evicted entry invalidates an already-held click. Match teardown, vie
 backwards replay seeks clear the queue and hit totals; time announcements occur once per threshold
 between resets.
 
-Sounds are **off by default**. Enable an alarm for any category in `[event_sounds]`, for example:
+The shipped INI enables generic alarms for damage, suppression, destruction, FOB loss and corridor
+loss, and original cues for beacons and objective changes. Other categories are silent.
+Each category in `[event_sounds]` accepts:
+
+| Value | Sound |
+|---|---|
+| `0` or empty | Silent |
+| `1` or `alarm` | Generic `Alerte.wav` alarm (existing `1` settings keep their behavior) |
+| `native` | This event's original HUD cue, or the generic alarm if it had none |
+| Any event key, such as `objective_secured` | That event's original HUD cue, usable for any category; the same fallback applies |
+| A path ending in `.wav` | A custom WAV file |
+
+For example:
 
 ```ini
 [event_sounds]
 unit_destroyed=1
-fob_lost=1
+objective_secured=native
+objective_lost=objective_lost
+unit_suppressed=objective_lost
+beacon_placed=sounds/beacon.wav
 ```
 
-Every enabled category uses the game's existing `Alerte.wav` cue through its audio engine. A merged
-row does not replay its cue. `[events] sound_cooldown_ms=1500` sets a shared wall-clock interval
-(0–60000); simultaneous enabled events produce one cue. Cooldowns discard sound requests only,
-without dropping history or leaving a backlog of stale alarms. Change INI settings before restarting
-the game.
+Built-in choices and `native` use the game's existing audio engine and these original HUD cues:
+
+| Event key | Original cue |
+|---|---|
+| `unit_damaged`, `unit_destroyed` | `Alerte.wav` |
+| `objective_secured` | `Objectif_Securise.wav` |
+| `objective_lost`, `objective_secured_by_enemy` | `Objectif_NonSecurise.wav` |
+| `fob_lost`, `supply_vehicle_lost`, `supply_boat_lost` | `Alerte.wav` |
+| `beacon_placed` | `Fumigene.wav` |
+| `air_corridor_lost`, `naval_corridor_lost` | `placeholder_perte_aeroport.wav` |
+
+The remaining categories (`unit_suppressed`, both time announcements, FOB/supply captures, and
+secured air/naval corridors) fall back to `Alerte.wav`. `native` selects a cue only: the event log
+continues to own notifications and scheduling, and death/time HQ speech stays suppressed.
+
+Custom files resolve relative to the folder containing `version.dll`; fully qualified drive paths
+and UNC paths also work. Spaces and optional surrounding quotes are supported. Use short PCM WAV
+files for compatibility, with a resolved path of at most 255 characters in the Windows ANSI character
+set. MP3/OGG files are not supported. Custom files are external assets: copy them beside the DLL or
+into a subfolder yourself; the build/package scripts do not collect them. Playback uses Windows
+[`PlaySound`](https://learn.microsoft.com/en-us/previous-versions/dd743680(v=vs.85)) asynchronously,
+so custom cues use Windows application volume independently of the game's sound-effects setting.
+A new custom cue replaces a custom cue still playing. Invalid values or paths that are too long
+are silent and reported in `wgmod.log` at startup. Missing/unplayable files or unavailable stock
+descriptors are skipped and reported once per event category, without substituting a system beep;
+later occurrences can retry playback. Names and the `.wav` suffix are case-insensitive.
+
+A merged row does not replay its cue. `[events] sound_cooldown_ms=1500` sets a shared wall-clock
+interval (0–60000) for built-in and custom cues. Simultaneous enabled events produce one cue in this
+priority order: unit destruction; objective lost/enemy-secured, FOB lost, supply vehicle lost,
+supply boat lost, air corridor lost, naval corridor lost; damage then suppression; objective secured,
+FOB captured, supply vehicle captured, supply boat captured, air corridor secured, naval corridor
+secured; beacon; half-time then quarter-time. Silent events do not compete. Unchosen requests and
+requests inside the cooldown are discarded without dropping history or leaving a backlog of stale
+sounds. Change INI settings before restarting the game.
 
 When enabled, the log replaces all 17 native battlefield text popup categories, their independent
 HUD alert sounds, the death/time event-specific HQ requests, and the separate Space history.
@@ -617,7 +662,8 @@ in this version. `[events] enabled=0` restores stock notifications and the two-s
 after restart; disabling the rail also leaves stock notifications in place.
 
 Implementation: `src/event_queue.h` is the allocation-free copied-data queue; `src/event_policy.h`
-holds the rolling hit totals and screen projection; `src/events.h` collects
+holds the rolling hit totals and screen projection; `src/event_sound.h` handles sound configuration,
+native cue mappings, priority and Windows WAV playback; `src/events.h` collects
 native events and replaces legacy outputs; `src/rail_layout.h` draws/hit-tests the window. Engine
 pointers never enter queued rows. A short lock serializes producers and UI snapshots, and no camera
 or sound engine call runs under that lock. All event-hook sites and recovered layouts are guarded
@@ -627,12 +673,14 @@ Validation: `sh tests/run-events.sh` checks the executable and all INI categorie
 merging and latest-state replacement, rolling threshold boundaries, copied text/positions, stale
 navigation, the 19 producer categories, ownership and on-screen filters, configuration overrides,
 objective/corridor relationships, beacon initialization, timer latches, camera/audio calling
-conventions against 32-bit stubs, sound cooldowns, lifecycle resets and concurrent producers.
+conventions against 32-bit stubs, per-event native/named/custom sound configuration, WAV API failures,
+sound priority/cooldowns, lifecycle resets and concurrent producers.
 The native-boundary test requires 32-bit libc and an environment that permits 32-bit executables.
 `sh tests/run-rail.sh` additionally renders empty/full logs at two scales, checks every row's hit
 geometry and the three-state button, and compares both batch index formats with FillRect rendering.
 These are host regressions: **live Windows validation remains pending**, particularly native event
 payloads, camera/audio integration, on-screen exclusion during camera movement/zoom,
-replay/observer transitions and minimap suppression. Event labels
+replay/observer transitions, minimap suppression, and actual built-in/custom audio playback and volume
+on Windows. Event labels
 are English and use the shared HUD font's ASCII repertoire; unsupported characters in native names
 currently display as `?`.

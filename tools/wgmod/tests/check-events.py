@@ -54,14 +54,14 @@ assert struct.unpack('<4f',raw(0x193D820,16)) == (-1.,-1.,-1.,1.)
 assert struct.unpack('<4f',raw(0x193D4E0,16)) == (1.,1.,1.,1.)
 call(0xAD6673,0x6C15B0)
 call(0xAD6684,0x6D3390)
-# All nineteen documented baseline types must have an explicit opt-in sound setting.
+# All nineteen documented baseline types must have an explicit sound setting.
 queue = (root / 'src/event_queue.h').read_text()
 keys = re.search(r'eq_keys\[EQ_KINDS\] = \{(.*?)\};',queue,re.S).group(1)
 keys = re.findall(r'"([a-z_]+)"',keys)
 ini = configparser.ConfigParser()
 ini.read(root / 'wgmod.ini')
 assert len(keys) == 19 and set(keys) == set(ini['event_sounds'])
-assert all(ini.getint('event_sounds',key) == 0 for key in keys)
+# String-valued cues and their parser are exercised by events-native.c.
 assert ini.getint('events','enabled') == 1
 for key, expected in {'merge_ms':15000, 'damage_threshold':2, 'suppression_threshold':200,
                       'threshold_window_ms':6000, 'offscreen_only':1}.items():

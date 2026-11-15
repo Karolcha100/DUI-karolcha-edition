@@ -10,13 +10,19 @@
 typedef unsigned int u32;
 typedef unsigned char u8;
 #define THISCALL __attribute__((thiscall))
+#define WINAPI __attribute__((stdcall))
 typedef void *(THISCALL *fn_ptr)(void *);
 typedef void (THISCALL *fn_void)(void *);
 #include "../src/event_queue.h"
 static int readable(const void *p, u32 n) { (void)n; return (u32)p >= 0x10000; }
 static int vt_ptr(const void *p) { return p != 0; }
 static u32 slen(const char *s) { return (u32)strlen(s); }
-static void log_s(const char *s) { (void)s; }
+static char log_output[8192];
+static void log_s(const char *s) { assert(strlen(log_output)+strlen(s) < sizeof log_output); strcat(log_output,s); }
+static char g_dir[260] = "C:\\Games\\Wargame\\";
+static u32 GetSystemDirectoryA(char *, u32);
+static void *LoadLibraryA(const char *);
+static void *GetProcAddress(void *, const char *);
 static u8 *g_tramp_mem;
 static u32 g_tramp_used;
 static void *VirtualAlloc(void *p, u32 n, u32 a, u32 b) { (void)p; (void)a; (void)b; return malloc(n); }
@@ -31,10 +37,22 @@ static void patch_bytes(u32 at, const u8 *v, u32 n) { memcpy((void *)at,v,n); }
 static void patch_u32(u32 at, u32 v) { *(u32 *)at = v; }
 static void *hook(u32 at, const u8 *b, u32 n, void *to) { (void)at; (void)b; (void)n; return to; }
 static int config_mode;
+static const char *sound_values[EQ_KINDS];
+static u32 GetPrivateProfileStringA(const char *section, const char *key, const char *fallback,
+                                    char *out, u32 cap, const char *path)
+{
+    (void)path;
+    assert(!strcmp(section,"event_sounds"));
+    const char *value = fallback;
+    for (u32 i = 0; i < EQ_KINDS; i++) if (!strcmp(key,eq_keys[i]))
+        value = sound_values[i] ? sound_values[i] : (i == EQ_DESTROYED ? "1" : "0");
+    eq_copy(out,value,cap);
+    return strlen(out);
+}
 static u32 GetPrivateProfileIntA(const char *section, const char *key, int fallback, const char *path)
 {
     (void)path;
-    if (!strcmp(section,"event_sounds")) return !strcmp(key,"unit_destroyed");
+    assert(strcmp(section,"event_sounds")); /* Cues must be read as strings. */
     if (config_mode == 1) {
         if (!strcmp(key,"merge_ms")) return 25000;
         if (!strcmp(key,"damage_threshold")) return 3;
@@ -63,9 +81,33 @@ static u8 name_node[0x24], zone_node[0x24], beacon_node[0x24];
 static u8 *current_local = local;
 static u32 unit_vt[2];
 static int names, released, camera_calls, audio_calls, batch_calls, flare_calls;
+static u32 last_cue;
 static float camera_pos[3];
-static u8 sound_manager[0x20], sound_desc[0x18], sound_node[0x24], asset[4], audio[4];
-static u32 sound_pairs[2];
+static u8 sound_manager[0x20], sound_desc[ES_WAV-1][0x18], sound_node[ES_WAV-1][0x24];
+static u8 assets[ES_WAV][4], audio[4];
+static u32 sound_pairs[(ES_WAV-1)*2];
+static int wav_calls, wav_fail, library_fail, proc_fail, system_dir_fail, library_calls, proc_calls;
+static char last_wav[ES_PATH];
+static u32 GetSystemDirectoryA(char *out, u32 cap)
+{
+    if (system_dir_fail) return cap;
+    eq_copy(out,"C:\\Windows\\System32",cap); return strlen(out);
+}
+static void *LoadLibraryA(const char *path)
+{
+    assert(!g_events_lock && !strcmp(path,"C:\\Windows\\System32\\winmm.dll"));
+    library_calls++; return library_fail ? 0 : (void *)1;
+}
+static int WINAPI play_wav(const char *path, void *module, u32 flags)
+{
+    assert(!g_events_lock && !module && flags == 0x00020003);
+    eq_copy(last_wav,path,sizeof last_wav); wav_calls++; return !wav_fail;
+}
+static void *GetProcAddress(void *module, const char *name)
+{
+    assert(module == (void *)1 && !strcmp(name,"PlaySoundA"));
+    proc_calls++; return proc_fail ? 0 : play_wav;
+}
 static void string_ref(u8 *node, const char *s)
 {
     memset(node,0,0x24);
@@ -98,9 +140,15 @@ static void *THISCALL camera(void *desc, u32 *out, const float *pos)
 static void *THISCALL get_zones(void *w) { assert(w == world); return zones; }
 static void *THISCALL get_zone(void *z, u32 id) { assert(z == zones && id == 42); return zone; }
 static int hostile(int a, int b) { assert(a == 1); return b == 2; }
-static void *THISCALL audio_instance(void *a, int mode) { assert(a == asset && mode == 0); return audio; }
+static void *THISCALL audio_instance(void *a, int mode)
+{
+    assert(!g_events_lock && mode == 0);
+    last_cue = 0;
+    for (u32 i = 1; i < ES_WAV; i++) if (a == assets[i]) last_cue = i;
+    assert(last_cue); return audio;
+}
 static void THISCALL audio_play(void *a, int x, int y, int z)
-{ assert(a == audio && x == -1 && y == 1 && z == -1); audio_calls++; }
+{ assert(!g_events_lock && a == audio && x == -1 && y == 1 && z == -1); audio_calls++; }
 static float next_damage;
 static void THISCALL apply_batch(void *m, void *batch, void *effects)
 {
@@ -147,10 +195,18 @@ static void fixture(void)
     *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 1;
     string_ref(name_node,"Leopard 2"); string_ref(zone_node,"ALPHA"); string_ref(beacon_node,"Help here");
     *(u32 *)(zone+0xDC) = (u32)zone_node;
-    string_ref(sound_node,"akcnow_damaged_unit");
-    sound_pairs[0] = (u32)sound_node; sound_pairs[1] = (u32)sound_desc;
-    *(void **)(sound_desc+0xC) = asset;
-    *(u32 *)(sound_manager+0xC) = 1; *(void **)(sound_manager+0x10) = sound_pairs;
+    for (u32 i = 1; i < ES_WAV; i++) {
+        static const char *const shipped_keys[] = {
+            "akcnow_damaged_unit", "akcnow_destroyed_unit", "akcnow_zone_secured_by_player",
+            "akcnow_zone_lost", "akcnow_zone_secured_by_enemy", "acknow_supply_captured_by_enemy",
+            "fumigene", "acknow_aerialcorridor_lost", "acknow_maritimecorridor_lost"
+        };
+        string_ref(sound_node[i-1],shipped_keys[i-1]);
+        sound_pairs[(i-1)*2] = (u32)sound_node[i-1];
+        sound_pairs[(i-1)*2+1] = (u32)sound_desc[i-1];
+        *(void **)(sound_desc[i-1]+0xC) = assets[i];
+    }
+    *(u32 *)(sound_manager+0xC) = ES_WAV-1; *(void **)(sound_manager+0x10) = sound_pairs;
     *(void **)(hud+0x70) = sound_manager;
     events_batch_original = apply_batch; events_flare_original = place_flare;
     g_events_active = 1;
@@ -181,6 +237,145 @@ static void config_checks(void)
     config_mode = 3; events_config("mock.ini");
     assert(!g_events_merge_ms && !g_events_damage_min && !g_events_suppression_min && g_events_hit_ms == 1);
     config_mode = 0;
+}
+static void sound_checks(void)
+{
+    static const u32 native[EQ_KINDS] = {
+        ES_BEACON, ES_ALARM, ES_ALARM, ES_DESTROYED, ES_OBJECTIVE_SECURED,
+        ES_OBJECTIVE_LOST, ES_OBJECTIVE_ENEMY, ES_ALARM, ES_SUPPLY_LOST,
+        ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_AIR_LOST, ES_ALARM, ES_NAVAL_LOST,
+        ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_ALARM
+    };
+    es_sound s;
+    for (u32 i = 0; i < EQ_KINDS; i++) {
+        assert(es_parse(&s,i,"native",g_dir) && s.cue == native[i]);
+        assert(es_parse(&s,EQ_BEACON,eq_keys[i],g_dir) && s.cue == native[i]);
+    }
+    assert(es_parse(&s,EQ_BEACON,"0",g_dir) && !s.cue);
+    assert(es_parse(&s,EQ_BEACON,"",g_dir) && !s.cue);
+    assert(es_parse(&s,EQ_BEACON,"1",g_dir) && s.cue == ES_ALARM);
+    assert(es_parse(&s,EQ_BEACON," ALARM\t",g_dir) && s.cue == ES_ALARM);
+    assert(es_parse(&s,EQ_BEACON," 'NaTiVe' ",g_dir) && s.cue == ES_BEACON);
+    assert(es_parse(&s,EQ_BEACON,"OBJECTIVE_LOST",g_dir) && s.cue == ES_OBJECTIVE_LOST);
+    assert(es_parse(&s,EQ_BEACON,"sounds/beacon.wav",g_dir) && s.cue == ES_WAV);
+    assert(!strcmp(s.path,"C:\\Games\\Wargame\\sounds/beacon.wav"));
+    assert(es_parse(&s,EQ_BEACON,"\"sounds/My Beacon.WAV\"",g_dir));
+    assert(!strcmp(s.path,"C:\\Games\\Wargame\\sounds/My Beacon.WAV"));
+    assert(es_parse(&s,EQ_BEACON,"D:\\Audio\\beacon.wav",g_dir));
+    assert(!strcmp(s.path,"D:\\Audio\\beacon.wav"));
+    assert(es_parse(&s,EQ_BEACON,"D:/Audio/beacon.wav",g_dir));
+    assert(!strcmp(s.path,"D:/Audio/beacon.wav"));
+    assert(es_parse(&s,EQ_BEACON,"\\\\server\\share\\beacon.wav",g_dir));
+    assert(!strcmp(s.path,"\\\\server\\share\\beacon.wav"));
+    const char *invalid[] = {"wat", "2", "sounds/beacon.mp3", "C:beacon.wav", "\\beacon.wav", "/beacon.wav"};
+    for (u32 i = 0; i < sizeof invalid/sizeof *invalid; i++) {
+        assert(!es_parse(&s,EQ_BEACON,invalid[i],g_dir)); assert(!s.cue && !*s.path);
+    }
+    char long_path[ES_PATH+10]; memset(long_path,'a',sizeof long_path);
+    long_path[sizeof long_path-1] = 0;
+    assert(!es_parse(&s,EQ_BEACON,long_path,g_dir) && !s.cue);
+    /* Check the exact fully resolved filename boundary, including its terminator. */
+    u32 length = ES_PATH-1-strlen(g_dir);
+    memcpy(long_path+length-4,".wav",5);
+    assert(es_parse(&s,EQ_BEACON,long_path,g_dir) && strlen(s.path) == ES_PATH-1);
+    memcpy(long_path+length-3,".wav",5);
+    assert(!es_parse(&s,EQ_BEACON,long_path,g_dir) && !s.cue);
+
+    /* Read the new syntax through the actual INI boundary, including truncation. */
+    sound_values[EQ_BEACON] = "sounds/beacon.wav";
+    sound_values[EQ_OBJECTIVE_SECURED] = "native";
+    sound_values[EQ_OBJECTIVE_LOST] = "objective_secured";
+    sound_values[EQ_SUPPRESSED] = "invalid";
+    sound_values[EQ_DAMAGED] = long_path;
+    sound_values[EQ_QUARTER] = "";
+    char truncated[ES_PATH+20]; memset(truncated,'a',sizeof truncated);
+    memcpy(truncated+sizeof truncated-5,".wav",5);
+    sound_values[EQ_HALF] = truncated;
+    events_config("mock.ini");
+    assert(g_events_sound[EQ_BEACON].cue == ES_WAV);
+    assert(!strcmp(g_events_sound[EQ_BEACON].path,"C:\\Games\\Wargame\\sounds/beacon.wav"));
+    assert(g_events_sound[EQ_OBJECTIVE_SECURED].cue == ES_OBJECTIVE_SECURED);
+    assert(g_events_sound[EQ_OBJECTIVE_LOST].cue == ES_OBJECTIVE_SECURED);
+    assert(!g_events_sound[EQ_SUPPRESSED].cue && !g_events_sound[EQ_DAMAGED].cue && !g_events_sound[EQ_QUARTER].cue);
+    assert(!g_events_sound[EQ_HALF].cue && strstr(log_output,"invalid event sound (silent): time_half_elapsed"));
+    assert(strstr(log_output,"invalid event sound (silent): unit_suppressed"));
+    memset(sound_values,0,sizeof sound_values);
+
+    clear(); g_events_sound_ms = 0;
+    /* Play every event's native mapping through the real thiscall wrappers. */
+    for (u32 i = 0; i < EQ_KINDS; i++) {
+        assert(es_parse(&g_events_sound[i],i,"native",g_dir));
+        int before = audio_calls;
+        events_message(i,"native",0); events_audio();
+        assert(audio_calls == before+1 && last_cue == native[i]);
+    }
+    assert(es_parse(&g_events_sound[EQ_BEACON],EQ_BEACON,"objective_lost",g_dir));
+    events_message(EQ_BEACON,"override",0); events_audio(); assert(last_cue == ES_OBJECTIVE_LOST);
+    /* The highest-priority enabled event wins, independent of producer/row order. */
+    events_message(EQ_DESTROYED,"priority",0);
+    events_message(EQ_OBJECTIVE_LOST,"priority",0);
+    events_message(EQ_BEACON,"priority",0);
+    int before = audio_calls; events_audio();
+    assert(audio_calls == before+1 && last_cue == ES_DESTROYED && !g_events_pending);
+    events_message(EQ_DAMAGED,"priority",0); events_message(EQ_OBJECTIVE_SECURED,"priority",0);
+    events_audio(); assert(last_cue == ES_ALARM);
+    u32 pending = (1u<<EQ_KINDS)-1;
+    for (u32 i = 0; i < EQ_KINDS; i++) {
+        u32 choice = es_choose(pending); assert(choice < EQ_KINDS && (pending & (1u<<choice)));
+        pending &= ~(1u<<choice);
+    }
+    assert(es_choose(0) == EQ_KINDS);
+    /* Missing stock descriptors/assets must fail silently, without another cue. */
+    before = audio_calls;
+    *(void **)(sound_desc[ES_OBJECTIVE_SECURED-1]+0xC) = 0;
+    events_message(EQ_OBJECTIVE_SECURED,"missing asset",0); events_audio();
+    assert(audio_calls == before && strstr(log_output,"could not play event sound: objective_secured"));
+    *(void **)(sound_desc[ES_OBJECTIVE_SECURED-1]+0xC) = assets[ES_OBJECTIVE_SECURED];
+    *(u32 *)(sound_manager+0xC) = 1;
+    assert(!events_stock_sound(ES_BEACON) && audio_calls == before);
+    *(u32 *)(sound_manager+0xC) = ES_WAV-1;
+
+    clear(); g_events_sound_warned = 0;
+    assert(es_parse(&g_events_sound[EQ_BEACON],EQ_BEACON,"sounds/beacon.wav",g_dir));
+    g_events_sound[EQ_DESTROYED].cue = ES_DESTROYED;
+    events_message(EQ_BEACON,"custom",0); events_message(EQ_DAMAGED,"silent higher priority",0); events_audio();
+    assert(wav_calls == 1 && library_calls == 1 && proc_calls == 1);
+    assert(!strcmp(last_wav,"C:\\Games\\Wargame\\sounds/beacon.wav"));
+    before = audio_calls;
+    events_message(EQ_DESTROYED,"cooldown",0); events_audio(); assert(audio_calls == before);
+    wall_tick += 1500; events_audio(); assert(audio_calls == before); /* no stale stock sound */
+    events_message(EQ_BEACON,"custom",0); events_audio(); assert(wav_calls == 1); /* merge */
+    events_message(EQ_BEACON,"custom two",0); events_audio(); assert(wav_calls == 2 && library_calls == 1);
+    wall_tick += 1500;
+    events_message(EQ_BEACON,"custom lower priority",0); events_message(EQ_DESTROYED,"wins",0);
+    events_audio(); assert(audio_calls == before+1 && last_cue == ES_DESTROYED && wav_calls == 2);
+    wall_tick += 1500; wav_fail = 1;
+    events_message(EQ_BEACON,"missing WAV",0); events_audio();
+    assert(wav_calls == 3 && audio_calls == before+1);
+    assert(strstr(log_output,"could not play event sound: beacon_placed -> C:\\Games\\Wargame\\sounds/beacon.wav"));
+    u32 logged = strlen(log_output);
+    wall_tick += 1500;
+    events_message(EQ_BEACON,"still missing",0); events_audio();
+    assert(wav_calls == 4 && strlen(log_output) == logged); /* report once, no default beep */
+    wav_fail = 0;
+    wall_tick += 1500;
+    events_message(EQ_BEACON,"recovered",0); events_audio(); assert(wav_calls == 5);
+    /* Optional audio API failures cannot break stock cues or repeatedly reload a DLL. */
+    for (int failure = 0; failure < 3; failure++) {
+        g_events_wav_loaded = 0; g_events_play_wav = 0;
+        system_dir_fail = failure == 0; library_fail = failure == 1; proc_fail = failure == 2;
+        assert(!es_play_wav(g_events_sound[EQ_BEACON].path));
+        int loads = library_calls;
+        assert(!es_play_wav(g_events_sound[EQ_BEACON].path) && library_calls == loads);
+        assert(events_stock_sound(ES_ALARM));
+    }
+    system_dir_fail = library_fail = proc_fail = 0;
+    g_events_wav_loaded = 0; g_events_play_wav = 0;
+    assert(es_play_wav(g_events_sound[EQ_BEACON].path));
+    clear();
+    before = audio_calls; int waves = wav_calls;
+    events_message(EQ_BEACON,"silent",0); events_audio();
+    assert(audio_calls == before && wav_calls == waves && !g_events_pending);
 }
 static void filter_checks(void)
 {
@@ -235,9 +430,9 @@ int main(void)
     fixture();
     config_checks();
     events_config("mock.ini");
-    assert(g_events_merge_ms == 15000 && g_events_enabled && g_events_sound[EQ_DESTROYED]);
+    assert(g_events_merge_ms == 15000 && g_events_enabled && g_events_sound[EQ_DESTROYED].cue == ES_ALARM);
     assert(g_events_damage_min == 2 && g_events_suppression_min == 200 && g_events_hit_ms == 6000 && g_events_offscreen);
-    for (u32 i = 0; i < EQ_KINDS; i++) assert(g_events_sound[i] == (i == EQ_DESTROYED));
+    for (u32 i = 0; i < EQ_KINDS; i++) assert(g_events_sound[i].cue == (i == EQ_DESTROYED ? ES_ALARM : ES_SILENT));
     clear();
     u8 target[12] = {0}, event[0x84] = {0}; u8 *fields[] = {target};
     *(u32 *)(target+4) = 0x2026CD9; *(void **)(target+8) = unit;
@@ -320,7 +515,7 @@ int main(void)
     assert(seen == (1u<<EQ_KINDS)-1);
 
     clear();
-    g_events_sound[EQ_DAMAGED] = g_events_sound[EQ_SUPPRESSED] = 1;
+    g_events_sound[EQ_DAMAGED].cue = g_events_sound[EQ_SUPPRESSED].cue = ES_ALARM;
     events_message(EQ_DAMAGED,"one",location); events_message(EQ_SUPPRESSED,"one",location);
     events_audio(); assert(audio_calls == 1 && g_events.count == 2); /* one cue for same-frame burst */
     wall_tick += 2000; events_message(EQ_DAMAGED,"one",location); events_audio();
@@ -336,6 +531,7 @@ int main(void)
     events_message(EQ_DAMAGED,"reset",location); assert(g_events.row[0].revision != serial);
     assert(!events_navigate(serial));
 
+    sound_checks();
     filter_checks();
     clear();
     pthread_t threads[4];
@@ -343,6 +539,6 @@ int main(void)
     for (int i = 0; i < 4; i++) assert(!pthread_join(threads[i],0));
     assert(g_events.count == 4);
     for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].count == 1000);
-    puts("events native boundary: thresholds/config, screen filters, capture bridge, 19 types, camera/audio ABI and lifecycle pass");
+    puts("events native boundary: thresholds/config, screen filters, 19 native/selected/custom cues, priority/cooldowns, camera/audio ABI and lifecycle pass");
     return 0;
 }

@@ -2,6 +2,7 @@
  * Gameplay callbacks copy their payload while it is alive. Only the UI uses camera/audio.
  * Queue lock never spans an engine call. See notification-notes.md for producer evidence. */
 #include "event_policy.h"
+#include "event_sound.h"
 static int g_events_enabled = 1, g_events_active, g_events_offscreen = 1;
 static u32 g_events_merge_ms = 15000, g_events_sound_ms = 1500;
 static u32 g_events_damage_min = 2, g_events_suppression_min = 200, g_events_hit_ms = 6000;
@@ -9,7 +10,6 @@ static ep_policy g_events_policy;
 static float g_events_view_matrix[16];
 static u32 g_events_view_tick;
 static int g_events_view_valid;
-static int g_events_sound[EQ_KINDS];
 static eq_queue g_events;
 static volatile u32 g_events_lock;
 static u32 g_events_once;
@@ -30,8 +30,14 @@ static void events_config(const char *path)
     g_events_offscreen = GetPrivateProfileIntA("events","offscreen_only",1,path) != 0;
     g_events_sound_ms = GetPrivateProfileIntA("events","sound_cooldown_ms",1500,path);
     if (g_events_sound_ms > 60000) g_events_sound_ms = 1500;
-    for (u32 i = 0; i < EQ_KINDS; i++)
-        g_events_sound[i] = GetPrivateProfileIntA("event_sounds",eq_keys[i],0,path) != 0;
+    for (u32 i = 0; i < EQ_KINDS; i++) {
+        char value[ES_PATH+1];
+        u32 n = GetPrivateProfileStringA("event_sounds",eq_keys[i],"0",value,sizeof value,path);
+        memset(&g_events_sound[i],0,sizeof g_events_sound[i]);
+        if (n >= ES_PATH || !es_parse(&g_events_sound[i],i,value,g_dir)) {
+            log_s("wgmod: invalid event sound (silent): "); log_s(eq_keys[i]); log_s("\n");
+        }
+    }
 }
 static void events_lock(void)
 { while (__sync_lock_test_and_set(&g_events_lock,1)) __asm__ volatile("pause"); }
@@ -87,7 +93,7 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
     }
     if (kind == EQ_HALF || kind == EQ_QUARTER) g_events_once |= 1u<<kind;
     int result = eq_push_subject(&g_events,kind,text,position,now,g_events_merge_ms,subject);
-    if (result == 1 && g_events_sound[kind]) g_events_pending |= 1u<<kind;
+    if (result == 1 && g_events_sound[kind].cue) g_events_pending |= 1u<<kind;
     events_unlock();
 }
 /* UI thread only. Camera chain is the native Space descriptor's 9AABD0 path.
@@ -358,10 +364,11 @@ static void THISCALL events_space(void *history)
     events_unlock();
     if (revision) events_navigate(revision);
 }
-/* Play the stock alarm stream through its existing audio instance, bypassing BOTH legacy
+/* Play the selected stock stream through its existing audio instance, bypassing BOTH legacy
  * gates. Never modify the shared sound descriptor or a simulation object. Runs on UI only. */
-static int events_alarm(void)
+static int events_stock_sound(u32 cue)
 {
+    if (!cue || cue >= ES_WAV) return 0;
     u8 *hud = ((fn_ptr)0xBB7F70)(0);
     u8 *sound = readable(hud,0x74) ? *(u8 **)(hud+0x70) : 0;
     if (!readable(sound,0x14)) return 0;
@@ -370,7 +377,7 @@ static int events_alarm(void)
     if (n > 64 || !readable(pairs,n*8)) return 0;
     for (u32 i = 0; i < n; i++) {
         char key[64]; events_string(pairs+i*2,key,sizeof key);
-        if (!eq_equal(key,"akcnow_damaged_unit")) continue;
+        if (!eq_equal(key,es_descriptors[cue])) continue;
         u8 *desc = (u8 *)pairs[i*2+1];
         void *asset = readable(desc,0x10) ? *(void **)(desc+0xC) : 0;
         if (!asset) return 0;
@@ -383,6 +390,17 @@ static int events_alarm(void)
     }
     return 0;
 }
+static void events_play_sound(u32 kind)
+{
+    const es_sound *sound = &g_events_sound[kind];
+    int played = sound->cue == ES_WAV ? es_play_wav(sound->path) : events_stock_sound(sound->cue);
+    if (!played && !(g_events_sound_warned & (1u<<kind))) {
+        g_events_sound_warned |= 1u<<kind;
+        log_s("wgmod: could not play event sound: "); log_s(eq_keys[kind]);
+        if (sound->cue == ES_WAV) { log_s(" -> "); log_s(sound->path); }
+        log_s("\n");
+    }
+}
 static void events_audio(void)
 {
     if (!g_events_active) return;
@@ -390,10 +408,11 @@ static void events_audio(void)
     events_lock();
     u32 pending = g_events_pending;
     g_events_pending = 0; /* cooldown drops cues, never rows; no delayed alarm backlog */
-    int play = pending && (!g_events_sounded || now-g_events_sound_tick >= g_events_sound_ms);
+    u32 kind = es_choose(pending);
+    int play = kind < EQ_KINDS && (!g_events_sounded || now-g_events_sound_tick >= g_events_sound_ms);
     if (play) { g_events_sound_tick = now; g_events_sounded = 1; }
     events_unlock();
-    if (play) events_alarm();
+    if (play) events_play_sound(kind);
 }
 
 static void events_patch_bytes(u32 at, const u8 *bytes, u32 n)

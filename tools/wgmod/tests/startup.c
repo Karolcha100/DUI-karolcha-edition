@@ -53,6 +53,7 @@ BOOL WINAPI FlushInstructionCache(HANDLE h, const void *p, u32 n)
 static short WINAPI fake_key(int key) { (void)key; return 0; }
 void *WINAPI GetProcAddress(HANDLE h, const char *name) { (void)h; (void)name; return fake_key; }
 HANDLE WINAPI LoadLibraryA(const char *name) { (void)name; return (HANDLE)1; }
+u32 WINAPI GetSystemDirectoryA(char *path, u32 cap) { (void)path; (void)cap; return 0; }
 u32 WINAPI GetTickCount(void) { return 1000; }
 BOOL WINAPI QueryPerformanceCounter(long long *t) { *t = 1000000; return 1; }
 BOOL WINAPI QueryPerformanceFrequency(long long *t) { *t = 1000000; return 1; }
