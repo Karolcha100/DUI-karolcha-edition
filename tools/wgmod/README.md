@@ -320,7 +320,7 @@ from two read-only simulation hooks.
 | call sites `0x11BE4C8`, `0x11BE7C6` | plate draw `0x11B7170` | after the plate: stun stripes, then the morale ring (state `L+0x9C`: worried green, shaken orange, panicked red; 1 / 2 / 3 px) |
 | vtable `0x19FF4DC[2]` | `TUnitIcon` draw | after the icon: the aim bar, from the aiming icon's own state (`K+0xD4`: textures `+0x74`/`+0x78`, `1 - [+0x7C]` progress) |
 | vtable `0x19FF6F4[2]` | `TAimingIcon` draw | nothing (the bar replaces it) |
-| vtable `0x19FF5BC[2]` | `TFeedbackIcons` draw | packed tiles right of the plate from its list (`+0xB0`, count `+0x114`): shells, missiles, bullets on top; repair, fuel, supply below; light = low, green = refilling |
+| vtable `0x19FF5BC[2]` | `TFeedbackIcons` draw | packed tiles right of the plate from its list (`+0xB0`, live count `+0xF0`, refill byte at entry `+5`): shells, missiles, bullets on top; repair, fuel, supply below; black/white = low, yellow = refilling |
 | vtable `0x19FF654[2]` | `TMinorCritsList` draw | one red line of words from the crit list `L+0x1A4` |
 | vtable `0x19FF608[2]` | `TTextElement` draw | skip kind `0xC` (STUNNED) while stunned and not routed |
 | vtable `0x1987B48[5]` / `[0]` | label update / destructor | remember / forget K -> L, and every element mapped to K |

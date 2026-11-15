@@ -191,6 +191,53 @@ static void label_checks(void)
     lr_emap_put(a,la); lr_emap_put(b,lb); lr_emap_forget(la);
     lr_emap_put(b,lc); lr_emap_forget(lc); lr_emap_put(c,la);
     assert(!lr_emap_get(b));
+
+    /* Low-fuel blinking is independent of resupply. The cached widget count may be stale. */
+    union { u32 align; u8 bytes[0x140]; } feedback = {0};
+    *(u32 *)(feedback.bytes + 0xF0) = 1;
+    feedback.bytes[0xB4] = 1;
+    for (int refilling = 0; refilling < 2; refilling++) {
+        int have[8] = {0}, refill[8] = {0};
+        feedback.bytes[0xB5] = refilling;
+        lr_feedback_state(feedback.bytes, have, refill);
+        assert(have[0] && refill[0] == refilling);
+        for (u32 i = 1; i < 8; i++) assert(!have[i]);
+    }
+    *(u32 *)(feedback.bytes + 0xF0) = 0;
+    *(u32 *)(feedback.bytes + 0x114) = 1;
+    int have[8] = {0}, refill[8] = {0};
+    lr_feedback_state(feedback.bytes, have, refill);
+    assert(!have[0]);  /* removal takes effect even while vanilla's widget still exists */
+
+    /* Every resource tile draws black glyphs on white (low) or yellow (resupplying). */
+    int batch = g_panel_batch;
+    g_panel_batch = 1;
+    for (u32 index = 0; index < 7; index++) {
+        if (index == 2) continue;
+        for (int refilling = 0; refilling < 2; refilling++) {
+            pdraw d = {0};
+            g_pb_n = 0;
+            lr_tile(&d, 0, 0, 17, index, refilling);
+            assert(g_pb_n > 2 && g_pb[0].argb == 0xFF000000);
+            assert(g_pb[1].argb == (refilling ? 0xFFCDD700 : 0xFFD6D6D6));
+            for (u32 i = 2; i < g_pb_n; i++) assert(g_pb[i].argb == 0xFF000000);
+        }
+    }
+    g_pb_n = 0;
+    g_panel_batch = batch;
+
+    /* Reject incompatible native layouts at both corrected field boundaries. */
+    const u32 fields[] = {0x11B5B8E, 0x11B5CD4};
+    for (u32 i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+        fixture();
+        assert(lr_checks());
+        u32 page = fields[i] & ~4095u;
+        assert(!mprotect((void *)page, 4096, PROT_READ|PROT_WRITE));
+        *(u8 *)fields[i] ^= 1;
+        assert(!mprotect((void *)page, 4096, PROT_READ|PROT_EXEC));
+        assert(!lr_checks());
+    }
+    fixture();
 }
 
 static void morale_checks(void)

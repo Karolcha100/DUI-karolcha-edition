@@ -174,9 +174,9 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  * The user's design (label-notes.md "Redesign"): the vanilla plate, icon, stack blocks and name stay; these change.
  *
  *  - Status squares (TFeedbackIcons F, draw replaced): drawn as packed half-height tiles right of the plate, from F's
- *    own list ({index, refill byte} x8 at F+0xB0, count F+0x114), so they show exactly when vanilla's squares would
+ *    own list ({index, blink byte, refill byte, padding} x8 at F+0xB0, count F+0xF0), so they show exactly when vanilla's squares would
  *    (below 25 %, or being refilled; own and allied labels only). Top row shells, missiles, bullets; bottom row
- *    repair, fuel, supply. Light tile = low, green = being refilled. The panic square (2) and the minor-crit square (7)
+ *    repair, fuel, supply. Black/white tile = low, yellow = being refilled. The panic square (2) and the minor-crit square (7)
  *    are dropped: the morale ring and the crit line say the same.
  *  - Aiming icon (TAimingIcon, draw replaced by nothing): a slim bar left of the unit icon, drawn from the icon's draw.
  *    It reads the aiming icon's own state: shown while both its textures are set (+0x74, +0x78, set by event 0x19 at
@@ -218,7 +218,8 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
 #define LR_AIM_TEX1      0x078
 #define LR_AIM_LEFT      0x07C         /* 1 - aim progress */
 #define LR_FB_LIST       0x0B0
-#define LR_FB_COUNT      0x114
+#define LR_FB_COUNT      0x0F0         /* live entries; +0x114 counts vanilla's cached image widgets */
+#define LR_FB_REFILL     5             /* entry +4 is blink, +5 selects the refill texture */
 #define LR_TEXT_KIND     0x0B4
 #define LR_TEXT_STATUS   0x0C
 #define LR_L_MORALE      0x09C
@@ -666,28 +667,33 @@ static const lr_glyph lr_glyphs[7] = {
 
 static void lr_tile(pdraw *d, float x, float y, float sz, u32 index, int refill)
 {
-    pd_rect(d, x, y, x + sz, y + sz, GP_BLOCK_33);
-    pd_rect(d, x + 1, y + 1, x + sz - 1, y + sz - 1, refill ? GP_TEXT_12 : GP_TEXT_8);
+    pd_rect(d, x, y, x + sz, y + sz, GP_BLOCK_22);
+    pd_rect(d, x + 1, y + 1, x + sz - 1, y + sz - 1, refill ? GP_BLOCK_30 : GP_TEXT_8);
     const lr_glyph *g = &lr_glyphs[index];
     float gs = sz * 0.7f / 24, gx = x + (sz - 24 * gs) / 2, gy = y + (sz - 24 * gs) / 2;
     for (u32 i = 0; i < g->n; i++) {
         const lr_part *p = &g->p[i];
-        lr_quad(d, gx + p->x0 * gs, gy + p->y0 * gs, gx + p->x1 * gs, gy + p->y1 * gs, p->t0 * gs, p->t1 * gs, GP_BLOCK_33);
+        lr_quad(d, gx + p->x0 * gs, gy + p->y0 * gs, gx + p->x1 * gs, gy + p->y1 * gs, p->t0 * gs, p->t1 * gs, GP_BLOCK_22);
+    }
+}
+
+static void lr_feedback_state(const u8 *fb, int have[8], int refill[8])
+{
+    u32 n = *(const u32 *)(fb + LR_FB_COUNT);
+    if (!n || n > 8) return;
+    for (u32 i = 0; i < n; i++) {
+        u32 idx = *(const u32 *)(fb + LR_FB_LIST + 8 * i);
+        if (idx < 8) { have[idx] = 1; refill[idx] = fb[LR_FB_LIST + 8 * i + LR_FB_REFILL] != 0; }
     }
 }
 
 static void THISCALL lr_feedback_draw(void *f, void *ctx)
 {
     if (!g_label_redesign) { ((fn_panel_draw)LR_FEEDBACK_DRAW)(f, ctx); return; }
-    u8 *k = lr_elem_k(f), *fb = f;
+    u8 *k = lr_elem_k(f);
     if (!k) { g_lr_n[LR_TILE_MISS]++; lr_log_miss("tiles", f, 0); return; }
-    u32 n = *(u32 *)(fb + LR_FB_COUNT);
-    if (!n || n > 8) return;
     int have[8] = {0}, refill[8] = {0};
-    for (u32 i = 0; i < n; i++) {
-        u32 idx = *(u32 *)(fb + LR_FB_LIST + 8 * i);
-        if (idx < 8) { have[idx] = 1; refill[idx] = fb[LR_FB_LIST + 8 * i + 4] != 0; }
-    }
+    lr_feedback_state(f, have, refill);
     static const u32 row[2][3] = {{5, 4, 3}, {1, 0, 6}};   /* shells, missiles, bullets / repair, fuel, supply */
     int any = 0;
     for (int j = 0; j < 2; j++) for (int i = 0; i < 3; i++) any |= have[row[j][i]];
@@ -811,6 +817,8 @@ static int lr_checks(void)
     static const u8 c_crit2[33] = {0x8B, 0x74, 0x28, 0x04, 0x8B, 0x4E, 0x18, 0x8B, 0xC1, 0x8B, 0x56, 0x1C, 0x0B, 0xC2, 0x74, 0x04, 0xB0, 0x01, 0xEB, 0x02, 0x32, 0xC0, 0x84, 0xC0, 0x0F, 0x84, 0x0D, 0x01, 0x00, 0x00, 0x8B, 0x7E, 0x20};  /* 0xC59B78: key = effect+0x20 */
     static const u8 c_dtor[10] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x70, 0xBB, 0x80, 0x01};  /* 0x9B2DB0 */
     static const u8 c_fb[37] = {0x8B, 0xAF, 0x14, 0x01, 0x00, 0x00, 0x85, 0xED, 0x0F, 0x84, 0xC6, 0x00, 0x00, 0x00, 0x8D, 0x9F, 0xF4, 0x00, 0x00, 0x00, 0x8D, 0xB7, 0xB4, 0x00, 0x00, 0x00, 0x66, 0x66, 0x66, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00};  /* 0x11BD58B: F list */
+    static const u8 c_fbcount[9] = {0x8B, 0x87, 0xF0, 0x00, 0x00, 0x00, 0x8D, 0x8F, 0xB0};  /* 0x11B5B8C: live list count */
+    static const u8 c_fbrefill[4] = {0x80, 0x78, 0x05, 0x00};  /* 0x11B5CD2: entry +5 selects refill texture */
     static const u8 c_aimdraw[22] = {0x83, 0x7E, 0x74, 0x00, 0x0F, 0x84, 0x06, 0x01, 0x00, 0x00, 0x83, 0x7E, 0x78, 0x00, 0x0F, 0x84, 0xFC, 0x00, 0x00, 0x00, 0x8B, 0xCE};  /* 0x11BCC65 */
     static const u8 c_aimset[27] = {0x8B, 0x0F, 0x8B, 0x47, 0x0C, 0x89, 0x4D, 0x94, 0x8B, 0x89, 0xD4, 0x00, 0x00, 0x00, 0x8B, 0x40, 0x48, 0x89, 0x45, 0x98, 0x39, 0x41, 0x78, 0x74, 0x0D, 0x6A, 0x00};  /* 0x11BA5C7: K+0xD4 */
     static const u8 c_aimval[29] = {0x8B, 0x0F, 0xF3, 0x0F, 0x11, 0x47, 0x14, 0x8B, 0x81, 0xD4, 0x00, 0x00, 0x00, 0xF3, 0x0F, 0x11, 0x40, 0x7C, 0x8B, 0x81, 0xF0, 0x00, 0x00, 0x00, 0xF3, 0x0F, 0x11, 0x40, 0x7C};  /* 0x11BA656: +0x7C */
@@ -822,6 +830,7 @@ static int lr_checks(void)
     if (!bytes_match(0xCA0637, c_regen, 64) || !bytes_match(0xCA070F, c_unstun, 92) ||
         !bytes_match(0xC59AC4, c_crit1, 35) || !bytes_match(0xC59B78, c_crit2, 33) ||
         !bytes_match(LR_LABEL_DTOR, c_dtor, 10) || !bytes_match(0x11BD58B, c_fb, 37) ||
+        !bytes_match(0x11B5B8C, c_fbcount, 9) || !bytes_match(0x11B5CD2, c_fbrefill, 4) ||
         !bytes_match(0x11BCC65, c_aimdraw, 22) || !bytes_match(0x11BA5C7, c_aimset, 27) ||
         !bytes_match(0x11BA656, c_aimval, 29) || !bytes_match(0x11BD8A6, c_kind, 6) ||
         !bytes_match(0xBFE087, c_unit, 56) || !bytes_match(0xBFE161, c_ustun, 13) ||

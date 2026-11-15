@@ -157,7 +157,7 @@ the sim writes. Bytes pair as `+N` / `+N+1`, dwords as `+N` / `+N+4`, records as
 C = dirty word `L+0xC`, D = `L+0x10`. The labels show squares only while the relation `C+0x9C` is ≤ 1
 (own or allied).
 
-**Status squares.** The element `F = [K+0xD0]` (TFeedbackIcons) keeps a list of `{index, refill byte}` at
+**Status squares.** The element `F = [K+0xD0]` (TFeedbackIcons) keeps a list of `{index dword, blink byte, refill byte, padding}` at
 `F+0xB0`, with the count at `F+0xF0`. Event 0x11 / 0x12 shows a square in its "low" form, event 0x14 in its
 refill form; 0x13 / 0x15 hide it (`0x11B50C0` / `0x11B8ED0`). Low squares come from `0x11CF720(value, index)`:
 shown while 0 ≤ value < 0.2501 (`0x1A00414`). Textures are descriptor fields (`[K+0xB0]`, names from the
@@ -189,8 +189,11 @@ vary per unit.
 
 ### Facts the redesign build uses (static, 2026-11-14)
 
-- **Feedback list.** Correction to the above: F's list is 8 × `{index dword, refill byte}` at `F+0xB0`, the count is
-  at `F+0x114`, and the image widgets are at `F+0xF4` (draw `0x11BD570`; refill squares pulse through `F+0x124`).
+- **Feedback list.** F's live list is 8 × `{index dword, blink byte, refill byte, padding}` at `F+0xB0`,
+  with the count at `F+0xF0` (`0x11B50C0`, `0x11B5B8C`). Entry `+4` controls blinking, including low-fuel
+  blinking (`0x11BA521`); entry `+5` selects the refill texture (`0x11B5CD2`). The previous redesign mistook
+  the blink byte for refill. `F+0x114` counts cached image widgets at `F+0xF4`, rebuilt by `0x11B5A30`
+  inside the vanilla draw; the replacement must use the live count so additions/removals show immediately.
 - **Aiming icon.** `K+0xD4` and `K+0xF0` are both `TAimingIcon` (`0x19FF6F4`) and get the same values. Event `0x19`
   (`0x11BA5C7`) sets `+0x78` = IsAimingTexture and `+0x74` = IsAimingBlinkingTexture, event `0x1A` (`0x11BA651`)
   sets `+0x7C`, event `0x1B` clears `+0x78`. The draw (`0x11BCC30`) needs both textures and draws the ring at
@@ -342,8 +345,8 @@ All fields below are on the damage module.
 - **Status tiles:** half-height tiles right of the plate, drawn only when
   something is wrong. The top row holds every vanilla ammo square (bullets,
   shells, missiles); the bottom row holds repair, then fuel. Tiles are packed
-  left with no gaps. Light means out; green `#7FFF75` (`GP_TEXT_12`, the panel's
-  morale green) means being resupplied. No pulsing.
+  left with no gaps. Black glyphs on white mean low; yellow `#CDD700` (`GP_BLOCK_30`)
+  means being resupplied (color correction, 2026-11-14). No pulsing.
 - **Aim bar:** a slim white bar left of the icon, filled from the bottom. It
   stays full until a new target, which is the vanilla aiming icon's own
   behaviour, so we reuse its data. No shot flash or burst (too noisy on
