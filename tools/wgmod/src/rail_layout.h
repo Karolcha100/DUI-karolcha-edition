@@ -244,18 +244,19 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         const float *r = l->button[id];
         if (r[2] <= r[0]) continue;
         int on = m->los ? (m->controls & (1u<<i)) != 0 : m->marker == i;
-        rh_button(d,r[0],r[1],r[2],r[3],s,!on);
+        /* Idle markers are available actions; only LoS toggles use the grey off state. */
+        rh_button(d,r[0],r[1],r[2],r[3],s,m->los && !on);
         if (m->los) rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,los[i],on ? PL_TEXT : PL_OFF_T,1);
-        else rh_icon(d,r,i,on ? PL_TEXT : PL_OFF_T);
-        if (hover == id) rh_hover(d,r,s);
+        else rh_icon(d,r,i,PL_TEXT);
+        if (hover == id || (!m->los && on)) rh_hover(d,r,s);
     }
     const float *r = l->button[RH_PLAYERS_TOGGLE];
     rh_rect(d,x+7*s,r[1]-6*s,right-7*s,r[1]-5*s,PL_LINE);
-    rh_button(d,r[0],r[1],r[2],r[3],s,!m->open);
+    rh_button(d,r[0],r[1],r[2],r[3],s,0);
     b.n = 0; b.b[0] = 0; sb_s(&b,m->open ? "> " : "< ");
     if (m->open == 2) sb_s(&b,"LOG"); else sb_i(&b,m->count[0]+m->count[1]);
-    rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,m->open ? PL_TEXT : PL_OFF_T,1);
-    if (hover == RH_PLAYERS_TOGGLE) rh_hover(d,r,s);
+    rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,PL_TEXT,1);
+    if (hover == RH_PLAYERS_TOGGLE || m->open) rh_hover(d,r,s);
     if (m->open == 1) {
         float px = l->players[0], pr = l->players[2], py = top+6*s;
         rh_rect(d,px,top,pr,l->players[3],PL_BG);
