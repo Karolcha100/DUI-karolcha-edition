@@ -375,24 +375,43 @@ typedef void(THISCALL *fn_fill_rect)(void *drawer, void *ctx, const float *rect,
 #define FillRect ((fn_fill_rect)0x010DF610)   /* thiscall(drawer, ctx, rect*, bgra*, -1), ret 0x10 */
 
 #define REFIT_SLOTS 64
+#define REFIT_DEAD  ((void *)1)   /* a destroyed icon's slot: reusable, but keeps later probes reachable */
 static struct { void *icon; int secs; } g_refit[REFIT_SLOTS];
 
 static int *refit_slot(void *icon, int create)
 {
-    u32 h = ((u32)icon >> 3) * 2654435761u;
+    u32 h = ((u32)icon >> 3) * 2654435761u, spare = REFIT_SLOTS;
     for (u32 i = 0; i < REFIT_SLOTS; i++) {
         u32 k = (h + i) & (REFIT_SLOTS - 1);
         if (g_refit[k].icon == icon) return &g_refit[k].secs;
-        if (g_refit[k].icon == 0) {
-            if (!create) return 0;
-            g_refit[k].icon = icon;
-            return &g_refit[k].secs;
-        }
+        if (g_refit[k].icon == REFIT_DEAD) { if (spare == REFIT_SLOTS) spare = k; continue; }
+        if (g_refit[k].icon == 0) { if (spare == REFIT_SLOTS) spare = k; break; }
     }
     if (!create) return 0;
-    u32 k = h & (REFIT_SLOTS - 1);   /* full (shouldn't happen: one slot per icon ever created) */
-    g_refit[k].icon = icon;
-    return &g_refit[k].secs;
+    if (spare == REFIT_SLOTS) spare = h & (REFIT_SLOTS - 1);   /* 64 live plane icons: shouldn't happen */
+    g_refit[spare].icon = icon;
+    g_refit[spare].secs = -1;
+    return &g_refit[spare].secs;
+}
+
+/* The icon's deleting destructor (0x1203B20, reached from its primary vtable and all three this-adjusting thunks)
+ * frees the slot, so a new icon at the same address never inherits a dead one's countdown. */
+static void refit_forget(void *icon)
+{
+    u32 h = ((u32)icon >> 3) * 2654435761u;
+    for (u32 i = 0; i < REFIT_SLOTS; i++) {
+        u32 k = (h + i) & (REFIT_SLOTS - 1);
+        if (g_refit[k].icon == icon) { g_refit[k].icon = REFIT_DEAD; return; }
+        if (g_refit[k].icon == 0) return;
+    }
+}
+
+typedef void *(THISCALL *fn_icon_dtor)(void *icon, int flags);
+static fn_icon_dtor orig_icon_dtor;
+static void *THISCALL hk_icon_dtor(void *icon, int flags)
+{
+    refit_forget(icon);
+    return orig_icon_dtor(icon, flags);
 }
 
 static fn_set_refit_bar orig_set_refit_bar;
@@ -578,12 +597,6 @@ static void THISCALL hk_panel_update(void *panel)
     orig_panel_update(panel);
 }
 
-static void *THISCALL hk_panel_dtor(void *panel, int flags)
-{
-    if (panel == g_panel) g_panel = 0;
-    return PanelDtor(panel, flags);
-}
-
 static int pairs_overlap(const u32 *a, u32 na, const pair_vec *v)
 {
     for (u32 i = 0; i < na; i++)
@@ -627,6 +640,30 @@ static void __attribute__((cdecl)) hk_send_all_weapons(pair_vec *v, int off, u32
 #include "los.h"
 #include "panel.h"
 
+/* The panel's deleting destructor (vtable slot 0) forgets every pointer kept into it: the weapon-icon prediction
+ * target and the redesign's click bindings (g_wb_panel and the components/buttons bound at the last draw). Installed
+ * whenever either feature is on; both refuse to run without it. */
+static int g_panel_dtor_ok;
+static void *THISCALL hk_panel_dtor(void *panel, int flags)
+{
+    if (panel == g_panel) g_panel = 0;
+    if (panel == g_wb_panel) wb_controls_clear();
+    return PanelDtor(panel, flags);
+}
+
+static void install_panel_dtor(void)
+{
+    static const u8 c_dtor[5] = {0x56, 0x8B, 0xF1, 0xE8, 0x48};     /* panel dtor */
+    static const u8 c_vt0[4] = {0x50, 0x6C, 0x1D, 0x01};            /* panel vtable[0] = 0x11D6C50 */
+    if (!g_panel_redraw && !g_weapon_icons) return;
+    if (!bytes_match(0x11D6C50, c_dtor, 5) || !bytes_match(PANEL_VTABLE, c_vt0, 4)) {
+        log_s("wgmod: panel destructor hook disabled (expected WarGame3.exe build 131544)\n");
+        return;
+    }
+    patch_u32(PANEL_VTABLE, (u32)hk_panel_dtor);
+    g_panel_dtor_ok = 1;
+}
+
 static void install_morale(void)
 {
     static const u8 b_update[5] = {0x51, 0x56, 0x57, 0x8B, 0xF1};   /* push ecx; push esi; push edi; mov esi,ecx */
@@ -659,15 +696,21 @@ static void install_airport(void)
     static const u8 c_drawer[3] = {0x8B, 0x40, 0x10};                              /* mov eax,[eax+0x10] */
     static const u8 c_fill[5] = {0xE9, 0x4B, 0x82, 0xFF, 0xFF};                    /* FillRect thunk */
     static const u8 c_badge[8] = {0xF3, 0x0F, 0x11, 0x96, 0xD0, 0x05, 0x00, 0x00}; /* movss [esi+0x5d0],xmm2 */
+    /* Deleting destructor: push esi; mov esi,ecx; lea ecx,[esi+0x660], and its primary vtable slot 0. */
+    static const u8 b_dtor[9] = {0x56, 0x8B, 0xF1, 0x8D, 0x8E, 0x60, 0x06, 0x00, 0x00};
 
     if (!bytes_match(0x120AFC0, b_setbar, 7) || !bytes_match(0x120CF90, b_draw, 8) ||
         !bytes_match(0x120D248, c_state, 9) || !bytes_match(0x120D253, c_stop, 7) ||
         !bytes_match(0x120CFB6, c_render, 6) || !bytes_match(0x120CFBC, c_chain, 9) ||
         !bytes_match(0x120CFCC, c_drawer, 3) || !bytes_match(0x10DF610, c_fill, 5) ||
-        !bytes_match(0x120C5EF, c_badge, 8)) {
+        !bytes_match(0x120C5EF, c_badge, 8) || !bytes_match(0x1203B20, b_dtor, 9) ||
+        *(const u32 *)0x01A028C0 != 0x1203B20) {
         log_s("wgmod: airport countdown disabled (expected WarGame3.exe build 131544)\n");
         return;
     }
+    /* Destructor first: without it the slot table would keep dead icons, so no countdown at all. */
+    orig_icon_dtor = (fn_icon_dtor)hook(0x1203B20, b_dtor, 9, (void *)hk_icon_dtor);
+    if (!orig_icon_dtor) { log_s("wgmod: airport countdown disabled (icon destructor hook failed)\n"); return; }
     orig_set_refit_bar = (fn_set_refit_bar)hook(0x120AFC0, b_setbar, 7, (void *)hk_set_refit_bar);
     orig_icon_draw = (fn_icon_draw)hook(0x120CF90, b_draw, 8, (void *)hk_icon_draw);
     log_s("wgmod: airport countdown enabled\n");
@@ -688,8 +731,6 @@ static void install_weapon_icons(void)
 
     static const u8 b_update[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};   /* panel update: push ebp; mov ebp,esp; push -1 */
     static const u8 c_site[13] = {0x50, 0x8D, 0x45, 0xAC, 0x50, 0xE8, 0xF6, 0x0E, 0xB3, 0xFF, 0x83, 0xC4, 0x0C};
-    static const u8 c_dtor[5] = {0x56, 0x8B, 0xF1, 0xE8, 0x48};     /* panel dtor */
-    static const u8 c_vt0[4] = {0x50, 0x6C, 0x1D, 0x01};            /* panel vtable[0] = 0x11D6C50 */
     /* The click path we copy (listener this = W+0xB0): checks +0xFE, +0x104, +0xE8, bumps +0x108. */
     static const u8 c_click[30] = {0x56, 0x8B, 0xF1, 0x80, 0x7E, 0x54, 0x00, 0x74, 0x57, 0x80, 0x7E, 0x4E, 0x00,
                                    0x74, 0x51, 0xE8, 0x3C, 0x52, 0x33, 0xFF, 0x8B, 0x56, 0x50, 0x8D, 0x4E, 0x50,
@@ -705,8 +746,8 @@ static void install_weapon_icons(void)
     static const u8 c_flip[7] = {0x80, 0xB9, 0x88, 0x00, 0x00, 0x00, 0x00};        /* click flips B+0x70+0x88 */
     static const u8 c_notify[8] = {0x38, 0x86, 0x88, 0x00, 0x00, 0x00, 0x0F, 0x94}; /* listener gets !B+0xF8 */
 
+    if (!g_panel_dtor_ok) { log_s("wgmod: instant weapon icons disabled (no panel destructor hook)\n"); return; }
     if (!bytes_match(0x11E0040, b_update, 5) || !bytes_match(0x11CEB10, c_site, 13) ||
-        !bytes_match(0x11D6C50, c_dtor, 5) || !bytes_match(PANEL_VTABLE, c_vt0, 4) ||
         !bytes_match(0x11DCF00, c_click, 30) || !bytes_match(0x11DCF1E, c_click2, 7) ||
         !bytes_match(0x11DCF54, c_send, 7) || !bytes_match(0x11DEB19, c_ref1, 6) ||
         !bytes_match(0x11DEB3A, c_ref2, 6) || !bytes_match(0x11DEB44, c_ref3, 13) ||
@@ -717,7 +758,6 @@ static void install_weapon_icons(void)
     }
     orig_panel_update = (fn_void)hook(0x11E0040, b_update, 5, (void *)hk_panel_update);
     if (!orig_panel_update) return;
-    patch_u32(PANEL_VTABLE, (u32)hk_panel_dtor);
     patch_u32(0x11CEB16, (u32)hk_send_all_weapons - (0x11CEB15 + 5));
     log_s("wgmod: instant weapon icons enabled\n");
 }
@@ -735,9 +775,14 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         if (!load_real_version()) return 0;
         install_morale();
         install_airport();
+        install_panel_dtor();
         install_weapon_icons();
         install_los();
         install_panel_redraw();
+        if (g_wb_actions_enabled && !g_panel_dtor_ok) {
+            g_wb_actions_enabled = 0;   /* click bindings could outlive the panel */
+            log_s("wgmod: panel clicks disabled (no panel destructor hook)\n");
+        }
         install_rail();
         install_labels();
     }

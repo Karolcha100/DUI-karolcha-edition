@@ -51,7 +51,7 @@
 static void lr_plate(u8 *k, void *ctx, const float *r);
 static void lr_icon(u8 *icon, void *ctx);
 static void lr_scan(u8 *k);
-static void lr_emap_unmark(u8 *k);
+static void lr_emap_forget(u8 *k);
 
 typedef struct { char b[1400]; u32 n; } lp_buf;
 static void lp_s(lp_buf *s, const char *t) { while (*t && s->n < sizeof s->b - 2) s->b[s->n++] = *t++; s->b[s->n] = 0; }
@@ -299,7 +299,7 @@ static u8 *lr_label(u8 *k)
 static void *THISCALL lr_label_dtor(void *l, int flags)
 {
     u8 *c = *(u8 **)((u8 *)l + LP_L_K);
-    if (heap_ptr(c)) { xmap_drop(*(void **)c, l); lr_emap_unmark(*(u8 **)c); }
+    if (heap_ptr(c)) { xmap_drop(*(void **)c, l); lr_emap_forget(*(u8 **)c); }
     return ((lr_fn_dtor)LR_LABEL_DTOR)(l, flags);
 }
 
@@ -370,21 +370,31 @@ static float lr_stun_duration(u8 *m)   /* as 0xCA0637 / 0xCA070F */
     return dur;
 }
 
+/* A record nobody can still be reading usefully: its stun ended over 5 s of sim time ago, or it was written in an
+ * earlier match (the sim clock went backwards). Keys are never cleared, so lookups that stop at an empty slot stay
+ * valid; finished slots are reused instead, which keeps the table from filling up over a long session. */
+static int lr_stun_dead(const lr_stun_slot *t, float now)
+{
+    return now < t->now || now - t->start > t->dur + 5;
+}
+
 static void lr_stun_put(u32 key, float start, float dur, float now)
 {
     u32 h = id_hash(key >> 3);
-    lr_stun_slot *s = 0;
-    for (u32 i = 0; i < 32 && !s; i++) {
+    lr_stun_slot *s = 0, *spare = 0;
+    for (u32 i = 0; i < 32; i++) {
         lr_stun_slot *t = &g_lr_stun[(h + i) & (LR_STUN_SLOTS - 1)];
-        if (t->key == key || t->key == 0) s = t;
+        if (t->key == key) { s = t; break; }
+        if (t->key == 0) { if (!spare) spare = t; break; }
+        if (!spare && lr_stun_dead(t, now)) spare = t;
     }
+    if (!s) s = spare;
     if (!s) return;
     long long q;
     QueryPerformanceCounter(&q);
     s->seq++; LR_BARRIER();
-    s->start = start; s->dur = dur; s->now = now; s->qpc = q;
+    s->key = key; s->start = start; s->dur = dur; s->now = now; s->qpc = q;
     LR_BARRIER(); s->seq++;
-    if (s->key != key) s->key = key;
 }
 
 /* Fraction of the stun left on label L (key), or -1 without a record. */
@@ -409,6 +419,7 @@ static float lr_stun_left(u32 key)
         if (s->seq == a) break;
         dur = 0;
     }
+    if (s->key != key) return -1;   /* the slot was handed to another label meanwhile */
     if (!(dur > 0) || !g_pd_freq) return -1;
     long long t;
     QueryPerformanceCounter(&t);
@@ -594,14 +605,13 @@ static u8 *lr_emap_get(void *e)
     }
     return 0;
 }
-static void lr_emap_unmark(u8 *k)
+/* L is going: drop K's scanned mark and every element mapped to K, so an element allocated later at a dead one's
+ * address can't resolve to the freed K. Entries keep their key (lookups stop only at an empty slot) and are reused
+ * by lr_emap_put. Compares pointers only, never dereferences K. */
+static void lr_emap_forget(u8 *k)
 {
-    u32 h = ((u32)k >> 4) * 2654435761u;
-    for (u32 i = 0; i < 16; i++) {
-        u32 j = (h + i) & (LR_EMAP - 1);
-        if (g_lr_emap[j].e == k) { g_lr_emap[j].k = 0; return; }
-        if (!g_lr_emap[j].e) return;
-    }
+    if (!k) return;
+    for (u32 j = 0; j < LR_EMAP; j++) if (g_lr_emap[j].k == k) g_lr_emap[j].k = 0;
 }
 #define LR_SCAN_FROM 0x0B4
 #define LR_SCAN_TO   0x160

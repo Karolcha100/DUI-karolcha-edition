@@ -211,7 +211,12 @@ static int pb_flush(pdraw *d)
             sb_s(&b, (o.v && o.i) ? "\n" : ", ALLOCATION FAILED\n");
             log_s(b.b);
         }
-        if (!obj_ptr(o.v) || !obj_ptr(o.i)) return 9;
+        if (!obj_ptr(o.v) || !obj_ptr(o.i)) {
+            /* Close the allocation anyway, as FillRect (0x10D7D28) and the LoS renderer always do: an allocation left
+             * open could hold the batch for every later draw this frame. */
+            ((fn_pb_commit)vt[2])(batch, o.handle);
+            return 9;
+        }
         pb_write(g_pb + k, c, o.v, o.i, o.idx16 != 0, o.base, mp);
         ((fn_pb_commit)vt[2])(batch, o.handle);
     }

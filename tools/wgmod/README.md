@@ -234,6 +234,7 @@ publishes `floor(max(steps) × 0.2)`, the whole seconds until the plane is ready
 |---|---|---|
 | `0x120AFC0` | plane icon: start refit bar `(T0, done)` | remember `T0 × (1 − done)` = seconds left for that icon |
 | `0x120CF90` | plane icon: draw | while refitting, skip the bar for this call, then draw the number with the game's rectangle drawer (5×7 pixel font) |
+| `0x1203B20` | plane icon: deleting destructor (primary vtable `0x1A028C0[0]` and all three this-adjusting thunks) | free that icon's slot, so a new icon at the same address starts without a number |
 
 The number is the game's value as published (3, 2, 1, ready). The panel's own update (`0x11D0288`) marks the plane
 ready as soon as the published value reaches 0, so the icon never draws a refitting 0 and the last number is 1;
@@ -253,7 +254,7 @@ from two read-only simulation hooks.
 | vtable `0x19FF5BC[2]` | `TFeedbackIcons` draw | packed tiles right of the plate from its list (`+0xB0`, count `+0x114`): shells, missiles, bullets on top; repair, fuel, supply below; light = low, green = refilling |
 | vtable `0x19FF654[2]` | `TMinorCritsList` draw | one red line of words from the crit list `L+0x1A4` |
 | vtable `0x19FF608[2]` | `TTextElement` draw | skip kind `0xC` (STUNNED) while stunned and not routed |
-| vtable `0x1987B48[5]` / `[0]` | label update / destructor | remember / forget K -> L |
+| vtable `0x1987B48[5]` / `[0]` | label update / destructor | remember / forget K -> L, and every element mapped to K |
 | `0xCA0620` | damage module regen + unstun check (sim) | track the sim clock and its rate |
 | `0xBFE080` / `0xC01980` | one unit's damage into the label's record / the record into L (sim) | keep the longest stun left among the label's units (start `+0x1CC`, duration as `0xCA070F` works it out) and store it under L |
 | `0xC59AB0` | crit module: active crits (sim) | record crit key (`effect+0x20`) -> effect class, which picks the word |
@@ -269,7 +270,7 @@ order does neither, so its icons wait for the simulation to report back.
 |---|---|---|
 | `0x11CEB15` | weapons-off order: send for one unit (call to `0xCFFA10`) | call a wrapper that sends, then updates that unit's weapon buttons the way a click does |
 | `0x11E0040` | selected-unit panel: update | remember the panel (its weapon components are at `+0x124`) |
-| vtable `0x1A01210[0]` | selected-unit panel: destructor | forget it |
+| vtable `0x1A01210[0]` | selected-unit panel: destructor | forget it (also the panel redraw's click bindings; installed for either feature, and both stay off without it) |
 
 ### Panel redraw (in progress)
 
