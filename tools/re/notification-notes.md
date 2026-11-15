@@ -17,10 +17,32 @@ are implemented yet.
 
 Additional tracing for this implementation resolved several earlier gaps:
 
+- Anti-spam policy: own-unit physical and suppression damage are both sampled before/after
+  `0xC95040`, with separate rolling positive-delta totals (defaults 2 / 200 in 6000 ms).
+  The old physical-damage callback is silenced so it cannot bypass admission. Lethal batches
+  clear pending totals and produce no damage/suppression row. Consumed totals cannot retrigger
+  without new hits. The 1024-unit/64-timestamp cache drops oldest contributions on overflow.
+- On-screen filtering: the UI copies `camera+0x10` (world-to-clip 4x4 matrix). The chain is
+  HUD `0xBB7F70` -> `+0x44` Space history -> `+0xC` descriptor (`0x19873E8`) -> `+0x2C`
+  controller -> `+0x60` scene -> `+0x70` camera, as traced in `0x9AABD0`.
+  Camera vtables `0x19444EC` / `0x195A6F0` share the layout. `0x5A4030` multiplies view and
+  projection into `+0x10` and constructs the frustum from it through `0x5378C0` / `0x535530`.
+  Clip coordinates use row-vector multiplication, positive W, X/Y/Z in [-W,W]. The
+  native frustum bounds at `0x2001990` are initialized by `0x47DBD0` from `0x193D820`
+  (-1,-1,-1,1) and `0x193D4E0` (1,1,1,1).
+  Producers only access a locked copied matrix; missing/stale snapshots or unit positions skip
+  the hit and clear its totals. Other categories bypass the filter. Native validation is pending.
+- Latest ownership state: queue rows carry copied unit/zone IDs, encoded as ID+1 (0 = absent).
+  The default `merge_ms=15000` also replaces opposing states for that ID and category, resetting
+  the displayed repetition count. The capture producer `0xC3E6D0` preserves its transferred unit
+  at `[ebp+0x10]` (write at `0xC3E71F`). Its two notification calls `0xC3EBBE` / `0xC3EBEF`
+  now use a small bridge that passes that unit to the collector and preserves native ret12 cleanup.
+  This identifies moving supply units without conflating same-name vehicles. The fallback popup
+  path skips ownership categories because their complete producers supply identities and positions.
 - `0xC95040` is the actual damage-batch entry (not `0xC95030`, the preceding
-  routine's epilogue). A wrapper compares actual suppression before/after,
-  excluding lethal outcomes; physical damage/death use callbacks `0xA95120`
-  and `0xA951A0`. Own-unit scope is checked explicitly. The old death callback's
+  routine's epilogue). A wrapper compares actual physical/suppression damage before/after,
+  excluding lethal outcomes; death uses callback `0xA951A0`.
+  Own-unit scope is checked explicitly. The old death callback's
   unidentified module exclusion is not inherited.
 - `TCommandementZone` vtable `0x19ABE54` stores representative XY at `+0x1C/+0x20`.
   Constructor `0xBBD9D0` receives those floats. At `0xBC4B90..0xBC4BE2` they come

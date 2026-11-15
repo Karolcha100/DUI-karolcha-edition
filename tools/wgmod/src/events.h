@@ -1,8 +1,14 @@
 /* Battlefield event integration, executable build 131544. Included after panel.h.
  * Gameplay callbacks copy their payload while it is alive. Only the UI uses camera/audio.
  * Queue lock never spans an engine call. See notification-notes.md for producer evidence. */
-static int g_events_enabled = 1, g_events_active;
-static u32 g_events_merge_ms = 3000, g_events_sound_ms = 1500;
+#include "event_policy.h"
+static int g_events_enabled = 1, g_events_active, g_events_offscreen = 1;
+static u32 g_events_merge_ms = 15000, g_events_sound_ms = 1500;
+static u32 g_events_damage_min = 2, g_events_suppression_min = 200, g_events_hit_ms = 6000;
+static ep_policy g_events_policy;
+static float g_events_view_matrix[16];
+static u32 g_events_view_tick;
+static int g_events_view_valid;
 static int g_events_sound[EQ_KINDS];
 static eq_queue g_events;
 static volatile u32 g_events_lock;
@@ -13,8 +19,15 @@ static int g_events_sounded;
 static void events_config(const char *path)
 {
     g_events_enabled = GetPrivateProfileIntA("events","enabled",1,path) != 0;
-    g_events_merge_ms = GetPrivateProfileIntA("events","merge_ms",3000,path);
-    if (g_events_merge_ms > 60000) g_events_merge_ms = 3000;
+    g_events_merge_ms = GetPrivateProfileIntA("events","merge_ms",15000,path);
+    if (g_events_merge_ms > 60000) g_events_merge_ms = 15000;
+    g_events_damage_min = GetPrivateProfileIntA("events","damage_threshold",2,path);
+    if (g_events_damage_min > 1000000) g_events_damage_min = 2;
+    g_events_suppression_min = GetPrivateProfileIntA("events","suppression_threshold",200,path);
+    if (g_events_suppression_min > 1000000) g_events_suppression_min = 200;
+    g_events_hit_ms = GetPrivateProfileIntA("events","threshold_window_ms",6000,path);
+    if (!g_events_hit_ms || g_events_hit_ms > 60000) g_events_hit_ms = 6000;
+    g_events_offscreen = GetPrivateProfileIntA("events","offscreen_only",1,path) != 0;
     g_events_sound_ms = GetPrivateProfileIntA("events","sound_cooldown_ms",1500,path);
     if (g_events_sound_ms > 60000) g_events_sound_ms = 1500;
     for (u32 i = 0; i < EQ_KINDS; i++)
@@ -27,6 +40,7 @@ static void events_clear_locked(void)
 {
     /* Keep serials monotonic across resets: an old mouse press cannot match a new match's row. */
     g_events.count = 0; g_events_once = 0; g_events_pending = 0; g_events_sounded = 0;
+    memset(&g_events_policy,0,sizeof g_events_policy); g_events_view_valid = 0;
 }
 static void events_reset(void)
 {
@@ -61,7 +75,7 @@ static void events_sync_locked(u32 now, u32 world, u32 viewer)
     if (world != g_events_epoch || viewer != g_events_viewer || now < g_events_time) events_clear_locked();
     g_events_epoch = world; g_events_viewer = viewer; g_events_time = now;
 }
-static void events_emit(u32 kind, const char *text, const float *position)
+static void events_emit_subject(u32 kind, const char *text, const float *position, u32 subject)
 {
     if (!g_events_active) return;
     u32 viewer = (u32)events_local();
@@ -72,8 +86,33 @@ static void events_emit(u32 kind, const char *text, const float *position)
         events_unlock(); return;
     }
     if (kind == EQ_HALF || kind == EQ_QUARTER) g_events_once |= 1u<<kind;
-    int result = eq_push(&g_events,kind,text,position,now,g_events_merge_ms);
+    int result = eq_push_subject(&g_events,kind,text,position,now,g_events_merge_ms,subject);
     if (result == 1 && g_events_sound[kind]) g_events_pending |= 1u<<kind;
+    events_unlock();
+}
+/* UI thread only. Camera chain is the native Space descriptor's 9AABD0 path.
+ * 5A4030 builds camera+10 from view/projection and its frustum from that same matrix.
+ * Gameplay threads use this copied snapshot, never the live camera. */
+static void events_update_view(void)
+{
+    if (!g_events_active) return;
+    u8 *hud = ((fn_ptr)0xBB7F70)(0);
+    u8 *history = readable(hud,0x48) ? *(u8 **)(hud+0x44) : 0;
+    u8 *descriptor = readable(history,0x10) ? *(u8 **)(history+0xC) : 0;
+    u8 *controller = readable(descriptor,0x30) && *(u32 *)descriptor == 0x19873E8 ? *(u8 **)(descriptor+0x2C) : 0;
+    u8 *scene = readable(controller,0x64) ? *(u8 **)(controller+0x60) : 0;
+    u8 *camera = readable(scene,0x74) ? *(u8 **)(scene+0x70) : 0;
+    int valid = readable(camera,0x50) && (*(u32 *)camera == 0x19444EC || *(u32 *)camera == 0x195A6F0);
+    float matrix[16];
+    if (valid) for (u32 i = 0; i < 16; i++) {
+        matrix[i] = ((float *)(camera+0x10))[i];
+        if (!(matrix[i] >= -1e30f && matrix[i] <= 1e30f)) valid = 0;
+    }
+    u32 viewer = (u32)events_local(), tick = GetTickCount();
+    events_lock();
+    events_sync_locked(events_now(),*(u32 *)0x201D318,viewer);
+    if (valid) memcpy(g_events_view_matrix,matrix,sizeof matrix);
+    g_events_view_valid = valid; g_events_view_tick = tick;
     events_unlock();
 }
 static void events_snapshot(eq_queue *out)
@@ -107,7 +146,7 @@ static void events_string(const u32 *ref, char *out, u32 cap)
     while (n && out[n-1] == ' ') n--;
     out[n] = 0;
 }
-static void events_message(u32 kind, const char *detail, const float *position)
+static void events_message_subject(u32 kind, const char *detail, const float *position, u32 subject)
 {
     char text[EQ_TEXT];
     eq_copy(text,eq_labels[kind],sizeof text);
@@ -116,8 +155,10 @@ static void events_message(u32 kind, const char *detail, const float *position)
         text[n++] = ':'; text[n++] = ' ';
         eq_copy(text+n,detail,sizeof text-n);
     }
-    events_emit(kind,text,position);
+    events_emit_subject(kind,text,position,subject);
 }
+static void events_message(u32 kind, const char *detail, const float *position)
+{ events_message_subject(kind,detail,position,0); }
 static void events_unit(u8 *unit, char *name, u32 cap, float *position, int *located)
 {
     name[0] = 0; *located = 0;
@@ -156,27 +197,38 @@ static void events_target_message(void *manager, void *event, u32 kind)
     events_message(kind,name,located ? pos : 0);
 }
 static void THISCALL events_damage(void *manager, void *event)
-{ events_target_message(manager,event,EQ_DAMAGED); }
+{ } /* Damage is collected once at application, together with suppression. */
 static void THISCALL events_death(void *manager, void *event)
 { events_target_message(manager,event,EQ_DESTROYED); }
 
-/* This batch applies physical AND suppression damage. Record suppression after actual application,
- * including zero-physical-damage impacts. It neither registers another gameplay event nor changes simulation. */
+/* This batch applies physical AND suppression damage, including zero-physical-damage impacts.
+ * Count actual positive deltas, per unit, only while off screen; exclude lethal outcomes. */
 typedef void (THISCALL *events_batch_fn)(void *, void *, void *);
 static events_batch_fn events_batch_original;
 static void THISCALL events_batch(void *module, void *batch, void *effects)
 {
     u8 *m = module;
     u8 *unit = readable(m,0x1A0) ? ((fn_ptr)0xC52DE0)(m) : 0;
-    int own = events_own_unit(unit);
-    float before = own ? *(float *)(m+0x190) : 0;
+    int own = g_events_active && events_own_unit(unit);
+    float before = own ? *(float *)(m+0x190) : 0, before_damage = own ? *(float *)(m+0x19C) : 0;
+    u32 id = own ? *(u32 *)(unit+0x20) : 0;
     char name[128]; float pos[3]; int located = 0;
     if (own) events_unit(unit,name,sizeof name,pos,&located);
     events_batch_original(module,batch,effects);
-    if (own && readable(m,0x1A0) && *(float *)(m+0x190) > before &&
-        *(float *)(m+0x19C) < *(float *)(m+0x194)) {
-        events_message(EQ_SUPPRESSED,name,located ? pos : 0);
-    }
+    if (!own || !readable(m,0x1A0)) return;
+    float damage = *(float *)(m+0x19C)-before_damage, suppression = *(float *)(m+0x190)-before;
+    int alive = *(float *)(m+0x19C) < *(float *)(m+0x194);
+    u32 viewer = (u32)events_local(), tick = GetTickCount();
+    events_lock();
+    u32 now = events_now();
+    events_sync_locked(now,*(u32 *)0x201D318,viewer);
+    int eligible = alive && (!g_events_offscreen || (located && g_events_view_valid &&
+        tick-g_events_view_tick <= 1000 && !ep_on_screen(g_events_view_matrix,pos)));
+    u32 admitted = ep_add(&g_events_policy,id,now,g_events_hit_ms,damage,suppression,
+                          (float)g_events_damage_min,(float)g_events_suppression_min,eligible);
+    events_unlock();
+    if (admitted&1) events_message(EQ_DAMAGED,name,located ? pos : 0);
+    if (admitted&2) events_message(EQ_SUPPRESSED,name,located ? pos : 0);
 }
 /* Native popup ID is already the 0..16 MessageList index. Upstream callbacks retain their
  * own-player/team predicates; intercept before LockDuration and HUDSound. */
@@ -185,7 +237,7 @@ static void THISCALL events_popup(void *manager, const u32 *type, const u32 *par
     if (!events_own_manager(manager) || !readable(type,4) || *type >= 17) return;
     u32 kind = *type;
     /* These have complete upstream producers, with positions and broader coverage. */
-    if (kind == EQ_BEACON || kind == EQ_DESTROYED) return;
+    if (kind == EQ_BEACON || kind == EQ_DESTROYED || eq_family(kind)) return;
     char detail[128]; events_string(parameter,detail,sizeof detail);
     events_message(kind,detail,0);
 }
@@ -222,24 +274,38 @@ static void THISCALL events_objective(void *manager, void *event)
     int links = *(u32 *)((u8 *)zones+4) == 2;
     int air = links && *(u32 *)(zone+0x78), naval = links && *(u32 *)(zone+0xA0);
     if (owner == ours) {
-        events_message(EQ_OBJECTIVE_SECURED,name,position);
-        if (air) events_message(EQ_AIR_SECURED,name,position);
-        if (naval) events_message(EQ_NAVAL_SECURED,name,position);
+        events_message_subject(EQ_OBJECTIVE_SECURED,name,position,*(u32 *)zone_id+1);
+        if (air) events_message_subject(EQ_AIR_SECURED,name,position,*(u32 *)zone_id+1);
+        if (naval) events_message_subject(EQ_NAVAL_SECURED,name,position,*(u32 *)zone_id+1);
     } else if (owner == -1 && *(int *)previous == ours) {
-        events_message(EQ_OBJECTIVE_LOST,name,position);
-        if (air) events_message(EQ_AIR_LOST,name,position);
-        if (naval) events_message(EQ_NAVAL_LOST,name,position);
+        events_message_subject(EQ_OBJECTIVE_LOST,name,position,*(u32 *)zone_id+1);
+        if (air) events_message_subject(EQ_AIR_LOST,name,position,*(u32 *)zone_id+1);
+        if (naval) events_message_subject(EQ_NAVAL_LOST,name,position,*(u32 *)zone_id+1);
     } else if (owner != -1) {
         typedef int (__attribute__((cdecl)) *hostile_fn)(int, int);
-        if (((hostile_fn)0xA635E0)(ours,owner)) events_message(EQ_OBJECTIVE_ENEMY,name,position);
+        if (((hostile_fn)0xA635E0)(ours,owner)) events_message_subject(EQ_OBJECTIVE_ENEMY,name,position,*(u32 *)zone_id+1);
     }
 }
 
-static void THISCALL events_capture(void *manager, const float *pos, const u32 *type, const u32 *parameter)
+static void __attribute__((cdecl,used,noinline,force_align_arg_pointer)) events_capture_unit(void *manager, const float *pos,
+                                    const u32 *type, const u32 *parameter, u8 *unit)
 {
     if (!events_own_manager(manager) || !readable(type,4) || *type >= 17) return;
     char detail[128]; events_string(parameter,detail,sizeof detail);
-    events_message(*type,detail,readable(pos,12) ? pos : 0);
+    if (!readable(unit,0x24)) return;
+    events_message_subject(*type,detail,readable(pos,12) ? pos : 0,*(u32 *)(unit+0x20)+1);
+}
+/* Both native capture call sites retain the transferred unit at [ebp+10]. Preserve thiscall
+ * arguments/cleanup, adding that unit only to our cdecl copied-ID collector. */
+#ifdef _WIN32
+#define EVENTS_CAPTURE_SYMBOL "_events_capture_unit"
+#else
+#define EVENTS_CAPTURE_SYMBOL "events_capture_unit"
+#endif
+static void __attribute__((naked,used)) events_capture(void)
+{
+    __asm__ volatile("pushl 0x10(%ebp)\n\tpushl 16(%esp)\n\tpushl 16(%esp)\n\tpushl 16(%esp)\n\t"
+                     "pushl %ecx\n\tcall " EVENTS_CAPTURE_SYMBOL "\n\taddl $20, %esp\n\tretl $12");
 }
 /* Placement wrapper, rather than named-other-player popup: covers own and unnamed beacons too.
  * notify=0 rebuilds existing markers on initialization; those are not fresh events. */
@@ -341,6 +407,14 @@ static int install_events(void)
     if (!g_events_enabled) { log_s("wgmod: event log off in wgmod.ini\n"); return 0; }
     /* EVENTS_GUARDS: generated from the unmodified executable; checked by check-events.py. */
     static const wg_fingerprint guards[] = {
+        {0xC3E6D0,0x530,0x7EE4E959u}, /* capture frame +10 and both notification call sites */
+        {0x5A4030,0x185,0x03BE612Bu}, /* world-to-clip matrix and native frustum */
+        {0x535530,0x260,0xE12E4FEDu}, /* clip convention */
+        {0x47DBD0,0x28,0x336BFB2Fu}, /* native normalized frustum bounds */
+        {0x193D820,0x10,0x39F0FFE5u},
+        {0x193D4E0,0x10,0x8A97F865u},
+        {0x19444EC,0x40,0xA5958296u}, /* camera layouts */
+        {0x195A6F0,0x40,0x4B20B20Eu},
         {0xBFEDE0,0x478,0x0A8DADC6u},
         {0xAB0120,0x30,0x1A3A808Bu},
         {0xC173D0,0x66,0x6F3635F9u},
@@ -387,7 +461,6 @@ static int install_events(void)
     static const u8 popup[] = {0x83,0xEC,0x08,0x56,0x57};
     static const u8 callback[] = {0x55,0x8B,0xEC,0x6A,0xFF};
     static const u8 batch[] = {0x55,0x8D,0x6C,0x24,0x9C};
-    static const u8 capture[] = {0x53,0x8B,0xD9,0x56,0x57};
     static const u8 flare[] = {0x53,0x8B,0xDC,0x83,0xEC,0x08};
     static const u8 sound[] = {0x83,0xEC,0x0C,0x55,0x56};
     static const u8 position[] = {0x56,0x8B,0x71,0x44,0x85,0xF6};
@@ -397,7 +470,7 @@ static int install_events(void)
     hook(0xA951A0,callback,sizeof callback,events_death);
     hook(0xBFEDE0,callback,sizeof callback,events_objective);
     events_batch_original = hook(0xC95040,batch,sizeof batch,events_batch);
-    hook(0xA93410,capture,sizeof capture,events_capture);
+    events_call(0xC3EBBE,events_capture); events_call(0xC3EBEF,events_capture);
     events_flare_original = hook(0xAA6650,flare,sizeof flare,events_flare);
     hook(0xA953F0,sound,sizeof sound,events_silent_key);
     hook(0xBAE530,position,sizeof position,events_no_position);

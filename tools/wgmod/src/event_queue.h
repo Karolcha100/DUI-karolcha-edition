@@ -26,7 +26,7 @@ static const char *const eq_labels[EQ_KINDS] = {
     "Unit damaged", "Unit suppressed"
 };
 typedef struct {
-    u32 revision, time_ms, count, kind;
+    u32 revision, time_ms, count, kind, subject;
     int located;
     float position[3];
     char text[EQ_TEXT];
@@ -57,21 +57,44 @@ static int eq_position(const float *p)
         if (!(p[i] >= -100000000.0f && p[i] <= 100000000.0f)) return 0;
     return 1; /* zero is a valid world coordinate; NaN/inf are not */
 }
-/* Returns 1 for a new row, 2 for a merge, 0 for an invalid event. */
-static int eq_push(eq_queue *q, u32 kind, const char *text, const float *position, u32 now, u32 merge_ms)
+/* State families remain separate: a corridor and its parent objective are different facts. */
+static u32 eq_family(u32 kind)
+{
+    switch (kind) {
+    case EQ_OBJECTIVE_SECURED: case EQ_OBJECTIVE_LOST: case EQ_OBJECTIVE_ENEMY: return 1;
+    case EQ_FOB_CAPTURED: case EQ_FOB_LOST: return 2;
+    case EQ_SUPPLY_CAPTURED: case EQ_SUPPLY_LOST: return 3;
+    case EQ_BOAT_CAPTURED: case EQ_BOAT_LOST: return 4;
+    case EQ_AIR_SECURED: case EQ_AIR_LOST: return 5;
+    case EQ_NAVAL_SECURED: case EQ_NAVAL_LOST: return 6;
+    default: return 0;
+    }
+}
+/* Returns 1 for a new/replaced state (eligible for sound), 2 for an identical merge, 0 if invalid.
+ * subject is a copied game object/zone ID, never a live engine pointer. */
+static int eq_push_subject(eq_queue *q, u32 kind, const char *text, const float *position,
+                          u32 now, u32 merge_ms, u32 subject)
 {
     if (kind >= EQ_KINDS || !text || !*text) return 0;
     eq_event e;
     memset(&e,0,sizeof e);
-    e.kind = kind; e.time_ms = now; e.count = 1;
+    e.kind = kind; e.time_ms = now; e.count = 1; e.subject = subject;
     eq_copy(e.text,text,sizeof e.text);
     e.located = eq_position(position);
     if (e.located) memcpy(e.position,position,sizeof e.position);
-    u32 at = q->count;
+    u32 at = q->count, family = eq_family(kind);
+    int repeated = 0;
     if (merge_ms) for (u32 i = 0; i < q->count; i++) {
-        if (q->row[i].kind == kind && now-q->row[i].time_ms <= merge_ms && eq_equal(q->row[i].text,e.text)) {
-            at = i; e.count = q->row[i].count;
-            if (e.count != ~0u) e.count++;
+        const eq_event *old = &q->row[i];
+        if (now-old->time_ms > merge_ms) continue;
+        int identical = old->kind == kind && eq_equal(old->text,e.text);
+        int same_subject = family && subject && old->subject == subject && eq_family(old->kind) == family;
+        if ((identical && (!family || old->subject == subject)) || same_subject) {
+            at = i; repeated = identical;
+            if (identical) {
+                e.count = old->count;
+                if (e.count != ~0u) e.count++;
+            }
             break;
         }
     }
@@ -83,8 +106,10 @@ static int eq_push(eq_queue *q, u32 kind, const char *text, const float *positio
     if (!e.revision) e.revision = ++q->serial;
     /* A non-spatial latest occurrence must not inherit an older occurrence's target. */
     q->row[0] = e;
-    return merged ? 2 : 1;
+    return repeated ? 2 : 1;
 }
+static inline int eq_push(eq_queue *q, u32 kind, const char *text, const float *position, u32 now, u32 merge_ms)
+{ return eq_push_subject(q,kind,text,position,now,merge_ms,0); }
 static const eq_event *eq_find(const eq_queue *q, u32 revision)
 {
     for (u32 i = 0; i < q->count; i++) if (q->row[i].revision == revision) return &q->row[i];

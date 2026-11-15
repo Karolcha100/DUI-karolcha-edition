@@ -258,7 +258,7 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
                             : g_rh_score ? ((float *)(g_rh_score+0x14))[1] : 0;
     float bottom = g_rh_orders ? ((float *)(g_rh_orders+0x14))[1]-6*s : screen[3]-190*s;
     float rs = s * (g_panel_scale / 100.0f);   /* same [panel] scale multiplier as the selected-unit panel */
-    if (g_events_active) events_snapshot(&g_rh_events);
+    if (g_events_active) { events_update_view(); events_snapshot(&g_rh_events); }
     rh_model preliminary;
     rh_layout previous = g_rh_layout;
     g_rh_replacing = ctx && s > 0 && s <= 8 && rh_collect(&preliminary) &&

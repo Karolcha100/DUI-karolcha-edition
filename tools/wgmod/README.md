@@ -274,7 +274,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `weapon_icons.h` | Weapons-off icon prediction and installation |
 | `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
 | `panel*.h` | Selected-unit model, simulation snapshots, input, layout and rendering |
-| `events.h` / `event_queue.h` | Native event collection and bounded copied-data history |
+| `events.h` / `event_queue.h` / `event_policy.h` | Native event collection, admission filters and bounded copied-data history |
 | `rail.h` / `rail_layout.h` | Native rail integration, drawing and hit geometry |
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
 | `labels.h` | Unit-label hooks and status rendering |
@@ -566,12 +566,34 @@ includes own and unnamed markers when the native placement requests notification
 rebuilds are ignored. Extensions such as ammo/fuel thresholds, enemy contacts and critical effects
 are not in this first version.
 
-Identical event kind and displayed message within `[events] merge_ms=3000` simulation milliseconds
+Damage and suppression use separate **rolling totals per own unit**. Defaults are
+`[events] damage_threshold=2` actual physical damage or `suppression_threshold=200` actual suppression
+damage within `threshold_window_ms=6000` simulation milliseconds. Only positive applied increases
+count; healing/recovery does not add to them, and lethal outcomes produce the death event instead.
+At or above a threshold, that category emits once and consumes its accumulated hits. The other
+category's total remains independent. Thresholds accept 0–1000000; 0 accepts any positive increase.
+The rolling interval accepts 1–60000 ms. Invalid settings fall back to the defaults.
+
+`[events] offscreen_only=1` excludes on-screen units from damage/suppression alerts and their totals.
+The filter projects the unit's position through a copied battlefield camera matrix; screen edges
+count as on-screen. Hits with missing positions or unavailable/stale camera snapshots are skipped.
+An excluded hit clears the unit's pending totals, so watching a fight cannot bank a later alert.
+Set `offscreen_only=0` to admit hits anywhere. Deaths, beacons, objectives and capture/loss events
+are unaffected by this filter. The camera snapshot is refreshed on the UI thread; damage collection
+never calls the live camera. Admission storage holds 1024 units and 64 distinct hit timestamps per
+unit (same-millisecond hits share a sample); overflow drops the oldest contributions conservatively.
+
+Identical event kind and displayed message within `[events] merge_ms=15000` simulation milliseconds
 roll into one `xN` row. It moves to the top, adopts the latest timestamp and keeps only the latest
-occurrence's location. Different unit types/names or objectives remain separate. `merge_ms=0`
-disables merging; accepted range is 0–60000. Each occurrence gets a new revision, so a merged or
-evicted entry invalidates an already-held click. Match teardown, viewer changes and backwards
-replay seeks clear the queue; time announcements occur once per threshold between resets.
+occurrence's location. Secured/lost/enemy-secured objective states, captured/lost FOBs and supply
+vehicles/boats, and secured/lost corridors instead keep only the latest state for the same object
+and category within that window. A state change resets `xN` to 1. Copied zone/unit IDs keep different
+objects separate even when their names match or a supply unit moves. Objective, air-corridor and
+naval-corridor facts remain separate categories. `merge_ms=0` disables both identical merging and
+state replacement; accepted range is 0–60000. Each occurrence gets a new revision, so a merged,
+replaced or evicted entry invalidates an already-held click. Match teardown, viewer changes and
+backwards replay seeks clear the queue and hit totals; time announcements occur once per threshold
+between resets.
 
 Sounds are **off by default**. Enable an alarm for any category in `[event_sounds]`, for example:
 
@@ -596,20 +618,23 @@ selection/order speech and other state displays remain. No new configurable mini
 in this version. `[events] enabled=0` restores stock notifications and the two-state roster button
 after restart; disabling the rail also leaves stock notifications in place.
 
-Implementation: `src/event_queue.h` is the allocation-free copied-data queue; `src/events.h` collects
+Implementation: `src/event_queue.h` is the allocation-free copied-data queue; `src/event_policy.h`
+holds the rolling hit totals and screen projection; `src/events.h` collects
 native events and replaces legacy outputs; `src/rail_layout.h` draws/hit-tests the window. Engine
 pointers never enter queued rows. A short lock serializes producers and UI snapshots, and no camera
 or sound engine call runs under that lock. All event-hook sites and recovered layouts are guarded
 by executable fingerprints before installation, alongside the rail's existing checks.
 
 Validation: `sh tests/run-events.sh` checks the executable and all INI categories, bounded history,
-merging, copied text/positions, stale navigation, the 19 producer categories, ownership filters,
+merging and latest-state replacement, rolling threshold boundaries, copied text/positions, stale
+navigation, the 19 producer categories, ownership and on-screen filters, configuration overrides,
 objective/corridor relationships, beacon initialization, timer latches, camera/audio calling
 conventions against 32-bit stubs, sound cooldowns, lifecycle resets and concurrent producers.
 The native-boundary test requires 32-bit libc and an environment that permits 32-bit executables.
 `sh tests/run-rail.sh` additionally renders empty/full logs at two scales, checks every row's hit
 geometry and the three-state button, and compares both batch index formats with FillRect rendering.
 These are host regressions: **live Windows validation remains pending**, particularly native event
-payloads, camera/audio integration, replay/observer transitions and minimap suppression. Event labels
+payloads, camera/audio integration, on-screen exclusion during camera movement/zoom,
+replay/observer transitions and minimap suppression. Event labels
 are English and use the shared HUD font's ASCII repertoire; unsupported characters in native names
 currently display as `?`.
