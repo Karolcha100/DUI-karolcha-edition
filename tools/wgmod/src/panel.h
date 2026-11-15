@@ -474,6 +474,13 @@ static void install_panel_redraw(void)
         log_s("wgmod: panel batch path does not match this exe, using one FillRect per rectangle\n");
         g_panel_batch = 0;
     }
+#ifndef PANEL_NO_GAME
+    if (!install_panel_damage()) {
+        g_panel_redraw = 0;
+        g_patch_failed = 1; /* roll back the model hook staged earlier in this transaction */
+        return;
+    }
+#endif
     QueryPerformanceFrequency(&g_pd_freq);
     orig_panel_draw = (fn_panel_draw)hook(PANEL_DRAW, b_draw, 8, (void *)hk_panel_draw);
     if (orig_panel_draw) {

@@ -7,7 +7,7 @@
  *
  * UI-side modules: ProxyModule(proxy, key), key from the table at [0x2026170] (the getters 0xB12880 etc.):
  *   +0x03C damage (TModernWarfareUnitLogicDamageModuleData): +0x18 max HP, +0x1C damage taken (floats),
- *          +0x20 morale state, packed with the suppression and its max by the morale-number feature.
+ *          +0x20 morale state 0..3; exact suppression comes from panel_damage.h's copied sim data.
  *   +0x060 experience (TModernWarfareUnitLogicExperienceModuleData, 0x24 bytes, published by 0xA969E0):
  *          +0x18 level, +0x1C level offset, +0x20 progress to the next level 0..1 (1 at the top level).
  *          The shown rank is clamp(+0x18 - +0x1C, [T+0x20], [T+0x1C]), T = [0x2026C0C] (0xC9BE20).
@@ -76,6 +76,8 @@
 #ifndef PANEL_MODEL_TIMING_ONLY
 IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
 static int readable(const void *p, u32 n) { return obj_ptr(p) && !IsBadReadPtr(p, n); }
+
+#include "panel_damage.h"
 
 #define PM_KEYS          0x02026170
 #define PM_SEL_IDS       0xE8
@@ -431,14 +433,12 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
             u->has_hp = 1;
         }
         u32 p = *(const u32 *)(dm + 0x20);
-        if ((p & 0xC0000000u) == PACK_MARK) {
-            u->morale = (int)(p & 3);
-            u->supp = (int)((p >> 2) & 0x7FFF);
-            u->supp_max = (int)((p >> 17) & 0x1FFF);
-        } else if (p <= 3) {
-            u->morale = (int)p;
+        if (p <= 3) u->morale = (int)p;
+        pm_damage_data damage;
+        if (!pm->enemy && pm_damage_find(dm, &damage)) {
+            u->supp = damage.supp;
+            u->supp_max = damage.max;
         }
-        if (pm->enemy) u->supp = -1;     /* the morale state only, as the game's panel */
     }
 
     const u8 *xm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_XP));

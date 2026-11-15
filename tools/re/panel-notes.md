@@ -15,7 +15,7 @@ at +0x8 that the panel compares to skip unchanged data. Keys the panel reads (ta
   0x138  +0x18 copied to every weapon widget's unit id (W+0x100)
   0x0F0  0x131B3B0(module, ...) == 2 switches the name/command widget mode
   0x0E4  read just before the 0x0F0 one, panel+0x184 path
-  0x03C  damage snapshot: +0x20 = morale state (packed by the morale-number feature)
+  0x03C  damage snapshot: +0x20 = morale state 0..3 (unchanged; exact suppression is copied separately by panel_damage.h)
   0x164  +0x18 and +0x1C summed over the stack (floats)
   0x188  +0x1C and +0x20 summed over the stack (floats)
   0x1A0  panel+0x178 path

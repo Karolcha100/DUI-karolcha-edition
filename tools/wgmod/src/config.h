@@ -2,8 +2,6 @@
 #ifndef WGMOD_CONFIG_H
 #define WGMOD_CONFIG_H
 
-enum { MODE_RAW = 0, MODE_PERCENT = 1 };
-static int g_mode = MODE_RAW;
 static int g_countdown = 1;   /* [airport] countdown */
 static int g_label_redesign;     /* [labels] redesign: the redesigned label status elements (labels.h) */
 static int g_weapon_icons = 1;   /* [weapons] instant_icons */
@@ -35,7 +33,6 @@ static void load_config(HANDLE self)
 
     path[0] = 0; scat(path, g_dir); scat(path, "wgmod.ini");
     events_config(path);
-    g_mode = (int)GetPrivateProfileIntA("morale", "display", MODE_RAW, path);
     g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
     g_label_redesign = (int)GetPrivateProfileIntA("labels", "redesign", 0, path);
     g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 1, path);
@@ -60,7 +57,6 @@ static void load_config(HANDLE self)
     if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 3000;
     if (g_los_overlay_opacity < 1 || g_los_overlay_opacity > 100) g_los_overlay_opacity = 100;
     if (g_los_overlay_grid_metres > 1000) g_los_overlay_grid_metres = 100;
-    log_hex("wgmod: morale display mode = ", (u32)g_mode);
 }
 
 #endif

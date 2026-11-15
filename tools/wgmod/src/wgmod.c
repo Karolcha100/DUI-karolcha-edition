@@ -11,7 +11,6 @@ static void events_config(const char *path);
 #include "patch.h"
 #include "game_api.h"
 
-#include "morale.h"
 #include "income.h"
 #include "airport.h"
 #include "los.h"
@@ -25,7 +24,6 @@ static void events_config(const char *path);
 
 static void install_game_features(void)
 {
-    patch_begin("morale"); install_morale(); patch_commit();
     patch_begin("decimal points/income"); install_income(); patch_commit();
     patch_begin("airport"); install_airport();
     if (!patch_commit()) g_countdown = 0;

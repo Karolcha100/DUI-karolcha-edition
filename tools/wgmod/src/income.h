@@ -1,10 +1,16 @@
-/* Purchase-button points and per-tick income, build 131544. Requires morale.h / patch.h.
+/* Purchase-button points and per-tick income, build 131544. Requires config.h, game_api.h and patch.h.
  * Only the three integer-format calls in ProdMenu::Update are redirected. The
  * original update retains its queued-spend calculation, mode-specific additions,
  * localisation, revision checks and no-income / team visibility rules.
  */
 #ifndef WGMOD_INCOME_H
 #define WGMOD_INCOME_H
+
+#define GameAlloc          ((fn_alloc)0x00528A20)
+#define FmtStringCtor      ((fn_ptr_ptr)0x004E6B00)
+#define TextFromParametric ((fn_ptr_ptr)0x007310B0)
+#define TextDtor           ((fn_void)0x00732230)
+#define VT_ARG_NONE        0x0197E9B4  /* TArgForLocalisedFormat<NotAParameter> */
 
 #define INCOME_VT_TEXT_STRING 0x019FC974u /* lstring format, char[] argument */
 #define INCOME_VT_ARG_TEXT    0x0197EB2Cu

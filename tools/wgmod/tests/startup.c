@@ -58,8 +58,8 @@ BOOL WINAPI QueryPerformanceCounter(long long *t) { *t = 1000000; return 1; }
 BOOL WINAPI QueryPerformanceFrequency(long long *t) { *t = 1000000; return 1; }
 BOOL WINAPI IsBadReadPtr(const void *p, u32 n) { (void)n; return (u32)p < 0x10000; }
 
-static const u32 sites[] = {0x11DE900,0xC95E00,0xCA04C0};
-static const u8 prefixes[3][5] = {{0x55,0x8B,0xEC,0x6A,0xFF}, {0x51,0x56,0x57,0x8B,0xF1}, {0x56,0xFF,0x74,0x24,0x08}};
+static const u32 sites[] = {0xC95E00,0xCA04C0};
+static const u8 prefixes[2][5] = {{0x51,0x56,0x57,0x8B,0xF1}, {0x56,0xFF,0x74,0x24,0x08}};
 
 static const u8 *executable_image(void)
 {
@@ -95,13 +95,13 @@ static void fixture(void)
     protect_calls = fail_protect = flush_calls = fail_flush = alloc_calls = 0;
     fail_alloc = 0; mock_base = WG_IMAGE_BASE; unreadable_page = 0;
     g_tramp_used = 0;
-    orig_set_morale = 0; orig_update_morale = 0; orig_publish_all = 0;
+    orig_pm_damage_update = 0; orig_pm_damage_publish = 0;
     assert(validate_game_image());
 }
 
 static void unchanged(void)
 {
-    for (u32 i = 0; i < 3; i++) assert(!memcmp((void *)sites[i],prefixes[i],5));
+    for (u32 i = 0; i < 2; i++) assert(!memcmp((void *)sites[i],prefixes[i],5));
     assert(g_tramp_used == 0);
     for (u32 i = 0; i < WG_IMAGE_SIZE/4096; i++) assert(protections[i] == 0x20);
 }
@@ -134,29 +134,29 @@ static void patch_checks(void)
     fixture();
     /* A transient first allocation failure must never enable the publishers. */
     g_tramp_mem = 0; fail_alloc = 1;
-    patch_begin("test"); install_morale();
+    patch_begin("test"); install_panel_damage();
     assert(!patch_commit() && alloc_calls == 1); unchanged();
-    for (u32 failure = 1; failure <= 3; failure++) {
+    for (u32 failure = 1; failure <= 2; failure++) {
         fixture(); fail_protect = failure;
-        patch_begin("test"); install_morale(); assert(!patch_commit()); unchanged();
+        patch_begin("test"); install_panel_damage(); assert(!patch_commit()); unchanged();
     }
     /* Both the trampoline flush and the post-write flush can fail safely. */
     for (u32 failure = 1; failure <= 2; failure++) {
         fixture(); fail_flush = failure;
-        patch_begin("test"); install_morale(); assert(!patch_commit()); unchanged();
+        patch_begin("test"); install_panel_damage(); assert(!patch_commit()); unchanged();
     }
     fixture();
-    patch_begin("test"); install_morale();
-    for (u32 i = 0; i < 3; i++) assert(!memcmp((void *)sites[i],prefixes[i],5));
+    patch_begin("test"); install_panel_damage();
+    for (u32 i = 0; i < 2; i++) assert(!memcmp((void *)sites[i],prefixes[i],5));
     assert(patch_commit());
-    assert(orig_set_morale && orig_update_morale && orig_publish_all);
-    for (u32 i = 0; i < 3; i++) assert(*(u8 *)sites[i] == 0xE9);
-    assert(protect_calls == 6 && g_tramp_used == 96);
+    assert(orig_pm_damage_update && orig_pm_damage_publish);
+    for (u32 i = 0; i < 2; i++) assert(*(u8 *)sites[i] == 0xE9);
+    assert(protect_calls == 4 && g_tramp_used == 64);
 
-    fixture(); fail_protect = 4; /* restoration fails after all writes */
-    patch_begin("restore failure"); install_morale(); assert(patch_commit());
+    fixture(); fail_protect = 3; /* restoration fails after all writes */
+    patch_begin("restore failure"); install_panel_damage(); assert(patch_commit());
     /* Installed detours must retain their original-function trampolines. */
-    assert(g_tramp_used == 96 && orig_set_morale && *(u8 *)sites[0] == 0xE9);
+    assert(g_tramp_used == 64 && orig_pm_damage_update && *(u8 *)sites[0] == 0xE9);
 
     fixture();
     /* Shared vtable pages and a patch crossing a page boundary restore each
@@ -172,7 +172,7 @@ static void patch_checks(void)
     for (u32 i = 0; i <= PATCH_MAX; i++) patch_u32(0x700000+i*4,i);
     assert(!patch_commit()); unchanged();
     fixture(); g_tramp_used = 4096;
-    patch_begin("test"); install_morale(); assert(!patch_commit());
+    patch_begin("test"); install_panel_damage(); assert(!patch_commit());
     g_tramp_used = 0; unchanged();
 }
 
@@ -240,30 +240,45 @@ static void label_checks(void)
     fixture();
 }
 
-static void morale_checks(void)
+static void panel_damage_checks(void)
 {
+    fixture(); g_panel_redraw = 0;
+    patch_begin("stock panel"); install_panel_redraw();
+    assert(!g_patch_count && patch_commit()); unchanged();
+    assert(!orig_pm_damage_update && !orig_pm_damage_publish);
+
     /* Change each dependency independently, including bytes past the original
-     * five-byte hook prefixes. No writer or UI hook may be staged on mismatch. */
-    for (u32 i = 0; i < sizeof g_morale_guards/sizeof g_morale_guards[0]; i++) {
+     * five-byte hook prefixes. No capture hook may be staged on mismatch. */
+    for (u32 i = 0; i < sizeof g_pm_damage_guards/sizeof g_pm_damage_guards[0]; i++) {
         fixture();
-        u32 at = g_morale_guards[i].at+g_morale_guards[i].n/2;
+        u32 at = g_pm_damage_guards[i].at+g_pm_damage_guards[i].n/2;
         assert(!mprotect((void *)(at&~4095u),4096,PROT_READ|PROT_WRITE));
         *(u8 *)at ^= 1;
         assert(!mprotect((void *)(at&~4095u),4096,PROT_READ|PROT_EXEC));
-        patch_begin("morale mismatch"); install_morale();
+        patch_begin("panel damage mismatch"); install_panel_damage();
         assert(!g_patch_count && !g_tramp_used && !alloc_calls && !protect_calls);
-        assert(!orig_set_morale && !orig_update_morale && !orig_publish_all);
+        assert(!orig_pm_damage_update && !orig_pm_damage_publish);
         assert(patch_commit()); unchanged();
     }
     fixture();
     u32 at = 0xBFEA80&~4095u;
     protections[(at-WG_IMAGE_BASE)/4096] = 1;
     assert(!mprotect((void *)at,4096,PROT_NONE));
-    patch_begin("morale unreadable helper"); install_morale();
+    patch_begin("panel damage unreadable helper"); install_panel_damage();
     assert(!g_patch_count && !g_tramp_used && !alloc_calls && !protect_calls);
     assert(patch_commit());
     fixture();
     assert(!image_matches(&(wg_fingerprint){0xFFFFFFFC,8,0}));
+
+    /* A rejected suppression dependency rolls back the entire redesigned panel. */
+    orig_wpn_publish = 0; g_panel_redraw = 1;
+    assert(!mprotect((void *)(0xBFEA80&~4095u),4096,PROT_READ|PROT_WRITE));
+    *(u8 *)0xBFEA80 ^= 1;
+    assert(!mprotect((void *)(0xBFEA80&~4095u),4096,PROT_READ|PROT_EXEC));
+    patch_begin("panel damage dependency"); install_panel_redraw();
+    assert(!g_panel_redraw && !patch_commit()); unchanged();
+    assert(!memcmp((void *)0xDAF8F0,executable_image()+0xDAF8F0-WG_IMAGE_BASE,10));
+    fixture();
 }
 
 static void feature_dependency_checks(void)
@@ -419,12 +434,13 @@ static void executable_checks(void)
     g_countdown = g_weapon_icons = g_panel_redraw = g_rail_redraw = g_events_enabled = 1;
     g_los_overlay = g_label_redesign = 1;
     install_game_features();
-    assert(orig_set_morale && orig_update_morale && orig_publish_all);
+    assert(orig_pm_damage_update && orig_pm_damage_publish);
     assert(g_panel_dtor_ok && orig_icon_dtor && orig_set_refit_bar && orig_icon_draw);
     assert(g_los_overlay && orig_cursor_feedback && orig_los_proxy_update && orig_los_proxy_destroy);
     assert(orig_wpn_publish && orig_panel_draw && g_wb_actions_enabled);
     assert(g_events_active && g_rail_redraw && g_label_redesign && orig_dmg_label && orig_crit_build);
-    assert(*(u8 *)0x11DE900 == 0xE9 && *(u8 *)0xC95E00 == 0xE9 && *(u8 *)0xCA04C0 == 0xE9);
+    assert(!memcmp((void *)0x11DE900, executable_image()+0x11DE900-WG_IMAGE_BASE, 0x12C));
+    assert(*(u8 *)0xC95E00 == 0xE9 && *(u8 *)0xCA04C0 == 0xE9);
     assert(orig_panel_destroy && *(u8 *)0x11D60A0 == 0xE9);
     assert(*(u32 *)(PANEL_VTABLE) == 0x11D6C50);
     assert(*(u32 *)(LP_LABEL_VT) == (u32)lr_label_dtor);
@@ -479,6 +495,97 @@ static void income_mock_at(u32 at, void *fn)
     u8 jump[5] = {0xE9};
     *(u32 *)(jump+1) = (u32)fn-at-5;
     patch_bytes(at, jump, sizeof jump);
+}
+
+static float damage_max = 800;
+static u8 damage_ui[3][0x24];
+static float THISCALL damage_max_mock(void *mod) { (void)mod; return damage_max; }
+static void *THISCALL damage_module_mock(void *unit, u32 key)
+{ (void)unit; return key == 1 ? damage_ui[0] : 0; }
+static u32 damage_updates, damage_publishes;
+static void THISCALL damage_update_mock(void *mod)
+{ damage_updates++; *(float *)((u8 *)mod + 0x190) = 200.25f; }
+static void THISCALL damage_publish_mock(void *mod, void *arg)
+{ assert(mod && arg == mod); damage_publishes++; }
+
+static void panel_damage_snapshot_checks(void)
+{
+    fixture();
+    patch_begin("panel damage mocks");
+    income_mock_at(0xBFEA80, damage_max_mock);
+    income_mock_at(0x131B2E0, damage_module_mock);
+    assert(patch_commit());
+    memset(g_pm_damage,0,sizeof g_pm_damage); g_pm_damage_gen = 0;
+    u8 mod[0x1B4] = {0}, bridge[0x24] = {0}, unit[8] = {0}, keys[0x1A4] = {0};
+    *(void **)(mod+0xC) = bridge;
+    for (u32 i = 0; i < 3; i++) {
+        *(void **)(bridge+0x18+4*i) = damage_ui[i];
+        *(u32 *)(damage_ui[i]+0x20) = 1;
+    }
+    *(int *)(mod+0x1B0) = 1;
+    *(u32 *)(keys+PM_KEY_DAMAGE) = 1;
+    pm_damage_data d;
+    assert(!pm_damage_find(damage_ui[0],&d) && !pm_damage_find(0,&d));
+    orig_pm_damage_update = damage_update_mock;
+    orig_pm_damage_publish = damage_publish_mock;
+    hk_pm_damage_update(mod);
+    assert(damage_updates == 1);
+    for (u32 i = 0; i < 3; i++) {
+        assert(pm_damage_find(damage_ui[i],&d) && d.supp == 201 && d.max == 800);
+        assert(*(u32 *)(damage_ui[i]+0x20) == 1); /* no packed game state */
+    }
+    pm_model model = {0};
+    pm_unit_read(&model,0,unit,keys,0,1);
+    assert(model.u[0].has_morale && model.u[0].morale == 1 && model.u[0].supp == 201 && model.u[0].supp_max == 800);
+    model.enemy = 1;
+    pm_unit_read(&model,0,unit,keys,0,1);
+    assert(model.u[0].morale == 1 && model.u[0].supp == -1);
+
+    *(float *)(mod+0x190) = 0;
+    hk_pm_damage_publish(mod,mod);
+    assert(damage_publishes == 1 && pm_damage_find(damage_ui[0],&d) && !d.supp);
+    /* In-flight bridge rotation preserves the prior complete buffer set. */
+    *(void **)(bridge+0x18) = damage_ui[1];
+    *(float *)(mod+0x190) = 0.01f;
+    pm_damage_capture(mod);
+    assert(pm_damage_find(damage_ui[0],&d) && d.supp == 1);
+    damage_max = 4000.4f; *(float *)(mod+0x190) = 1133.5f;
+    pm_damage_capture(mod);
+    assert(pm_damage_find(damage_ui[0],&d) && d.supp == 1134 && d.max == 4000);
+    damage_max = 10000; *(float *)(mod+0x190) = 40000;
+    pm_damage_capture(mod);
+    assert(pm_damage_find(damage_ui[0],&d) && d.supp == 32767 && d.max == 8191);
+    damage_max = 0; *(float *)(mod+0x190) = -1;
+    pm_damage_capture(mod);
+    assert(pm_damage_find(damage_ui[0],&d) && !d.supp && d.max == 1);
+
+    /* A reused native buffer selects the newest copy; a busy slot is never read. */
+    u8 bridge2[0x24] = {0};
+    for (u32 i = 0; i < 3; i++) *(void **)(bridge2+0x18+4*i) = damage_ui[i];
+    *(void **)(mod+0xC) = bridge2;
+    damage_max = 800; *(float *)(mod+0x190) = 42;
+    pm_damage_capture(mod);
+    assert(pm_damage_find(damage_ui[0],&d) && d.supp == 42);
+    for (u32 i = 0; i < PM_DAMAGE_SLOTS; i++) if (g_pm_damage[i].bridge) g_pm_damage[i].seq |= 1;
+    assert(!pm_damage_find(damage_ui[0],&d));
+    memset(g_pm_damage,0,sizeof g_pm_damage);
+    model.enemy = 0;
+    pm_unit_read(&model,0,unit,keys,0,1);
+    assert(model.u[0].morale == 1 && model.u[0].supp == -1);
+
+    /* Full probe runs evict the oldest entry and never inherit its values. */
+    u32 h = ((u32)bridge2 >> 4) * 2654435761u & (PM_DAMAGE_SLOTS-1);
+    g_pm_damage_gen = 100;
+    for (u32 i = 0; i < 16; i++) {
+        pm_damage_slot *e = &g_pm_damage[(h+i)&(PM_DAMAGE_SLOTS-1)];
+        e->bridge = (void *)(0x30000000+16*i); e->d.gen = 90+i;
+        e->d.buf[0] = (void *)(0x31000000+16*i); e->d.supp = 999;
+    }
+    pm_damage_capture(mod);
+    assert(g_pm_damage[h].bridge == bridge2 && pm_damage_find(damage_ui[0],&d) && d.supp == 42);
+    assert(!pm_damage_find((void *)0x31000000,&d));
+    fixture();
+    puts("panel suppression: copied values, stock states, enemy filtering, bridge rotation, reuse and eviction pass");
 }
 
 static void income_checks(void)
@@ -555,9 +662,9 @@ int main(void)
     assert(sizeof(void *) == 4);
     assert(mmap((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
-    image_checks(); patch_checks(); label_checks(); morale_checks(); feature_dependency_checks(); minimap_checks();
+    image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks();
-    income_checks();
+    panel_damage_snapshot_checks(); income_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

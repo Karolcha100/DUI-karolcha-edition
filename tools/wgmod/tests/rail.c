@@ -51,8 +51,6 @@ static int g_panel_redraw = 1;
 static int g_panel_batch;
 #define PANEL_NO_GAME
 static int g_panel_detail_always;
-enum { MODE_RAW = 0, MODE_PERCENT = 1 };
-static int g_mode = MODE_RAW;
 
 /* A full queue mid-draw: the host stands in for the engine flush by rasterising what is queued (test_spill). */
 static int test_spill(void);

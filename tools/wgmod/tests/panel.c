@@ -58,8 +58,6 @@ static int g_panel_batch;
 #define PANEL_NO_GAME
 static int g_panel_detail_always;
 static u32 g_panel_scale = 125;
-enum { MODE_RAW = 0, MODE_PERCENT = 1 };
-static int g_mode = MODE_RAW;
 
 #include "../src/panel.h"
 

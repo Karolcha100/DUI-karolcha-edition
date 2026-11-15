@@ -5,8 +5,6 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
 
 ## Features
 
-- **Morale number**: the selected-unit panel shows the unit's suppression value instead of CALM / WORRIED / SHAKEN / PANICKED,
-  in the colour the game uses for that state. `wgmod.ini` switches between raw points and a percentage of the unit's max.
 - **Airport countdown**: planes being refuelled / rearmed / repaired in the airport panel show the seconds until they're
   ready (white digits on a dark box, top-right of the plane icon) instead of the sliding progress bar.
   The refuel / rearm / repair icons stay. `[airport] countdown=0` in `wgmod.ini` brings the bar back.
@@ -31,9 +29,8 @@ failure leaves that group's original game code and vtables untouched. Rail and
 event-log patches share a group because their input and notification paths depend
 on each other. Failed instruction-cache flushing rolls the group back.
 
-The morale feature also fingerprints its complete hook routines, directly called
-helpers, snapshot bridge and parametric-text layouts before staging either
-publisher. Panel pointer cleanup hooks the shared destructor body, covering the
+The redesigned panel fingerprints its suppression capture routines, maximum-suppression
+helper and snapshot bridge before staging its capture hooks. Panel pointer cleanup hooks the shared destructor body, covering the
 primary and both secondary-interface deletion paths before native cleanup frees
 the panel's children. `sh tests/run-startup.sh` checks dependency rejection,
 patch failures and all three destructor paths against the supplied executable;
@@ -267,7 +264,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `version_proxy.h` | Forwarded system `version.dll` exports |
 | `patch.h` | Image validation, shared fingerprint checks and atomic patch transactions |
 | `game_api.h` | Shared game calling conventions, UI lookup and drawing primitives |
-| `morale.h` | Packed suppression snapshots, morale label hooks and their guards |
+| `panel_damage.h` | Copied suppression values for the redesigned panel and their guarded sim hooks |
 | `income.h` | One-decimal purchase-button points/income formatting and native text ownership |
 | `airport.h` | Refit countdown state, rendering and installation |
 | `panel_lifecycle.h` | Panel destructor hook shared by click bindings and weapon prediction |
@@ -290,17 +287,6 @@ The minimap compass shares `[panel] font` / `font_face` and rectangle batching, 
 independently of `[panel] scale`, panel redraw and rail redraw. `tests/run-rail.sh` also verifies its executable
 fingerprints and rotated label geometry and writes `build/minimap-compass.ppm`. Startup tests cover its
 independent installation and patch rollback. See [`minimap-notes.md`](../re/minimap-notes.md) for native layouts.
-
-### Morale number
-
-The simulation keeps each unit's suppression in its damage module (`+0x190`, float), but only publishes
-the 0–3 morale state to the UI. The DLL hooks:
-
-| Address | Function | Change |
-|---|---|---|
-| `0xC95E00` | damage module: recompute morale from suppression | afterwards, publish a packed value (state, suppression, max) in the UI snapshot's state field, and record the unit's state by id for the labels |
-| `0xCA04C0` | damage module: publish all fields to UI snapshot | same, so fresh units show 0 |
-| `0x11DE900` | selection panel: set morale label | let the game set colour + word for the state, then replace the text with the number |
 
 ### Airport countdown
 
@@ -432,6 +418,14 @@ The 32-bit discovery/input regression in `tests/run-panel.sh` exercises the comp
 columns, hidden/untraversed native parents, both toggle directions, ownership, selection changes, cancelled clicks,
 and all three supply controls. It requires host 32-bit libc development libraries (`clang -m32`). Native game
 validation of this replacement input path remains pending.
+
+Exact suppression is captured by `src/panel_damage.h` after the damage module recomputes its state
+(`0xC95E00`) and publishes its initial data (`0xCA04C0`). A separate table copies suppression points
+(rounded up) and effective maximum, keyed by the damage bridge's three snapshot buffers. The UI reads
+only these copies, including for unarmed units; enemies retain state-only morale. These hooks install
+with the redesigned panel only. The native damage snapshots retain their ordinary 0–3 morale state,
+and the stock panel retains its state words. The former `[morale]` section and percentage mode have
+been removed; the redesigned HUD displays suppression points.
 
 The data comes from `src/panel_model.h` (addresses and fields in its header comment): the UI modules the game's panel
 reads (damage, experience, fuel, supply, weapons), the unit's descriptor modules (name token, health shown at full

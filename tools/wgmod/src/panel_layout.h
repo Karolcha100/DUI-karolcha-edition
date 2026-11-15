@@ -56,7 +56,7 @@ typedef struct {
 typedef struct {
     int has_hp; float hp, hp_max;
     int has_morale;                    /* the damage module was found (it also holds hp) */
-    int morale, supp, supp_max;        /* morale state 0..3; supp < 0: suppression unknown (morale feature off) */
+    int morale, supp, supp_max;        /* morale state 0..3; supp < 0: suppression unknown */
     int rank, rank_top; float xp;      /* rank < 0: unknown; xp < 0: progress hidden (an enemy's) */
     int has_fuel; float fuel, fuel_max;
     float autonomy_s, autonomy_max_s;  /* movement time left / on a full tank, in seconds; < 0 unknown */
@@ -682,8 +682,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     u32 st = (u32)u->morale & 3;
     sbuf fb = {{0}, 0};
     if (u->has_morale) {
-        if (u->supp > 0) sb_i(&b, g_mode == MODE_PERCENT && u->supp_max > 0 ? (u->supp * 100 + u->supp_max - 1) / u->supp_max
-                                                                             : u->supp);
+        if (u->supp > 0) sb_i(&b, u->supp);
         if (u->supp < 0 || one) { if (b.n) sb_s(&b, " "); sb_s(&b, pl_band_word[st]); }
     }
     if (fuel && u->has_fuel && u->autonomy_s >= 0 && !m->enemy) {
