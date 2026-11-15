@@ -572,12 +572,13 @@ At or above a threshold, that category emits once and consumes its accumulated h
 category's total remains independent. Thresholds accept 0–1000000; 0 accepts any positive increase.
 The rolling interval accepts 1–60000 ms. Invalid settings fall back to the defaults.
 
-`[events] offscreen_only=1` excludes on-screen units from damage/suppression alerts and their totals.
+`[events] offscreen_only=1` excludes on-screen units from damage, suppression and destruction alerts
+(both log entries and sounds), and from damage/suppression totals.
 The filter projects the unit's position through a copied battlefield camera matrix; screen edges
-count as on-screen. Hits with missing positions or unavailable/stale camera snapshots are skipped.
+count as on-screen. Hits and deaths with missing positions or unavailable/stale camera snapshots are skipped.
 An excluded hit clears the unit's pending totals, so watching a fight cannot bank a later alert.
-Set `offscreen_only=0` to admit hits anywhere. Deaths, beacons, objectives and capture/loss events
-are unaffected by this filter. The camera snapshot is refreshed on the UI thread; damage collection
+Set `offscreen_only=0` to admit hits and deaths anywhere. Beacons, objectives and capture/loss events
+are unaffected by this filter. The camera snapshot is refreshed on the UI thread; unit event collection
 never calls the live camera. Admission storage holds 1024 units and 64 distinct hit timestamps per
 unit (same-millisecond hits share a sample); overflow drops the oldest contributions conservatively.
 

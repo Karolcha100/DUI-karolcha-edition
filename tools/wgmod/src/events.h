@@ -81,13 +81,23 @@ static void events_sync_locked(u32 now, u32 world, u32 viewer)
     if (world != g_events_epoch || viewer != g_events_viewer || now < g_events_time) events_clear_locked();
     g_events_epoch = world; g_events_viewer = viewer; g_events_time = now;
 }
+/* Caller holds the queue lock. Hits and deaths share the same copied-view policy. */
+static int events_position_eligible_locked(const float *position, u32 tick)
+{
+    return !g_events_offscreen || (position && g_events_view_valid &&
+        tick-g_events_view_tick <= 1000 && !ep_on_screen(g_events_view_matrix,position));
+}
 static void events_emit_subject(u32 kind, const char *text, const float *position, u32 subject)
 {
     if (!g_events_active) return;
     u32 viewer = (u32)events_local();
+    u32 tick = kind == EQ_DESTROYED ? GetTickCount() : 0;
     events_lock();
     u32 now = events_now();
     events_sync_locked(now,*(u32 *)0x201D318,viewer);
+    if (kind == EQ_DESTROYED && !events_position_eligible_locked(position,tick)) {
+        events_unlock(); return;
+    }
     if ((kind == EQ_HALF || kind == EQ_QUARTER) && (g_events_once & (1u<<kind))) {
         events_unlock(); return;
     }
@@ -228,8 +238,7 @@ static void THISCALL events_batch(void *module, void *batch, void *effects)
     events_lock();
     u32 now = events_now();
     events_sync_locked(now,*(u32 *)0x201D318,viewer);
-    int eligible = alive && (!g_events_offscreen || (located && g_events_view_valid &&
-        tick-g_events_view_tick <= 1000 && !ep_on_screen(g_events_view_matrix,pos)));
+    int eligible = alive && events_position_eligible_locked(located ? pos : 0,tick);
     u32 admitted = ep_add(&g_events_policy,id,now,g_events_hit_ms,damage,suppression,
                           (float)g_events_damage_min,(float)g_events_suppression_min,eligible);
     events_unlock();

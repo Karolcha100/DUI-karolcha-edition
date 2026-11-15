@@ -425,6 +425,56 @@ static void filter_checks(void)
     next_damage = 1; events_batch(module,&increase,0); assert(!g_events.count); /* viewer reset */
     *(float *)(spatial+0x30) = 100; *(u32 *)(unit+0x20) = 41;
 }
+static void death_filter_checks(void)
+{
+    u8 target[12] = {0}, event[0x84] = {0}; u8 *fields[] = {target};
+    *(u32 *)(target+4) = 0x2026CD9; *(void **)(target+8) = unit;
+    *(void **)(event+0x7C) = fields; *(u32 *)(event+0x80) = 1;
+    static const struct {
+        float x;
+        int located, view_valid;
+        u32 age;
+        int offscreen_only, accepted;
+    } cases[] = {
+        {100,  1,1,   0,1,0}, /* on screen */
+        {1000, 1,1,   0,1,0}, /* screen edge */
+        {2000, 1,1,1000,1,1}, /* off screen, snapshot still fresh */
+        {2000, 1,1,1001,1,0}, /* stale snapshot */
+        {2000, 1,0,   0,1,0}, /* unavailable camera */
+        {2000, 0,1,   0,1,0}, /* unknown location */
+        {100,  1,1,   0,0,1}, /* disabled filter admits on-screen deaths */
+        {100,  0,0,1001,0,1}, /* disabled filter needs neither position nor camera */
+    };
+    for (u32 i = 0; i < sizeof cases/sizeof cases[0]; i++) {
+        clear(); g_events_offscreen = cases[i].offscreen_only;
+        g_events_sound[EQ_DESTROYED].cue = ES_ALARM;
+        *(float *)(spatial+0x30) = cases[i].x;
+        *(void **)(unit+0xE4) = cases[i].located ? spatial : 0;
+        events_update_view();
+        g_events_view_valid = cases[i].view_valid;
+        wall_tick += cases[i].age;
+        int before = audio_calls;
+        events_death(manager,event);
+        assert(g_events.count == (u32)cases[i].accepted);
+        assert(!!g_events_pending == cases[i].accepted);
+        if (cases[i].accepted) {
+            assert(g_events.row[0].kind == EQ_DESTROYED);
+            assert(g_events.row[0].located == cases[i].located);
+        }
+        events_audio();
+        assert(audio_calls == before+cases[i].accepted);
+    }
+    /* A viewer change invalidates the old viewer's camera before death admission. */
+    clear(); g_events_offscreen = 1;
+    *(void **)(unit+0xE4) = spatial;
+    *(float *)(spatial+0x30) = 2000;
+    events_update_view();
+    *(void **)(manager+8) = *(void **)(unit+0x24) = current_local = ally;
+    events_death(manager,event);
+    assert(!g_events.count && !g_events_pending && !g_events_view_valid);
+    *(void **)(manager+8) = *(void **)(unit+0x24) = current_local = local;
+    *(float *)(spatial+0x30) = 100;
+}
 int main(void)
 {
     fixture();
@@ -533,6 +583,7 @@ int main(void)
 
     sound_checks();
     filter_checks();
+    death_filter_checks();
     clear();
     pthread_t threads[4];
     for (u32 i = 0; i < 4; i++) assert(!pthread_create(&threads[i],0,producer,(void *)(EQ_DAMAGED-i)));

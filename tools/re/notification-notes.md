@@ -30,8 +30,9 @@ Additional tracing for this implementation resolved several earlier gaps:
   Clip coordinates use row-vector multiplication, positive W, X/Y/Z in [-W,W]. The
   native frustum bounds at `0x2001990` are initialized by `0x47DBD0` from `0x193D820`
   (-1,-1,-1,1) and `0x193D4E0` (1,1,1,1).
-  Producers only access a locked copied matrix; missing/stale snapshots or unit positions skip
-  the hit and clear its totals. Other categories bypass the filter. Native validation is pending.
+  Damage, suppression and destruction producers only access a locked copied matrix;
+  missing/stale snapshots or unit positions skip the event (and hits clear their totals).
+  Other categories bypass the filter. Native validation is pending.
 - Latest ownership state: queue rows carry copied unit/zone IDs, encoded as ID+1 (0 = absent).
   The default `merge_ms=15000` also replaces opposing states for that ID and category, resetting
   the displayed repetition count. The capture producer `0xC3E6D0` preserves its transferred unit
