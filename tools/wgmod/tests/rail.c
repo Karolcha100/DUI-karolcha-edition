@@ -50,7 +50,6 @@ static void *GetProcAddress(HANDLE h, const char *n) { (void)h; (void)n; return 
 static int g_panel_redraw = 1;
 static int g_panel_batch;
 #define PANEL_NO_GAME
-static int g_panel_dump;
 static int g_panel_detail_always;
 enum { MODE_RAW = 0, MODE_PERCENT = 1 };
 static int g_mode = MODE_RAW;

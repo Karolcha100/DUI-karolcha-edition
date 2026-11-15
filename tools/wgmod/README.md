@@ -10,11 +10,6 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
 - **Airport countdown**: planes being refuelled / rearmed / repaired in the airport panel show the seconds until they're
   ready (white digits on a dark box, top-right of the plane icon) instead of the sliding progress bar.
   The refuel / rearm / repair icons stay. `[airport] countdown=0` in `wgmod.ini` brings the bar back.
-- **Label morale colour**: the unit name on battlefield labels turns yellow when the unit is worried, orange when
-  shaken and red when panicked (calm keeps the game's colour), for every unit you can see. Only the state, never
-  the exact suppression: the game's panel shows no more for an enemy, and a label can't tell an enemy from your own.
-  Not yet seen working in game; the log prints a `label colour diag` line with where the lookup stops.
-  `[labels] morale_colour=0` turns it off.
 - **Instant weapon icons**: the weapons-off order now flips the selected unit's weapon buttons straight away, as
   clicking a single weapon does, instead of about a second later. Only the icons change: the weapons themselves
   switch off at the same moment as before (one network turn later, for either method). `[weapons] instant_icons=0`
@@ -244,42 +239,6 @@ The number is the game's value as published (3, 2, 1, ready). The panel's own up
 ready as soon as the published value reaches 0, so the icon never draws a refitting 0 and the last number is 1;
 showing the value + 1 instead (for a rounded-up timer) ended the count on 2.
 
-### Label morale colour
-
-Battlefield labels are built from `CompanyLabel` UI elements; the name is a text element that asks one function for
-its colour every time it's drawn. The hooks:
-
-| Address | Function | Change |
-|---|---|---|
-| `0x9B4930` | label instance: push state to its UI elements | remember which label owns which element holder |
-| `0x11B7A60` | label element holder: colour for an element slot | for the two name slots, tint the game's colour by the state recorded for the label's unit id (the UI has a unit's morale only while it is selected) |
-
-To get from a label to its unit's morale, it follows the lookups the game's own selection handler does: the label's
-selection proxy holds the unit id, the unit map (in-game selection handler, global `0x201DF18`, → logic holder
-`+0x15C` → logic → `+0x2C`) turns that into the UI-side unit, and its damage module carries the morale field (packed
-with suppression by the morale-number hooks). It checks that the unit's label module points back at the same label
-before using the value, and gives up on any pointer that lands inside the exe image instead of the heap. Merged labels (several units on one
-label) take the colour of the label's own unit.
-
-Only the morale state (0..3, the low bits of that field) picks the colour: worried the palette's yellow, shaken
-orange, panicked red. In game no tint has been seen yet although the byte checks pass, so the colour hook counts
-where each lookup stops and logs it (`wgmod: label colour diag ...`) on the first colour call, the first label
-update and after 2,000 / 100,000 / 2,000,000 name colour calls.
-
-### Label redesign probe (test build)
-
-Step 1 of the battlefield label redesign (`tools/re/label-notes.md`). Both switches are off by default and only
-for testing:
-
-| Switch | Replaces | Does |
-|---|---|---|
-| `[labels] probe=1` | vtable `0x19FF4DC[2]` (`CompanyLabel::TUnitIcon` draw `0x11BE8A0`) | after the icon draws, queue a white bar left of the icon and an orange frame around the label component's rectangle (`K+0x14`; K = the icon's owner, vtable `0x19FF318`), and send them with the draw context the icon got |
-| `[labels] dump=1` | vtable `0x1987B48[5]` (label instance update `0x9B4930`) | log `L+0x50..+0x1CF` once per label, then each changed dword, with the dirty masks, a timestamp, the unit id and the crit list |
-
-The label container's child draw (`0x10C48D0`) gives its children a context with a 3x4 matrix and `+0x30 = 3`,
-so shapes queued from inside a child's draw should follow the label's 3D placement. The probe logs the first
-eight contexts (`wgmod: label probe: ...`) and its cost every 10 s.
-
 ### Label redesign (test build)
 
 `[labels] redesign=1` (off by default) draws the user's label design (`tools/re/label-notes.md`, "Redesign") over
@@ -298,9 +257,6 @@ from two read-only simulation hooks.
 | `0xCA0620` | damage module regen + unstun check (sim) | track the sim clock and its rate |
 | `0xBFE080` / `0xC01980` | one unit's damage into the label's record / the record into L (sim) | keep the longest stun left among the label's units (start `+0x1CC`, duration as `0xCA070F` works it out) and store it under L |
 | `0xC59AB0` | crit module: active crits (sim) | record crit key (`effect+0x20`) -> effect class, which picks the word |
-
-With `dump=1` as well, the log shows each crit key's class (`wgmod: label crit: ...`) and each new stun
-(`wgmod: label stun: ...`).
 
 ### Instant weapon icons
 
@@ -389,7 +345,7 @@ they do not reach the map. The root hook is installed with `[rail] redraw=0` too
 
 Bounded diagnostics are always enabled: `panel clicks v2` identifies this input implementation, `panel controls
 bound` reports the number of weapon/supply cells, `receive root input` confirms delivery, and `click dispatched`
-confirms invocation of the native listener. `[panel] dump=1` additionally logs the old widget tree.
+confirms invocation of the native listener.
 The 32-bit discovery/input regression in `tests/run-panel.sh` exercises the complete binding path, shuffled
 columns, hidden/untraversed native parents, both toggle directions, ownership, selection changes, cancelled clicks,
 and all three supply controls. It requires host 32-bit libc development libraries (`clang -m32`). Native game
@@ -413,8 +369,7 @@ widget through `0x10C4B90`. The panel's screen rectangle is at `+0x14`, the HUD 
 
 Text uses no texture: glyphs are 4-bit coverage bitmaps (8 to 28 px), and each horizontal run of equal coverage is
 one rectangle. The built-in font is Noto Sans SemiCondensed SemiBold (OFL), baked by `fontgen.py` into
-`src/panel_font.h`. The hook logs the panel rectangle, scale, clip rectangle and draw time to `wgmod.log`;
-`[panel] dump=1` also logs what the panel shows.
+`src/panel_font.h`. The hook logs the panel rectangle, scale, clip rectangle and draw time to `wgmod.log`.
 
 #### Panel font
 
@@ -429,7 +384,7 @@ missing or GDI picks another face, the built-in font stays and `wgmod.log` says 
 (or download Bombardier from its author's site).
 
 One FillRect per rectangle measured ~3.4 µs each in game (10.6 ms for a 3159-rectangle test pattern): every call
-looks up a layer, a batch manager and a batch, then allocates 4 vertices. With `[panel] batch=1` (default) the
+looks up a layer, a batch manager and a batch, then allocates 4 vertices. The
 rectangles are queued and sent as one vertex batch per frame instead, the way FillRect `0x10D7860` builds its own:
 
 | Address | What | Used as |

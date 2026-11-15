@@ -17,7 +17,7 @@
  * Widget rect: +0x14; native button hit rect: +0x98. Flags +0x26: bit0 draw, bit1 input, bit3 layout valid;
  * +0x27 bit0 excludes the widget. WeaponInfoComponent::Draw normally refreshes enable/enemy-lock state
  * (0x11E43D2..0x11E4456); keep that native state current even though our input no longer depends on it.
- * [panel] dump=1 logs the legacy tree; bounded control-binding diagnostics are always logged.
+ * Bounded control-binding diagnostics are always logged.
  */
 
 #define WB_VT_KIDS      0x010C4DC0
@@ -177,33 +177,6 @@ static void wb_put(u8 *w, const float *r)
     memcpy(w + WB_HIT, r, 16);
 }
 
-static u32 g_wb_sig;
-static void wb_dump(const u8 *panel)
-{
-    u32 sig = 2166136261u;
-    for (u32 i = 0; i < g_wb_n; i++) sig = (sig ^ (g_wb[i].vt + g_wb[i].depth * 7 + (u32)g_wb[i].shown)) * 16777619u;
-    sig ^= *(const u32 *)(panel + PM_SEL_COUNT) * 31 + (u32)g_pm.id[0];
-    if (sig == g_wb_sig || !dump_budget()) return;
-    g_wb_sig = sig;
-    for (u32 i = 0; i < g_wb_n; i++) {
-        const wb_node *n = &g_wb[i];
-        const float *r = (const float *)(n->w + WB_RECT);
-        sbuf b = {{0}, 0};
-        sb_s(&b, "wgmod: panel widget ");
-        for (u32 d = 0; d < n->depth; d++) sb_s(&b, "  ");
-        sb_s(&b, n->vt == WB_VT_INFO ? "info" : n->vt == WB_VT_WEAPON ? "weapon" : n->vt == WB_VT_TOGGLE ? "toggle"
-                 : n->vt == WB_VT_TRANSPORT ? "transport" : "vt");
-        sb_s(&b, " "); sb_val(&b, n->vt);
-        sb_s(&b, n->shown ? " shown " : " hidden ");
-        sb_f2(&b, r[0]); sb_s(&b, ","); sb_f2(&b, r[1]); sb_s(&b, " "); sb_f2(&b, r[2] - r[0]); sb_s(&b, "x");
-        sb_f2(&b, r[3] - r[1]);
-        if (n->vt == WB_VT_TOGGLE) { sb_s(&b, " checked "); sb_i(&b, n->w[0xF8]); }
-        if (n->vt == WB_VT_TRANSPORT) { sb_s(&b, " passenger "); sb_i(&b, n->w[0x104]); }
-        sb_s(&b, "\n");
-        log_s(b.b);
-    }
-}
-
 static int wb_shown(const u8 *w)
 {
     for (u32 i = 0; i < g_wb_n; i++) if (g_wb[i].w == w) return g_wb[i].shown;
@@ -262,7 +235,6 @@ static void wb_relocate(u8 *panel)
     }
     g_wb_n = 0;
     wb_walk(panel, 0, 0, 1);
-    if (g_panel_dump) wb_dump(panel);
     if (!g_pl_hits.shown) return;
     g_wb_tick = GetTickCount();
 

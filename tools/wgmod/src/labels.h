@@ -1,8 +1,7 @@
 /* ------------------------------------------------------------------------------------------------ */
-/* Battlefield label redesign, step 1: draw-context probe and field logger                            */
+/* Battlefield label redesign: shared label plumbing                                                  */
 /*
- * Plan and RE map: tools/re/label-notes.md. Nothing here changes what the game shows except the probe's own
- * shapes; nothing is written to game memory.
+ * Plan and RE map: tools/re/label-notes.md. The redesign proper ([labels] redesign=1) follows below.
  *
  * Draw context. The label container X (TUIWargame2InGameCompanyLabelContainer, vtable 0x19FF3AC) draws in
  * 0x11BE7F0: it copies the rectangle of its root element [X+0x108] to X+0x164..+0x170, culls it against the
@@ -16,34 +15,26 @@
  *
  * The label itself is a plain CompanyLabel component K (TUIWargame2InGameCompanyLabelComponent, vtable 0x19FF318,
  * draw 0x11BE510: plate, then its children with the context it got). K = [X+0x108] = [[L+0x1D8]], and every
- * element's +0xB0 is K (seen in game: the icons' owner chain is 0x19FF318 -> 0x1987BC0). K+0xB0 is the label's
+ * element's +0xB0 is K (the icons' owner chain is 0x19FF318 -> 0x1987BC0). K+0xB0 is the label's
  * descriptor (TGfxDescriptorCompanyInfoLabel, vtable 0x1987BC0), not X.
  *
- * [labels] probe=1 wraps vt[2] of CompanyLabel::TUnitIcon (vtable 0x19FF4DC, draw 0x11BE8A0) and, after the icon
- * has drawn, queues with the context the icon got:
- *   - a white bar left of the icon, the icon's height (where the aim bar will go),
- *   - an orange 2 px frame around the plate as drawn (where the morale ring will go).
  * The plate: 0x11B7170 PlateDraw(K, ctx, rect) fills and edges it, and K's children are drawn right after it. K's
  * own draw (call at 0x11BE7C6) passes the rectangle of its full layout [K+0xB8]; the merged-label loop (call at
- * 0x11BE4C8) passes a smaller rectangle for each collapsed K (K+0x148 set), while K+0x14 keeps the full size (seen
- * in game: the first probe's frame went round the full label). Both calls go through a wrapper that remembers
- * the last K and rectangle, which the icon draw that follows then uses.
- * The drawer is found the way the stack blocks find their style (0x11B6EE8): R = [[K+0xB0]+0x30], style = [R+0x44]
- * (the type the selected-unit panel keeps at P+0xC0), drawer = [[[style+4]+0xC]+0x10] (the panel's FillRect
- * drawer chain). It logs the first few contexts (matrix, rectangles, scale) and the cost every 10 s.
+ * 0x11BE4C8) passes a smaller rectangle for each collapsed K (K+0x148 set), while K+0x14 keeps the full size.
+ * Both calls go through a wrapper that remembers the last K and rectangle, which the icon draw that follows then
+ * uses. The drawer is found the way the stack blocks find their style (0x11B6EE8): R = [[K+0xB0]+0x30],
+ * style = [R+0x44] (the type the selected-unit panel keeps at P+0xC0), drawer = [[[style+4]+0xC]+0x10] (the
+ * panel's FillRect drawer chain).
  *
- * [labels] dump=1 wraps vt[5] of the label instance L (TGfxInstanceCompanyInfoLabel, vtable 0x1987B48, update
- * 0x9B4930: pushes the applied fields marked dirty in L+0xC / L+0x10 through the setters into the element queue)
- * and logs L+0x50..+0x1CF: the whole block once per label, then the dwords that changed, with the dirty masks the
- * update saw, a timestamp and the unit id ([L+0x48]+8). The crit list at L+0x1A4 ({count | flags, data}, 16-byte
- * entries; 0x11CC250) is printed entry by entry. Rate limited; a skipped change shows up in the next line.
+ * The label instance L (TGfxInstanceCompanyInfoLabel, vtable 0x1987B48, update 0x9B4930, vt[5]) pushes the applied
+ * fields marked dirty in L+0xC / L+0x10 through the setters into the element queue. Its crit list at L+0x1A4 is
+ * {count | flags, data}, 16-byte entries (0x11CC250). Our update wrapper records K -> L (xmap below).
  */
 
 #define LP_LABEL_VT     0x01987B48u   /* TGfxInstanceCompanyInfoLabel */
 #define LP_LABEL_UPDATE 0x009B4930u   /* its vt[5] */
 #define LP_X_VT         0x019FF3ACu   /* TUIWargame2InGameCompanyLabelContainer */
 #define LP_X_ROOT       0x108         /* X -> its root element, the label K */
-#define LP_XAGG_VT      0x019FF444u   /* TUIWargame2InGameCompanyLabelAggregateContainer */
 #define LP_ICON_VT      0x019FF4DCu   /* CompanyLabel::TUnitIcon */
 #define LP_ICON_DRAW    0x011BE8A0u   /* its vt[2] */
 #define LP_PLATE_DRAW   0x011B7170u   /* (K, ctx, rect), ret 8 */
@@ -54,13 +45,8 @@
 #define LP_ELEM_K       0x0B0         /* element -> K; K -> descriptor, whose +0x30 holds the label resources R */
 #define LP_RECT         0x014         /* every widget's rectangle */
 #define LP_R_STYLE      0x044
-#define LP_L_DIRTY0     0x00C
-#define LP_L_DIRTY1     0x010
-#define LP_L_SELPROXY   0x048
 #define LP_L_CRITS      0x1A4
 #define LP_L_K          0x1D8         /* L -> C; [C] = K */
-#define LP_DUMP_FROM    0x050
-#define LP_DUMP_WORDS   96            /* 0x50..0x1CF */
 
 static void lr_plate(u8 *k, void *ctx, const float *r);
 static void lr_icon(u8 *icon, void *ctx);
@@ -96,23 +82,10 @@ static void lp_f(lp_buf *s, float v)   /* fixed, 4 decimals; enough for matrices
 }
 static void lp_end(lp_buf *s) { lp_s(s, "\n"); log_s(s->b); }
 
-static float lp_seconds(void)
-{
-    static long long t0;
-    long long t;
-    QueryPerformanceCounter(&t);
-    if (!t0) t0 = t;
-    return g_pd_freq ? (float)((double)(t - t0) / (double)g_pd_freq) : 0;
-}
+/* ---- plate and drawer ---- */
 
-/* ---- draw-context probe ---- */
-
-static u32 g_lp_logged, g_lp_fail_logged, g_lp_other, g_lp_busy;
-static u32 g_lp_draws, g_lp_us_sum, g_lp_us_max, g_lp_period;
-static void *g_lp_seen[8];
-static u8 *g_lp_plate_k;
+static u8 *g_lp_plate_k;       /* the last plate drawn: its K and rectangle */
 static float g_lp_plate[4];
-static u32 g_lp_no_plate;
 
 typedef void(THISCALL *fn_plate_draw)(void *k, void *ctx, const float *rect);
 static void THISCALL lp_plate_draw(void *k, void *ctx, const float *rect)
@@ -138,198 +111,57 @@ static void *lp_drawer(u8 *k, float *scale)
     return drawer;
 }
 
-static void lp_log_context(u8 *icon, u8 *k, u8 *ctx, void *drawer, float s)
+/* K -> L: the label container's root K (what the draws get) to the label instance L, filled by the update wrapper
+ * below and cleared by L's destructor hook. Open addressing keyed by K; an entry whose lbl is 0 is reusable. */
+#define XMAP_SIZE 4096
+static struct { void *x; void *lbl; } g_xmap[XMAP_SIZE];
+
+static u32 id_hash(u32 id) { return (id ^ (id >> 16)) * 2654435761u; }
+
+static void xmap_put(void *x, void *lbl)
 {
-    for (u32 i = 0; i < g_lp_logged; i++) if (g_lp_seen[i] == k) return;
-    if (g_lp_logged >= sizeof g_lp_seen / sizeof g_lp_seen[0]) return;
-    g_lp_seen[g_lp_logged++] = k;
-    const float *m = (const float *)ctx, *ir = (const float *)(icon + LP_RECT), *kr = (const float *)(k + LP_RECT);
-    lp_buf b = {{0}, 0};
-    lp_s(&b, "wgmod: label probe: K "); lp_x(&b, (u32)k, 8);
-    lp_s(&b, " ctx+30 "); lp_x(&b, *(u32 *)(ctx + 0x30), 8);
-    lp_s(&b, " clip "); lp_x(&b, *(u32 *)(ctx + 0x34), 8);
-    lp_s(&b, " scale "); lp_f(&b, s);
-    lp_s(&b, " drawer "); lp_x(&b, (u32)drawer, 8);
-    lp_s(&b, "\n  matrix");
-    for (int i = 0; i < 12; i++) { lp_s(&b, i % 4 ? " " : " | "); lp_f(&b, m[i]); }
-    lp_s(&b, "\n  icon rect"); for (int i = 0; i < 4; i++) { lp_s(&b, " "); lp_f(&b, ir[i]); }
-    lp_s(&b, "  K rect"); for (int i = 0; i < 4; i++) { lp_s(&b, " "); lp_f(&b, kr[i]); }
-    if (g_lp_plate_k == k) { lp_s(&b, "  plate"); for (int i = 0; i < 4; i++) { lp_s(&b, " "); lp_f(&b, g_lp_plate[i]); } }
-    else lp_s(&b, "  plate unknown");
-    lp_end(&b);
+    u32 h = ((u32)x >> 4) * 2654435761u;
+    for (u32 i = 0; i < 16; i++) {
+        u32 k = (h + i) & (XMAP_SIZE - 1);
+        if (g_xmap[k].x == x || g_xmap[k].x == 0 || g_xmap[k].lbl == 0) { g_xmap[k].x = x; g_xmap[k].lbl = lbl; return; }
+    }
+    u32 k = h & (XMAP_SIZE - 1);   /* crowded: entries of dead labels are the likely losers */
+    g_xmap[k].x = x;
+    g_xmap[k].lbl = lbl;
 }
 
-static void lp_probe(u8 *icon, u8 *ctx)
+static u8 *xmap_get(void *x)
 {
-    long long t0, t1;
-    QueryPerformanceCounter(&t0);
-    u8 *k = readable(icon + LP_ELEM_K, 4) ? *(u8 **)(icon + LP_ELEM_K) : 0;
-    u32 kvt = readable(k, LP_ELEM_K + 4) ? *(u32 *)k : 0;
-    u8 *desc = kvt == LP_COMP_VT ? *(u8 **)(k + LP_ELEM_K) : 0;
-    u32 dvt = readable(desc, 4) ? *(u32 *)desc : 0;
-    if (kvt != LP_COMP_VT || dvt != LP_DESC_VT) {
-        if (g_lp_other++ < 4) {
-            lp_buf b = {{0}, 0};
-            lp_s(&b, "wgmod: label probe: unexpected icon owner "); lp_x(&b, kvt, 8);
-            lp_s(&b, " -> "); lp_x(&b, dvt, 8);
-            lp_end(&b);
-        }
-        return;
+    u32 h = ((u32)x >> 4) * 2654435761u;
+    for (u32 i = 0; i < 16; i++) {
+        u32 k = (h + i) & (XMAP_SIZE - 1);
+        if (g_xmap[k].x == x) return g_xmap[k].lbl;
+        if (g_xmap[k].x == 0) return 0;
     }
-    if (!readable(ctx, 0x44)) return;
-    float s = 1;
-    void *drawer = lp_drawer(k, &s);
-    if (!drawer) {
-        if (!g_lp_fail_logged++) log_s("wgmod: label probe: no drawer behind K+0xB0 -> +0x30 -> +0x44 (style chain)\n");
-        return;
-    }
-    if (g_pb_n) { g_lp_busy++; return; }   /* someone else's quads are queued: never mix them */
-    lp_log_context(icon, k, ctx, drawer, s);
+    return 0;
+}
 
-    const float *ir = (const float *)(icon + LP_RECT), *kr = g_lp_plate;
-    if (g_lp_plate_k != k) { g_lp_no_plate++; kr = (const float *)(k + LP_RECT); }
-    pdraw d = {drawer, ctx, s, 0};
-    float gap = 2 * s, w = 3 * s, t = 2 * s;
-    pd_rect(&d, ir[0] - gap - w, ir[1], ir[0] - gap, ir[3], GP_LINE_1);                  /* white */
-    pd_frame(&d, kr[0] - t, kr[1] - t, kr[2] + t, kr[3] + t, t, GP_TEXT_3);               /* orange */
-    int fail = g_panel_batch ? pb_flush(&d) : 0;
-    g_pb_n = 0;
-    if (fail) {
-        lp_buf b = {{0}, 0};
-        lp_s(&b, "wgmod: label probe: batch check "); lp_u(&b, (u32)fail); lp_s(&b, " failed; probe off");
-        lp_end(&b);
-        g_label_probe = 0;
+static void xmap_drop(void *x, void *lbl)
+{
+    u32 h = ((u32)x >> 4) * 2654435761u;
+    for (u32 i = 0; i < 16; i++) {
+        u32 k = (h + i) & (XMAP_SIZE - 1);
+        if (g_xmap[k].x == x) { if (g_xmap[k].lbl == lbl) g_xmap[k].lbl = 0; return; }   /* keeps the probe chain */
+        if (g_xmap[k].x == 0) return;
     }
-    QueryPerformanceCounter(&t1);
-    u32 us = g_pd_freq ? (u32)((double)(t1 - t0) * 1000000.0 / (double)g_pd_freq) : 0;
-    g_lp_draws++; g_lp_us_sum += us;
-    if (us > g_lp_us_max) g_lp_us_max = us;
-    /* every 10 s; the cost includes the pointer checks (IsBadReadPtr) the real feature won't repeat per frame */
-    u32 tick = GetTickCount();
-    if (!g_lp_period) g_lp_period = tick;
-    if (tick - g_lp_period >= 10000) {
-        lp_buf b = {{0}, 0};
-        lp_s(&b, "wgmod: label probe over 10 s: "); lp_u(&b, g_lp_draws); lp_s(&b, " label draws, ");
-        lp_u(&b, g_lp_us_sum); lp_s(&b, " us total, max "); lp_u(&b, g_lp_us_max); lp_s(&b, " us for one label");
-        if (g_lp_busy) { lp_s(&b, ", "); lp_u(&b, g_lp_busy); lp_s(&b, " skipped (queue busy)"); }
-        if (g_lp_no_plate) { lp_s(&b, ", "); lp_u(&b, g_lp_no_plate); lp_s(&b, " without a plate rectangle"); }
-        lp_end(&b);
-        g_lp_draws = g_lp_us_sum = g_lp_us_max = g_lp_busy = g_lp_no_plate = 0;
-        g_lp_period = tick;
-    }
+}
+
+static void THISCALL lp_update(void *l)
+{
+    ((fn_void)LP_LABEL_UPDATE)(l);
+    u8 *c = *(u8 **)((u8 *)l + LP_L_K);
+    if (heap_ptr(c) && *(void **)c) xmap_put(*(void **)c, l);
 }
 
 static void THISCALL lp_icon_draw(void *icon, void *ctx)
 {
     ((fn_panel_draw)LP_ICON_DRAW)(icon, ctx);
-    if (g_label_probe && ctx) lp_probe(icon, ctx);
     if (g_label_redesign && ctx) lr_icon(icon, ctx);
-}
-
-/* ---- field logger ---- */
-
-#define LP_SLOTS 1024
-typedef struct { void *l; u32 n, seen; u32 w[LP_DUMP_WORDS]; } lp_slot;
-static lp_slot g_lp_slot[LP_SLOTS];
-static u32 g_lp_labels, g_lp_sec, g_lp_lines, g_lp_skipped, g_lp_full;
-
-static int lp_budget(void)   /* at most 60 lines a second */
-{
-    u32 now = GetTickCount();
-    if (now - g_lp_sec >= 1000) {
-        if (g_lp_skipped) {
-            lp_buf b = {{0}, 0};
-            lp_s(&b, "wgmod: label dump: "); lp_u(&b, g_lp_skipped); lp_s(&b, " changes held back (rate limit)");
-            lp_end(&b);
-        }
-        g_lp_sec = now; g_lp_lines = 0; g_lp_skipped = 0;
-    }
-    if (g_lp_lines >= 60) { g_lp_skipped++; return 0; }
-    g_lp_lines++;
-    return 1;
-}
-
-static lp_slot *lp_find(void *l)
-{
-    u32 h = ((u32)l >> 4) * 2654435761u;
-    for (u32 i = 0; i < 32; i++) {
-        lp_slot *s = &g_lp_slot[(h + i) & (LP_SLOTS - 1)];
-        if (s->l == l) return s;
-        if (!s->l) { s->l = l; s->n = ++g_lp_labels; return s; }
-    }
-    if (!g_lp_full++) log_s("wgmod: label dump: table full, some labels not logged\n");
-    return 0;
-}
-
-static void lp_head(lp_buf *b, u8 *l, lp_slot *s, u32 d0, u32 d1)
-{
-    lp_s(b, "wgmod: label "); lp_u(b, s->n); lp_s(b, " t="); lp_f(b, lp_seconds());
-    u8 *sel = *(u8 **)(l + LP_L_SELPROXY);
-    lp_s(b, " id="); if (readable(sel, 12)) lp_x(b, *(u32 *)(sel + 8), 8); else lp_s(b, "-");
-    lp_s(b, " dirty="); lp_x(b, d0, 8); lp_s(b, "/"); lp_x(b, d1, 8);
-}
-
-static void lp_crits(lp_buf *b, u8 *l)
-{
-    u32 n = *(u32 *)(l + LP_L_CRITS) & 0x7FFFFFF;
-    const u32 *e = *(const u32 **)(l + LP_L_CRITS + 4);
-    lp_s(b, " crits="); lp_u(b, n);
-    if (!n || n > 32 || !readable(e, 16 * n)) return;
-    for (u32 i = 0; i < n && i < 6; i++, e += 4) {
-        lp_s(b, i ? " " : " [");
-        for (int j = 0; j < 4; j++) { if (j) lp_s(b, ","); lp_x(b, e[j], 8); }
-    }
-    lp_s(b, "]");
-}
-
-static void lp_dump(u8 *l, u32 d0, u32 d1)
-{
-    lp_slot *s = lp_find(l);
-    if (!s) return;
-    const u32 *w = (const u32 *)(l + LP_DUMP_FROM);
-    int fresh = !s->seen;
-    u32 changed = fresh;
-    for (u32 i = 0; i < LP_DUMP_WORDS; i++) changed += w[i] != s->w[i];
-    if (!changed) return;
-    if (!lp_budget()) return;   /* the snapshot stays old, so the next line shows the change */
-
-    lp_buf b = {{0}, 0};
-    lp_head(&b, l, s, d0, d1);
-    if (fresh) {
-        u8 *c = *(u8 **)(l + LP_L_K);
-        u8 *k = readable(c, 4) ? *(u8 **)c : 0;
-        lp_s(&b, " new K="); lp_x(&b, (u32)k, 8);
-        if (readable(k, 4) && *(u32 *)k != LP_COMP_VT) { lp_s(&b, " (vtable "); lp_x(&b, *(u32 *)k, 8); lp_s(&b, ")"); }
-        for (u32 i = 0; i < LP_DUMP_WORDS; i++) {
-            if (i % 8 == 0) { lp_s(&b, "\n  +"); lp_x(&b, LP_DUMP_FROM + 4 * i, 3); lp_s(&b, ":"); }
-            lp_s(&b, " "); lp_x(&b, w[i], 8);
-        }
-        lp_s(&b, "\n ");
-    } else {
-        u32 shown = 0;
-        for (u32 i = 0; i < LP_DUMP_WORDS && shown < 40; i++) {
-            if (w[i] == s->w[i]) continue;
-            shown++;
-            lp_s(&b, " +"); lp_x(&b, LP_DUMP_FROM + 4 * i, 3); lp_s(&b, ":");
-            lp_x(&b, s->w[i], 8); lp_s(&b, ">"); lp_x(&b, w[i], 8);
-        }
-    }
-    u32 ci = (LP_L_CRITS - LP_DUMP_FROM) / 4;
-    if (fresh || w[ci] != s->w[ci] || w[ci + 1] != s->w[ci + 1]) lp_crits(&b, l);
-    lp_end(&b);
-    memcpy(s->w, w, sizeof s->w);
-    s->seen = 1;
-}
-
-static void THISCALL lp_update(void *l)
-{
-    u32 d0 = *(u32 *)((u8 *)l + LP_L_DIRTY0), d1 = *(u32 *)((u8 *)l + LP_L_DIRTY1);
-    ((fn_void)LP_LABEL_UPDATE)(l);   /* also runs the morale-colour hook when that is on */
-    if (g_label_redesign) {          /* K -> L for the redesign's draws (the morale-colour hook does the same) */
-        u8 *c = *(u8 **)((u8 *)l + LP_L_K);
-        if (heap_ptr(c) && *(void **)c) xmap_put(*(void **)c, l);
-    }
-    if (g_label_dump) lp_dump(l, d0, d1);
 }
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -357,7 +189,7 @@ static void THISCALL lp_update(void *l)
  *    damage module's per-tick regen and unstun check) records, per unit id, the stun start [+0x1CC], the duration
  *    (worked out the same way as 0xCA070F) and the sim clock. Without a record the stripes are full.
  *
- * K -> L comes from the update hook (xmap, also used by the morale colour feature); L's destructor drops the entry.
+ * K -> L comes from the update hook (xmap); L's destructor drops the entry.
  */
 
 #define LR_FEEDBACK_VT   0x019FF5BCu   /* CompanyLabel::TFeedbackIcons */
@@ -456,16 +288,6 @@ static void lr_log_miss(const char *what, void *elem, u8 *k)
     lp_end(&b);
 }
 
-static void xmap_drop(void *x, void *lbl)
-{
-    u32 h = ((u32)x >> 4) * 2654435761u;
-    for (u32 i = 0; i < 16; i++) {
-        u32 k = (h + i) & (XMAP_SIZE - 1);
-        if (g_xmap[k].x == x) { if (g_xmap[k].lbl == lbl) g_xmap[k].lbl = 0; return; }   /* keeps the probe chain */
-        if (g_xmap[k].x == 0) return;
-    }
-}
-
 static u8 *lr_label(u8 *k)
 {
     u8 *l = xmap_get(k);
@@ -528,7 +350,6 @@ typedef struct { volatile u32 key, seq; volatile float start, dur, now; volatile
 static lr_stun_slot g_lr_stun[LR_STUN_SLOTS];   /* key = the label L */
 static float g_lr_last_now, g_lr_now0;
 static long long g_lr_q0;
-static u32 g_lr_stun_logs, g_lr_crit_logs;
 #define LR_BARRIER() __asm__ volatile("" ::: "memory")
 
 static float lr_stun_duration(u8 *m)   /* as 0xCA0637 / 0xCA070F */
@@ -551,7 +372,7 @@ static float lr_stun_duration(u8 *m)   /* as 0xCA0637 / 0xCA070F */
 
 static void lr_stun_put(u32 key, float start, float dur, float now)
 {
-    u32 h = mstate_hash(key >> 3);
+    u32 h = id_hash(key >> 3);
     lr_stun_slot *s = 0;
     for (u32 i = 0; i < 32 && !s; i++) {
         lr_stun_slot *t = &g_lr_stun[(h + i) & (LR_STUN_SLOTS - 1)];
@@ -560,24 +381,16 @@ static void lr_stun_put(u32 key, float start, float dur, float now)
     if (!s) return;
     long long q;
     QueryPerformanceCounter(&q);
-    int fresh = s->key != key || s->start != start;
     s->seq++; LR_BARRIER();
     s->start = start; s->dur = dur; s->now = now; s->qpc = q;
     LR_BARRIER(); s->seq++;
     if (s->key != key) s->key = key;
-    if (fresh && g_label_dump && g_lr_stun_logs < 40) {
-        g_lr_stun_logs++;
-        lp_buf b = {{0}, 0};
-        lp_s(&b, "wgmod: label stun: label "); lp_x(&b, key, 8); lp_s(&b, " start "); lp_f(&b, start);
-        lp_s(&b, " duration "); lp_f(&b, dur); lp_s(&b, " now "); lp_f(&b, now); lp_s(&b, " rate "); lp_f(&b, g_lr_rate);
-        lp_end(&b);
-    }
 }
 
 /* Fraction of the stun left on label L (key), or -1 without a record. */
 static float lr_stun_left(u32 key)
 {
-    u32 h = mstate_hash(key >> 3);
+    u32 h = id_hash(key >> 3);
     lr_stun_slot *s = 0;
     for (u32 i = 0; i < 32; i++) {
         lr_stun_slot *t = &g_lr_stun[(h + i) & (LR_STUN_SLOTS - 1)];
@@ -701,13 +514,6 @@ static void THISCALL lr_crit_build(void *mod, void *out)
         for (u32 j = 1; j < 16; j++) if (lr_crit_vt[j] == vt) { kind = j; break; }
         if (!kind || g_lr_crit_kind[key] == kind) continue;
         g_lr_crit_kind[key] = (u8)kind;
-        if (g_label_dump && g_lr_crit_logs < 40) {
-            g_lr_crit_logs++;
-            lp_buf b = {{0}, 0};
-            lp_s(&b, "wgmod: label crit: key "); lp_x(&b, key, 4); lp_s(&b, " -> ");
-            lp_s(&b, lr_crit_word[kind] ? lr_crit_word[kind] : "EVAC"); lp_s(&b, " (vtable "); lp_x(&b, vt, 8); lp_s(&b, ")");
-            lp_end(&b);
-        }
     }
 }
 
@@ -1011,10 +817,10 @@ static int lr_checks(void)
 }
 
 
-static void install_label_probe(void)
+static void install_labels(void)
 {
-    if (!g_label_probe && !g_label_dump && !g_label_redesign) return;
-    /* Function heads, the vtable slots we replace, and the offsets the probe relies on, checked in the game's code. */
+    if (!g_label_redesign) return;
+    /* Function heads, the vtable slots we replace, and the offsets the redesign relies on, checked in the game's code. */
     static const u8 c_icon[10] = {0x51, 0x56, 0x8B, 0xF1, 0x8B, 0x86, 0xB8, 0x00, 0x00, 0x00};
     static const u8 c_update[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};
     static const u8 c_xrect[6] = {0x89, 0x86, 0x64, 0x01, 0x00, 0x00};              /* mov [esi+0x164],eax */
@@ -1029,10 +835,7 @@ static void install_label_probe(void)
     static const u8 c_call1[5] = {0xE8, 0xA3, 0x8C, 0xFF, 0xFF};                    /* call 0x11B7170 */
     static const u8 c_call2[5] = {0xE8, 0xA5, 0x89, 0xFF, 0xFF};                    /* call 0x11B7170 */
     static const u8 c_plate[7] = {0x83, 0xEC, 0x14, 0x53, 0x56, 0x8B, 0xF1};        /* PlateDraw head */
-    /* With [labels] morale_colour=1 the colour feature has already checked 0x9B4930's head and replaced it with a
-     * jmp to its hook; calling 0x9B4930 then still runs the original through that hook. */
-    int update_ok = orig_label_update || bytes_match(LP_LABEL_UPDATE, c_update, 5);
-    if (!bytes_match(LP_ICON_DRAW, c_icon, 10) || !update_ok ||
+    if (!bytes_match(LP_ICON_DRAW, c_icon, 10) || !bytes_match(LP_LABEL_UPDATE, c_update, 5) ||
         !bytes_match(0x11BE863, c_xrect, 6) || !bytes_match(0x11BE80E, c_xroot, 6) ||
         !bytes_match(0x11BE884, c_child, 5) || !bytes_match(0x10C49A1, c_ctx, 14) ||
         !bytes_match(0x11B6EE8, c_style, 21) ||
@@ -1040,24 +843,21 @@ static void install_label_probe(void)
         !bytes_match(LP_PLATE_CALL1, c_call1, 5) || !bytes_match(LP_PLATE_CALL2, c_call2, 5) ||
         !bytes_match(LP_PLATE_DRAW, c_plate, 7) ||
         *(u32 *)(LP_ICON_VT + 8) != LP_ICON_DRAW || *(u32 *)(LP_LABEL_VT + 0x14) != LP_LABEL_UPDATE) {
-        log_s("wgmod: label probe disabled (expected WarGame3.exe build 131544)\n");
+        log_s("wgmod: label redesign disabled (expected WarGame3.exe build 131544)\n");
+        g_label_redesign = 0;
         return;
     }
     if (!g_pd_freq) QueryPerformanceFrequency(&g_pd_freq);
-    if (g_label_redesign && !lr_checks()) {
+    if (!lr_checks()) {
         log_s("wgmod: label redesign disabled (expected WarGame3.exe build 131544)\n");
         g_label_redesign = 0;
+        return;
     }
-    if (g_label_probe || g_label_redesign) {
-        patch_u32(LP_PLATE_CALL1 + 1, (u32)lp_plate_draw - (LP_PLATE_CALL1 + 5));
-        patch_u32(LP_PLATE_CALL2 + 1, (u32)lp_plate_draw - (LP_PLATE_CALL2 + 5));
-        patch_u32(LP_ICON_VT + 8, (u32)lp_icon_draw);
-    }
-    if (g_label_probe)
-        log_s(g_panel_batch ? "wgmod: label probe enabled (batched)\n" : "wgmod: label probe enabled (FillRect each)\n");
-    if (g_label_dump || g_label_redesign) patch_u32(LP_LABEL_VT + 0x14, (u32)lp_update);
-    if (g_label_dump) log_s("wgmod: label dump enabled\n");
-    if (g_label_redesign) {
+    patch_u32(LP_PLATE_CALL1 + 1, (u32)lp_plate_draw - (LP_PLATE_CALL1 + 5));
+    patch_u32(LP_PLATE_CALL2 + 1, (u32)lp_plate_draw - (LP_PLATE_CALL2 + 5));
+    patch_u32(LP_ICON_VT + 8, (u32)lp_icon_draw);
+    patch_u32(LP_LABEL_VT + 0x14, (u32)lp_update);
+    {
         patch_u32(LP_LABEL_VT, (u32)lr_label_dtor);
         patch_u32(LR_FEEDBACK_VT + 8, (u32)lr_feedback_draw);
         patch_u32(LR_AIM_VT + 8, (u32)lr_aim_draw);

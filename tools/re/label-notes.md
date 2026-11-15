@@ -84,8 +84,8 @@ or the team colour when hovered or selected. Case `0xC` (stun text) uses style
 text[6], case `0xD` (crit) text[3], and case `0xE` (evac) text[4]. In the olive
 style #76 these are `#FF5454` / `#FFA845` / `#BABABA`. In game, crits look red
 and evac text looks white, so labels use a different style's colour list. The
-older wgmod hook here (`[labels] morale_colour` in `wgmod.c`) has never been
-seen working.
+old wgmod name-tint hook (`[labels] morale_colour`) never showed in game and has been
+removed; the redesign keeps names white.
 
 ### Draw context (static, 2026-11-14)
 
@@ -117,8 +117,8 @@ caller's layer manager. Every child's vt[2] gets that context, so children draw 
 - The crit list `L+0x1A4` is `{count | flags (mask 0x7FFFFFF), data}` with 16-byte entries; the setter is
   `0x11CC250`. The company name `L+0xE8` is an 8-byte token, not a string.
 
-The step 1 test build (`[labels] probe=1`, `dump=1`, `tools/wgmod/src/labels.h`) draws from inside the TUnitIcon
-draw with that context, and logs L's fields.
+The step 1 test build (`[labels] probe=1`, `dump=1`; removed once the redesign in `tools/wgmod/src/labels.h` replaced
+it) drew from inside the TUnitIcon draw with that context, and logged L's fields.
 
 ## Field map (static RE + in-game log, 2026-11-14 run 4)
 
@@ -209,7 +209,7 @@ vary per unit.
   [G+0x1C])]` (the same per-unit profile also scales suppression regen, `P+0x28`). Duration: kind 1 → int
   `[P+0x48]`, kinds 3/4 → int `[P+0x34]`, else 10.0. So it varies per unit and with that clamped value.
 - **Ids (seen in game, first redesign run).** The owner id in a damage module's UI data (`[[[m+0xC]+0x1C]+0x14]`,
-  which `mstate_record` in `wgmod.c` uses) never matched any label's unit id `[[L+0x48]+8]`. That's probably why
+  which the removed `mstate_record` in `wgmod.c` used) never matched any label's unit id `[[L+0x48]+8]`. That's probably why
   the old `morale_colour` tint never showed. The stun timer is now keyed by L instead: `0xC02C20` calls
   `0xBFE080(units, &id, rec, ...)` (cdecl) for each of the label's units, then `0xC01980(label module, rec)` copies
   `rec` to L's pending damage record (`[module+0x10] = L`).
@@ -361,8 +361,8 @@ All fields below are on the damage module.
   time.
 - **Merged labels and stacks** show the worst unit: worst morale, longest stun
   left, and that unit's tiles.
-- **Colours** come from the game palette (`src/game_palette.h`). The older
-  `morale_tint` in `wgmod.c` uses `GP_BLOCK_30` yellow for worried, unlike the
+- **Colours** come from the game palette (`src/game_palette.h`). The old
+  `morale_tint` (removed) used `GP_BLOCK_30` yellow for worried, unlike the
   panel; the new labels supersede it.
 
 ## Implementation plan

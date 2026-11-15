@@ -26,7 +26,7 @@
  *          team matches the player's), on the TransportableButton [[P+0x110] + 4 * (3 - i)] of unit i.
  *   +0x188 supply (supply vehicles): +0x1C max, +0x20 current. The game's panel shows it, with the fuel's rules and
  *          widget, only for a unit with no fuel module or fuel descriptor (FOBs; 0x11E09D8..0x11E0A2A).
- *   +0x0F4 weapons (see panel_dump.h): turret +0x4 active weapon, +0x8 aim and +0xC shot reload (0..100),
+ *   +0x0F4 weapons (see tools/re/panel-notes.md): turret +0x4 active weapon, +0x8 aim and +0xC shot reload (0..100),
  *          +0x10 hit chance, +0x14 bit 7 engaged; weapon +0x4 name (string handle), +0x20 the panel column
  *          (0..2; weapons sharing a stock share a column), +0x28 enabled.
  * Descriptor modules: [proxy+4] is the unit's descriptor map, 0xAFC450(map, &key) the lookup:
@@ -37,7 +37,7 @@
  * MSVC std::wstring: 8-wchar inline buffer or pointer, +0x1C length, +0x20 capacity), released by 0x504300;
  * 0x732230 destroys the text.
  *
- * Real ammo comes from the sim (see panel_dump.h for the stock S fields): the sim weapon manager M behind the
+ * Real ammo comes from the sim (see tools/re/panel-notes.md for the stock S fields): the sim weapon manager M behind the
  * UI weapon data is found through its bridge, which 0xDAF8F0 (hooked) publishes into. A weapon W
  * (M+0x20 turrets, turret +0x20 weapons of 0x70 bytes) has its stock at W+0x6C and its ammunition descriptor
  * at [[W+0x14]+0xC], whose +0xD0 is the time between salvos and +0x58 the aim time (the descriptor loader registers

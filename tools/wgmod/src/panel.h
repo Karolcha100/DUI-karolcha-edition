@@ -299,9 +299,7 @@ static void pd_log_geometry(const float *r, float s, const float *clip)
 #include "panel_layout.h"
 #ifndef PANEL_NO_GAME
 #include "panel_model.h"
-#include "panel_dump.h"
 #else
-static void dump_frame(const u8 *panel) { (void)panel; }
 static int pm_collect(const u8 *panel, pm_model *pm) { (void)panel; (void)pm; return 0; }
 static int install_panel_model(void) { return 1; }
 #endif
@@ -355,16 +353,9 @@ static float pd_center_x(const float *rect)
 static void THISCALL hk_panel_draw(void *panel, void *ctx)
 {
     u8 *p = panel;
-    if (!g_panel_redraw) {
-        orig_panel_draw(panel, ctx);
-        if (p[P_SHOWN]) dump_frame(p);
-        return;
-    }
-
     PanelUpdateFn(panel);
     if (!p[P_SHOWN] || !ctx) return;
     pf_load_once();
-    dump_frame(p);
     u8 *style = *(u8 **)(p + P_STYLE);
     if (!heap_ptr(style)) return;
     u8 *r1 = *(u8 **)(style + 4);
@@ -422,7 +413,7 @@ static void install_panel_redraw(void)
         log_s("wgmod: panel redraw disabled (no unit data)\n");
         g_panel_redraw = 0;
     }
-    if (!g_panel_redraw && !g_panel_dump) return;
+    if (!g_panel_redraw) return;
 
     static const u8 b_draw[8] = {0x83, 0xEC, 0x1C, 0xA1, 0x18, 0x17, 0xDD, 0x01};  /* sub esp,0x1c; mov eax,[cookie] */
     /* What the hook repeats or relies on, checked inside the original Draw and its helpers. */
@@ -470,7 +461,7 @@ static void install_panel_redraw(void)
     }
     QueryPerformanceFrequency(&g_pd_freq);
     orig_panel_draw = (fn_panel_draw)hook(PANEL_DRAW, b_draw, 8, (void *)hk_panel_draw);
-    if (orig_panel_draw && g_panel_redraw) {
+    if (orig_panel_draw) {
         log_s(g_panel_batch ? "wgmod: panel redraw enabled (batched)\n"
                             : "wgmod: panel redraw enabled (one FillRect per rectangle)\n");
         install_panel_input();
