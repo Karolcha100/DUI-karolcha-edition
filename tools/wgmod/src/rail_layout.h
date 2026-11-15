@@ -3,23 +3,56 @@
 #include "event_queue.h"
 #define RH_PLAYERS 20
 enum { RH_NONE, RH_FASTER, RH_SLOWER, RH_MARK0, RH_MARK1, RH_MARK2, RH_MARK3,
-       RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_EVENT0 };
+       RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_TIMER, RH_EVENT0 };
 typedef struct { char name[64]; int score, ping; } rh_player;
 typedef struct {
     int score[2], target[2], count[2];
     char gain[2][24];
     rh_player player[2][RH_PLAYERS];
     int speed, speeds, markers, marker, los, open;
+    /* Game clock, whole seconds. Hidden unless the match has a clock; clickable when both readings exist. */
+    int has_left, has_spent, timer_left, timer_spent, timer_view;   /* timer_view: 0 = time left, 1 = elapsed */
     u32 controls;
     int events_enabled;
     const eq_queue *events;
 } rh_model;
 typedef struct {
-    float rect[4], players[4], button[RH_PLAYERS_TOGGLE + 1][4];
-    float s;
+    float rect[4], players[4], timer[4], button[RH_TIMER + 1][4];
+    float s, head;   /* head: height of the clock block above the speed arrows (0 without a clock) */
     int los, open;
     u32 event_count, navigable;
 } rh_layout;
+
+/* The match rules object keeps one float of seconds (rules+8) that the base tick counts down (timer mode 1) or up
+ * (mode 2), plus the (minutes, seconds) of the half- and quarter-time announcements. Those are only armed for
+ * countdown matches, where the clock reads time left when they fire, so the match length is twice the first and four
+ * times the second. Without a consistent pair there is no length, hence no elapsed reading in a countdown match. */
+static void rh_clock_derive(rh_model *m, int mode, float value, int pairs, const int *ms)
+{
+    m->has_left = m->has_spent = m->timer_left = m->timer_spent = 0;
+    if (!(value >= 0 && value < 360000.0f)) return;
+    if (mode == 2) { m->has_spent = 1; m->timer_spent = (int)value; return; }
+    if (mode != 1) return;
+    int left = (int)value; if ((float)left < value) left++;   /* a countdown shows the second still to run */
+    m->has_left = 1; m->timer_left = left;
+    int half = pairs >= 1 ? ms[0]*60+ms[1] : 0, quarter = pairs >= 2 ? ms[2]*60+ms[3] : 0;
+    int total = half > 0 && half < 100000 ? 2*half : 0;
+    if (total && quarter > 0 && (4*quarter > total+4 || 4*quarter+4 < total)) total = 0;
+    if (total && (float)total+1 >= value) {
+        m->has_spent = 1;
+        m->timer_spent = (float)total > value ? (int)((float)total-value) : 0;
+    }
+}
+
+static int rh_clock_shows_spent(const rh_model *m)
+{ return m->has_spent && (!m->has_left || m->timer_view); }
+
+static void rh_clock_text(sbuf *b, int seconds)
+{
+    if (seconds < 0) seconds = 0;
+    if (seconds > 999*60+59) seconds = 999*60+59;
+    sb_i(b,seconds/60); sb_s(b,seconds%60 < 10 ? ":0" : ":"); sb_i(b,seconds%60);
+}
 
 static int rh_cycle(int current, int events_enabled)
 { return (current+1) % (events_enabled ? 3 : 2); }
@@ -33,12 +66,20 @@ static int rh_arrange(rh_layout *l, float right, float top, float bottom, float 
 {
     memset(l, 0, sizeof *l);
     float height = 400; /* keep room for all twenty players when speed is unavailable */
+    int clock = m->has_left || m->has_spent;
+    if (clock) height += 30;
     if (scale <= 0 || bottom <= top) return 0;
     if (height * scale > bottom - top) scale = (bottom - top) / height;
     if (scale < 0.5f) return 0;
     l->s = scale; l->los = m->los; l->open = m->open;
     float x = right - 44 * scale, y = top, s = scale;
     l->rect[0] = x; l->rect[1] = y; l->rect[2] = right; l->rect[3] = top + height * s;
+    if (clock) {
+        float a[4] = {x+4*s,y+5*s,right-4*s,y+27*s};
+        memcpy(l->timer, a, sizeof a);
+        memcpy(l->button[RH_TIMER], a, sizeof a);   /* always hoverable for its tip; a click acts only with both readings */
+        l->head = 30*s; y += l->head;
+    }
     if (m->speeds) {
         float a[4] = {x+5*s,y+7*s,right-5*s,y+21*s};
         memcpy(l->button[RH_FASTER], a, sizeof a);
@@ -78,7 +119,7 @@ static int rh_event_hit(const rh_layout *l, float x, float y)
 
 static int rh_hit(const rh_layout *l, float x, float y)
 {
-    for (int i = 1; i <= RH_PLAYERS_TOGGLE; i++)
+    for (int i = 1; i <= RH_TIMER; i++)
         if (rh_contains(l->button[i],x,y)) return i;
     int row = rh_event_hit(l,x,y);
     return row >= 0 ? RH_EVENT0+row : RH_NONE;
@@ -118,8 +159,8 @@ static const char *rh_tip(int id)
 {
     static const char *const tip[] = {"FASTER","SLOWER","ATTACK","DEFEND","HELP","CUSTOM MESSAGE",
                                       "STEALTH / EXPOSURE","OPTICS / SPOTTING","WEAPON RANGES","FRONT ARMOR",
-                                      "PLAYERS"};
-    return id >= RH_FASTER && id <= RH_PLAYERS_TOGGLE ? tip[id-RH_FASTER] : 0;
+                                      "PLAYERS","TIME"};
+    return id >= RH_FASTER && id <= RH_TIMER ? tip[id-RH_FASTER] : 0;
 }
 
 /* Small bitmap symbols stay crisp at HUD scales, independent of font coverage. */
@@ -148,7 +189,18 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
     d->s = s;
     rh_rect(d,x,top,right,l->rect[3],PL_BG);
     rh_frame(d,x,top,right,l->rect[3],s,PL_EDGE);
-    float y = top+8*s;
+    float ty = top+l->head;   /* the rest of the rail hangs below the clock block */
+    if (l->timer[2] > l->timer[0]) {
+        const float *t = l->timer;
+        int spent = rh_clock_shows_spent(m);
+        sbuf c = {{0},0}; rh_clock_text(&c,spent ? m->timer_spent : m->timer_left);
+        rh_rect(d,t[0],t[1],t[2],t[3],PL_HEAD);
+        rh_frame(d,t[0],t[1],t[2],t[3],s,PL_LINE);
+        rh_text(d,t[0],t[1]+15*s,t[2]-t[0],11,c.b,PL_TEXT,1);
+        if (hover == RH_TIMER && m->has_left && m->has_spent) rh_hover(d,t,s);
+        rh_rect(d,x+7*s,top+29*s,right-7*s,top+30*s,PL_LINE);
+    }
+    float y = ty+8*s;
     if (m->speeds) {
         static const char *const speed[] = {"BT","VS","S","N","F","VF"};
         for (int i = RH_FASTER; i <= RH_SLOWER; i++) {
@@ -158,11 +210,11 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
             rh_icon(d,r,i == RH_FASTER ? 4 : 5,disabled ? PL_MUTE : PL_TEXT);
             if (hover == i && !disabled) rh_hover(d,r,s);
         }
-        rh_text(d,x,top+33*s,44*s,10,m->speed >= 0 && m->speed < 6 ? speed[m->speed] : "?",PL_TEXT,1);
-        y = top+64*s;
+        rh_text(d,x,ty+33*s,44*s,10,m->speed >= 0 && m->speed < 6 ? speed[m->speed] : "?",PL_TEXT,1);
+        y = ty+64*s;
         rh_rect(d,x+7*s,y-5*s,right-7*s,y-4*s,PL_LINE);
     }
-    const u32 team[2] = {PL_TEAM_OWN,PL_TEAM_FOE};
+    const u32 team[2] = {GP_TEXT_9,GP_TEXT_6};
     sbuf b = {{0},0}; sb_i(&b,m->score[0]);
     rh_text(d,x+2*s,y+10*s,40*s,10,b.b,team[0],1);
     rh_text(d,x+2*s,y+24*s,40*s,9,m->gain[0],team[0],1);
@@ -184,7 +236,7 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
     else if (m->target[0] > 0 || m->target[1] > 0) sb_s(&b,"/ VAR");
     else sb_s(&b,"/ --");
     rh_text(d,x+s,bar+147*s,42*s,9,b.b,PL_MUTE,1);
-    y = top+(m->speeds ? 250 : 194)*s;
+    y = ty+(m->speeds ? 250 : 194)*s;
     rh_rect(d,x+7*s,y-8*s,right-7*s,y-7*s,PL_LINE);
     static const char *const los[] = {"SLT","OPT","WPN","FA"};
     for (int i = 0; i < 4; i++) {
@@ -261,6 +313,8 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         float w = 140*s, tx = (m->open ? l->players[0] : x)-w-4*s;
         rh_rect(d,tx,h[1],tx+w,h[1]+24*s,PL_BG);
         rh_frame(d,tx,h[1],tx+w,h[1]+24*s,s,PL_EDGE);
-        rh_text(d,tx+4*s,h[1]+16*s,w-8*s,10,hover == RH_PLAYERS_TOGGLE && m->events_enabled ? "PLAYERS / EVENT LOG" : rh_tip(hover),PL_TEXT,1);
+        const char *tip = hover == RH_PLAYERS_TOGGLE && m->events_enabled ? "PLAYERS / EVENT LOG" : rh_tip(hover);
+        if (hover == RH_TIMER) tip = rh_clock_shows_spent(m) ? "TIME ELAPSED" : "TIME REMAINING";
+        rh_text(d,tx+4*s,h[1]+16*s,w-8*s,10,tip,PL_TEXT,1);
     }
 }

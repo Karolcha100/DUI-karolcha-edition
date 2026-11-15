@@ -24,6 +24,15 @@ for call in (0x11E48F1, 0x11E38F4, 0x120FD4B):
     assert pe.d[off] == 0xe8
     assert call + 5 + struct.unpack_from('<i', pe.d, off + 1)[0] == 0x10C4B90
 
+# The match rules factory call that rail.h redirects to capture the game clock's rules object.
+off = pe.va2off(0xAAA26A)
+assert pe.d[off] == 0xe8
+assert 0xAAA26A + 5 + struct.unpack_from('<i', pe.d, off + 1)[0] == 0xC15FC0
+# Rules classes: base tick 0xC1D240 in slot 5, timer-mode getter 0x70AC20 (mov eax,[ecx+0x64]) in slot 1.
+assert pe.d[pe.va2off(0x70AC20):pe.va2off(0x70AC20) + 4] == bytes.fromhex('8b4164c3')
+for vt in (0x19AEF88, 0x19AEFFC, 0x19AF070, 0x19AF0E4, 0x19AF158):
+    assert pe.u32(vt + 4) == 0x70AC20 and pe.u32(vt + 20) == 0xC1D240
+
 # Slots replaced by rail.h, including deleting destructor / thiscall ret4 and input ret8.
 for vt, draw, event, dtor in (
     (0x1A024D8, 0x11FA310, 0x10D4F00, 0x11EBA30),

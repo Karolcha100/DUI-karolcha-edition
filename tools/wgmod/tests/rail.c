@@ -141,7 +141,7 @@ static void render_rail_h(rh_model *m, float scale, const char *name, int hover)
     CHECK(rh_arrange(&l,W-8,24,H-24,scale,m));
     CHECK(l.rect[2] == W-8 && l.rect[3] <= H-24);
     CHECK(l.players[2] <= l.rect[0]+l.s);
-    for (int i = 1; i <= RH_PLAYERS_TOGGLE; i++) {
+    for (int i = 1; i <= RH_TIMER; i++) {
         const float *r = l.button[i];
         if (r[2] <= r[0]) continue;
         CHECK(rh_contains(l.rect,r[0],r[1]));
@@ -179,6 +179,69 @@ static void render_rail_h(rh_model *m, float scale, const char *name, int hover)
 }
 static void render_rail(rh_model *m, float scale, const char *name) { render_rail_h(m,scale,name,RH_NONE); }
 
+/* Game clock: derivation from the raw rules fields, layout and click geometry. */
+static void test_clock(void)
+{
+    rh_model m = {0};
+    const int hq[4] = {30,0,15,0};   /* a 60 minute match: half time at 30:00, quarter at 15:00 */
+    rh_clock_derive(&m,1,3600.0f,2,hq);
+    CHECK(m.has_left && m.has_spent && m.timer_left == 3600 && m.timer_spent == 0);
+    rh_clock_derive(&m,1,2699.4f,2,hq);
+    CHECK(m.timer_left == 2700 && m.timer_spent == 900);
+    rh_clock_derive(&m,1,0.0f,2,hq);
+    CHECK(m.timer_left == 0 && m.timer_spent == 3600);
+    const int odd[4] = {12,30,6,15};   /* 25 minutes: half 12:30, quarter 6:15 */
+    rh_clock_derive(&m,1,600.0f,2,odd);
+    CHECK(m.timer_left == 600 && m.timer_spent == 900);
+    rh_clock_derive(&m,1,1500.0f,1,odd);   /* half time alone is enough */
+    CHECK(m.has_spent && m.timer_spent == 0);
+    const int bad[4] = {30,0,9,0};   /* inconsistent pair: no match length, so only the countdown */
+    rh_clock_derive(&m,1,1200.0f,2,bad);
+    CHECK(m.has_left && !m.has_spent && m.timer_left == 1200);
+    rh_clock_derive(&m,1,1200.0f,0,hq);
+    CHECK(m.has_left && !m.has_spent);
+    rh_clock_derive(&m,1,4000.0f,2,hq);   /* more time left than the whole match: not trusted */
+    CHECK(m.has_left && !m.has_spent);
+    rh_clock_derive(&m,2,754.9f,0,hq);   /* count-up: elapsed only */
+    CHECK(!m.has_left && m.has_spent && m.timer_spent == 754);
+    rh_clock_derive(&m,0,10.0f,2,hq);
+    CHECK(!m.has_left && !m.has_spent);
+    rh_clock_derive(&m,1,-1.0f,2,hq);
+    CHECK(!m.has_left && !m.has_spent);
+    sbuf b = {{0},0};
+    rh_clock_text(&b,0); CHECK(!strcmp(b.b,"0:00"));
+    b.n = 0; b.b[0] = 0; rh_clock_text(&b,3605); CHECK(!strcmp(b.b,"60:05"));
+    b.n = 0; b.b[0] = 0; rh_clock_text(&b,754); CHECK(!strcmp(b.b,"12:34"));
+
+    /* The block sits above everything else and only a clock with both readings is a button. */
+    rh_model plain = {0}; plain.speeds = 6; plain.speed = 3; plain.markers = 1; plain.marker = -1;
+    rh_layout a, c;
+    CHECK(rh_arrange(&a,W-8,24,H-24,1,&plain));
+    CHECK(a.head == 0 && a.timer[2] == 0 && a.button[RH_TIMER][2] == 0);
+    rh_model both = plain; rh_clock_derive(&both,1,1800.0f,2,hq);
+    CHECK(rh_arrange(&c,W-8,24,H-24,1,&both));
+    CHECK(c.head == 30 && c.timer[1] > c.rect[1] && c.timer[3] < c.button[RH_FASTER][1]);
+    CHECK(c.rect[3]-c.rect[1] == a.rect[3]-a.rect[1]+30);
+    CHECK(c.button[RH_FASTER][1] == a.button[RH_FASTER][1]+30 && c.button[RH_PLAYERS_TOGGLE][1] == a.button[RH_PLAYERS_TOGGLE][1]+30);
+    CHECK(rh_hit(&c,(c.timer[0]+c.timer[2])/2,(c.timer[1]+c.timer[3])/2) == RH_TIMER);
+    CHECK(rh_hit(&c,(c.timer[0]+c.timer[2])/2,c.button[RH_FASTER][1]+3) == RH_FASTER);
+    rh_model left_only = plain; rh_clock_derive(&left_only,1,1800.0f,0,hq);
+    CHECK(rh_arrange(&c,W-8,24,H-24,1,&left_only));
+    CHECK(c.timer[2] > c.timer[0] && rh_hit(&c,(c.timer[0]+c.timer[2])/2,(c.timer[1]+c.timer[3])/2) == RH_TIMER);
+    CHECK(rh_clock_shows_spent(&both) == 0);
+    both.timer_view = 1; CHECK(rh_clock_shows_spent(&both) == 1);
+    rh_model up = plain; rh_clock_derive(&up,2,90.0f,0,hq); up.timer_view = 0;
+    CHECK(rh_clock_shows_spent(&up) == 1);   /* a count-up match has nothing else to show */
+    CHECK(rh_arrange(&c,W-8,24,H-24,1,&up) && rh_hit(&c,(c.timer[0]+c.timer[2])/2,(c.timer[1]+c.timer[3])/2) == RH_TIMER);
+    /* Squeezed for height, the clock must still fit inside the rail. */
+    CHECK(rh_arrange(&c,W-8,24,24+300,1,&both) && c.rect[3] <= 24+300.01f && c.timer[3] <= c.rect[3]);
+    render_rail(&both,1,"clock-left");
+    both.timer_view = 1; render_rail_h(&both,1,"clock-elapsed-hover",RH_TIMER);
+    both.open = 1; both.count[0] = both.count[1] = 10;
+    render_rail(&both,1.5f,"clock-roster");
+    up.speeds = 0; render_rail(&up,1,"clock-count-up");
+}
+
 int main(void)
 {
     rh_model m = {0};
@@ -196,7 +259,7 @@ int main(void)
     render_rail(&m,1,"collapsed-s100");
     render_rail_h(&m,1,"hover-speed",RH_FASTER);
     render_rail_h(&m,1,"hover-players",RH_PLAYERS_TOGGLE);
-    for (int id = RH_FASTER; id <= RH_PLAYERS_TOGGLE; id++) CHECK(rh_tip(id) != 0);
+    for (int id = RH_FASTER; id <= RH_TIMER; id++) CHECK(rh_tip(id) != 0);
     CHECK(rh_tip(RH_NONE) == 0);
     m.open = 1; render_rail(&m,1,"roster-s100");
     render_rail(&m,1.5f,"roster-s150");
@@ -245,6 +308,7 @@ int main(void)
     }
     CHECK(rh_event_hit(&log_layout,log_layout.players[0]+5,log_layout.players[1]+5) == -1);
     CHECK(rh_cycle(0,1) == 1 && rh_cycle(1,1) == 2 && rh_cycle(2,1) == 0);
+    test_clock();
     CHECK(rh_cycle(0,0) == 1 && rh_cycle(1,0) == 0);
     rh_layout l;
     CHECK(rh_arrange(&l,1280,200,480,1.5f,&m));

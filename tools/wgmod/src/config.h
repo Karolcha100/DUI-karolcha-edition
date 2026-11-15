@@ -18,6 +18,7 @@ static int g_panel_batch = 1;   /* one vertex batch per frame; 0 (one FillRect p
 static int g_panel_detail_always;   /* [panel] fire_detail=1: fire detail above every weapon, not only engaged ones */
 static u32 g_panel_scale = 125;     /* [panel] scale: percentage of the redesigned panel's original size */
 static int g_rail_redraw;       /* [rail] redraw: right-side score/marker/player rail */
+static int g_rail_timer;        /* [rail] timer: game clock at the top of the rail */
 static char g_panel_font[64];   /* [panel] font: TTF next to version.dll for the panel text ("" = built-in) */
 static char g_panel_font_face[64]; /* [panel] font_face: its family name, checked against what GDI picks */
 
@@ -47,6 +48,7 @@ static void load_config(HANDLE self)
     g_panel_scale = GetPrivateProfileIntA("panel", "scale", 125, path);
     if (g_panel_scale < 50 || g_panel_scale > 200) g_panel_scale = 125;
     g_rail_redraw = (int)GetPrivateProfileIntA("rail", "redraw", 1, path);
+    g_rail_timer = (int)GetPrivateProfileIntA("rail", "timer", 1, path);
     GetPrivateProfileStringA("panel", "font", "bombard.ttf", g_panel_font, sizeof g_panel_font, path);
     GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
     if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))

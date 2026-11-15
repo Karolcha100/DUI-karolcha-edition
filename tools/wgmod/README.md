@@ -501,6 +501,12 @@ stealth/exposure and optics/spotting exclude each other, while weapons and front
 Each Alt press starts with `OPT` lit; releasing Alt clears every toggle and brings the markers back. Entering LoS cancels marker placement and its editor. The roster/log cycle
 stays available while Alt is held. Match teardown resets the rail and LoS toggles.
 
+Game clock: the top of the rail shows the match clock (`M:SS`, no label). In a timed match it counts down; click it
+and it shows the time since the start; click again to go back. Hovering it names the view (TIME REMAINING / TIME ELAPSED). A new match starts on the countdown.
+A match without a time limit shows the elapsed time and a click does nothing. If the game exposes no clock the
+block is left out and the rail is as before. `[rail] timer=0` turns it off. The reading comes from the match rules
+object and is logged once per match (`wgmod: game clock ...` lines in `wgmod.log`); details in the rail notes.
+
 Implementation: `src/rail.h` (native integration), `src/rail_layout.h` (drawing and hit geometry).
 The native widgets keep updating; only their drawing and old mouse targets are replaced. The main
 in-game container draws the rail even when no unit is selected. Executable fingerprints guard all

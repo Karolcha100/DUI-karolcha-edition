@@ -58,6 +58,34 @@ excluded. Gains use the native formatted label (`118BAF0`), including which team
 has a positive gain. Unknown score targets show `--` rather than a fabricated cap.
 Native non-ASCII names have the same transliteration limitations as the bottom panel.
 
+## Game clock
+
+The old score/time panel had the match clock; the rail's clock block (top of the rail, `rail_layout.h`) reads it from
+the match rules object instead of the native widget. Static analysis only; not yet checked in game (the first run
+logs `wgmod: game clock ...` lines with the raw reading).
+
+| Object | Field |
+| --- | --- |
+| Rules `19AEF88` (base) / `19AEFFC` TimeDestruction / `19AF070` StrategicBattle / `19AF0E4` Conquest / `19AF158` Economy | one of the five vtables; slot 5 is the tick `C1D240` in all of them, slot 1 is `70AC20` (`mov eax,[ecx+64]`) |
+| `+08` | float seconds. The base tick `AB4BC0` does `-= dt` when the timer-mode object's mode is 1 and `+= dt` when it is 2 |
+| `+64` | timer-mode object (built in the ctor `C13100`, the `vtable+4` getter returns it); `+08` int = mode (1 countdown, 2 count-up) |
+| `+4C` / `+50` | vector of 8-byte (minutes, seconds) pairs; `+5C` is a parallel array of fired flags |
+
+`C1D240` (called every sim tick) turns `+08` into minutes and seconds and, once per match, fires pair `[0]` (`A94EB0`/`A94C10`:
+the half-time announcement) and `[1]` (quarter) when the clock equals the pair and the seconds are zero. It only does so
+when the timer mode is 1, so the clock then counts the time left and the match length is `2 * pair[0]` (cross-check:
+`4 * pair[1]`, with a 4 s tolerance; inconsistent or missing pairs give no length). Elapsed = length - left. That is why a
+countdown match with no usable pairs shows only the countdown and a click does nothing. A count-up match shows `+08` as
+elapsed. Other modes show nothing.
+
+The session creates the rules object at `AAA26A` (`call C15FC0(mode)` then `mov [esi+3C],eax`), inside the
+start-of-match stream reader, which runs on a loader/sim thread. The rail redirects that one call to capture the pointer
+(cdecl, one argument); the pair vector is filled after the call, so nothing is read there. The factory is also called
+from `9EC965` (a property-driven path); it is not hooked, because it may build objects that are not the session's. The
+UI thread reads the fields as plain memory like `events_now` does, and trusts the pointer only while the vtable is one of
+the five above and `[201D318]` (the world) still equals the value seen at capture (or was null then). The toggle state
+resets with the rail's other state when the main container changes.
+
 ## Speed availability and actions
 
 `speed+B4` is the native in-game manager; `manager+5C` is its speed dropdown.
@@ -119,7 +147,7 @@ and the marker icons return as soon as Alt is released.
 
 ## Validation
 
-`tests/check-rail.py` verifies 43 native fingerprints, the replaced call targets and
+`tests/check-rail.py` verifies 52 native fingerprints, the replaced call targets and
 vtable slots against the local executable before host render tests. Runtime checks
 all fingerprints before any patch, including native data writers, marker/speed
 actions, input producer, lifecycle and shared rectangle/batch helpers. Other existing

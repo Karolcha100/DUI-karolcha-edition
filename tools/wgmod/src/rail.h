@@ -23,7 +23,7 @@ static fn_panel_draw rh_main_draw = (fn_panel_draw)0x011FA310;
 static rh_input_fn rh_main_input = (rh_input_fn)0x010D4F00;
 static fn_dtor rh_main_dtor = (fn_dtor)0x011EBA30;
 static u8 *g_rh_root, *g_rh_score, *g_rh_flare, *g_rh_speed, *g_rh_minimap, *g_rh_orders;
-static int g_rh_replacing, g_rh_visible, g_rh_open, g_rh_pressed, g_rh_hover, g_rh_custom_placing;
+static int g_rh_replacing, g_rh_visible, g_rh_open, g_rh_pressed, g_rh_hover, g_rh_custom_placing, g_rh_timer_view;
 static u32 g_rh_tick, g_rh_nodes;
 static eq_queue g_rh_events;
 static u32 g_rh_event_press;
@@ -32,6 +32,59 @@ static rh_layout g_rh_layout;
 
 static int rh_widget(u8 *w, u32 vt, u32 size)
 { return readable(w,size) && *(u32 *)w == vt; }
+
+/* Game clock. The base game rules object (TWargameTacticalGameRules and its four subclasses) is created at match
+ * setup, 0xAAA26A, from the start-of-match stream; the session keeps it at +0x3C. Its UI-visible state, read as is
+ * (no engine call) from the UI thread like the world's clock in events.h:
+ *   +0x08 float seconds, counted down (timer mode 1) or up (mode 2) by the base tick 0xAB4BC0 on every sim tick
+ *   +0x64 timer-mode object (the virtual getter at vtable+4 returns it); its +0x08 int is that mode
+ *   +0x4C/+0x50 vector of 8-byte (minutes, seconds) pairs: [0] half time, [1] quarter time (see rh_clock_derive)
+ * The tick 0xC1D240 consumes the same fields. The pointer is only trusted while its vtable is one of the five rules
+ * classes and the world is the one that existed when it was captured. */
+typedef void *(__attribute__((cdecl)) *rh_rules_fn)(u32);
+static volatile u32 g_rh_rules, g_rh_rules_world;
+static void *__attribute__((cdecl)) rh_make_rules(u32 mode)
+{
+    void *rules = ((rh_rules_fn)0xC15FC0)(mode);
+    g_rh_rules_world = *(u32 *)0x201D318;
+    g_rh_rules = (u32)rules;
+    return rules;
+}
+
+static void rh_clock_read(rh_model *m)
+{
+    static const u32 vts[5] = {0x19AEF88,0x19AEFFC,0x19AF070,0x19AF0E4,0x19AF158};
+    m->has_left = m->has_spent = 0;
+    u8 *r = (u8 *)g_rh_rules;
+    if (!g_rail_timer || !r || !readable(r,0x68)) return;
+    u32 world = *(u32 *)0x201D318;
+    if (!g_rh_rules_world) g_rh_rules_world = world;   /* the world may be created after the rules */
+    if (!world || world != g_rh_rules_world) return;
+    int known = 0;
+    for (int i = 0; i < 5; i++) known |= *(u32 *)r == vts[i];
+    u8 *mode = *(u8 **)(r+0x64);
+    if (!known || !readable(mode,0xC)) return;
+    int pairs = 0, ms[4] = {0,0,0,0};
+    u8 *list = *(u8 **)(r+0x4C);
+    u32 n = *(u32 *)(r+0x50) & 0x7FFFFFF;
+    if (n > 16) n = 0;
+    if (n > 2) n = 2;
+    if (n && readable(list,n*8)) {
+        pairs = (int)n;
+        for (u32 i = 0; i < n*2; i++) ms[i] = *(int *)(list+i*4);
+        if (ms[0] < 0 || ms[1] < 0 || ms[2] < 0 || ms[3] < 0 || ms[0] > 100000 || ms[2] > 100000) pairs = 0;
+    }
+    rh_clock_derive(m,*(int *)(mode+8),*(float *)(r+8),pairs,ms);
+    static u32 logged;
+    if (logged != (u32)r && (m->has_left || m->has_spent)) {   /* once per match, to check the reading in the log */
+        logged = (u32)r;
+        log_hex("wgmod: game clock mode (1 down, 2 up) = ",(u32)*(int *)(mode+8));
+        log_hex("wgmod: game clock seconds = ",(u32)(int)*(float *)(r+8));
+        log_hex("wgmod: game clock half-time seconds = ",pairs ? (u32)(ms[0]*60+ms[1]) : 0);
+        log_hex("wgmod: game clock left (1) / elapsed (2) known = ",(u32)(m->has_left | m->has_spent<<1));
+    }
+    m->timer_view = g_rh_timer_view;
+}
 
 /* The stock manager computes +A6 before creating/attaching its speed dropdown
  * (1206F9D..1206FC4, 120A3EA..120A412). Respect that capability AND the native
@@ -115,6 +168,7 @@ static int rh_collect(rh_model *m)
         }
     }
     m->open = g_rh_open;
+    rh_clock_read(m);
     m->events_enabled = g_events_active;
     m->events = &g_rh_events;
     m->los = g_los_overlay && g_los_key_state && los_input_active();
@@ -181,6 +235,7 @@ static void rh_reset(void)
     events_reset();
     g_rh_event_press = 0;
     g_rh_visible = g_rh_replacing = g_rh_open = g_rh_pressed = g_rh_hover = g_rh_custom_placing = 0;
+    g_rh_timer_view = 0;   /* a new match starts on the countdown */
     g_rh_root = g_rh_score = g_rh_flare = g_rh_speed = g_rh_minimap = g_rh_orders = 0;
     __sync_fetch_and_and(&g_los_controls,LOS_CONTROL_SAVED); /* end any session, keep the choice */
 }
@@ -266,6 +321,10 @@ static void rh_action(int action)
     if (action == RH_PLAYERS_TOGGLE) {
         g_rh_open = rh_cycle(g_rh_open,g_events_active);
         g_rh_event_press = 0; return;
+    }
+    if (action == RH_TIMER) {
+        if (g_rh_model.has_left && g_rh_model.has_spent) g_rh_timer_view = !g_rh_timer_view;
+        return;
     }
     if (action >= RH_LOS0 && action <= RH_LOS3) {
         if (g_los_overlay && g_los_key_state && los_input_active()) los_control_toggle(1u<<(action-RH_LOS0));
@@ -417,6 +476,11 @@ static void install_rail(void)
         {0x10C11A0,0x58,0x80D3281Au},
         {0x11D8DFF,0x1B,0xE8EEA83Eu},
         {0x11E3863,0x17,0xC33194FBu},
+        {0xC15FC0,0x40,0x5F489BB3u},
+        {0xAAA249,0x28,0x8AFCFFC6u},
+        {0xC1D240,0x214,0xE5A6026Fu},
+        {0xAB4BC0,0x3B,0xD0C58D9Bu},
+        {0xC13100,0xBC,0x233F710Bu},
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
@@ -433,5 +497,6 @@ static void install_rail(void)
     patch_u32(RH_SPEED_VT+12,(u32)rh_input_speed);
     static const u32 calls[] = {0x11E48F1,0x11E38F4,0x120FD4B};
     for (u32 i = 0; i < 3; i++) patch_u32(calls[i]+1,(u32)rh_score_children-(calls[i]+5));
-    log_s("wgmod: right HUD enabled (icon rail, collapsible roster, LoS controls)\n");
+    if (g_rail_timer) patch_u32(0xAAA26A+1,(u32)rh_make_rules-(0xAAA26A+5));
+    log_s("wgmod: right HUD enabled (icon rail, game clock, collapsible roster, LoS controls)\n");
 }
