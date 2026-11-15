@@ -104,8 +104,10 @@ after `0xC9FD4D..0xC9FD9C` compares accumulated stun damage to descriptor
 `+0x1C6` and `+0x1D1` also block firing; they receive the generic DISABLED
 label. The latter is set by `TCriticalEffect_Disrupt` (`0xC5B13A`).
 STUNNED takes precedence over DISABLED, then MOVING, per unit and per card.
-A blocked card is tinted and replaces its name/ammo with the single highest-
-priority reason across the stack. Its size and click rectangle stay unchanged.
+DISABLED and STUNNED tint the card and replace its name/ammo with the highest-
+priority reason across the stack. MOVING is a small muted label beside the
+weapon name, preserving the normal background and ammo. The card's size and
+click rectangle stay unchanged.
 Manual weapon-off suppresses these labels. Additional sim statuses are only
 collected for own/allied units. Target-specific range states are not displayed.
 

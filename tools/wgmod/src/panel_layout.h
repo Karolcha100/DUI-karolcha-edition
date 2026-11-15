@@ -21,7 +21,8 @@
  *                 with shot reload replacing salvo reload in light green on the same track (bar only, no
  *                 countdown), and the time to the next shot, else the rounds left in the salvo; EMPTY for a
  *                 unit out of that ammo. GUID/ALGN fills the lower track white with that tip, independently
- *                 of aim; a blocked weapon card is tinted and shows one MOVING/DISABLED/STUNNED label.
+ *                 of aim; MOVING is a small muted label beside the weapon name; DISABLED/STUNNED tint
+ *                 the weapon card and replace its contents.
  *                 Critical units' rows are
  *                 marked as in their chips.
  * Supply vehicles show their supply (and, identified, the AMMO / FUEL / REPAIR toggles) in the weapons row.
@@ -160,7 +161,6 @@ static int pm_strip_tags(char *s)
 #define PX_CD        GP_TEXT_19      /* dark green salvo reload bar and countdown */
 #define PX_SHOT      GP_TEXT_12      /* light green shot reload, on the same track */
 #define PX_WAIT      GP_TEXT_15      /* white: guiding or aligning, no timed reload implied */
-#define PX_MOVE_BG   GP_BLOCK_24     /* amber tint: movement prevents firing */
 #define PX_DISABLE_BG GP_BLOCK_26    /* warm tint: firing disabled */
 #define PX_STUN_BG   GP_BLOCK_28     /* red tint: stunned */
 #define PX_FILL      GP_BLOCK_1      /* fuel and supply bars */
@@ -368,9 +368,10 @@ static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int
     }
     int off = !on;
     int blocked = pl_weapon_block(m, col);
-    u32 bg = blocked == PM_BLOCK_STUNNED ? PX_STUN_BG : blocked == PM_BLOCK_DISABLED ? PX_DISABLE_BG : PX_MOVE_BG;
-    pd_rect(d, x0, y0, x1, y1, off ? PX_OFF_BG : blocked ? bg : PX_BLOCK);
-    if (blocked) {
+    int prominent = blocked == PM_BLOCK_DISABLED || blocked == PM_BLOCK_STUNNED;
+    u32 bg = blocked == PM_BLOCK_STUNNED ? PX_STUN_BG : PX_DISABLE_BG;
+    pd_rect(d, x0, y0, x1, y1, off ? PX_OFF_BG : prominent ? bg : PX_BLOCK);
+    if (prominent) {
         const char *label = pl_block_word[blocked];
         float w = pl_text_w(c->ammo, label);
         pd_text(d, c->ammo, snap(x0 + (x1 - x0 - w) / 2), pl_base(c->ammo, y0, y1), label, PX_WAIT);
@@ -409,8 +410,11 @@ static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int
     }
 
     char nm[32];
-    pl_text_fit(d, c->wname, x0 + pad, base, pl_up(nm, sizeof nm, m->wname[col]), right - pl_px(c, 6) - (x0 + pad),
-                off ? PX_OFF_T : PX_TEXT);
+    float gap = pl_px(c, 6), name_w = right - gap - (x0 + pad);
+    if (blocked == PM_BLOCK_MOVING) name_w -= gap + pl_text_w(c->tiny, "MOVING");
+    float end = pl_text_fit(d, c->wname, x0 + pad, base, pl_up(nm, sizeof nm, m->wname[col]), name_w,
+                            off ? PX_OFF_T : PX_TEXT);
+    if (blocked == PM_BLOCK_MOVING) pd_text(d, c->tiny, end + gap, base, "MOVING", PX_MUTE);
 }
 
 static void pl_supply(pdraw *d, const pl_ctx *c, const pm_model *m, float x0, float y0, float x1, float y1)

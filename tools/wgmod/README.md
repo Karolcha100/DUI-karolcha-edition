@@ -368,8 +368,9 @@ While guiding a non-fire-and-forget missile, the reload track fills white and it
 While a two-axis turret or hull-mounted weapon is aligning with an otherwise eligible assigned target, it uses
 the same white track with **ALGN**. The aim track stays independent. These waits have no countdown; outstanding
 guided shots no longer appear to have already reloaded just because the previous stock clock expired.
-Pre-aim restrictions tint the weapon card and replace its contents with one prominent word: **MOVING** (only
-when motion actually prevents this weapon from firing), **DISABLED**, or **STUNNED**. Each card shows only the
+Pre-aim restrictions show **MOVING** as a small muted label beside the weapon name (only when motion actually
+prevents this weapon from firing), keeping the normal card background and ammo count. **DISABLED** and **STUNNED**
+tint the weapon card and replace its contents with one prominent word. Each card shows only the
 highest-priority reason across its enabled weapons: STUNNED > DISABLED > MOVING. Manual weapon-off keeps its
 grey block. These additional statuses use own/allied sim data only, and add no target-specific range warnings.
 Alignment is deliberately limited to the turret kinds whose readiness check has been traced; native Windows
