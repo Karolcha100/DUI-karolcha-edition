@@ -5,7 +5,7 @@ data logger, since removed; the offsets below are what that logger confirmed in 
 addresses are for WarGame3.exe build 131544.
 
 ```
-The sim hook (0xDAF8F0, panel_model.h) copies the values below into wgmod's own table on the sim thread
+The sim hook (0xDAF8F0, panel_sim.h) copies the values below into wgmod's own table on the sim thread
 (panel_sim.h); nothing is written to game memory, and the UI thread never reads a sim object.
 
 UI side (from the panel's own Update 0x11E0040): the selected stack is the TObjectId list at P+0xE8, count

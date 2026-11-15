@@ -1,7 +1,8 @@
 # Ground line-of-sight overlay — WarGame3.exe build 131544
 
-Hold left Alt with one ground unit/helicopter selected (right Alt is not read). Each press starts in spotting mode; the
-rail's SLT/OPT buttons switch to exposure and back while Alt is held, and release clears everything.
+Hold left Alt with one ground unit/helicopter selected (right Alt is not read). The first press starts in spotting mode;
+later presses restore the previous session's toggles. The rail's SLT/OPT buttons switch to exposure and back while
+Alt is held; release saves the toggles and hides the overlays. Supply units show only their resupply radius.
 The current viewing team must have identified the selection (see Identification below).
 Planes (spatial kind>4) are rejected in both modes. The current runtime has one query/render path;
 former probes, test geometry, diagnostic detours and Fire Pos. compatibility modes are removed.
@@ -122,7 +123,7 @@ Temporary engine layouts, matching B3B860 initialization and cleanup:
 ## Detection modes
 
 `los_detection.h` adds value-only mode/radius metadata to each frame. VK_LMENU(A4)
-held opens an Alt session in spotting mode; the rail's SLT/OPT choose the mode. The renderer also compares the current
+held opens an Alt session with the saved toggles (spotting initially); the rail's SLT/OPT choose the mode. The renderer also compares the current
 mode against the copied frame, suppressing obsolete modes before the producer catches up.
 
 - Scanner configuration+30/+34 contains live OpticalStrength/OpticalStrengthAltitude. CAAAD0
@@ -371,14 +372,15 @@ Sides/rear/top follow at blindage +10/+14/+18. All six sites are fingerprinted i
 The outline extends250 tactical metres as a display choice, not a damage rule.
 Arc endpoints use sin(half-angle)=live threshold and cos=sqrt(1-sin²).
 
-## Unwired overlay controls and weapon envelopes
+## Rail controls and weapon envelopes
 
-`los_controls.h` owns one atomic bitset with callbacks `los_toggle_stealth`,
-`los_toggle_optics`, `los_toggle_weapons`, `los_toggle_front_armor` and getter
-`los_controls_state`. Stealth latches exposure; optics latches spotting. Enabling
-either clears the other atomically; weapons/armor remain independent. No panel
-widgets, new key bindings or INI switches were connected. Existing Alt shortcuts
-temporarily override the persistent detection selection. All new controls start off.
+`los_controls.h` owns one atomic bitset. The rail's SLT/OPT/WPN/FA buttons call
+`los_control_toggle`; `los_controls_state` returns the live session bits.
+Stealth selects exposure; optics selects spotting. Enabling either clears the
+other atomically; weapons/armor remain independent. `los_controls_sync` in
+`los.h` restores the saved toggles on left-Alt press and saves them on release.
+Only OPT is saved before the first session. Supply units bypass these choices
+and show only their resupply radius.
 
 Weapon source: `A80670..A80687` registers WeaponManagerControllerName at module
 descriptor+208 (`[201E6A0]`); `DA0225..DA025A` resolves that key through2026F10.
@@ -390,7 +392,7 @@ mounted+C is TAmmunition. `C2F81D..C2F895` registers ground max/min+6C/+70,
 TBA max/min+74/+78, HA max/min+7C/+80. These are engine-unit ammunition limits.
 They deliberately include inactive/empty/reloading mounted weapons. Equal
 category/radius/minimum entries merge, bounded at96 entries with an overflow
-flag. Ground is gold, TBA cyan, HA violet; minima are dim dashed circles.
+flag. Ground is yellow, TBA cyan, HA white; minima are dim dashed circles.
 They are geometric envelopes, independent of detection caps and shot eligibility.
 
 `los_extras.h` samples a separate, value-only frame (armor first, then weapon
@@ -402,7 +404,8 @@ Moving captures freeze up to100ms after their first points to make progress;
 stationary terrain refreshes every2s. `los_extras_draw.h` submits copied strips
 through the same owned task/batch/render lock as LOS, suppressing missing
 surfaces, stale frames (>250ms without producer publication), control mismatches
-and unauthorized selections. Invalid optics do not prevent independent extras.
+and unauthorized selections. Supply units need no ground optics; other ground/helicopter
+units without ground optics are rejected before extras. Planes retain weapon rings.
 Code fingerprints cover the new decoded fields/helpers. Host regressions cover
 controls, hull rotation/live angle, categories/minima, deduplication/bounds,
 missing terrain, independent rendering, authorization and query budgets. Native

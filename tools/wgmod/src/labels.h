@@ -233,7 +233,7 @@ typedef void(THISCALL *lr_fn_2)(void *, void *);
 typedef void *(THISCALL *lr_fn_dtor)(void *, int);
 
 static volatile float g_lr_rate = 1;   /* sim seconds per real second (stun timer) */
-static u32 g_lr_fail, g_lr_logs;
+static u32 g_lr_fail;
 /* Counters for the 10 s diagnostic line: what each part found. */
 enum { LR_PLATES, LR_NOL, LR_RING, LR_STUN, LR_TIMER, LR_TILES, LR_TILE_MISS, LR_AIM, LR_CRITS, LR_CRIT_MISS,
        LR_STATUS_HIDDEN, LR_N };

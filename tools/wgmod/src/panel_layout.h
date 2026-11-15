@@ -143,10 +143,7 @@ static int pm_strip_tags(char *s)
 #define PL_OFF_EDGE  GP_LINE_2
 #define PL_OFF_T     GP_TEXT_2       /* text and icons on a button that is off */
 #define PL_HP_EMPTY  GP_BLOCK_33
-#define PL_WARN      GP_TEXT_3
 #define PL_BAD       GP_TEXT_6
-#define PL_TEAM_OWN  GP_TEXT_9
-#define PL_TEAM_FOE  GP_TEXT_3
 
 /* the panel's roles */
 #define PX_BLOCK     GP_BLOCK_32     /* weapon blocks, identity block, supply */

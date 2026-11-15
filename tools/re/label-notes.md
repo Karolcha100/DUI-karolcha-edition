@@ -1,11 +1,12 @@
-# Battlefield unit labels: pipeline map and replacement plan
+# Battlefield unit labels: pipeline map and redesign
 
-Scope: the floating company labels over units on the battlefield, and the plan
-to replace their status elements with the user's redesign. Nothing is
-implemented yet. Findings are static analysis of build 131544 and its shipped
+Scope: the floating company labels over units on the battlefield and their
+status-element redesign, implemented in `tools/wgmod/src/labels.h` behind
+`[labels] redesign=1` (off by default). The draw-context probes were confirmed
+in game; validation of the complete redesign remains pending. Findings are static analysis of build 131544 and its shipped
 NDF resources unless marked **(seen in game)**, which means the user confirmed
-it from screenshots. **(inferred)** marks guesses that the first logger must
-confirm.
+it from screenshots. **(inferred)** marks remaining guesses. The field map below
+supersedes the earlier applied-field inventory where they differ.
 
 Related pages (claude.ai, private):
 
@@ -225,7 +226,7 @@ vary per unit.
 - **STUNNED text.** `TTextElement` keeps its kind at `+0xB4` (the draw pushes it, `0x11BD8A6`); kind `0xC` is the
   STUNNED / ROUT / STUNROUT slot.
 
-## Fields of L (applied side)
+## Earlier fields of L inventory (superseded by the field map above)
 
 | Offset | Meaning |
 |---|---|
@@ -255,10 +256,10 @@ vary per unit.
 | `+0x1BC` / `+0x1C4` | Unidentified textures |
 | `+0x1CC` | State, unknown |
 
-**Morale.** Setter `0x11CC540` reacts only to damage module flags `+0x1C6`
-(routed) and `+0x1C7` (stunned), which produce ROUT / STUNNED / STUNROUT.
-Worried and shaken never reach the label. `0xA772B0` is the 3D model's
-under-fire tint, not part of the label.
+**Morale.** The later field map confirms morale state at `L+0x9C`; the redesign
+reads this directly for worried/shaken/panicked rings. Routed/stunned flags
+also drive ROUT / STUNNED / STUNROUT. `0xA772B0` is the 3D model's under-fire
+tint, not part of the label.
 
 **Veterancy.** No label code path was found. The NDF field `LevelDisplayInLabel`
 exists on `TModernWarfareExperienceLevelDescriptor`, but nothing reads it.
@@ -340,12 +341,11 @@ All fields below are on the damage module.
 - **Morale ring:** replaces the plate edge. Worried: 1 px green `#7FFF75`
   (`GP_TEXT_12`). Shaken: 2 px orange `#FFA845` (`GP_TEXT_3`). Panicked: 3 px
   red `#FF5454` (`GP_TEXT_6`). Calm gets no ring. Shown on enemies too: the vanilla unit panel shows identified
-  enemies' morale state. The panic square is dropped. The shaken state is
-  worked out from the suppression already in `L+0x90`, using the same states as
-  the panel.
+  enemies' morale state. The panic square is dropped. The state is read directly
+  from `L+0x9C`, as in the field map above.
 - **Status tiles:** half-height tiles right of the plate, drawn only when
-  something is wrong. The top row holds every vanilla ammo square (bullets,
-  shells, missiles); the bottom row holds repair, then fuel. Tiles are packed
+  something is wrong. The top row holds shells, missiles, then bullets;
+  the bottom row holds repair, fuel, then supply. Tiles are packed
   left with no gaps. Black glyphs on white mean low; yellow `#CDD700` (`GP_BLOCK_30`)
   means being resupplied (color correction, 2026-11-14). No pulsing.
 - **Aim bar:** a slim white bar left of the icon, filled from the bottom. It
@@ -370,10 +370,23 @@ All fields below are on the damage module.
   `morale_tint` (removed) used `GP_BLOCK_30` yellow for worried, unlike the
   panel; the new labels supersede it.
 
-## Implementation plan
+## Implementation status
 
-Hybrid: keep the vanilla label objects for projection, size, merging, fade,
-culling and clicks. Replace only the status elements.
+The implementation keeps the vanilla label objects for projection, size, merging,
+fade, culling and clicks, replacing their status elements. The
+[HUD README](../wgmod/README.md#label-redesign-test-build) lists the patch sites.
+
+- Plate hooks draw stun stripes before child contents and add morale rings from `L+0x9C`.
+- The native feedback list drives packed glyph tiles; native aiming-icon state drives the aim bar.
+- A simulation hook maps active crit keys to effect classes for the short-word crit line.
+- Damage-record hooks carry the longest remaining stun into a copied label timer.
+- Label destruction clears the K-to-L and element-to-K caches. Startup regressions cover cache reuse.
+
+Native validation still needs to check tile symbols, stripe layering, crit words and stun timing
+across full/merged labels, zoom levels and own/allied/enemy selections. The diagnostics in
+`wgmod.log` count rendered elements and missing label mappings every ten seconds.
+
+### Original implementation plan (historical)
 
 Status (2026-11-14, later): steps 3–5 **built, not yet seen in game** (`[labels] redesign=1`, `labels.h` "Redesign";
 the README table lists every patch). Tiles keep vanilla's "low" meaning (user, after run 4).
@@ -383,7 +396,7 @@ Status (2026-11-14): step 1 **confirmed in game**. Shapes queued from the TUnitI
 the plate draw `0x11B7170`. Cost is about 0.2–0.3 us per label. Step 2 (logger) runs; first reading: `L+0xF8` and
 `L+0x118` are two copies of one 0x20-byte record (aim setter `0x11CBF20` gets `L+0xF8`), whose `+0x18` (`L+0x110`)
 runs 0..100 (aim or reload progress, to confirm). Logs: `tools/wgmod/build/label-run{1,2,3}.log` (not in git).
-Next: a run with a noted timeline (out of ammo, resupply, fuel, crit, shaken/panicked, stun) to map the fields.
+The later run 4 field map above resolves the feedback and morale fields.
 
 1. **Prove the draw context.** Hook the container draw (`0x11BE7F0`, and
    `0x11BDFE0` for merged labels). From inside it, emit one test rectangle with
@@ -407,7 +420,11 @@ Cache each label's layout until its dirty bits change (hook `0x9B4930`).
 Estimated cost: 0.3–0.6 ms per frame for 200 labels. The panel already batches
 about 3,500 rectangles in 0.1–0.17 ms.
 
-## Open questions
+## Original research questions (historical)
+
+The implementation now draws its own tile glyphs, places stripes before the icon/name,
+reads the native feedback list and maps crit keys through active effect classes. The questions
+below record the original investigation; they are not a list of missing implementation work.
 
 - **Status tile symbols.** Either reuse vanilla's square textures moved into the
   new layout (likely stuck in vanilla's tan unless the colour hook works), or

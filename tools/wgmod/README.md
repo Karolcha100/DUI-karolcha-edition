@@ -89,14 +89,14 @@ sight limit. Exposure stops at its outermost reference detection distance, cappe
 The shading, ring widths and labels all stay inside the resulting disk.
 A mode, optics, or cover change refreshes the corresponding rings.
 
-The rail buttons call these toggles in `src/los_controls.h`. They only act during an Alt session.
+The rail buttons call `los_control_toggle()` in `src/los_controls.h` with these bits during an Alt session.
 
-| Callback | Behavior |
+| Control bit | Behavior |
 | --- | --- |
-| `los_toggle_stealth()` | Exposure mode, using the selected unit's live stealth. Turns optics mode off. |
-| `los_toggle_optics()` | Spotting mode, using the selected unit's live optics. Turns stealth mode off. |
-| `los_toggle_weapons()` | Independently toggles mounted weapon range envelopes. |
-| `los_toggle_front_armor()` | Independently toggles the hull's front armor sector. |
+| `LOS_CONTROL_STEALTH` | Exposure mode, using the selected unit's live stealth. Turns optics mode off. |
+| `LOS_CONTROL_OPTICS` | Spotting mode, using the selected unit's live optics. Turns stealth mode off. |
+| `LOS_CONTROL_WEAPONS` | Independently toggles mounted weapon range envelopes. |
+| `LOS_CONTROL_ARMOR` | Independently toggles the hull's front armor sector. |
 
 Calling an active toggle again switches it off. `los_controls_sync()` (in `src/los.h`) starts a session
 (`LOS_CONTROL_HELD` plus the saved toggles) when Alt goes down. On release it moves the toggles into
@@ -163,9 +163,10 @@ and border colour are independent. All sampled interior islands survive the comp
 between probes can still be missed. This is a Wargame implementation informed by the WARNO notes,
 with Wargame terrain/forest rules; it does not establish WARNO-equivalent calculations or speed.
 
-`[los]` exposes `enabled`, `cells` (even 16..512), `opacity` (1..100), `budget_us` (1000..10000),
-and optional `profile` (0/1). Opacity scales the red fill's alpha 170; strokes and detection rings
-retain their own colours.
+`[los]` exposes `enabled`, `cells` (even 16..512), `opacity` (1..100), `grid_m` (0..1000),
+`budget_us` (1000..10000), and optional `profile` (0/1). Opacity scales the white wash's
+alpha 48 and grid lines' alpha 160; strokes and detection rings retain their own colours.
+`grid_m=0` hides the grid lines while keeping the wash.
 The default 3000us query budget and 512-slot cap apply per cursor update; one engine call can exceed
 the budget. A garrison sample finishes its origin checks before yielding, so a hidden sample
 can also exceed that budget. `cells=256` trades stationary detail for faster refinement. Detection determines the
@@ -217,9 +218,10 @@ cleanup, slow movement and stopping, refreshes longer than the render timeout, s
 refinement and worst-case queue bounds, priority for known visibility boundaries, coarse horizontal/diagonal
 transition refinement in both sampling orders, moving-to-stationary sample/edge retention, smooth circular
 ring outlines without render-side queries, Alt sessions and rail toggles, obstacles (smoke) appearing and clearing
-beside a stationary unit, helicopter ground optics, exclusion of units without ground optics
-(FOB/supply helicopter) from every overlay while planes keep weapon rings, selection/plane clears, all detection tiers, live cover/noise,
-clipped red fill, independent white contours, every cell classification including saddle cases,
+beside a stationary unit, helicopter ground optics, rejection of non-supply ground units without ground optics,
+supply-radius-only rendering (including FOBs and supply helicopters), plane weapon rings,
+selection/plane clears, all detection tiers, live cover/noise,
+clipped white wash/grid, independent white contours, every cell classification including saddle cases,
 queried transition heights and edge deduplication/saturation, missing transition terrain,
 coincident-circle terrain reuse, profiling counters, disk-edge projection,
 category captions/colours, 432km/h climbing flight at 16/50ms callback intervals,
@@ -521,8 +523,10 @@ action. The editor opens left of MSG while the game is in custom-message mode, i
 the message, and custom-message mode ends when the message is placed or cancelled. With `[los] enabled=1`, holding
 left Alt replaces the marker icons with `SLT`, `OPT`, `WPN` and `FA`. These call the LoS toggles:
 stealth/exposure and optics/spotting exclude each other, while weapons and front armor combine.
-Each Alt press starts with `OPT` lit; releasing Alt clears every toggle and brings the markers back. Entering LoS cancels marker placement and its editor. The roster/log cycle
-stays available while Alt is held. Match teardown resets the rail and LoS toggles.
+The first Alt press starts with `OPT` lit; later presses restore the previous session's toggles.
+Releasing Alt hides the overlays and brings the markers back. Entering LoS cancels marker placement
+and its editor. The roster/log cycle stays available while Alt is held. Match teardown resets the
+rail and ends the active LoS session while retaining its saved choices.
 
 Game clock: the top of the rail shows the match clock (`M:SS`, no label). In a timed match it counts down; click it
 and it shows the time since the start; click again to go back. Hovering it names the view (TIME REMAINING / TIME ELAPSED). A new match starts on the countdown.

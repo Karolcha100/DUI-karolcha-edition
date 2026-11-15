@@ -163,7 +163,7 @@ recovered WARNO's border algorithm.
 
 ## Implemented Wargame replacement
 
-The existing Alt tool now uses a clipped red hidden-ground fill and a separate
+The existing Alt tool now uses a clipped white hidden-ground wash/grid and a separate
 white contour. Spotting/exposure modes, detection rings, captions, identification
 gating, engine fingerprints and render-task ownership remain integrated in the
 same runtime path. The old alpha-interpolated white fill is removed.
@@ -173,8 +173,8 @@ same runtime path. The old alpha-interpolated white fill is removed.
   transitions target a one-tactical-metre bracket, up to eight probes per edge.
   The 16,384-record cap degrades to grid midpoint crossings when full.
 - `tools/wgmod/src/los_contour_draw.h`: binary clipping of terrain triangles;
-  uniform red alpha170 scaled by `opacity`, independent white four-tactical-metre
-  strokes, and support for interior visible/hidden islands. The existing diagonal
+  uniform white wash alpha48 and grid alpha160 scaled by `opacity`, independent
+  white four-tactical-metre strokes, and support for interior visible/hidden islands. The existing diagonal
   resolves saddle cells. Unknown/missing surfaces never become hidden fill;
   missing transition terrain suppresses affected triangles.
 - `los_overlay.h`: projected disk-edge probes close fine boundary cells inside
@@ -188,8 +188,8 @@ same runtime path. The old alpha-interpolated white fill is removed.
   terrain/visibility time and call counts, publication/render copies, mesh
   preparation, batch submission, preview latency and cache saturation.
 
-The default colour alpha follows the WARNO configuration; stroke thickness is a
-Wargame tactical-unit choice. WARNO's animation, radial fades, grid material,
+The wash/grid alpha and stroke thickness are Wargame presentation choices.
+WARNO's animation, radial fades, grid material,
 point generator, scheduler and per-descriptor output have not been ported. No
 new worker thread or unverified terrain-batch API is used.
 

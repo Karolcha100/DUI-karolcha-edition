@@ -11,7 +11,7 @@ static u32 g_los_overlay_budget = 3000;
 static u32 g_los_overlay_opacity = 100;
 static u32 g_los_overlay_grid_metres = 100; /* [los] grid_m: hidden-ground grid spacing */
 static int g_los_profile;        /* [los] profile: bounded query/render timing logs */
-static int g_panel_redraw;      /* [panel] redraw (defined with the feature in panel.h) */
+static int g_panel_redraw;      /* [panel] redraw: selected-unit panel replacement */
 static int g_panel_batch = 1;   /* one vertex batch per frame; 0 (one FillRect per rectangle) only as the fallback when the batch path does not match the exe */
 static int g_panel_detail_always;   /* [panel] fire_detail=1: fire detail above every weapon, not only engaged ones */
 static u32 g_panel_scale = 125;     /* [panel] scale: percentage of the redesigned panel's original size */

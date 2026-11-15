@@ -21,7 +21,8 @@ A **SOURCE** is a loose file, or `PACKAGE.dat::inner\path` for a file inside a p
 | `ndf-classes SOURCE [SUBSTRING]` | NDF classes with instance counts |
 | `ndf-dump SOURCE [OUT] [--class X]` | Readable dump of all instances |
 | `ndf-show SOURCE ID [--depth N]` | One instance, with references expanded inline |
-| `ndf-check SOURCE` | Round trip parse → write → compare (should be byte-identical) |
+| `ndf-script SOURCE OUT_FILE` | Upstream's incomplete NDF script export; see limitations below |
+| `ndf-check SOURCE` | Round trip parse → write → parse; compare bytes, falling back to instance/property signatures |
 | `ndf-set SOURCE OUT.ndfbin ID.Prop=VALUE ...` | Edit existing values; output is compressed like the original |
 | `replace PACKAGE.dat INNER NEW_FILE OUT.dat [--force]` | Copy a package and swap one file in the copy, then verify every file |
 
@@ -38,7 +39,8 @@ tools/wgtool/wgtool replace "$P" "$I" /tmp/c.ndfbin /tmp/NDF_Win_mod.dat
 ## Patch chain
 
 Each numbered folder under `Data/WarGame/PC/` is an update, and later ones ship newer copies of changed files.
-`131544` is the newest. Use `find` to see every version of a file.
+This repository targets build `131544`; individual files may come from earlier folders.
+Use `find` to see every version of a file in your local installation.
 
 ## Source layout
 
