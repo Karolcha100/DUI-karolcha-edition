@@ -40,6 +40,16 @@ tools/wgtool/wgtool replace "$P" "$I" /tmp/c.ndfbin /tmp/NDF_Win_mod.dat
 Each numbered folder under `Data/WarGame/PC/` is an update, and later ones ship newer copies of changed files.
 `131544` is the newest. Use `find` to see every version of a file.
 
+## Source layout
+
+- `src/Program.cs`: usage text, command dispatch and usage-error exit status.
+- `src/CommandLine.cs`: shared argument parsing and filtering.
+- `src/GameFiles.cs`: package opening and loose/package source loading.
+- `src/PackageCommands.cs`: package listing, search, extraction and verified replacement.
+- `src/NdfCommands.cs`: NDF inspection, export, round-trip checking and edit commands.
+- `src/NdfEditor.cs` / `src/NdfFormatter.cs`: typed edits and readable value formatting.
+- `vendor/moddingSuite/`: adapted upstream readers, writers and data models; version pinned by `UPSTREAM_COMMIT`.
+
 ## Verified
 
 - `ndf-check` is byte-identical (ignoring the compression flag) for `ui\components`, `ui\cluster`, `ui\managers`,
@@ -57,6 +67,8 @@ Each numbered folder under `Data/WarGame/PC/` is an update, and later ones ship 
 
 ## Known limitations
 
+- `ndf-script` uses upstream's incomplete script exporter. Object references throw `NotImplementedException`;
+  use `ndf-dump` for readable output of files containing them.
 - `TransTableReference` values display wrong names (e.g. `ShowUnitInfosHotkey = CreditsDescriptor`).
   moddingSuite indexes the TRAN table directly; the real path probably goes through IMPR. Bytes are preserved, so this only affects display.
 - `ndf-set` only edits properties that already have a value, of scalar, string, vector or colour types.

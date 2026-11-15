@@ -367,7 +367,7 @@ static void install_rail(void)
     if (!g_rail_redraw && !g_panel_redraw) return;
     /* Hash whole reader/input routines as well as the three call sites before any
      * patch. Shared rendering is guarded by install_panel_redraw's renderer checks. */
-    static const struct { u32 at, n, hash; } guards[] = {
+    static const wg_fingerprint guards[] = {
         /* generated from the shipped build; see tests/check-rail.py */
         {0x10C5290,0xC8,0x4DA4FCEDu},
         {0x1206F9D,0x2D,0x41147369u},
@@ -418,7 +418,7 @@ static void install_rail(void)
         {0x11E3863,0x17,0xC33194FBu},
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
-        if (los_code_hash(guards[i].at,guards[i].n) != guards[i].hash) {
+        if (!image_matches(&guards[i])) {
             log_s("wgmod: right HUD disabled (build/layout fingerprint mismatch)\n"); return;
         }
     patch_u32(RH_MAIN_VT+12,(u32)rh_input_main);

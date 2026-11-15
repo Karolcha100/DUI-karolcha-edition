@@ -340,7 +340,7 @@ static int install_events(void)
 {
     if (!g_events_enabled) { log_s("wgmod: event log off in wgmod.ini\n"); return 0; }
     /* EVENTS_GUARDS: generated from the unmodified executable; checked by check-events.py. */
-    static const struct { u32 at, n, hash; } guards[] = {
+    static const wg_fingerprint guards[] = {
         {0xBFEDE0,0x478,0x0A8DADC6u},
         {0xAB0120,0x30,0x1A3A808Bu},
         {0xC173D0,0x66,0x6F3635F9u},
@@ -377,7 +377,7 @@ static int install_events(void)
         {0x12084A0,0x370,0x9201F925u},
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
-        if (los_code_hash(guards[i].at,guards[i].n) != guards[i].hash) {
+        if (!image_matches(&guards[i])) {
             log_s("wgmod: event log disabled (build/layout fingerprint mismatch)\n"); return 0;
         }
     /* Allocate trampoline storage BEFORE mutating anything. All hook prefixes below are

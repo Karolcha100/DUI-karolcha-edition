@@ -234,6 +234,35 @@ To uninstall, delete `version.dll` (and remove the launch option).
 
 ## How it works
 
+### Source map
+
+The DLL is one freestanding translation unit. `src/wgmod.c` includes private implementation headers
+in dependency order and owns feature installation and rollback. Shared infrastructure comes first:
+
+| File | Responsibility |
+| --- | --- |
+| `runtime.h` | Windows imports, minimal CRT functions and logging |
+| `config.h` | INI defaults, loading and validation |
+| `version_proxy.h` | Forwarded system `version.dll` exports |
+| `patch.h` | Image validation, shared fingerprint checks and atomic patch transactions |
+| `game_api.h` | Shared game calling conventions, UI lookup and drawing primitives |
+| `morale.h` | Packed suppression snapshots, morale label hooks and their guards |
+| `airport.h` | Refit countdown state, rendering and installation |
+| `panel_lifecycle.h` | Panel destructor hook shared by click bindings and weapon prediction |
+| `weapon_icons.h` | Weapons-off icon prediction and installation |
+| `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
+| `panel*.h` | Selected-unit model, simulation snapshots, input, layout and rendering |
+| `events.h` / `event_queue.h` | Native event collection and bounded copied-data history |
+| `rail.h` / `rail_layout.h` | Native rail integration, drawing and hit geometry |
+| `labels.h` | Unit-label hooks and status rendering |
+
+Panel lifecycle integration follows `panel.h`, so teardown can clear its click bindings;
+weapon prediction follows that lifecycle integration. All feature hooks use `patch.h` for executable
+checks; rail and event validation do not depend on the LOS implementation.
+
+Run every host suite with `sh tests/run-all.sh`, or use the individual `run-*.sh` scripts below.
+The combined runner stops on a failure, including environments that cannot run 32-bit tests.
+
 ### Morale number
 
 The simulation keeps each unit's suppression in its damage module (`+0x190`, float), but only publishes

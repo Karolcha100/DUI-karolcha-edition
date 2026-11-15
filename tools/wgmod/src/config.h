@@ -1,0 +1,60 @@
+/* INI settings shared by feature installers. Requires runtime.h and events_config(). */
+#ifndef WGMOD_CONFIG_H
+#define WGMOD_CONFIG_H
+
+enum { MODE_RAW = 0, MODE_PERCENT = 1 };
+static int g_mode = MODE_RAW;
+static int g_countdown = 1;   /* [airport] countdown */
+static int g_label_redesign;     /* [labels] redesign: the redesigned label status elements (labels.h) */
+static int g_weapon_icons = 1;   /* [weapons] instant_icons */
+static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
+static u32 g_los_overlay_cells = 512;
+static u32 g_los_overlay_budget = 3000;
+static u32 g_los_overlay_opacity = 100;
+static u32 g_los_overlay_grid_metres = 100; /* [los] grid_m: hidden-ground grid spacing */
+static int g_los_profile;        /* [los] profile: bounded query/render timing logs */
+static int g_panel_redraw;      /* [panel] redraw (defined with the feature in panel.h) */
+static int g_panel_batch = 1;   /* one vertex batch per frame; 0 (one FillRect per rectangle) only as the fallback when the batch path does not match the exe */
+static int g_panel_detail_always;   /* [panel] fire_detail=1: fire detail above every weapon, not only engaged ones */
+static u32 g_panel_scale = 125;     /* [panel] scale: percentage of the redesigned panel's original size */
+static int g_rail_redraw;       /* [rail] redraw: right-side score/marker/player rail */
+static char g_panel_font[64];   /* [panel] font: TTF next to version.dll for the panel text ("" = built-in) */
+static char g_panel_font_face[64]; /* [panel] font_face: its family name, checked against what GDI picks */
+
+static void load_config(HANDLE self)
+{
+    char path[300];
+    GetModuleFileNameA(self, g_dir, sizeof g_dir);
+    for (int i = (int)slen(g_dir) - 1; i >= 0 && g_dir[i] != '\\' && g_dir[i] != '/'; i--) g_dir[i] = 0;
+
+    path[0] = 0; scat(path, g_dir); scat(path, "wgmod.log");
+    g_log = CreateFileA(path, 0x40000000 /*GENERIC_WRITE*/, 1 /*SHARE_READ*/, 0, 2 /*CREATE_ALWAYS*/, 0x80, 0);
+
+    path[0] = 0; scat(path, g_dir); scat(path, "wgmod.ini");
+    events_config(path);
+    g_mode = (int)GetPrivateProfileIntA("morale", "display", MODE_RAW, path);
+    g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
+    g_label_redesign = (int)GetPrivateProfileIntA("labels", "redesign", 0, path);
+    g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 1, path);
+    g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 0, path);
+    g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
+    g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
+    g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 100, path);
+    g_los_overlay_grid_metres = GetPrivateProfileIntA("los", "grid_m", 100, path);
+    g_los_profile = (int)GetPrivateProfileIntA("los", "profile", 0, path);
+    g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 0, path);
+    g_panel_detail_always = (int)GetPrivateProfileIntA("panel", "fire_detail", 0, path) == 1;
+    g_panel_scale = GetPrivateProfileIntA("panel", "scale", 125, path);
+    if (g_panel_scale < 50 || g_panel_scale > 200) g_panel_scale = 125;
+    g_rail_redraw = (int)GetPrivateProfileIntA("rail", "redraw", 1, path);
+    GetPrivateProfileStringA("panel", "font", "bombard.ttf", g_panel_font, sizeof g_panel_font, path);
+    GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
+    if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))
+        g_los_overlay_cells = 512;
+    if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 3000;
+    if (g_los_overlay_opacity < 1 || g_los_overlay_opacity > 100) g_los_overlay_opacity = 100;
+    if (g_los_overlay_grid_metres > 1000) g_los_overlay_grid_metres = 100;
+    log_hex("wgmod: morale display mode = ", (u32)g_mode);
+}
+
+#endif

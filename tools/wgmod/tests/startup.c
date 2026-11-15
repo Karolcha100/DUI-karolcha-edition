@@ -219,6 +219,35 @@ static void morale_checks(void)
     assert(!image_matches(&(wg_fingerprint){0xFFFFFFFC,8,0}));
 }
 
+static void feature_dependency_checks(void)
+{
+    /* LOS, rail and events share the range-checked fingerprint API. A changed
+     * or unreadable dependency must reject installation before any patch or
+     * allocation; unreadable pages must never reach the hash byte loop. */
+    static const u32 helpers[] = {0xB3B860,0x10C5290,0xBFEDE0};
+    for (u32 feature = 0; feature < 3; feature++) for (int unreadable = 0; unreadable < 2; unreadable++) {
+        fixture();
+        g_los_overlay = g_rail_redraw = g_events_enabled = 1;
+        g_events_active = 0;
+        u32 at = helpers[feature], page = at&~4095u;
+        if (unreadable) {
+            protections[(page-WG_IMAGE_BASE)/4096] = 1;
+            assert(!mprotect((void *)page,4096,PROT_NONE));
+        } else {
+            assert(!mprotect((void *)page,4096,PROT_READ|PROT_WRITE));
+            *(u8 *)at ^= 1;
+            assert(!mprotect((void *)page,4096,PROT_READ|PROT_EXEC));
+        }
+        patch_begin("feature dependency rejection");
+        if (feature == 0) install_los();
+        else if (feature == 1) install_rail();
+        else assert(!install_events());
+        assert(!g_patch_count && !g_tramp_used && !alloc_calls && !protect_calls);
+        assert(!g_events_active && patch_commit());
+    }
+    fixture();
+}
+
 static u8 *panel_destroy_target;
 static u32 panel_destroy_calls, panel_free_calls;
 static void THISCALL panel_destroy_mock(void *panel)
@@ -305,7 +334,8 @@ int main(void)
     assert(sizeof(void *) == 4);
     assert(mmap((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
-    image_checks(); patch_checks(); label_checks(); morale_checks(); panel_destroy_checks(); executable_checks();
-    puts("startup: image rejection, atomic patches, rollback, morale dependencies and all panel destructor paths pass");
+    image_checks(); patch_checks(); label_checks(); morale_checks(); feature_dependency_checks();
+    panel_destroy_checks(); executable_checks();
+    puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

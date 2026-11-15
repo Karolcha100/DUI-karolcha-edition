@@ -30,6 +30,8 @@ static BOOL WINAPI QueryPerformanceFrequency(long long *out) { *out=1000000; ret
 static HANDLE WINAPI GetModuleHandleA(const char *s) { (void)s; return 0; }
 static void *WINAPI GetProcAddress(HANDLE h,const char *s) { (void)h; (void)s; return 0; }
 static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expect; (void)n; (void)to; return 0; }
+typedef struct { u32 at, n, hash; } wg_fingerprint;
+static int image_matches(const wg_fingerprint *guard) { (void)guard; return 0; }
 static int g_los_overlay;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_profile;

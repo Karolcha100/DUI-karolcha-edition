@@ -142,18 +142,11 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
     __sync_lock_release(&g_los_overlay_worker);
 }
 
-static u32 los_code_hash(u32 address, u32 length)
-{
-    u32 hash = 2166136261u;
-    for (u32 i = 0; i < length; i++) hash = (hash ^ ((u8 *)address)[i]) * 16777619u;
-    return hash;
-}
-
 static void install_los(void)
 {
     if (!g_los_overlay) { log_s("wgmod: LOS off in wgmod.ini\n"); return; }
     /* Guard the recovered game layouts and every query/task entry before hooking. */
-    static const struct { u32 address, length, hash; } guards[] = {
+    static const wg_fingerprint guards[] = {
         {0xB3B860,0x743,0x7B5BE5AAu}, {0xBDE0D0,0x24D,0x70079FADu},
         {0xB91FC2,0x10,0xF02D4954u}, {0xBD7607,0x20,0x3286B4CAu},
         {0xBAF300,0x19A,0x76DE387Du}, {0xBAF220,0xCB,0x326B7FCFu},
@@ -195,7 +188,7 @@ static void install_los(void)
         {0x19B9F60,0x54,0x329B4C9Cu}
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
-        if (los_code_hash(guards[i].address,guards[i].length) != guards[i].hash) {
+        if (!image_matches(&guards[i])) {
             log_s("wgmod: LOS disabled (query/task helper fingerprint mismatch)\n");
             g_los_overlay = 0; return;
         }
