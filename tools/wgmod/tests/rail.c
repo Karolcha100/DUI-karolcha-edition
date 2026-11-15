@@ -54,6 +54,9 @@ static int g_panel_detail_always;
 enum { MODE_RAW = 0, MODE_PERCENT = 1 };
 static int g_mode = MODE_RAW;
 
+/* A full queue mid-draw: the host stands in for the engine flush by rasterising what is queued (test_spill). */
+static int test_spill(void);
+#define PB_SPILL(d) test_spill()
 #include "../src/panel.h"
 
 static int fails;
@@ -96,6 +99,29 @@ static void raster_batch(const float *v, const void *idx, int idx16, u32 base, u
     }
 }
 
+/* Rasterises the queued quads in the engine path's chunks, so 16-bit indices never overflow. */
+static void raster_queue(int idx16)
+{
+    float *v = malloc(16*4*PB_CHUNK);
+    void *indices = malloc((idx16 ? 2 : 4)*6*PB_CHUNK);
+    for (u32 k = 0; k < g_pb_n; k += PB_CHUNK) {
+        u32 n = g_pb_n-k < PB_CHUNK ? g_pb_n-k : PB_CHUNK;
+        pb_write(g_pb+k,n,v,indices,idx16,1000,0);
+        raster_batch(v,indices,idx16,1000,n);
+    }
+    free(v); free(indices);
+}
+
+static int g_spill_idx16;
+static u32 g_spilled;
+static int test_spill(void)
+{
+    g_spilled += g_pb_n;
+    raster_queue(g_spill_idx16);
+    g_pb_n = 0;
+    return 1;
+}
+
 static void backdrop(void)
 {
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
@@ -134,20 +160,12 @@ static void render_rail_h(rh_model *m, float scale, const char *name, int hover)
     rh_draw(&d,&l,m,hover);
     memcpy(ref,fb,sizeof fb);
     for (int idx16 = 0; idx16 < 2; idx16++) {
-        g_panel_batch = 1; backdrop(); g_pb_n = g_pb_dropped = 0;
+        g_panel_batch = 1; backdrop(); g_pb_n = g_pb_dropped = g_spilled = 0; g_spill_idx16 = idx16;
         pdraw batch = {0,0,l.s,0};
         rh_draw(&batch,&l,m,hover);
-        CHECK(!g_pb_dropped && g_pb_n == d.rects);
-        float *v = malloc(16*4*g_pb_n);
-        void *indices = malloc((idx16 ? 2 : 4)*6*g_pb_n);
-        /* Chunks match the engine path, so 16-bit indices never overflow. */
-        for (u32 k = 0; k < g_pb_n; k += PB_CHUNK) {
-            u32 n = g_pb_n-k < PB_CHUNK ? g_pb_n-k : PB_CHUNK;
-            pb_write(g_pb+k,n,v,indices,idx16,1000,0);
-            raster_batch(v,indices,idx16,1000,n);
-        }
+        CHECK(!g_pb_dropped && g_spilled+g_pb_n == d.rects);
+        raster_queue(idx16);
         CHECK(memcmp(ref,fb,sizeof fb) == 0);
-        free(v); free(indices);
     }
     char path[100]; snprintf(path,sizeof path,"build/rail-%s.ppm",name);
     FILE *out = fopen(path,"wb"); CHECK(out != NULL);
@@ -204,6 +222,19 @@ int main(void)
     eq_push(&events,EQ_BEACON,events.row[0].text,events.row[0].position,96500,3000);
     render_rail_h(&m,1,"event-log-s100",RH_EVENT0);
     render_rail_h(&m,1.5f,"event-log-s150",RH_EVENT0);
+    /* Twenty long lines are more quads than the queue holds (about 39,000 already at 1.25x): nothing may be lost,
+     * and the picture must not depend on where the queue filled up. */
+    eq_queue busy = {0}; m.events = &busy;
+    for (u32 i = 0; i < 20; i++) {
+        float pos[3] = {100+(float)i,200,30};
+        char text[EQ_TEXT];
+        snprintf(text,sizeof text,"Unit suppressed: BRADLEY M2A2 ODS %u COMMAND",i);
+        eq_push(&busy,EQ_SUPPRESSED,text,pos,1000+i*5000,0);
+        busy.row[0].count = 12;
+    }
+    render_rail_h(&m,2,"event-log-spill",RH_NONE);
+    CHECK(g_spilled > 0);
+    m.events = &events;
     rh_layout log_layout;
     CHECK(rh_arrange(&log_layout,W-8,24,H-24,1,&m));
     CHECK(log_layout.event_count == 20 && log_layout.players[3] <= log_layout.rect[3]);

@@ -366,6 +366,18 @@ static void check_sim_table(void)
     }
     CHECK(pm_sim_find((void *)(0x100000 + 16 * 63), &out) && out.w[0].res == 63);
 
+    /* that run is now full of units that no longer store (dead ones, after a long session). Two live units hashing
+     * into it store every tick: both must stay found, not evict each other in turn */
+    for (u32 tick = 0; tick < 8; tick++) {
+        for (u32 i = 0; i < 2; i++) {
+            u.buf[0] = (void *)(__SIZE_TYPE__)(0x200000 + 16 * i); u.buf[1] = u.buf[2] = 0;
+            u.w[0].res = (int)(100 * i + tick);
+            pm_sim_store((u8 *)bridge_c + 16 * PM_SIM_SLOTS * (100 + i), &u);
+        }
+        CHECK(pm_sim_find((void *)0x200000, &out) && out.w[0].res == (int)tick);
+        CHECK(pm_sim_find((void *)0x200010, &out) && out.w[0].res == (int)(100 + tick));
+    }
+
     /* reader against a live writer */
     static u8 bridge_d[16];
     pthread_t th;

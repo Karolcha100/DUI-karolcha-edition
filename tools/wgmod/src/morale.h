@@ -62,8 +62,12 @@ static u32 *cache_slot(void *mod)
         u32 k = (h + i) & (CACHE_SIZE - 1);
         if (g_cache[k].mod == mod || g_cache[k].mod == 0) { g_cache[k].mod = mod; return &g_cache[k].val; }
     }
+    /* A full run: take over the first slot, without the evicted module's value (0 is never a packed value). Calm
+     * units of one type all pack to the same value, so keeping it made the next publish look redundant and left
+     * this module's snapshot with whatever it last held. */
     u32 k = h & (CACHE_SIZE - 1);
     g_cache[k].mod = mod;
+    g_cache[k].val = 0;
     return &g_cache[k].val;
 }
 

@@ -30,9 +30,11 @@ The score's visual container is at `score+C0`, vtable `1A00DCC`; its style guide
 children so data is current, using `panel.h`, `panel_layout.h`'s palette/text helpers
 and `panel_gdifont.h`. Geometry fits between minimap bottom and order top (6 HUD px
 padding), with native score top / screen bottom minus 190 HUD px as fallbacks.
-Inadequate space or unavailable data leaves native drawing/input in place. Queue
-capacity is 32768 quads; the twenty-row roster at 1.68x exceeds the former 16384
-capacity with longer names/fonts. Shared allocations still use 1024-quad chunks.
+Inadequate space or unavailable data leaves native drawing/input in place. The queue
+holds 32768 quads and is flushed mid-draw when it fills (`PB_SPILL`, `panel.h`): text is
+one quad per run of equal coverage, so no fixed capacity holds. A full event log of long
+lines is about 39,000 quads at 1.25x and over 90,000 at 2.5x, and before the flush the
+rows drawn last were silently lost. Shared allocations still use 1024-quad chunks.
 
 ## Native score model (UI thread)
 
@@ -126,7 +128,7 @@ wgmod hooks do not overlap these spans.
 `tests/run-rail.sh` renders collapsed/expanded, 1x/1.5x and constrained-height rails,
 twenty players, long names, unknown ping, LoS combinations and hidden speed controls.
 Both 16/32-bit batch indices match FillRect output pixel for pixel; zero dropped
-quads. Click tests cover releases without presses, held hover, releases elsewhere,
+quads, including a log that fills the queue mid-draw. Click tests cover releases without presses, held hover, releases elsewhere,
 and modal cancellation. `run-panel.sh` and `run-los.sh` pass too. These tests cannot
 establish native focus/modal behavior or live multiplayer/skirmish transitions;
 those still require an in-game pass.

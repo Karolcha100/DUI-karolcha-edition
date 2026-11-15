@@ -293,6 +293,7 @@ static void rh_action(int action)
     }
 }
 
+static int g_rh_input_ok;   /* the root input hook is in: the bottom panel's weapon cells and hover depend on it */
 static void THISCALL rh_input_main(void *root, void *input, u8 *event)
 {
     /* Give native modal windows and the message editor first refusal. The old
@@ -422,6 +423,7 @@ static void install_rail(void)
             log_s("wgmod: right HUD disabled (build/layout fingerprint mismatch)\n"); return;
         }
     patch_u32(RH_MAIN_VT+12,(u32)rh_input_main);
+    g_rh_input_ok = 1;
     if (!g_rail_redraw) { log_s("wgmod: hover tracking enabled for the selected-unit panel\n"); return; }
     install_events();
     patch_u32(RH_MAIN_VT+8,(u32)rh_draw_main);

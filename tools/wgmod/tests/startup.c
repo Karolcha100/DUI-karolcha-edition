@@ -306,6 +306,25 @@ static void panel_destroy_checks(void)
     fixture();
 }
 
+static void root_input_dependency_checks(void)
+{
+    /* The redrawn panel's weapon/supply cells are clicked through the rail's root input hook. With the panel in
+     * but that hook rejected (a rail-only helper changed), the cells must go back to the game's own buttons
+     * rather than stay bound and dead. */
+    fixture();
+    orig_wpn_publish = 0; orig_panel_draw = 0;
+    g_wb_actions_enabled = g_rh_input_ok = g_panel_dtor_ok = 0;
+    g_countdown = g_los_overlay = g_label_redesign = 0;
+    g_weapon_icons = g_panel_redraw = g_rail_redraw = g_events_enabled = 1;
+    assert(!mprotect((void *)(0x11DE2A0&~4095u),4096,PROT_READ|PROT_WRITE));
+    *(u8 *)0x11DE2A0 ^= 1;      /* the flare SetState the rail calls; nothing in the panel depends on it */
+    assert(!mprotect((void *)(0x11DE2A0&~4095u),4096,PROT_READ|PROT_EXEC));
+    install_game_features();
+    assert(orig_panel_draw && g_panel_dtor_ok && *(u32 *)(PANEL_VTABLE+12) == (u32)hk_panel_input);
+    assert(*(u32 *)(RH_MAIN_VT+12) == 0x10D4F00 && !g_rh_input_ok && !g_wb_actions_enabled);
+    fixture();
+}
+
 static void executable_checks(void)
 {
     /* Install the real feature groups against the shipped PE, without executing
@@ -335,7 +354,7 @@ int main(void)
     assert(mmap((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
     image_checks(); patch_checks(); label_checks(); morale_checks(); feature_dependency_checks();
-    panel_destroy_checks(); executable_checks();
+    panel_destroy_checks(); root_input_dependency_checks(); executable_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

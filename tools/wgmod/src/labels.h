@@ -340,7 +340,7 @@ static void lr_quad(pdraw *d, float x0, float y0, float x1, float y1, float t0, 
 {
     if (!g_panel_batch || (t0 == 0 && t1 == 0)) { pd_rect(d, x0, y0, x1, y1, rgba); return; }
     if (!(rgba & 0xFF) || y1 <= y0 || x1 < x0 || x1 + t1 < x0 + t0 || (x1 <= x0 && x1 + t1 <= x0 + t0)) return;
-    if (g_pb_n >= PB_MAX) { g_pb_dropped++; return; }
+    if (g_pb_n >= PB_MAX && !PB_SPILL(d)) { g_pb_dropped++; return; }
     pb_quad *q = &g_pb[g_pb_n++];
     q->x0 = x0; q->y0 = y0; q->x1 = x1; q->y1 = y1; q->t0 = t0; q->t1 = t1;
     q->argb = (rgba >> 8) | (rgba << 24);

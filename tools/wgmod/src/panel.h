@@ -77,9 +77,18 @@ static void sb_f2(sbuf *s, float v)   /* two decimals */
 /* Rectangles queued for the batched path; colour is the vertex colour 0xAARRGGBB. */
 /* t0 / t1 shift the top corners (y0) right, so a quad can be a trapezoid or a slanted stripe; 0 for a rectangle. */
 typedef struct { float x0, y0, x1, y1; u32 argb; float t0, t1; } pb_quad;
-#define PB_MAX 32768 /* the expanded right HUD can contain twenty player-name/score/ping rows */
+#define PB_MAX 32768
 static pb_quad g_pb[PB_MAX];
 static u32 g_pb_n, g_pb_dropped;
+
+/* Text is one quad per run of equal coverage, so a draw has no useful upper bound: a full event log of long lines is
+ * about 39,000 quads at a 1.25 scale and over 90,000 at 2.5. When the queue fills mid-draw, send what is queued (same
+ * order, same batch) and carry on, instead of losing the rows drawn last. Host renders have no engine to flush to and
+ * supply their own. */
+static int pb_flush(pdraw *d);
+#ifndef PB_SPILL
+#define PB_SPILL(d) ((d)->ctx && (d)->drawer && !pb_flush(d))
+#endif
 
 /* rgba = 0xRRGGBBAA. FillRect takes the bytes in B,G,R,A order (confirmed in game: R and B came out swapped), which
  * read as one little-endian dword is the vertex colour 0xAARRGGBB. */
@@ -88,7 +97,7 @@ static void pd_rect(pdraw *d, float x0, float y0, float x1, float y1, u32 rgba)
     if (!(rgba & 0xFF) || x1 <= x0 || y1 <= y0) return;
     d->rects++;
     if (g_panel_batch) {
-        if (g_pb_n >= PB_MAX) { g_pb_dropped++; return; }
+        if (g_pb_n >= PB_MAX && !PB_SPILL(d)) { g_pb_dropped++; return; }
         pb_quad *q = &g_pb[g_pb_n++];
         q->x0 = x0; q->y0 = y0; q->x1 = x1; q->y1 = y1;
         q->argb = (rgba >> 8) | (rgba << 24);
@@ -455,6 +464,7 @@ static void install_panel_redraw(void)
         !bytes_match(0x10DF610, c_fill, 5) || !bytes_match(0x10DF6A0, c_clip, 3) ||
         !bytes_match(0x117CDD0, c_style_obj, 6) || !bytes_match(0x10C4250, c_layout, 9)) {
         log_s("wgmod: panel redraw disabled (expected WarGame3.exe build 131544)\n");
+        g_panel_redraw = 0;     /* no draw hook: later installers must not treat the panel as on */
         return;
     }
     if (g_panel_batch && (!bytes_match(0x10D792F, c_fill_body, sizeof c_fill_body) ||

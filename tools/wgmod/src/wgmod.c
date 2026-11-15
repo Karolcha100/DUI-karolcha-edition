@@ -39,7 +39,13 @@ static void install_game_features(void)
         log_s("wgmod: panel clicks disabled (no panel destructor hook)\n");
     }
     patch_begin("rail/events"); install_rail();
-    if (!patch_commit()) { g_rail_redraw = 0; g_events_active = 0; }
+    if (!patch_commit()) { g_rail_redraw = 0; g_events_active = 0; g_rh_input_ok = 0; }
+    if (g_wb_actions_enabled && !g_rh_input_ok) {
+        /* The weapon/supply cells take their clicks from the root input hook. Without it they would be dead and
+         * let the click through to the battlefield: hand the panel's input back to the game's own buttons. */
+        g_wb_actions_enabled = 0;
+        log_s("wgmod: panel clicks disabled (no root input hook)\n");
+    }
     patch_begin("labels"); install_labels();
     if (!patch_commit()) g_label_redesign = 0;
 }

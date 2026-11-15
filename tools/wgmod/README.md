@@ -392,7 +392,9 @@ by their turret/weapon pairs, so native salvo-stock order can differ from the di
 Weapon/supply input and hover no longer depend on traversing, showing, moving or hit-testing undrawn native
 buttons. Previously a control excluded by that path lost both its click target and its custom hover highlight.
 The unit info and passenger buttons still use relocated native input; the rest of the panel consumes clicks so
-they do not reach the map. The root hook is installed with `[rail] redraw=0` too.
+they do not reach the map. The root hook is installed with `[rail] redraw=0` too. If it can't be installed (a
+rail dependency doesn't match), the cells are not bound at all and the log says `panel clicks disabled (no root
+input hook)`: the panel's input then goes to the game's own buttons, as it does without the destructor hook.
 
 Bounded diagnostics are always enabled: `panel clicks v2` identifies this input implementation, `panel controls
 bound` reports the number of weapon/supply cells, `receive root input` confirms delivery, and `click dispatched`

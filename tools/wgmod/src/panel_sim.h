@@ -13,8 +13,8 @@
  *
  * A snapshot is found by the UI weapon data the panel already has (the proxy module +0xF4): one of the bridge's
  * three buffers B+0x18 / +0x1C / +0x20 (UI copy, sim, swap). Those rotate, but the three objects stay the same, so
- * the snapshot keeps all three. A freed unit's snapshot stays until its slot is reused; if its buffer is reused,
- * the newer snapshot (higher gen) wins.
+ * the snapshot keeps all three. A freed unit's snapshot stays until its slot is reused (a full probe run reuses its
+ * least recently written slot); if its buffer is reused, the newer snapshot (higher gen) wins.
  *
  * Each slot is a seqlock: a writer takes it from even to odd with a compare-exchange (and skips the store if another
  * writer holds it), the reader retries until the count is even and unchanged around its copy.
@@ -126,13 +126,20 @@ static int pm_sim_has(const pm_sim_unit *u, const void *data)
 /* Sim thread: store the snapshot of bridge b. */
 static void pm_sim_store(const void *b, const pm_sim_unit *src)
 {
-    u32 h = (u32)(((__SIZE_TYPE__)b >> 4) * 2654435761u) & (PM_SIM_SLOTS - 1), k = h, empty = ~0u;
+    u32 h = (u32)(((__SIZE_TYPE__)b >> 4) * 2654435761u) & (PM_SIM_SLOTS - 1), k = ~0u, empty = ~0u;
+    u32 oldest = h, gen = g_psim_gen;
+    int age = 0;
     for (u32 i = 0; i < 16; i++) {
         u32 j = (h + i) & (PM_SIM_SLOTS - 1);
-        if (g_psim[j].b == b) { k = j; empty = ~0u; break; }
-        if (!g_psim[j].b && empty == ~0u) empty = j;
+        if (g_psim[j].b == b) { k = j; break; }
+        if (!g_psim[j].b) { if (empty == ~0u) empty = j; continue; }
+        int a = (int)(gen - g_psim[j].d.gen);   /* stores since this slot was written; < 0: written just now */
+        if (a > age) { age = a; oldest = j; }
     }
-    if (empty != ~0u) k = empty;
+    /* A full run: take the slot written longest ago. Live units store every tick, so that is a dead unit's; always
+     * taking the first slot let two live units of a full run evict each other on every tick, and the one that
+     * stored first lost its real ammo for good. Slots are never emptied, so a long session does fill runs. */
+    if (k == ~0u) k = empty != ~0u ? empty : oldest;
     pm_sim_slot *e = &g_psim[k];
     u32 q = e->seq;
     if ((q & 1) || __sync_val_compare_and_swap(&e->seq, q, q + 1) != q) return;
