@@ -322,7 +322,7 @@ from two read-only simulation hooks.
 | vtable `0x19FF6F4[2]` | `TAimingIcon` draw | nothing (the bar replaces it) |
 | vtable `0x19FF5BC[2]` | `TFeedbackIcons` draw | packed tiles right of the plate from its list (`+0xB0`, live count `+0xF0`, refill byte at entry `+5`): shells, missiles, bullets on top; repair, fuel, supply below; black/white = low, yellow = refilling |
 | vtable `0x19FF654[2]` | `TMinorCritsList` draw | one red line of words from the crit list `L+0x1A4` |
-| vtable `0x19FF608[2]` | `TTextElement` draw | skip kind `0xC` (STUNNED) while stunned and not routed |
+| vtable `0x19FF608[2]` | `TTextElement` draw | skip kind `0xC` whenever not routed, including pending removal after recovery; routed labels keep ROUT / STUNROUT |
 | vtable `0x1987B48[5]` / `[0]` | label update / destructor | remember / forget K -> L, and every element mapped to K |
 | `0xCA0620` | damage module regen + unstun check (sim) | track the sim clock and its rate |
 | `0xBFE080` / `0xC01980` | one unit's damage into the label's record / the record into L (sim) | keep the longest stun left among the label's units (start `+0x1CC`, duration as `0xCA070F` works it out) and store it under L |

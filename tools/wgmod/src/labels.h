@@ -185,7 +185,7 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  *  - Crit list (TMinorCritsList, draw replaced): one red line of short words above the plate, from L's crit list
  *    (L+0x1A4, {key, text handle, time, timed}). The key is the crit effect's [+0x20] (0xC59B96); the sim-side hook on
  *    0xC59AB0 records key -> effect class from the active effects, and each class has one word.
- *  - STUNNED text (TTextElement kind 0xC, draw wrapped): hidden while the label is stunned and not routed; ROUT and
+ *  - STUNNED text (TTextElement kind 0xC, draw wrapped): hidden whenever the label is not routed; ROUT and
  *    STUNROUT still show.
  *  - Plate (the plate-draw wrapper): stun stripes, then the morale ring over the plate edge (worried 1 px green,
  *    shaken 2 px orange, panicked 3 px red, morale state L+0x9C, every relation).
@@ -801,7 +801,9 @@ static void THISCALL lr_text_draw(void *t, void *ctx)
 {
     if (g_label_redesign && *(u32 *)((u8 *)t + LR_TEXT_KIND) == LR_TEXT_STATUS) {
         u8 *k = lp_owner(t), *l = k ? lr_label(k) : 0;
-        if (l && l[LR_L_STUNNED] && !l[LR_L_ROUTED]) { g_lr_n[LR_STATUS_HIDDEN]++; return; }   /* the stripes say it */
+        /* The status widget can outlive L's stun flag while its hide event is pending. Keep suppressing it after
+         * recovery too, or the cached STUNNED text flashes back. Routed labels still draw ROUT / STUNROUT. */
+        if (l && !l[LR_L_ROUTED]) { g_lr_n[LR_STATUS_HIDDEN]++; return; }
     }
     ((fn_panel_draw)LR_TEXT_DRAW)(t, ctx);
 }
