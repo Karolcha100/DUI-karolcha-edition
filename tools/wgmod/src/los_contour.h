@@ -36,14 +36,20 @@ static void los_contour_track_edge(los_overlay_frame *frame, u32 a, u32 b)
 static void los_contour_track(los_overlay_frame *frame, u32 index)
 {
     u32 stride = frame->header.cells+1, x = index%stride, y = index/stride;
-    /* The mesh uses the top-left to bottom-right diagonal. Check both ends as
+    /* Track the edges the mesh can actually display at EVERY lattice level.
+     * Moving sweeps usually expire before finest-grid neighbours exist; those
+     * coarse boundaries need real queries too, rather than midpoint crossings.
+     * The mesh uses the top-left to bottom-right diagonal. Check both ends as
      * progressive/adaptive enumeration can visit them in either order. */
-    if (x) los_contour_track_edge(frame,index-1,index);
-    if (x+1 < stride) los_contour_track_edge(frame,index,index+1);
-    if (y) los_contour_track_edge(frame,index-stride,index);
-    if (y+1 < stride) los_contour_track_edge(frame,index,index+stride);
-    if (x && y+1 < stride) los_contour_track_edge(frame,index,index+stride-1);
-    if (y && x+1 < stride) los_contour_track_edge(frame,index-stride+1,index);
+    u32 maximum = los_overlay_frame_stride(frame);
+    for (u32 step = 1; step <= maximum && x%step == 0 && y%step == 0; step *= 2) {
+        if (x >= step) los_contour_track_edge(frame,index-step,index);
+        if (x+step < stride) los_contour_track_edge(frame,index,index+step);
+        if (y >= step) los_contour_track_edge(frame,index-step*stride,index);
+        if (y+step < stride) los_contour_track_edge(frame,index,index+step*stride);
+        if (x >= step && y+step < stride) los_contour_track_edge(frame,index,index+step*(stride-1));
+        if (y >= step && x+step < stride) los_contour_track_edge(frame,index-step*(stride-1),index);
+    }
 }
 
 /* One job slot classifies one terrain point (all garrison origins if needed). Termination tolerance

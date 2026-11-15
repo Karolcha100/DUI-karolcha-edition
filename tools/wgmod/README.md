@@ -124,8 +124,10 @@ budget. Their static terrain is refreshed every two seconds; moving snapshots fr
 after initial geometry is available. Native Windows validation of the new layouts and appearance is pending.
 
 The default stationary grid has 512 cells across the diameter, about 14m spacing for 3500m sight.
-A coarse preview refines progressively. Moving sweeps start with a 16-cell lattice and 60-segment
-rings, then refine visibility boundaries and curved hidden terrain toward the configured spacing.
+A coarse preview refines progressively. Moving sweeps start with a 16-cell lattice and 60-angle
+ring terrain samples, then refine visibility boundaries and curved hidden terrain toward the configured spacing.
+Known visible/hidden patches get priority over uniform and curved terrain. Once the initial lattice
+is ready, boundary searches share the remaining query slots equally with patch sampling.
 Moving grids use the largest power of two no greater than `cells`. Refinement stops when the snapshot
 is at least 100ms old, then the next callback starts from the latest position. The last finished sweep
 stays on screen until the next one finishes; only the very first sweep publishes its coarse preview, so
@@ -135,7 +137,12 @@ covered), so successive sweeps sample the same ground points instead of shimmeri
 Preview sampling itself can take longer on expensive terrain. Small optics/altitude changes
 are adopted on the next sweep instead of continually restarting an unfinished helicopter preview.
 Features falling between the initial probes can still be missed while moving. After 400ms without
-movement, every endpoint of the configured grid is sampled and rings return to 360 segments. Finished
+movement, every endpoint of the configured grid is sampled and rings receive 360-angle terrain samples.
+When the last moving sight snapshot still matches exactly and uses the configured grid size, its
+samples and boundary searches carry forward into stationary refinement. Ready patches keep their
+detail as new samples arrive. Changes to the sight context or grid size start a fresh sweep.
+Both modes draw 360-piece circular ring outlines; moving rings interpolate terrain heights between
+their 60 sampled angles, so circle tessellation no longer jumps when a unit stops. Finished
 stationary detail stays visible during the two-second refresh cycle. Because a full stationary re-sweep
 takes many seconds, the producer also rechecks the published 65x65 lattice level (for 512 cells) a few
 points per callback, within a quarter of the query budget. Two changed points (smoke landing or
@@ -150,11 +157,11 @@ The contour renderer replaces the previous interpolated white shading. Each terr
 clipped into a uniformly coloured hidden polygon; clear vertices no longer produce a wide alpha
 gradient. Hidden polygons get a faint white wash and two-metre white grid lines at fixed world
 multiples of `grid_m`, following the mesh's own triangle planes. White contour strokes are four
-tactical metres wide and draw above both. Shared finest-grid
-transitions receive terrain and visibility queries, targeting a one-metre bracket with at most eight
+tactical metres wide and draw above both. Shared transitions at every rendered lattice level
+receive terrain and visibility queries, targeting a one-metre bracket with at most eight
 probes per edge. These jobs share the callback budget and 512-slot cap with grid sampling; moving
-snapshots still stop refinement at 100ms. Coarser previews use midpoint
-crossings. A bounded 16,384-edge cache also falls back to midpoint crossings when full. Fill opacity
+snapshots still stop refinement at 100ms. Pending transitions use midpoint
+crossings until queried. A bounded 16,384-edge cache also falls back to midpoint crossings when full. Fill opacity
 and border colour are independent. All sampled interior islands survive the completed mesh; features
 between probes can still be missed. This is a Wargame implementation informed by the WARNO notes,
 with Wargame terrain/forest rules; it does not establish WARNO-equivalent calculations or speed.
@@ -210,7 +217,9 @@ They cover visibility from all garrison origins (including a blocked nearest ori
 range/forest costs, intervening buildings, leaving a garrison,
 invalid/missing firing positions and their allocation cleanup, hills and cover/forest costs, ground/helicopter optics, minimum range, engine allocation
 cleanup, slow movement and stopping, refreshes longer than the render timeout, sparse boundary
-refinement and worst-case queue bounds, Alt sessions and rail toggles, obstacles (smoke) appearing and clearing
+refinement and worst-case queue bounds, priority for known visibility boundaries, coarse horizontal/diagonal
+transition refinement in both sampling orders, moving-to-stationary sample/edge retention, smooth circular
+ring outlines without render-side queries, Alt sessions and rail toggles, obstacles (smoke) appearing and clearing
 beside a stationary unit, helicopter ground optics, exclusion of units without ground optics
 (FOB/supply helicopter) from every overlay while planes keep weapon rings, selection/plane clears, all detection tiers, live cover/noise,
 clipped red fill, independent white contours, every cell classification including saddle cases,

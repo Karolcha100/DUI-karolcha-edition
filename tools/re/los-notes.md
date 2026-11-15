@@ -212,8 +212,10 @@ property name is MultiplicateurMetreRTSVersDistanceFeedbackTactique. Thus tactic
 
 Stationary sampling uses the configured even16..512-cell world-aligned Cartesian grid over the detection disk,
 initially at most32 cells, then progressively halves spacing until every fine endpoint is sampled.
-Multiple distances preserve hidden-near/visible-far islands. Stationary detection rings have360 segments;
-moving rings use60, with two terrain vertices per segment. The query worker caches unit directions
+Multiple distances preserve hidden-near/visible-far islands. Stationary detection rings sample360 angles;
+moving rings sample60, with two terrain vertices per angle. Both draw360 circular pieces; moving
+intermediate XY is normalized back onto the ring, with Z interpolated between sampled heights.
+Missing endpoints suppress the whole affected sector. The query worker caches unit directions
 once, normalizing them to keep float recurrence drift inside the sight cap. Ring width is4 tactical
 metres, clipped at the outer limit. Each label adds four terrain probes. Default512 gives13.67m
 spacing at3500m sight. Query chunks target3000us and at most512 slots; a single game call can exceed
@@ -227,21 +229,24 @@ including misses. This cache contains values only and is cleared on every new sw
 about terrain-service lifetimes across world updates is required.
 
 Accumulated motion>.1 tactical metre marks moving. Moving sweeps use the largest power-of-two grid
-no greater than configured, beginning with a16-cell lattice. Breadth-first sample five midpoints per
-patch; subdivide when the nine probes disagree on visibility/surface state or hidden terrain differs
+no greater than configured, beginning with a16-cell lattice. Sample five midpoints per
+patch; patches with both visible and hidden corners get a priority FIFO before uniform/curved
+terrain patches. The two FIFO lifetime totals share the original fixed queue, growing from opposite
+ends. Subdivide when the nine probes disagree on visibility/surface state or hidden terrain differs
 from the parent triangles by>13 engine units. Uniform regions stop early. Narrow features between
 probes may be missed. A packed producer-only queue holds at most512*512/3+1 non-leaf patches.
 Every midpoint job, including deduplication, counts against the512-slot callback limit.
 
-`los_contour.h` tracks differing visible/hidden endpoints on finest-grid horizontal, vertical and
-mesh-diagonal edges as those samples arrive. A fixed16,384-record cache plus a half-full open-addressed
+`los_contour.h` tracks differing visible/hidden endpoints on horizontal, vertical and
+mesh-diagonal edges at every rendered power-of-two lattice level as those samples arrive.
+A fixed16,384-record cache plus a half-full open-addressed
 hash deduplicates shared edges. Each record stores canonical endpoint indices and a queried crossing
-fraction/height. Bisection brackets and probe counters stay producer-only. One fifth of available
-sampling slots refine these transitions; after grid sampling, remaining slots finish them. Each job
+fraction/height. Bisection brackets and probe counters stay producer-only. After the initial lattice,
+half of available sampling slots refine these transitions; after grid sampling, remaining slots finish them. Each job
 makes at most one height and one visibility query. Stop at a one-tactical-metre bracket or eight
 probes. The crossing is the last actually queried point, with actual terrain height. Missing terrain
 invalidates the edge and suppresses affected triangles. Cache saturation is recorded and leaves
-untracked crossings at grid midpoints. Coarse preview edges also use midpoint crossings. Bisection
+untracked crossings at grid midpoints. Pending coarse edges use midpoint crossings until queried. Bisection
 finds one transition per bracket; narrow alternating features between probes remain unresolved.
 
 The completed stationary mesh still samples every lattice endpoint; it does not collapse each
@@ -254,9 +259,13 @@ While moving, keep the last finished sweep published until the next completes; o
 The lattice centre is snapped to world multiples of the fine step (`step = 2*radius/(cells-2)`, extent
 radius+step) so sweeps sample identical ground points. Once a preview exists, end refinement at snapshot age>=100ms;
 start the next sweep at the latest position on the next callback. Expensive preview sampling can
-exceed100ms. Keep the previous mesh while those initial probes run, but replace it with the next
-preview rather than waiting for a full boundary refinement. After400ms without motion sample every
-fine endpoint. Freeze snapshot, eye, forest interpolation and geometric sight range per sweep;
+exceed100ms. Keep the previous mesh while those initial probes run; the next finished snapshot
+replaces it. After400ms without motion sample every fine endpoint. When grid size, snapshot, eye,
+garrison, forest interpolation and detection/geometric ranges still match, continue the moving frame
+instead of restarting: retain lattice classifications and boundary jobs, expand ring samples backwards
+in place from60 to360 angles, and fill only missing points. This incremental dense frame can display
+ready children individually, preserving the moving frame's detail while full levels fill. Other changes
+start a fresh sweep. Freeze snapshot, eye, forest interpolation and geometric sight range per sweep;
 reacquire engine pointers every callback. Mode/selection/scale changes, callback gaps>2s and eye/
 range changes>radius/4 restart moving work. Stationary range/position tolerance stays1m.
 
@@ -291,8 +300,9 @@ Mesh allocation is batch vt0(out,verts,indices,0,0), commit vt2(handle); output2
 vertices,indices,shortIndices,baseVertex,handle. Quad winding0,3,1/0,2,3. Submit64 quads per allocation;
 handle both16/32-bit indices and validate the16-bit base. Commit failed allocations without writes.
 
-Dense sweeps switch detail levels only when each full level is sampled. Adaptive moving sweeps switch
-individual patches after all five shared midpoints are ready. Uniform patch reduction requires every
+Fresh dense sweeps switch detail levels only when each full level is sampled. Adaptive moving sweeps
+and their incremental stationary continuation switch individual patches after all five shared
+midpoints are ready. Uniform patch reduction requires every
 fine sample to agree, and hidden patch heights to fit parent triangles within13 engine units. Preserve
 interior islands, ridges and missing surfaces. Coarse interpolation can still cross steep terrain.
 The reported seam/sag is not proven fixed.

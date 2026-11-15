@@ -424,6 +424,119 @@ static void check_transition_refinement(void)
     los_overlay_clear();
 }
 
+static void check_coarse_transitions(void)
+{
+    los_ground_context ground;
+    CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
+    los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
+    los_overlay_frame *frame = &g_los_overlay_work;
+    endpoint_oracle = contour_oracle = 1;
+    /* The actual visible boundary is x=17.25. Both stationary previews and
+     * moving patches must locate it before finest-grid neighbours exist.
+     * Exercise horizontal and mesh-diagonal edges in both visitation orders. */
+    for (u32 adaptive = 0; adaptive <= 1; adaptive++)
+    for (u32 diagonal = 0; diagonal <= 1; diagonal++)
+    for (u32 reverse = 0; reverse <= 1; reverse++) {
+        los_overlay_begin(&unit,ground.snapshot,504,128,tick,0,0);
+        frame->header.adaptive = adaptive; frame->header.units_per_metre = 1;
+        u32 step = los_overlay_frame_stride(frame), a = 64*129+64;
+        u32 b = a+step-(diagonal ? step*129 : 0);
+        los_overlay_sample(frame,reverse ? b : a,&ground);
+        los_overlay_sample(frame,reverse ? a : b,&ground);
+        CHECK(frame->header.edge_count == 1);
+        los_overlay_point before, after;
+        CHECK(los_contour_crossing(frame,a,b,&before));
+        u32 jobs = 0;
+        while (frame->header.edge_next < frame->header.edge_count && jobs++ < 8)
+            los_contour_sample(frame,&ground);
+        CHECK(frame->header.edge_next == frame->header.edge_count);
+        CHECK(los_contour_crossing(frame,a,b,&after));
+        CHECK(los_close(after.position[0],17.25f,1));
+        CHECK(!los_close(before.position[0],after.position[0],.5f));
+        CHECK(frame->points[a+1].state == 0); /* No fine-grid sampling needed. */
+    }
+    endpoint_oracle = contour_oracle = 0;
+    los_overlay_clear();
+}
+
+static void check_dense_continuation(void)
+{
+    los_ground_context ground;
+    CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
+    los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
+    los_detection_profile detection = {LOS_MODE_SPOTTING,2,{128,224}};
+    los_overlay_begin(&unit,ground.snapshot,224,128,tick,0,&detection);
+    los_overlay_frame *frame = &g_los_overlay_work;
+    frame->header.adaptive = 1;
+    u32 count = los_overlay_point_count(frame), segments = los_overlay_ring_segments(frame);
+    for (u32 i = 0; i < los_overlay_decoration_points(frame); i++) los_overlay_sample(frame,count+i,&ground);
+    static los_overlay_point saved[LOS_OVERLAY_MAX_RINGS*LOS_OVERLAY_RING*2];
+    /* Known missing terrain must survive promotion, including the second ring. */
+    frame->ring[7].state = frame->ring[segments*2+11].state = 3;
+    memcpy(saved,frame->ring,sizeof saved);
+    los_overlay_point point = {{1,2,3},2};
+    frame->points[123] = point;
+    frame->header.edge_count = 1; frame->header.edge_next = 0;
+    frame->edges[0] = (los_contour_edge){1,2,.25f,456};
+    u32 started = frame->header.started_tick, queries = ground_queries;
+    long long time = counter;
+    los_overlay_refine_dense(frame);
+    CHECK(!frame->header.adaptive && frame->header.incremental && !frame->header.next);
+    CHECK(frame->header.started_tick == started && frame->header.edge_count == 1 && !frame->header.edge_next);
+    CHECK(frame->edges[0].fraction == .25f && frame->edges[0].height == 456);
+    CHECK(frame->points[123].state == 2 && frame->points[123].position[2] == 3);
+    for (u32 ring = 0; ring < detection.count; ring++) for (u32 angle = 0; angle < LOS_OVERLAY_RING; angle++)
+    for (u32 side = 0; side < 2; side++) {
+        const los_overlay_point *out = &frame->ring[(ring*LOS_OVERLAY_RING+angle)*2+side];
+        if (angle%6) CHECK(!out->state);
+        else {
+            const los_overlay_point *old = &saved[(ring*segments+angle/6)*2+side];
+            CHECK(out->state == old->state);
+            for (u32 axis = 0; axis < 3; axis++) CHECK(out->position[axis] == old->position[axis]);
+        }
+    }
+    CHECK(counter == time && ground_queries == queries);
+    los_overlay_clear();
+}
+
+static void check_moving_ring_outline(void)
+{
+    los_ground_context ground;
+    CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
+    los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
+    los_detection_profile detection = {LOS_MODE_SPOTTING,1,{224}};
+    los_overlay_begin(&unit,ground.snapshot,224,128,tick,0,&detection);
+    los_overlay_frame *frame = &g_los_overlay_work;
+    frame->header.adaptive = 1;
+    u32 count = los_overlay_point_count(frame);
+    for (u32 i = 0; i < los_overlay_ring_points(frame); i++) los_overlay_sample(frame,count+i,&ground);
+    los_overlay_cache_mesh(frame);
+    CHECK(g_los_overlay_quad_count == 60);
+    u32 queries = ground_queries, quads = 0;
+    long long time = counter;
+    const los_overlay_quad *q = &g_los_overlay_quads[0];
+    CHECK(los_overlay_draw_ring(batch,frame,q,0xFFFFFFFF,&quads) && quads == 6);
+    float radii[2];
+    for (u32 side = 0; side < 2; side++) {
+        float x = frame->ring[side].position[0]-frame->header.origin[0];
+        float y = frame->ring[side].position[1]-frame->header.origin[1];
+        radii[side] = x*x+y*y;
+    }
+    for (u32 i = 0; i < quads*4; i++) {
+        const los_mesh_vertex *v = &g_los_overlay_vertices[i];
+        float x = v->position[0]-frame->header.origin[0], y = v->position[1]-frame->header.origin[1];
+        CHECK(los_close(x*x+y*y,radii[i%2],.02f));
+        CHECK(los_finite(v->position[2]));
+        if (i >= 4 && i%4 < 2) for (u32 axis = 0; axis < 3; axis++)
+            CHECK(v->position[axis] == g_los_overlay_vertices[i-2].position[axis]);
+    }
+    CHECK(ground_queries == queries && counter == time); /* No render-side terrain queries. */
+    frame->ring[1].state = 3;
+    los_overlay_cache_mesh(frame);
+    CHECK(g_los_overlay_quad_count == 58); /* Never bridge a missing endpoint. */
+    los_overlay_clear();
+}
+
 static void check_world_lattice_and_grid(void)
 {
     los_ground_context ground;
@@ -832,6 +945,11 @@ static void check_whole_level_refinement(void)
     frame->header.next = los_overlay_decoration_points(frame)+33*33; frame->header.adaptive = 1;
     los_overlay_cache_mesh(frame); CHECK(g_los_overlay_quad_count == 128*128);
     frame->header.adaptive = 0;
+    /* Its stationary continuation keeps the same ready children, even before
+     * dense enumeration has revisited the rest of their lattice level. */
+    frame->header.incremental = 1;
+    los_overlay_cache_mesh(frame); CHECK(g_los_overlay_quad_count == 128*128);
+    frame->header.incremental = 0;
 }
 
 static void check_stationary_refresh(void)
@@ -911,6 +1029,13 @@ static void check_adaptive_boundaries(void)
     for (u32 i = 0; i < coarse; i++)
         los_overlay_sample(frame,los_overlay_grid_index_stride(512,i,los_overlay_frame_stride(frame)),&context);
     u32 queries = ground_queries, slots = 0;
+    CHECK(!los_adaptive_sample(frame,&context)); slots++;
+    CHECK(g_los_adaptive_boundary_head == 1 && !g_los_adaptive_normal_head);
+    u32 patch = g_los_adaptive_current, px = patch & 511, py = (patch >> 9) & 511, step = patch >> 18;
+    u32 base = py*513+px;
+    u32 states = (1u << frame->points[base].state) | (1u << frame->points[base+step].state) |
+        (1u << frame->points[base+step*513].state) | (1u << frame->points[base+step*513+step].state);
+    CHECK((states & 6u) == 6u); /* A visibility boundary wins over earlier uniform patches. */
     while (!los_adaptive_sample(frame,&context) && slots < LOS_ADAPTIVE_MAX_PATCHES*5) slots++;
     CHECK(g_los_adaptive_head == g_los_adaptive_tail);
     CHECK(g_los_adaptive_tail <= LOS_ADAPTIVE_MAX_PATCHES);
@@ -932,17 +1057,20 @@ static void check_adaptive_boundaries(void)
         transitions++;
     }
     CHECK(transitions == 2);
-    /* Worst case: curved hidden terrain forces every patch to subdivide. The
-     * queue must fit, and duplicate midpoint jobs must not query the engine. */
+    /* Worst case: curved hidden terrain and fine visibility stripes force
+     * every patch to subdivide, filling both FIFO ends. The queue must fit,
+     * and duplicate midpoint jobs must not query the engine. */
     for (u32 y = 0; y <= 512; y++) for (u32 x = 0; x <= 512; x++) {
         los_overlay_point *p = &frame->points[y*513+x];
-        p->state = 2; p->position[2] = 100.0f*(x*x+y*y);
+        p->state = (x/2)%2 ? 1 : 2; p->position[2] = 100.0f*(x*x+y*y);
     }
     los_adaptive_begin(frame); queries = ground_queries; slots = 0;
     while (!los_adaptive_sample(frame,&context) && slots < LOS_ADAPTIVE_MAX_PATCHES*5) slots++;
     CHECK(g_los_adaptive_head == g_los_adaptive_tail);
     CHECK(g_los_adaptive_tail == 256*(1+4+16+64+256));
     CHECK(g_los_adaptive_tail <= LOS_ADAPTIVE_MAX_PATCHES && ground_queries == queries);
+    CHECK(g_los_adaptive_normal_tail && g_los_adaptive_boundary_tail);
+    CHECK(g_los_adaptive_normal_tail+g_los_adaptive_boundary_tail == g_los_adaptive_tail);
 }
 
 static void check_fast_motion(void)
@@ -1593,9 +1721,16 @@ static int los_test_main(void)
           g_los_overlay_work.header.adaptive && forward_calls >= 200);
     CHECK(g_los_overlay_work.header.origin[0] > 50 && ground_queries > 1000);
     /* Stop: sample the full configured grid, retaining geometry while it fills. */
+    u32 resumed = 0;
     for (u32 i = 0; i < 700 && (i < 30 || !g_los_overlay_work.header.complete); i++) {
+        u32 started = g_los_overlay_work.header.started_tick, was_adaptive = g_los_overlay_work.header.adaptive;
         update_cursor(); CHECK(g_los_overlay_published.header.active);
+        if (was_adaptive && g_los_overlay_work.header.incremental) {
+            resumed++;
+            CHECK(g_los_overlay_work.header.started_tick == started);
+        }
     }
+    CHECK(resumed == 1);
     CHECK(g_los_overlay_work.header.cells == 128 && g_los_overlay_work.header.complete &&
           !g_los_overlay_work.header.adaptive);
     CHECK(los_close(g_los_overlay_work.header.origin[0],200,0.1f));
@@ -1692,6 +1827,9 @@ static int los_test_main(void)
     check_identification();
     check_detection_modes();
     check_transition_refinement();
+    check_coarse_transitions();
+    check_dense_continuation();
+    check_moving_ring_outline();
     check_terrain_reuse_and_profile();
     check_contour_clipping();
     check_transition_capacity();

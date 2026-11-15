@@ -137,13 +137,29 @@ static void los_update(void *cursor)
         frame->header.detection.mode != detection.mode ||
         !los_garrison_equal(&g_los_sweep_garrison,&ground.garrison) ||
         (!defer_changes && !los_detection_equal(&frame->header.detection,&detection)) ||
-        frame->header.cells != cells || frame->header.adaptive != (u32)moving ||
+        frame->header.cells != cells ||
         frame->header.units_per_metre != units ||
         tick-g_los_overlay_last_query_tick > 2000 ||
         !los_close(g_los_sweep_range,ground.range,moving ? radius/4 : units) ||
         !los_close(frame->header.radius,radius,moving ? radius/4 : units);
     for (u32 i = 0; i < 3; i++)
         if (!los_close(frame->header.eye[i],ground.eye[i],tolerance)) restart = 1;
+    if (frame->header.adaptive != (u32)moving) {
+        int resume = !restart && !moving && ground.range == g_los_sweep_range &&
+            ground.forest == g_los_sweep_forest;
+        for (u32 i = 0; i < 13; i++)
+            if (ground.snapshot[i] != g_los_sweep_snapshot[i]) resume = 0;
+        for (u32 i = 0; i < 3; i++)
+            if (ground.eye[i] != frame->header.eye[i]) resume = 0;
+        for (u32 i = 0; i < detection.count; i++)
+            if (detection.ranges[i] != frame->header.detection.ranges[i]) resume = 0;
+        if (resume) {
+            los_overlay_refine_dense(frame);
+            /* Every ready child survives in the incremental mesh, so publishing
+             * dense progress cannot replace it with a coarser parent. */
+            g_los_retain_detail = 0;
+        } else restart = 1;
+    }
     int refresh = !restart && frame->header.complete && !moving &&
         tick-g_los_overlay_done_tick >= 2000;
     if (frame->header.complete && (moving || refresh)) restart = 1;
@@ -200,9 +216,11 @@ static void los_update(void *cursor)
     u32 coarse_end = decorations+(preview+1)*(preview+1);
     int had_preview = frame->header.next >= coarse_end;
     for (u32 i = 0; i < 512-extra_slots && !frame->header.complete; i++) {
-        /* Give transitions one fifth of the slots while the lattice grows;
-         * after sampling, finish them within the same callback/time limits. */
-        if (frame->header.edge_next < frame->header.edge_count && (frame->header.sampled || i%5 == 4))
+        /* Get the initial lattice on screen first, then share slots equally
+         * between boundary searches and patch probes. Coarse edges are useful
+         * immediately, even when a moving sweep never reaches the fine grid. */
+        if (frame->header.edge_next < frame->header.edge_count &&
+            (frame->header.sampled || (frame->header.next >= coarse_end && i%2 == 1)))
             los_contour_sample(frame,&ground);
         else if (!frame->header.sampled) {
             u32 slot = frame->header.next++;
@@ -211,7 +229,12 @@ static void los_update(void *cursor)
             else {
                 u32 index = slot < decorations ? count+slot :
                     los_overlay_grid_index_stride(cells,slot-decorations,los_overlay_frame_stride(frame));
-                los_overlay_sample(frame,index,&ground);
+                /* A stopped snapshot keeps its adaptive samples, including
+                 * missing surfaces. Never reuse visibility across a restart. */
+                int known = frame->header.incremental && (index < count ? frame->points[index].state :
+                    index-count < ring_points ? frame->ring[index-count].state :
+                    frame->labels[index-count-ring_points].state);
+                if (!known) los_overlay_sample(frame,index,&ground);
                 frame->header.sampled = moving ? frame->header.next == coarse_end &&
                     g_los_adaptive_head == g_los_adaptive_tail : frame->header.next == total;
             }
@@ -243,8 +266,8 @@ static void los_update(void *cursor)
             "wgmod: LOS waiting: all ring terrain rays missed or returned invalid coordinates\n");
     }
     if (frame->header.complete) g_los_overlay_done_tick = tick;
-    /* Stationary refreshes retain finished detail. Moving sweeps replace it
-     * with the first usable preview and force that publication immediately. */
+    /* Stationary refreshes retain finished detail; a stopped snapshot continues
+     * its existing refinement. Moving sweeps retain the last finished result. */
     if (frame->header.complete || (!g_los_retain_detail && frame->header.next >= coarse_end))
         los_overlay_publish(tick,frame->header.complete || (moving && !had_preview));
     else los_overlay_keep_alive(tick);

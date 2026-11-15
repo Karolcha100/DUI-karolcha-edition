@@ -23,7 +23,7 @@ typedef struct {
 } los_overlay_point;
 typedef struct {
     u32 sequence, active, tick, shooter_id, cells, next, complete, adaptive, started_tick;
-    u32 sampled, edge_count, edge_next, edge_overflow;
+    u32 sampled, edge_count, edge_next, edge_overflow, incremental;
     float origin[3], eye[3], radius, units_per_metre;
     /* World-aligned lattice: centre snapped to a multiple of the fine step and
      * one extra cell of extent, so every sweep samples the same ground points. */
@@ -213,6 +213,25 @@ static void los_overlay_begin(const los_unit *unit, const float *origin, float s
     memset(frame->labels, 0, sizeof frame->labels);
     memset(frame->edge_hash, 0, sizeof frame->edge_hash);
     if (clear_published) los_overlay_publish(tick,1);
+}
+
+/* A stopped unit can continue the last moving snapshot if its sight context
+ * still matches exactly. Expand the 60-angle ring samples in place, keeping
+ * their real heights/misses. Dense enumeration fills only the missing points.
+ * All existing lattice points and transition jobs remain at the same XYZ. */
+static void los_overlay_refine_dense(los_overlay_frame *frame)
+{
+    u32 segments = los_overlay_ring_segments(frame), count = frame->header.detection.count;
+    for (u32 ring = count; ring-- > 0;) for (u32 angle = LOS_OVERLAY_RING; angle-- > 0;)
+    for (u32 side = 0; side < 2; side++) {
+        los_overlay_point *out = &frame->ring[(ring*LOS_OVERLAY_RING+angle)*2+side];
+        if (angle % (LOS_OVERLAY_RING/segments) == 0)
+            *out = frame->ring[(ring*segments+angle/(LOS_OVERLAY_RING/segments))*2+side];
+        else out->state = 0;
+    }
+    frame->header.adaptive = 0;
+    frame->header.incremental = 1;
+    frame->header.next = frame->header.sampled = frame->header.complete = 0;
 }
 
 static void los_overlay_ring_direction(u32 index, float *x, float *y)

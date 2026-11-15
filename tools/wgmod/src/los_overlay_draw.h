@@ -97,7 +97,7 @@ static void los_overlay_cache_patch(const los_overlay_frame *frame, u32 x, u32 y
          * refine individual patches once all five shared midpoints are ready. */
         u32 finer_cells = frame->header.cells / half;
         int whole_level_ready = frame->header.next >= los_overlay_decoration_points(frame)+(finer_cells+1)*(finer_cells+1);
-        if ((frame->header.adaptive || whole_level_ready) &&
+        if ((frame->header.adaptive || frame->header.incremental || whole_level_ready) &&
             frame->points[b+half].state && frame->points[a+half].state &&
             frame->points[b+half*stride].state && frame->points[d+half*stride].state &&
             frame->points[b+half*stride+half].state) {
@@ -142,6 +142,45 @@ static void los_overlay_cache_mesh(const los_overlay_frame *frame)
 static const los_overlay_point *los_overlay_mesh_point(const los_overlay_frame *frame, u32 index)
 {
     return index >= LOS_OVERLAY_MAX_POINTS ? &frame->ring[index-LOS_OVERLAY_MAX_POINTS] : &frame->points[index];
+}
+
+/* Moving rings retain the cheap 60-angle terrain sampling, but draw the same
+ * 360-piece circular outline as stationary rings. Normalize interpolated XY
+ * back onto the circle; Z still interpolates the two real terrain heights.
+ * Missing endpoints are rejected by cache_mesh(), never bridged here. */
+static void los_overlay_ring_between(const los_overlay_frame *frame, const los_overlay_point *a,
+                                      const los_overlay_point *b, float t, los_overlay_point *out)
+{
+    if (t == 0) { *out = *a; return; }
+    if (t == 1) { *out = *b; return; }
+    *out = *a;
+    for (u32 axis = 0; axis < 3; axis++)
+        out->position[axis] += (b->position[axis]-a->position[axis])*t;
+    float ax = a->position[0]-frame->header.origin[0], ay = a->position[1]-frame->header.origin[1];
+    float x = out->position[0]-frame->header.origin[0], y = out->position[1]-frame->header.origin[1];
+    float squared = x*x+y*y, scale;
+    if (!(squared > 0)) return;
+    float ratio = (ax*ax+ay*ay)/squared;
+    __asm__("sqrtss %1, %0" : "=x"(scale) : "x"(ratio));
+    out->position[0] = frame->header.origin[0]+x*scale;
+    out->position[1] = frame->header.origin[1]+y*scale;
+}
+
+static int los_overlay_draw_ring(void *batch, const los_overlay_frame *frame,
+                                 const los_overlay_quad *q, u32 colour, u32 *quads)
+{
+    const los_overlay_point *a = los_overlay_mesh_point(frame,q->a), *b = los_overlay_mesh_point(frame,q->b);
+    const los_overlay_point *c = los_overlay_mesh_point(frame,q->c), *d = los_overlay_mesh_point(frame,q->d);
+    u32 pieces = LOS_OVERLAY_RING/los_overlay_ring_segments(frame);
+    los_overlay_point left = *a, right = *b;
+    for (u32 i = 1; i <= pieces; i++) {
+        los_overlay_point next_left, next_right;
+        los_overlay_ring_between(frame,a,c,(float)i/pieces,&next_left);
+        los_overlay_ring_between(frame,b,d,(float)i/pieces,&next_right);
+        if (!los_overlay_add_quad(batch,&left,&right,&next_left,&next_right,colour,quads)) return 0;
+        left = next_left; right = next_right;
+    }
+    return 1;
 }
 
 static void los_render_overlay(void *batch)
@@ -191,9 +230,7 @@ static void los_render_overlay(void *batch)
             if (!los_contour_draw_patch(batch,frame,q,LOS_DRAW_FILL,&quads)) goto done;
             continue;
         }
-        if (!los_overlay_add_quad(batch, los_overlay_mesh_point(frame,q->a), los_overlay_mesh_point(frame,q->b),
-                                  los_overlay_mesh_point(frame,q->c), los_overlay_mesh_point(frame,q->d),
-                                  los_detection_colour(frame->header.detection.mode,
+        if (!los_overlay_draw_ring(batch,frame,q,los_detection_colour(frame->header.detection.mode,
                                       (q->a-LOS_OVERLAY_MAX_POINTS)/(los_overlay_ring_segments(frame)*2)), &quads)) goto done;
     }
     /* Grid, then stroke, after every fill so adjacent hidden faces cannot paint over them. */
