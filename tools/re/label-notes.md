@@ -220,6 +220,9 @@ The square is drawn by TFeedbackIcons like the others (index 7 takes `F+0x120` b
   ReduceSpeed SLOW, ReduceRotation TURRET, LimitVision BLIND, LimitPrecision -ACC, DisableShoot JAM,
   DisableShootInMotion -STAB, IncreaseFuelConsumption -FUEL, LoseFuel LEAK, RemoveAmmo -AMMO,
   ReduceIdentification COMMS, ReduceHelicoManiability -HANDL, Disrupt DSBLD, AddDamages +DMG, DieDieDie DEAD.
+  A ReduceSpeed whose `Multiplier` (`+0x2C`, float) is 0 reads IMMOB instead: the NDF leaves it unset on the
+  crits that stop the vehicle (Stuck in the mud, Detracked, Lost track / transaxial broke, Engine stall), and
+  the constructor (`0xC53F90`) zeroes it. The others are 0.1–0.9 (Mud, Track in the mud, Gearbox hit, ...).
   EvacuateAirplane is omitted because the separate evacuation text already covers it; unknown effects use CRIT.
   NDF: `gfx\everything.ndfbin`, `TCriticalEffect_*` (Token, TimeOut, Roll).
 - **Stun duration.** `0xCA0637`: `P = [G+0x2C][[G+0x18] + clamp([[m+0x244]+0x10] - [[m+0x244]+0x14], [G+0x20],
@@ -366,7 +369,9 @@ All fields below are on the damage module.
   fast-firing units).
 - **Crits:** vanilla's crit list, drawn as one red line of short words joined
   with " · ". Each effect class gets one word: SLOW, TURRET, BLIND, -ACC,
-  JAM, -STAB, -FUEL, LEAK, -AMMO, COMMS, -HANDL, DSBLD, +DMG, DEAD.
+  JAM, -STAB, -FUEL, LEAK, -AMMO, COMMS, -HANDL, DSBLD, +DMG, DEAD, and
+  IMMOB for a speed crit that stops the vehicle outright (added 2026-11-16
+  after a tester saw "Stuck in the mud" shown as SLOW).
   Aircraft evacuation keeps its separate text; unknown effects use CRIT.
   They replace the names on labels only; editing the localisation would also
   rename them in the unit panel.

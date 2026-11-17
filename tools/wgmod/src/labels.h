@@ -499,7 +499,10 @@ static const u32 lr_crit_vt[16] = {0, 0x019B25D0, 0x019B2780, 0x019B2660, 0x019B
                                    0x019B2810, 0x019B29C0, 0x019B2930};
 static const u32 lr_crit_vt0[16] = {0, 0xC4C530, 0xC4C4B0, 0xC4C2B0, 0xC4C230, 0xC4BFB0, 0xC4C030, 0xC4C1B0, 0xC4C330,
                                     0xC4C5B0, 0xC4C430, 0xC4C3B0, 0xC4C0B0, 0xC4BEB0, 0xC4C130, 0xC4BF30};
-static const char *const lr_crit_word[16] = {
+/* Kind 16: a ReduceSpeed whose Multiplier (+0x2C) is 0, the NDF default when unset (ctor 0xC53F90). Those
+ * crits stop the vehicle (Stuck in the mud, Detracked, Lost track, Engine stall), so they read IMMOB, not SLOW. */
+#define LR_CRIT_IMMOB 16
+static const char *const lr_crit_word[17] = {
     "CRIT",      /* not seen by the hook yet */
     "SLOW",      /* TCriticalEffect_ReduceSpeed */
     "TURRET",    /* ReduceRotation */
@@ -516,6 +519,7 @@ static const char *const lr_crit_word[16] = {
     "+DMG",      /* AddDamages */
     0,           /* EvacuateAirplane: the evacuation text already says it */
     "DEAD",      /* DieDieDie */
+    "IMMOB",     /* ReduceSpeed with Multiplier 0 */
 };
 #define LR_CRIT_KEYS 1024
 static volatile u8 g_lr_crit_kind[LR_CRIT_KEYS];
@@ -533,6 +537,7 @@ static void THISCALL lr_crit_build(void *mod, void *out)
         u32 key = *(u32 *)(e + 0x20), vt = *(u32 *)e, kind = 0;
         if (key >= LR_CRIT_KEYS) continue;
         for (u32 j = 1; j < 16; j++) if (lr_crit_vt[j] == vt) { kind = j; break; }
+        if (kind == 1 && *(float *)(e + 0x2C) == 0) kind = LR_CRIT_IMMOB;
         if (!kind || g_lr_crit_kind[key] == kind) continue;
         g_lr_crit_kind[key] = (u8)kind;
     }
