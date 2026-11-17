@@ -214,7 +214,10 @@ The square is drawn by TFeedbackIcons like the others (index 7 takes `F+0x120` b
   record, so `[+0x7C]` is the aim left and `L+0x110` the aim progress in percent.
 - **Crit entries.** `L+0x1A4` entries are `{key, text handle, seconds left, timed byte}`. The crit text builder
   (`0x11B67B0`) prints the name and, when timed, the seconds left (`COLON_FOR2`, `T_SECOND`): vanilla shows a
-  countdown, the redesign doesn't (the spec dropped timed crits). The key is the crit effect's `[+0x20]`
+  countdown. The redesign dropped it at first (Spec4), then the user asked for it back (2026-11-16): each word
+  now carries its own whole seconds, rounded up ("IMMOB 23s"). The sim rebuilds the list every tick with
+  seconds = expiry − now and timed = effect `vt[0x38]()` > 0 (`0xC59AB0`), and the commit copies it to L
+  unconditionally (`0x9B59A9`), so the applied entries are always current. The key is the crit effect's `[+0x20]`
   (`0xC59B96`, crit module `0xC59AB0` walks its `{expiry, effect}` list at `+0x7C`, count `+0x80`); the text is the
   effect's `Token` (`+0x18`). Effect classes (vtables `0x19B2618..0x19B29C0`) map to the label words:
   ReduceSpeed SLOW, ReduceRotation TURRET, LimitVision BLIND, LimitPrecision -ACC, DisableShoot JAM,
@@ -371,7 +374,9 @@ All fields below are on the damage module.
   with " · ". Each effect class gets one word: SLOW, TURRET, BLIND, -ACC,
   JAM, -STAB, -FUEL, LEAK, -AMMO, COMMS, -HANDL, DSBLD, +DMG, DEAD, and
   IMMOB for a speed crit that stops the vehicle outright (added 2026-11-16
-  after a tester saw "Stuck in the mud" shown as SLOW).
+  after a tester saw "Stuck in the mud" shown as SLOW). Timed crits show
+  their seconds left after the word, e.g. "SLOW 41s · IMMOB 23s"
+  (2026-11-16, reverses the original "timed crits dropped").
   Aircraft evacuation keeps its separate text; unknown effects use CRIT.
   They replace the names on labels only; editing the localisation would also
   rename them in the unit panel.

@@ -331,7 +331,7 @@ from two read-only simulation hooks.
 | vtable `0x19FF4DC[2]` | `TUnitIcon` draw | after the icon: the aim bar, from the aiming icon's own state (`K+0xD4`: textures `+0x74`/`+0x78`, `1 - [+0x7C]` progress) |
 | vtable `0x19FF6F4[2]` | `TAimingIcon` draw | nothing (the bar replaces it) |
 | vtable `0x19FF5BC[2]` | `TFeedbackIcons` draw | packed tiles right of the plate from its list (`+0xB0`, live count `+0xF0`, refill byte at entry `+5`): shells, missiles, bullets on top; repair, fuel, supply below; black/white = low, yellow = refilling. The loaded-passenger square (index 7) is still drawn by vanilla (list cut to that entry for the call), tiles to its right |
-| vtable `0x19FF654[2]` | `TMinorCritsList` draw | one red line of words from the crit list `L+0x1A4` |
+| vtable `0x19FF654[2]` | `TMinorCritsList` draw | one red line of words from the crit list `L+0x1A4`, each with its seconds left |
 | vtable `0x19FF608[2]` | `TTextElement` draw | skip kind `0xC` whenever not routed, including pending removal after recovery; routed labels keep ROUT / STUNROUT |
 | vtable `0x1987B48[5]` / `[0]` | label update / destructor | remember / forget K -> L, and every element mapped to K |
 | `0xCA0620` | damage module regen + unstun check (sim) | track the sim clock and its rate |

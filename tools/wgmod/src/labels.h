@@ -805,15 +805,35 @@ static void THISCALL lr_crits_draw(void *list, void *ctx)
     u32 n = *(u32 *)(l + LP_L_CRITS) & 0x7FFFFFF;
     const u32 *e = *(const u32 **)(l + LP_L_CRITS + 4);
     if (!n || n > 32 || !readable(e, 16 * n)) return;
+    /* Entries are {key, text handle, seconds left (float), timed byte}; the sim rebuilds them each tick as expiry - now
+     * (0xC59AB0) and the commit copies them to L unconditionally (0x9B59A9). Timed crits get "WORD 23s", rounded up
+     * so the last second doesn't read 0; a word shared by several crits shows the longest timer. */
     const char *word[8];
+    float secs[8];
     u32 nw = 0;
-    for (u32 i = 0; i < n && nw < 8; i++, e += 4) {
+    for (u32 i = 0; i < n; i++, e += 4) {
         const char *w = lr_crit_word[e[0] < LR_CRIT_KEYS ? g_lr_crit_kind[e[0]] : 0];
-        int dup = !w;
-        for (u32 j = 0; j < nw && !dup; j++) dup = word[j] == w;
-        if (!dup) word[nw++] = w;
+        if (!w) continue;
+        float t = -1;   /* untimed */
+        if (*(const u8 *)(e + 3) && *(const float *)(e + 2) >= 0) t = *(const float *)(e + 2);
+        u32 j = 0;
+        while (j < nw && word[j] != w) j++;
+        if (j == nw) { if (nw == 8) continue; word[nw] = w; secs[nw++] = t; }
+        else if (t > secs[j]) secs[j] = t;
     }
     if (!nw) return;
+    char text[8][24];
+    for (u32 i = 0; i < nw; i++) {
+        sbuf b = {{0}, 0};
+        sb_s(&b, word[i]);
+        if (secs[i] >= 0) {
+            int t = (int)secs[i];
+            if (t < secs[i] || t == 0) t++;
+            if (t > 9999) t = 9999;
+            sb_s(&b, " "); sb_i(&b, t); sb_s(&b, "s");
+        }
+        memcpy(text[i], b.b, b.n + 1);   /* at most "-HANDL 9999s" */
+    }
     g_lr_n[LR_CRITS]++;
     pdraw d;
     if (!lr_begin(k, ctx, &d)) return;
@@ -821,7 +841,7 @@ static void THISCALL lr_crits_draw(void *list, void *ctx)
     float u = lr_unit(r[3] - r[1]);
     const pf_size *f = pf_pick(11 * u);
     float dot = lr_px(2 * u), sp = lr_px(3 * u), total = 0;
-    for (u32 i = 0; i < nw; i++) total += lr_text_w(f, word[i]) + (i ? 2 * sp + dot : 0);
+    for (u32 i = 0; i < nw; i++) total += lr_text_w(f, text[i]) + (i ? 2 * sp + dot : 0);
     float left = snap((r[0] + r[2]) / 2 - total / 2), base = snap(r[1] - 3 * u - f->descent);
     float dy = snap(base - f->ascent * 0.35f - dot / 2);
     for (int pass = 0; pass < 2; pass++) {   /* shadow, then the text */
@@ -829,7 +849,7 @@ static void THISCALL lr_crits_draw(void *list, void *ctx)
         u32 col = pass ? GP_TEXT_6 : GP_BLOCK_29;
         for (u32 i = 0; i < nw; i++) {
             if (i) { pd_rect(&d, x + sp, dy + o, x + sp + dot, dy + o + dot, col); x += 2 * sp + dot; }
-            x = pd_text(&d, f, x, base + o, word[i], col);
+            x = pd_text(&d, f, x, base + o, text[i], col);
         }
     }
     lr_end(&d);
