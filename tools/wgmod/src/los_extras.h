@@ -218,12 +218,8 @@ rotate:;
     p->state = los_ground_height(p->position[0],p->position[1],&p->position[2]) ? 1 : 3;
 }
 
-static u32 los_extras_update(const u8 *shooter, long long start)
+static u32 los_extras_update_candidate(los_extras_header candidate, long long start)
 {
-    los_extras_header candidate;
-    if (!los_extras_prepare(&candidate,shooter,los_controls_state())) {
-        g_los_extras_authorized_id = 0xFFFFFFFFu; return 0;
-    }
     los_extras_frame *frame = &g_los_extras_work;
     u32 tick = GetTickCount();
     int changed = !los_extras_equal(&candidate,&frame->header);
@@ -253,4 +249,30 @@ static u32 los_extras_update(const u8 *shooter, long long start)
         __sync_lock_release(&g_los_extras_exchange);
     }
     return frame->header.next-before;
+}
+
+static u32 los_extras_update(const u8 *shooter, long long start)
+{
+    los_extras_header candidate;
+    if (!los_extras_prepare(&candidate,shooter,los_controls_state())) {
+        g_los_extras_authorized_id = 0xFFFFFFFFu; return 0;
+    }
+    return los_extras_update_candidate(candidate,start);
+}
+
+static u32 los_extras_update_cursor(const los_unit *unit, long long start)
+{
+    los_extras_header candidate;
+    memset(&candidate,0,sizeof candidate);
+    candidate.id = LOS_CURSOR_ID;
+    candidate.flags = los_controls_state() & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);
+    candidate.units = los_units_per_metre();
+    memcpy(candidate.origin,unit->position,sizeof candidate.origin);
+    if (candidate.flags & LOS_CONTROL_WEAPONS) {
+        los_weapon_add_ring(&candidate,700*candidate.units,0,0);
+        los_weapon_add_ring(&candidate,1750*candidate.units,0,0);
+        los_weapon_add_ring(&candidate,2275*candidate.units,0,0);
+    }
+    candidate.total = candidate.count*(LOS_EXTRA_SEGMENTS+1)*2;
+    return los_extras_update_candidate(candidate,start);
 }

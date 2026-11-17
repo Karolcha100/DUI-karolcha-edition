@@ -38,14 +38,37 @@ static void patch_u32(u32 at, u32 v) { *(u32 *)at = v; }
 static void *hook(u32 at, const u8 *b, u32 n, void *to) { (void)at; (void)b; (void)n; return to; }
 static int config_mode;
 static const char *sound_values[EQ_KINDS];
+static struct { const char *section, *key, *value; } objective_values[256];
+static u32 objective_value_count;
+static int sections_truncated;
 static u32 GetPrivateProfileStringA(const char *section, const char *key, const char *fallback,
                                     char *out, u32 cap, const char *path)
 {
     (void)path;
-    assert(!strcmp(section,"event_sounds"));
+    if (!section) {
+        assert(!key);
+        memset(out,0,cap);
+        if (sections_truncated) return cap-2;
+        u32 n = 0;
+        for (u32 i = 0; i < objective_value_count; i++) {
+            int duplicate = 0;
+            for (u32 j = 0; j < i; j++)
+                if (!strcmp(objective_values[i].section,objective_values[j].section)) duplicate = 1;
+            if (duplicate) continue;
+            u32 len = strlen(objective_values[i].section)+1;
+            if (n+len >= cap) return cap-2;
+            memcpy(out+n,objective_values[i].section,len); n += len;
+        }
+        return n;
+    }
     const char *value = fallback;
-    for (u32 i = 0; i < EQ_KINDS; i++) if (!strcmp(key,eq_keys[i]))
-        value = sound_values[i] ? sound_values[i] : (i == EQ_DESTROYED ? "1" : "0");
+    if (!strcmp(section,"event_sounds")) {
+        for (u32 i = 0; i < EQ_KINDS; i++) if (!strcmp(key,eq_keys[i]))
+            value = sound_values[i] ? sound_values[i] : (i == EQ_DESTROYED ? "1" : "0");
+    } else for (u32 i = 0; i < objective_value_count; i++) {
+        if (!strcmp(section,objective_values[i].section) && !strcmp(key,objective_values[i].key))
+            value = objective_values[i].value;
+    }
     eq_copy(out,value,cap);
     return strlen(out);
 }
@@ -138,7 +161,7 @@ static void *THISCALL camera(void *desc, u32 *out, const float *pos)
     memcpy(camera_pos,pos,12); camera_calls++; out[0] = 1; return out;
 }
 static void *THISCALL get_zones(void *w) { assert(w == world); return zones; }
-static void *THISCALL get_zone(void *z, u32 id) { assert(z == zones && id == 42); return zone; }
+static void *THISCALL get_zone(void *z, u32 id) { assert(z == zones && (id == 42 || id == 43)); return zone; }
 static int hostile(int a, int b) { assert(a == 1); return b == 2; }
 static void *THISCALL audio_instance(void *a, int mode)
 {
@@ -217,6 +240,7 @@ static void clear(void)
     events_reset();
     *(float *)(world+0x98) = ++clock_time;
     memset(g_events_sound,0,sizeof g_events_sound);
+    g_objective_override_count = 0;
     g_events_merge_ms = 15000; g_events_sound_ms = 1500;
     g_events_damage_min = g_events_suppression_min = 0; g_events_hit_ms = 6000; g_events_offscreen = 0;
 }
@@ -237,6 +261,115 @@ static void config_checks(void)
     config_mode = 3; events_config("mock.ini");
     assert(!g_events_merge_ms && !g_events_damage_min && !g_events_suppression_min && g_events_hit_ms == 1);
     config_mode = 0;
+}
+static void objective_setting(const char *section, const char *key, const char *value)
+{
+    assert(objective_value_count < sizeof objective_values/sizeof *objective_values);
+    objective_values[objective_value_count].section = section;
+    objective_values[objective_value_count].key = key;
+    objective_values[objective_value_count++].value = value;
+}
+static void objective_change(int owner, int previous, u32 id)
+{
+    u32 zid[] = {0,0x203C020,id}, team[] = {0,0x203C021,(u32)owner}, prev[] = {0,0x203C022,(u32)previous};
+    u32 *fields[] = {zid,team,prev}; u8 event[0x84] = {0};
+    *(void **)(event+0x7C) = fields; *(u32 *)(event+0x80) = 3;
+    events_objective(manager,event);
+}
+static void objective_checks(void)
+{
+    clear();
+    objective_setting("ObJeCtIvE:alpha","objective_secured_text","Sector captured");
+    objective_setting("ObJeCtIvE:alpha","objective_secured_sound","sounds/alpha-captured.wav");
+    objective_setting("ObJeCtIvE:alpha","objective_lost_text","Alpha uncaptured");
+    objective_setting("ObJeCtIvE:alpha","objective_lost_sound","sounds/alpha-lost.wav");
+    objective_setting("ObJeCtIvE:alpha","objective_secured_by_enemy_text","Enemy holds Alpha");
+    objective_setting("ObJeCtIvE:alpha","objective_secured_by_enemy_sound","0");
+    objective_setting("ObJeCtIvE:alpha","air_corridor_lost_sound","native");
+    objective_setting("ObJeCtIvE:alpha","naval_corridor_secured_text","Alpha sea route open");
+    objective_setting("objective:BRAVO","objective_secured_text","Sector captured");
+    objective_setting("objective:BRAVO","objective_secured_sound","sounds/bravo-captured.wav");
+    objective_setting("objective:BRAVO","unit_destroyed_sound","1"); /* Unsupported kind ignored. */
+    sound_values[EQ_OBJECTIVE_SECURED] = sound_values[EQ_OBJECTIVE_LOST] = "native";
+    sound_values[EQ_OBJECTIVE_ENEMY] = sound_values[EQ_NAVAL_SECURED] = "native";
+    events_config("mock.ini"); g_events_sound_ms = 0;
+    assert(g_objective_override_count == 6 && !eo_find(EQ_DESTROYED,"BRAVO"));
+    *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 0;
+    int before = wav_calls;
+    objective_change(1,-1,42); events_audio();
+    assert(wav_calls == before+1 && strstr(last_wav,"alpha-captured.wav"));
+    assert(!strcmp(g_events.row[0].text,"Sector captured") && g_events.row[0].subject == 43);
+    u32 pressed = g_events.row[0].revision;
+    objective_change(1,-1,42); events_audio();
+    assert(wav_calls == before+1 && g_events.row[0].count == 2 && !events_navigate(pressed));
+    assert(events_navigate(g_events.row[0].revision) && camera_pos[0] == 1200);
+    objective_change(-1,1,42); events_audio();
+    assert(!strcmp(g_events.row[0].text,"Alpha uncaptured") && g_events.row[0].count == 1);
+    assert(g_events.count == 1 && strstr(last_wav,"alpha-lost.wav"));
+    int stock_before = audio_calls;
+    objective_change(2,-1,42); events_audio();
+    assert(!strcmp(g_events.row[0].text,"Enemy holds Alpha") && audio_calls == stock_before);
+    assert(wav_calls == before+2); /* Silent override wins over the native category default. */
+
+    events_reset();
+    objective_change(1,-1,42);
+    string_ref(zone_node,"BRAVO"); objective_change(1,-1,43); events_audio();
+    assert(g_events.count == 2 && g_events.row[0].subject != g_events.row[1].subject);
+    assert(!strcmp(g_events.row[0].text,g_events.row[1].text)); /* Same captions still keep zone identity. */
+    assert(strstr(last_wav,"bravo-captured.wav")); /* Latest audible same-kind cue retains its own asset. */
+    assert(wav_calls == before+3);
+    objective_change(-1,1,43); events_audio();
+    assert(!strcmp(g_events.row[0].text,"Objective lost: BRAVO") && last_cue == ES_OBJECTIVE_LOST);
+    string_ref(zone_node,"CHARLIE"); objective_change(1,-1,43); events_audio();
+    assert(!strcmp(g_events.row[0].text,"Objective secured: CHARLIE") && last_cue == ES_OBJECTIVE_SECURED);
+    string_ref(zone_node,"ALPHA");
+    *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 1;
+    events_reset(); objective_change(1,-1,42); events_audio();
+    assert(!strcmp(g_events.row[0].text,"Alpha sea route open"));
+    objective_change(-1,1,42); events_audio();
+    assert(!strcmp(g_events.row[1].text,"Air corridor lost: ALPHA"));
+    assert(strstr(last_wav,"alpha-lost.wav")); /* Parent loss takes priority over corridor loss. */
+    events_reset(); events_message(EQ_AIR_LOST,"ALPHA",0); events_audio();
+    assert(last_cue == ES_AIR_LOST); /* Sound-only override keeps default text. */
+    events_message(EQ_NAVAL_SECURED,"ALPHA",0); events_audio();
+    assert(last_cue == ES_ALARM); /* Text-only override inherits its category sound. */
+
+    objective_value_count = 0;
+    char too_long[ES_PATH+20]; memset(too_long,'a',sizeof too_long); too_long[sizeof too_long-1] = 0;
+    objective_setting("objective:ALPHA","objective_secured_sound",too_long);
+    objective_setting("objective:ALPHA","objective_secured_text",too_long);
+    objective_setting("objective:ALPHA","objective_lost_sound","");
+    objective_setting("objective:ALPHA","objective_lost_text","");
+    objective_setting("objective:ALPHA","objective_secured_by_enemy_sound","not-a-sound");
+    eo_config("mock.ini");
+    const eo_override *o = eo_find(EQ_OBJECTIVE_SECURED,"alpha");
+    assert(o && !*o->text && o->has_sound && !o->sound.cue);
+    o = eo_find(EQ_OBJECTIVE_LOST,"alpha"); assert(o && !*o->text && o->has_sound && !o->sound.cue);
+    o = eo_find(EQ_OBJECTIVE_ENEMY,"alpha"); assert(o && !o->sound.cue);
+    assert(strstr(log_output,"objective text too long") && strstr(log_output,"invalid objective sound"));
+    /* A full 191-byte caption is accepted without truncation. */
+    too_long[EQ_TEXT-1] = 0; objective_values[1].value = too_long; eo_config("mock.ini");
+    assert(strlen(eo_find(EQ_OBJECTIVE_SECURED,"alpha")->text) == EQ_TEXT-1);
+    sections_truncated = 1; eo_config("mock.ini");
+    assert(!g_objective_override_count && strstr(log_output,"INI section list too long"));
+    sections_truncated = 0; objective_value_count = 0;
+    char long_name[EO_NAME+16]; memset(long_name,'A',sizeof long_name);
+    memcpy(long_name,"objective:",10); long_name[sizeof long_name-1] = 0;
+    objective_setting(long_name,"objective_secured_sound","native");
+    objective_setting("objective:","objective_secured_sound","native");
+    eo_config("mock.ini"); assert(!g_objective_override_count);
+
+    objective_value_count = 0;
+    char sections[EO_CAPACITY+1][32];
+    for (u32 i = 0; i <= EO_CAPACITY; i++) {
+        snprintf(sections[i],sizeof sections[i],"objective:ZONE %u",i);
+        objective_setting(sections[i],"objective_secured_sound","native");
+    }
+    eo_config("mock.ini");
+    assert(g_objective_override_count == EO_CAPACITY && strstr(log_output,"override limit reached"));
+    assert(eo_find(EQ_OBJECTIVE_SECURED,"ZONE 127") && !eo_find(EQ_OBJECTIVE_SECURED,"ZONE 128"));
+    objective_value_count = 0; eo_config("mock.ini"); assert(!g_objective_override_count);
+    memset(sound_values,0,sizeof sound_values);
 }
 static void sound_checks(void)
 {
@@ -582,6 +715,7 @@ int main(void)
     assert(!events_navigate(serial));
 
     sound_checks();
+    objective_checks();
     filter_checks();
     death_filter_checks();
     clear();
@@ -590,6 +724,6 @@ int main(void)
     for (int i = 0; i < 4; i++) assert(!pthread_join(threads[i],0));
     assert(g_events.count == 4);
     for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].count == 1000);
-    puts("events native boundary: thresholds/config, screen filters, 19 native/selected/custom cues, priority/cooldowns, camera/audio ABI and lifecycle pass");
+    puts("events native boundary: thresholds/config, screen filters, 19 native/selected/custom cues, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
     return 0;
 }

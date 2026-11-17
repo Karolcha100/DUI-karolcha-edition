@@ -47,8 +47,9 @@ The **selected-unit panel redesign** is in progress. `[panel] redraw=1` replaces
 (see *Panel redraw* below); set it to 0 to keep the game's panel. For the game's own HUD font, put `bombard.ttf`
 next to `version.dll` (see *Panel font*); without it the panel uses its built-in font.
 
-The **ground line-of-sight overlay** is available with `[los] enabled=1`. Select one ground unit or
-helicopter and hold left Alt. The viewing team must have identified the unit; merely spotted,
+The **ground line-of-sight overlay** is available with `[los] enabled=1`. Hold left Alt: with no units
+selected it follows the ground under the mouse; selecting one ground unit or helicopter anchors it to
+that unit. Multiple selections do not activate an overlay. The viewing team must have identified a selected unit; merely spotted,
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
 (`grid_m`, default 100 tactical metres) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
@@ -68,7 +69,17 @@ identification checks apply. Planes do not activate either detection mode but ke
 
 Right Alt does nothing. The tool exists only while left Alt is held: the rail buttons
 (`SLT` / `OPT` / `WPN` / `FA`, below) change what it shows, and releasing Alt hides it. The next press
-reopens it with the same buttons on; the first press of a game session opens it in spotting mode.
+reopens it with the same buttons on; the first press of a game session enables only **MESH**.
+While Alt is held, **MESH** replaces the players/event-log collapse button. It independently toggles
+the hidden-ground wash, grid, and visibility contour. OPT/SLT rings and labels can be shown with the
+mesh off. With only MESH enabled, the radius is the same as OPT would use, without displaying its rings.
+
+With no selection, the observer uses a ground-level sight point (terrain height plus the stock
+520-engine-unit sight offset), the stock ground sight limit (3500 tactical metres at the stock
+distance multiplier), Poor optics **60**, and Poor stealth **1**. OPT and SLT draw their usual
+reference rings using those values; the cursor mesh always extends to the stock ground sight limit.
+WPN draws ground-range rings at **700, 1750, and 2275 tactical metres**. FA draws no cone in cursor mode.
+Cursor mode does not infer garrison firing positions or a real unit's cover/firing modifiers.
 
 - **OPT — spotting** (the default): the selected unit's live optics against open-ground enemy stealth
   1 (Poor), 1.5 (Medium), 2 (Good), 2.5 (Very Good), and 3 (Exceptional), with one ring per tier.
@@ -96,12 +107,13 @@ The rail buttons call `los_control_toggle()` in `src/los_controls.h` with these 
 | `LOS_CONTROL_STEALTH` | Exposure mode, using the selected unit's live stealth. Turns optics mode off. |
 | `LOS_CONTROL_OPTICS` | Spotting mode, using the selected unit's live optics. Turns stealth mode off. |
 | `LOS_CONTROL_WEAPONS` | Independently toggles mounted weapon range envelopes. |
-| `LOS_CONTROL_ARMOR` | Independently toggles the hull's front armor sector. |
+| `LOS_CONTROL_ARMOR` | Independently toggles the hull's front armor sector (selected units only). |
+| `LOS_CONTROL_MESH` | Independently toggles the terrain visibility mesh. Uses spotting range when neither OPT nor SLT is on. |
 
 Calling an active toggle again switches it off. `los_controls_sync()` (in `src/los.h`) starts a session
 (`LOS_CONTROL_HELD` plus the saved toggles) when Alt goes down. On release it moves the toggles into
 the `LOS_CONTROL_SAVED` bits of the same word and drops any toggle made without Alt. Before the first
-session the saved toggles are `LOS_CONTROL_OPTICS`.
+session the saved toggles are `LOS_CONTROL_MESH`.
 Weapon ranges and the cone can coexist with either detection mode or work alone.
 
 Weapon rings show ground (yellow), helicopter (cyan), and aircraft (white) maximum ranges; dim dashed
@@ -274,6 +286,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
 | `panel*.h` | Selected-unit model, simulation snapshots, input, layout and rendering |
 | `events.h` / `event_queue.h` / `event_policy.h` | Native event collection, admission filters and bounded copied-data history |
+| `event_sound.h` / `event_objective.h` | Event cues and per-objective text/sound configuration |
 | `rail.h` / `rail_layout.h` | Native rail integration, drawing and hit geometry |
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
 | `labels.h` | Unit-label hooks and status rendering |
@@ -504,6 +517,10 @@ callback, Alt detection, single-unit selection, terrain sampling, frame publicat
 update, render-task registration/callback and mesh submission. Missing milestones locate the stalled
 stage; a waiting line may describe a temporary state, so also check for later successful milestones.
 
+With LoS enabled the game ignores the menu command Windows sends when Alt (or F10) is released alone,
+in a window as it already does in fullscreen; Alt+Space no longer opens the system menu there. Details
+are in [the LOS notes](../re/los-notes.md).
+
 ### Right-side HUD rail
 
 `[rail] redraw=1` replaces the score/player, flare and speed widgets with the supplied icon-rail
@@ -523,9 +540,11 @@ action. The editor opens left of MSG while the game is in custom-message mode, i
 the message, and custom-message mode ends when the message is placed or cancelled. With `[los] enabled=1`, holding
 left Alt replaces the marker icons with `SLT`, `OPT`, `WPN` and `FA`. These call the LoS toggles:
 stealth/exposure and optics/spotting exclude each other, while weapons and front armor combine.
-The first Alt press starts with `OPT` lit; later presses restore the previous session's toggles.
+The first Alt press starts with only `MESH` lit; later presses restore the previous session's toggles.
+While Alt is held, `MESH` replaces the roster/log collapse button and independently toggles the
+terrain wash, grid and contour.
 Releasing Alt hides the overlays and brings the markers back. Entering LoS cancels marker placement
-and its editor. The roster/log cycle stays available while Alt is held. Match teardown resets the
+and its editor. Releasing Alt restores the roster/log button. Match teardown resets the
 rail and ends the active LoS session while retaining its saved choices.
 
 Game clock: the top of the rail shows the match clock (`M:SS`, no label). In a timed match it counts down; click it
@@ -617,6 +636,39 @@ unit_suppressed=objective_lost
 beacon_placed=sounds/beacon.wav
 ```
 
+To give individual objectives their own messages and cues, add a section for each zone:
+
+```ini
+[objective:ALPHA]
+objective_secured_text=Alpha captured
+objective_secured_sound=sounds/alpha-captured.wav
+objective_lost_text=Alpha uncaptured
+objective_lost_sound=sounds/alpha-lost.wav
+objective_secured_by_enemy_text=Enemy captured Alpha
+objective_secured_by_enemy_sound=sounds/alpha-enemy.wav
+
+[objective:BRAVO]
+objective_secured_text=Bravo captured
+objective_secured_sound=sounds/bravo-captured.wav
+```
+
+Use the zone name shown in the default log message; matching ignores ASCII letter case and
+applies to that name on every map. `objective_secured` means your team captured the zone;
+`objective_lost` means your team's zone became neutral; `objective_secured_by_enemy` means a
+hostile team captured it. The same section also accepts `air_corridor_secured`, `air_corridor_lost`,
+`naval_corridor_secured` and `naval_corridor_lost`, each with `_text` and/or `_sound` appended.
+Parent-objective and corridor entries remain separate, with the existing sound priority.
+
+Text replaces the entire log message, including the zone name; use ASCII and at most 191 bytes.
+Missing or empty text keeps the default message. A missing sound inherits `[event_sounds]` for
+that category; an explicit empty value or `0` makes that objective/category silent. All other
+sound values follow the table above. Custom recordings must be supplied as WAV files; selecting
+`native` uses the existing generic cue. Position navigation, zone identity and merging still work
+with custom captions, including when two zones have the same caption. Sections load at startup;
+restart the game after changing them. Up to 128 event/zone pairs and 127-byte zone names are
+supported; a section-name list exceeding 16382 bytes disables objective overrides and logs why.
+Overlong captions fall back to default text; invalid sounds are silent and logged.
+
 Built-in choices and `native` use the game's existing audio engine and these original HUD cues:
 
 | Event key | Original cue |
@@ -651,7 +703,8 @@ supply boat lost, air corridor lost, naval corridor lost; damage then suppressio
 FOB captured, supply vehicle captured, supply boat captured, air corridor secured, naval corridor
 secured; beacon; half-time then quarter-time. Silent events do not compete. Unchosen requests and
 requests inside the cooldown are discarded without dropping history or leaving a backlog of stale
-sounds. Change INI settings before restarting the game.
+sounds. If several audible occurrences share a category in one frame, its latest new occurrence
+supplies that category's cue, including per-objective overrides. Change INI settings before restarting the game.
 
 When enabled, the log replaces all 17 native battlefield text popup categories, their independent
 HUD alert sounds, the death/time event-specific HQ requests, and the separate Space history.
@@ -665,7 +718,8 @@ after restart; disabling the rail also leaves stock notifications in place.
 Implementation: `src/event_queue.h` is the allocation-free copied-data queue; `src/event_policy.h`
 holds the rolling hit totals and screen projection; `src/event_sound.h` handles sound configuration,
 native cue mappings, priority and Windows WAV playback; `src/events.h` collects
-native events and replaces legacy outputs; `src/rail_layout.h` draws/hit-tests the window. Engine
+native events and replaces legacy outputs; `src/event_objective.h` loads immutable per-zone text/sound
+overrides; `src/rail_layout.h` draws/hit-tests the window. Engine
 pointers never enter queued rows. A short lock serializes producers and UI snapshots, and no camera
 or sound engine call runs under that lock. All event-hook sites and recovered layouts are guarded
 by executable fingerprints before installation, alongside the rail's existing checks.
@@ -675,7 +729,7 @@ merging and latest-state replacement, rolling threshold boundaries, copied text/
 navigation, the 19 producer categories, ownership and on-screen filters, configuration overrides,
 objective/corridor relationships, beacon initialization, timer latches, camera/audio calling
 conventions against 32-bit stubs, per-event native/named/custom sound configuration, WAV API failures,
-sound priority/cooldowns, lifecycle resets and concurrent producers.
+per-zone captions/cues and fallback/size limits, sound priority/cooldowns, lifecycle resets and concurrent producers.
 The native-boundary test requires 32-bit libc and an environment that permits 32-bit executables.
 `sh tests/run-rail.sh` additionally renders empty/full logs at two scales, checks every row's hit
 geometry and the three-state button, and compares both batch index formats with FillRect rendering.

@@ -450,6 +450,9 @@ static void executable_checks(void)
     for (u32 i = 0; i < 3; i++)
         assert(g_income_calls[i]+5+*(u32 *)(g_income_calls[i]+1) == (u32)income_format);
     assert(*(u8 *)0xC95040 == 0xE9 && *(u8 *)0x120BA40 == 0xE9);
+    /* LoS: SC_KEYMENU routed to the return-0 case; the rest of the table untouched. */
+    assert(*(u8 *)0x7D1DC8 == 2 && *(u32 *)(0x7D1DB8+2*4) == 0x7D1CDA);
+    assert(!memcmp((void *)0x7D1DC9, executable_image()+0x7D1DC9-WG_IMAGE_BASE, 0x70));
     for (u32 i = 0; i < WG_IMAGE_SIZE/4096; i++) assert(protections[i] == 0x20);
 }
 

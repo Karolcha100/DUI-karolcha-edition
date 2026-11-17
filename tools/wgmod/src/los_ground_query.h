@@ -117,6 +117,26 @@ static int los_ground_prepare(los_ground_context *out, void *shooter, const void
     return out->range > 0;
 }
 
+/* Value-only ground observer: same geometry path, no registered simulation unit.
+ * The cursor callback supplies world XYZ even when its selection list is empty. */
+static int los_ground_prepare_cursor(los_ground_context *out, los_unit *unit, const float *position)
+{
+    if (!position) return 0;
+    for (u32 i = 0; i < 3; i++) if (!los_finite(position[i])) return 0;
+    float height;
+    if (!los_ground_height(position[0],position[1],&height)) return 0;
+    memset(out,0,sizeof *out); memset(unit,0,sizeof *unit);
+    unit->id = LOS_CURSOR_ID; unit->spatial_kind = 2; unit->has_position = 1;
+    memcpy(unit->position,position,sizeof unit->position); unit->position[2] = height;
+    memcpy(unit->eye,unit->position,sizeof unit->eye); unit->eye[2] += 520;
+    memcpy(out->snapshot,unit->position,sizeof unit->position);
+    memcpy(out->eye,unit->eye,sizeof out->eye);
+    out->kind = 2; out->relief = *g_los_relief_enabled != 0;
+    out->obstacles = *g_los_obstacles_enabled != 0;
+    out->range = g_los_reference_ground_sight; out->optical_strength = 60;
+    return 1;
+}
+
 /* Inline Eugen vectors: allocation flag/capacity +80, data +88, count +8C.
  * The cell iterator has one extra leading word and uses a different allocator. */
 static void los_ground_vector_init(u8 *v, u32 capacity_offset)

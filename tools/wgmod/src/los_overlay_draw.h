@@ -210,6 +210,9 @@ static void los_render_overlay(void *batch)
     const los_overlay_frame *frame = &g_los_overlay_render;
     if (!frame->header.active || frame->header.shooter_id != g_los_authorized_id ||
         frame->header.detection.mode != los_input_mode() || GetTickCount() - frame->header.tick > 2000) goto done;
+    u32 controls = los_controls_state();
+    int mesh = (controls & LOS_CONTROL_MESH) && frame->header.mesh;
+    int rings = (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH)) != 0;
     los_log_once(LOS_DIAG_FRAME,"wgmod: LOS render received active frame\n");
     /* Rebuild outside the exchange lock. Cache only value indices into our own
      * copied frame; no game resources or pointers survive the render callback. */
@@ -227,21 +230,21 @@ static void los_render_overlay(void *batch)
     for (u32 i = 0; i < g_los_overlay_quad_count; i++) {
         const los_overlay_quad *q = &g_los_overlay_quads[i];
         if (q->a < LOS_OVERLAY_MAX_POINTS) {
-            if (!los_contour_draw_patch(batch,frame,q,LOS_DRAW_FILL,&quads)) goto done;
+            if (mesh && !los_contour_draw_patch(batch,frame,q,LOS_DRAW_FILL,&quads)) goto done;
             continue;
         }
-        if (!los_overlay_draw_ring(batch,frame,q,los_detection_colour(frame->header.detection.mode,
+        if (rings && !los_overlay_draw_ring(batch,frame,q,los_detection_colour(frame->header.detection.mode,
                                       (q->a-LOS_OVERLAY_MAX_POINTS)/(los_overlay_ring_segments(frame)*2)), &quads)) goto done;
     }
     /* Grid, then stroke, after every fill so adjacent hidden faces cannot paint over them. */
     for (int pass = LOS_DRAW_GRID; pass >= LOS_DRAW_STROKE; pass--)
     for (u32 i = 0; i < g_los_overlay_quad_count; i++) {
         const los_overlay_quad *q = &g_los_overlay_quads[i];
-        if (q->a < LOS_OVERLAY_MAX_POINTS && !los_contour_draw_patch(batch,frame,q,pass,&quads)) goto done;
+        if (mesh && q->a < LOS_OVERLAY_MAX_POINTS && !los_contour_draw_patch(batch,frame,q,pass,&quads)) goto done;
     }
     if (quads && !los_overlay_flush(batch, quads)) goto done;
     quads = 0;
-    if (!los_overlay_draw_labels(batch,frame,&quads)) goto done;
+    if (rings && !los_overlay_draw_labels(batch,frame,&quads)) goto done;
     if (quads) los_overlay_flush(batch,quads);
     u32 draw_us = los_profile_end(draw_start,0,&g_los_profile_render.chunks);
     u32 submit_us = g_los_profile_render.submit_us-submit_before;

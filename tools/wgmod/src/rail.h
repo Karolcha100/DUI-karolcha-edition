@@ -318,6 +318,10 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
 
 static void rh_action(int action)
 {
+    if (action == RH_MESH) {
+        if (g_los_overlay && g_los_key_state && los_input_active()) los_toggle_mesh();
+        return;
+    }
     if (action == RH_PLAYERS_TOGGLE) {
         g_rh_open = rh_cycle(g_rh_open,g_events_active);
         g_rh_event_press = 0; return;

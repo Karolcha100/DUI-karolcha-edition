@@ -23,7 +23,7 @@ typedef struct {
 } los_overlay_point;
 typedef struct {
     u32 sequence, active, tick, shooter_id, cells, next, complete, adaptive, started_tick;
-    u32 sampled, edge_count, edge_next, edge_overflow, incremental;
+    u32 sampled, edge_count, edge_next, edge_overflow, incremental, mesh;
     float origin[3], eye[3], radius, units_per_metre;
     /* World-aligned lattice: centre snapped to a multiple of the fine step and
      * one extra cell of extent, so every sweep samples the same ground points. */
@@ -191,6 +191,7 @@ static void los_overlay_begin(const los_unit *unit, const float *origin, float s
     memset(&g_los_profile_query,0,sizeof g_los_profile_query);
     memset(&frame->header, 0, sizeof frame->header);
     frame->header.active = 1;
+    frame->header.mesh = 1; /* Full geometry by default; producer can request rings only. */
     frame->header.shooter_id = unit->id;
     frame->header.cells = cells;
     frame->header.units_per_metre = los_units_per_metre();

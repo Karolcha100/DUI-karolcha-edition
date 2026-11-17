@@ -30,6 +30,7 @@ static BOOL WINAPI QueryPerformanceFrequency(long long *out) { *out=1000000; ret
 static HANDLE WINAPI GetModuleHandleA(const char *s) { (void)s; return 0; }
 static void *WINAPI GetProcAddress(HANDLE h,const char *s) { (void)h; (void)s; return 0; }
 static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expect; (void)n; (void)to; return 0; }
+static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int image_matches(const wg_fingerprint *guard) { (void)guard; return 0; }
 static int g_los_overlay;
@@ -45,7 +46,7 @@ static short WINAPI key_state(int key) { CHECK(key==0xA4); return alt ? (short)0
 static void hold_mode(u32 mode)
 {
     alt = mode != 0;
-    g_los_controls = mode ? LOS_CONTROL_HELD | (mode == 2 ? LOS_CONTROL_STEALTH : LOS_CONTROL_OPTICS) : 0;
+    g_los_controls = mode ? LOS_CONTROL_HELD | LOS_CONTROL_MESH | (mode == 2 ? LOS_CONTROL_STEALTH : LOS_CONTROL_OPTICS) : 0;
 }
 static float terrain_z(float x,float y)
 { return 32767.0625f+x*.002f+y*.003f+(high_terrain ? 10000 : 0)+
@@ -704,6 +705,9 @@ static void check_contour_islands(void)
         if (squared > 83*83 && squared < 157*157) CHECK((colour >> 16) > 0x40);
     }
     CHECK(hidden > 40000 && white > 4000 && grid > 1000 && grid < hidden/4);
+    /* The renderer hides an existing mesh immediately, before another query. */
+    los_toggle_mesh(); emitted = 0; los_render_overlay(batch); CHECK(!emitted);
+    los_toggle_mesh(); emitted = 0; los_render_overlay(batch); CHECK(emitted > 0);
     /* Centre is visible, a nearer ring hidden, then farther ground visible
      * again. A single blocker distance cannot represent this topology. */
     FILE *file = fopen("build/los-contours.ppm","wb");
@@ -1180,6 +1184,19 @@ static void check_detection_modes(void)
     alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE && !los_controls_state());
     alt = 1; CHECK(los_input_mode() == LOS_MODE_SPOTTING);
     alt = 0; CHECK(los_input_mode() == LOS_MODE_NONE);
+    /* The shipped key source is the game's key table (adapter+18 keyboard, +1+key), not Windows:
+     * left Alt is the byte at +BD, right Alt (+BE) must not read as it, and a missing adapter
+     * (before the window exists, at shutdown) reads as released. */
+    static u8 adapter[0x200];
+    u8 *const adapter_slot = adapter, *const no_adapter = 0;
+    u8 *const *game_adapter = g_los_input_adapter;
+    g_los_input_adapter = &adapter_slot;
+    CHECK(!los_game_key_state(0xA4));
+    adapter[0x18+1+0xA5] = 1; CHECK(!los_game_key_state(0xA4) && los_game_key_state(0xA5));
+    adapter[0x18+1+0xA4] = 1; CHECK(los_game_key_state(0xA4) == (short)0x8000);
+    CHECK(!los_game_key_state(0) && !los_game_key_state(256) && !los_game_key_state(-1));
+    g_los_input_adapter = &no_adapter; CHECK(!los_game_key_state(0xA4));
+    g_los_input_adapter = game_adapter;
     alt = 1;
     endpoint_oracle = 0; run_count = 0; optics_range = 260000;
     distance_multiplier = .35f; g_los_overlay_cells = 16;
@@ -1360,7 +1377,7 @@ static void check_supply_radius(void)
         *(float *)(supply_module+0x24) = radii[k];
         for (u32 flags = 0; flags <= LOS_CONTROL_TOGGLES; flags++) {
             alt = 1; g_los_controls = LOS_CONTROL_HELD | flags;
-            for (u32 i = 0; i < 2; i++) { tick += 10; los_update(cursor); }
+            for (u32 i = 0; i < 2; i++) { tick += 10; los_update(cursor,0); }
             const los_extras_header *h = &g_los_extras_work.header;
             CHECK(h->supply && !h->armor && h->count == 1 && h->next == 122 && h->total == 122);
             CHECK(h->rings[0].radius == radii[k] && !h->rings[0].minimum);
@@ -1374,36 +1391,36 @@ static void check_supply_radius(void)
     }
     /* A changed live radius starts a fresh circle, independent of stock/toggles. */
     *(float *)(supply_module+0x24) = 40000;
-    tick += 10; los_update(cursor);
+    tick += 10; los_update(cursor,0);
     CHECK(g_los_extras_work.header.rings[0].radius == 40000);
     /* Invalid radii leave suppliers blank rather than displaying optics/armor. */
     const u32 invalid[] = {0,0xBF800000,0x7F800000,0x7FC00000};
     for (u32 i = 0; i < 4; i++) {
-        *(u32 *)(supply_module+0x24) = invalid[i]; tick += 10; los_update(cursor);
+        *(u32 *)(supply_module+0x24) = invalid[i]; tick += 10; los_update(cursor,0);
         CHECK(g_los_extras_work.header.supply && !g_los_extras_work.header.count &&
               !g_los_extras_work.header.armor && !g_los_overlay_work.header.active);
         emitted = 0; los_render_extras(batch); CHECK(!emitted);
     }
-    *(float *)(supply_module+0x24) = 30000; tick += 10; los_update(cursor);
+    *(float *)(supply_module+0x24) = 30000; tick += 10; los_update(cursor,0);
     /* Release hides an already published circle before the query callback. */
     alt = 0; emitted = 0; los_render_extras(batch); CHECK(!emitted);
-    los_update(cursor); CHECK(g_los_extras_authorized_id == 0xFFFFFFFFu);
-    alt = 1; tick += 10; los_update(cursor);
+    los_update(cursor,0); CHECK(g_los_extras_authorized_id == 0xFFFFFFFFu);
+    alt = 1; tick += 10; los_update(cursor,0);
     emitted = 0; los_render_extras(batch); CHECK(emitted == 60);
     /* Identification, viewing team and single-selection gates still apply,
      * including a stale published frame after a failed publication lock. */
     visibility_module[0x28] = 1; g_los_extras_exchange = 1;
-    los_update(cursor); g_los_extras_exchange = 0;
+    los_update(cursor,0); g_los_extras_exchange = 0;
     emitted = 0; los_render_extras(batch); CHECK(!emitted);
     visibility_module[0x28] = 2;
-    *(u32 *)(selection+0x30) = 2; los_update(cursor);
+    *(u32 *)(selection+0x30) = 2; los_update(cursor,0);
     emitted = 0; los_render_extras(batch); CHECK(!emitted);
     *(u32 *)(selection+0x30) = 1;
     /* Missing/foreign supply modules return ordinary units to the normal tool. */
     *(float *)(optics+0x30) = 80; hold_mode(1);
-    *(u32 *)supply_module = 0x12345678; tick += 10; los_update(cursor);
+    *(u32 *)supply_module = 0x12345678; tick += 10; los_update(cursor,0);
     CHECK(!los_supply_module(7) && g_los_overlay_work.header.active);
-    supply_modules[7] = 0; tick += 10; los_update(cursor);
+    supply_modules[7] = 0; tick += 10; los_update(cursor,0);
     CHECK(g_los_overlay_work.header.active);
     *(u32 *)(module_descriptor+0x1B0) = 256;
     CHECK(!los_supply_module(7));
@@ -1425,9 +1442,11 @@ static void check_extra_features(void)
     CHECK(!los_input_active() && !los_controls_state());
     /* Without Alt there is no tool, so a stray toggle never takes effect. */
     los_toggle_stealth(); CHECK(!los_input_mode()); CHECK(!los_controls_state());
-    /* Pressing Alt starts in spotting mode; the buttons only change the session. */
+    /* First press enables only the mesh, with spotting used for its radius. */
     alt = 1;
-    CHECK(los_input_active() && los_controls_state() == (held|LOS_CONTROL_OPTICS));
+    CHECK(los_input_active() && los_controls_state() == (held|LOS_CONTROL_MESH));
+    CHECK(los_input_mode() == LOS_MODE_SPOTTING);
+    los_toggle_mesh(); los_toggle_optics();
     los_toggle_stealth();
     CHECK(los_controls_state() == (held|LOS_CONTROL_STEALTH) && los_input_mode() == LOS_MODE_EXPOSURE);
     los_toggle_weapons(); los_toggle_front_armor(); los_toggle_optics();
@@ -1568,59 +1587,130 @@ static void check_extra_features(void)
     *(u32 *)(selection+0x30) = 1; static u32 selected_unit; selected_unit = (u32)shooter;
     *(u32 *)(selection+0x2C) = (u32)&selected_unit; cursor[0x70] = 1;
     u32 queries = ground_queries, snapshots = snapshot_calls;
-    for (u32 i = 0; i < 10; i++) { tick += 10; los_update(cursor); }
+    for (u32 i = 0; i < 10; i++) { tick += 10; los_update(cursor,0); }
     CHECK(f->header.next == f->header.total && f->header.armor);
     CHECK(!g_los_overlay_work.header.active && ground_queries == queries && snapshot_calls == snapshots);
     emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60*3+30);
     los_toggle_weapons(); emitted = 0; los_render_extras(batch); CHECK(!emitted);
-    tick += 10; los_update(cursor);
+    tick += 10; los_update(cursor,0);
     CHECK(f->header.armor && !f->header.count && f->header.next == LOS_ARMOR_POINTS);
     set_hull_heading(0,1);
-    tick += 10; los_update(cursor);
+    tick += 10; los_update(cursor,0);
     CHECK(f->header.forward[1] == 1 && f->header.next == LOS_ARMOR_POINTS);
     emitted = 0; los_render_extras(batch); CHECK(emitted == 40);
     tick += 251; emitted = 0; los_render_extras(batch); CHECK(!emitted);
     /* Turning in place is independent of optics preparation; identification
      * still hides previously published geometry if publication loses its lock. */
     visibility_module[0x28] = 1; g_los_extras_exchange = 1;
-    los_update(cursor); emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    los_update(cursor,0); emitted = 0; los_render_extras(batch); CHECK(!emitted);
     g_los_extras_exchange = 0; emitted = 0; los_render_extras(batch); CHECK(!emitted);
     visibility_module[0x28] = 2;
-    *(u32 *)(selection+0x30) = 2; los_update(cursor);
+    *(u32 *)(selection+0x30) = 2; los_update(cursor,0);
     CHECK(g_los_extras_authorized_id == 0xFFFFFFFFu);
     *(u32 *)(selection+0x30) = 1;
     /* Slow terrain keeps the extra producer under its time/slot budget. */
     los_toggle_weapons(); height_cost = 400;
     long long before = counter;
-    tick += 10; los_update(cursor);
+    tick += 10; los_update(cursor,0);
     CHECK(counter-before <= g_los_overlay_budget+400 && f->header.next < f->header.total);
     height_cost = 4;
     los_toggle_weapons(); los_toggle_front_armor();
     CHECK(los_controls_state() == held && los_input_active() && !los_input_mode());
     memset(shooter_spatial+0x30,0,12);
-    los_toggle_optics(); tick += 10; los_update(cursor);
+    los_toggle_optics(); tick += 10; los_update(cursor,0);
     CHECK(g_los_overlay_work.header.active && g_los_overlay_work.header.detection.mode == LOS_MODE_SPOTTING);
-    los_toggle_stealth(); tick += 10; los_update(cursor);
+    los_toggle_stealth(); tick += 10; los_update(cursor,0);
     CHECK(g_los_overlay_work.header.active && g_los_overlay_work.header.detection.mode == LOS_MODE_EXPOSURE);
     CHECK(los_controls_state() == (held|LOS_CONTROL_STEALTH));
     los_toggle_front_armor();
     float visibility = *(float *)(visibility_module+0x24);
-    *(float *)(visibility_module+0x24) = 0; tick += 10; los_update(cursor);
+    *(float *)(visibility_module+0x24) = 0; tick += 10; los_update(cursor,0);
     CHECK(!g_los_overlay_work.header.active && g_los_extras_authorized_id == 7);
     emitted = 0; los_render_extras(batch); CHECK(emitted == 40);
     *(float *)(visibility_module+0x24) = visibility;
     /* No ground optics (FOBs, supply helicopters): not even the FA cone. */
-    *(float *)(optics+0x30) = 0; tick += 10; los_update(cursor);
+    *(float *)(optics+0x30) = 0; tick += 10; los_update(cursor,0);
     CHECK(g_los_extras_authorized_id == 0xFFFFFFFFu && !g_los_overlay_work.header.active);
     emitted = 0; los_render_extras(batch); CHECK(!emitted);
     /* Planes have no ground optics either, but keep their weapon rings. */
-    *(u32 *)(shooter_spatial+0xE4) = 5; los_toggle_weapons(); tick += 10; los_update(cursor);
+    *(u32 *)(shooter_spatial+0xE4) = 5; los_toggle_weapons(); tick += 10; los_update(cursor,0);
     CHECK(g_los_extras_authorized_id == 7 && !g_los_overlay_work.header.active);
     los_toggle_weapons(); *(u32 *)(shooter_spatial+0xE4) = 2; *(float *)(optics+0x30) = 80;
-    tick += 10; los_update(cursor); CHECK(g_los_extras_authorized_id == 7);
+    tick += 10; los_update(cursor,0); CHECK(g_los_extras_authorized_id == 7);
     los_toggle_front_armor();
-    los_toggle_stealth(); los_update(cursor); CHECK(!g_los_overlay_work.header.active);
+    los_toggle_stealth(); los_update(cursor,0); CHECK(!g_los_overlay_work.header.active);
     hold_mode(1);
+}
+
+/* Exercise the real producer/consumer paths, including switches between a unit
+ * and the value-only observer and render-side toggles before the next update. */
+static void check_cursor_and_mesh(void)
+{
+    alt = 1; g_los_controls = LOS_CONTROL_HELD | LOS_CONTROL_MESH;
+    counter_step = height_cost = 0; missing_terrain = terrain_hit = 0;
+    endpoint_oracle = district_obstacles = run_count = 0; shooter_kind = 2;
+    distance_multiplier = .35f; minimum_range = 0; g_los_overlay_cells = 16;
+    float position[3] = {1000,2000,123};
+    *(u32 *)(selection+0x30) = 0; cursor[0x70] = 1;
+    los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu;
+    u32 snapshots = snapshot_calls;
+    los_update(cursor,position);
+    CHECK(g_los_overlay_work.header.active && g_los_authorized_id == LOS_CURSOR_ID);
+    CHECK(g_los_overlay_work.header.radius == g_los_reference_ground_sight);
+    CHECK(g_los_overlay_work.header.mesh && los_input_mode() == LOS_MODE_SPOTTING);
+    CHECK(g_los_overlay_work.header.origin[0] == position[0]);
+    CHECK(g_los_overlay_work.header.origin[2] == terrain_z(position[0],position[1]));
+    CHECK(g_los_overlay_work.header.eye[2] == terrain_z(position[0],position[1])+520);
+    CHECK(!g_los_sweep_garrison.count && snapshot_calls == snapshots);
+    CHECK(los_close(g_los_overlay_work.header.detection.ranges[0],60/stealth_distance_scale,.1f));
+    for (u32 i = 0; i < 30 && !g_los_overlay_work.header.complete; i++) { tick += 16; los_update(cursor,position); }
+    /* Mesh only uses the optics radius, without drawing detection rings/labels. */
+    emitted = 0; los_render_overlay(batch); CHECK(!emitted); /* Open ground is clear. */
+    los_toggle_optics(); tick += 16; los_update(cursor,position);
+    for (u32 i = 0; i < 30 && !g_los_overlay_work.header.complete; i++) { tick += 16; los_update(cursor,position); }
+    emitted = 0; los_render_overlay(batch); CHECK(emitted > 0);
+    los_toggle_mesh(); tick += 16; los_update(cursor,position);
+    for (u32 i = 0; i < 30 && !g_los_overlay_work.header.complete; i++) { tick += 16; los_update(cursor,position); }
+    CHECK(g_los_overlay_work.header.complete && !g_los_overlay_work.header.mesh);
+    CHECK(g_los_overlay_work.header.next == los_overlay_decoration_points(&g_los_overlay_work));
+    CHECK(!g_los_overlay_work.points[0].state); /* No hidden-ground sampling when off. */
+    emitted = 0; los_render_overlay(batch); CHECK(emitted > 0);
+    los_toggle_stealth(); tick += 16; los_update(cursor,position);
+    CHECK(g_los_overlay_work.header.detection.mode == LOS_MODE_EXPOSURE);
+    CHECK(los_close(g_los_overlay_work.header.detection.ranges[0],40/stealth_distance_scale,.1f));
+    CHECK(g_los_overlay_work.header.radius == g_los_reference_ground_sight);
+    los_toggle_weapons(); los_toggle_front_armor();
+    for (u32 i = 0; i < 10; i++) { tick += 16; los_update(cursor,position); }
+    const los_extras_header *extra = &g_los_extras_work.header;
+    CHECK(extra->id == LOS_CURSOR_ID && extra->count == 3 && !extra->armor);
+    CHECK(extra->rings[0].radius == 700*extra->units && extra->rings[1].radius == 1750*extra->units &&
+          extra->rings[2].radius == 2275*extra->units);
+    emitted = 0; los_render_extras(batch); CHECK(emitted == 3*LOS_EXTRA_SEGMENTS);
+    position[0] += 50000; tick += 16; los_update(cursor,position);
+    CHECK(g_los_motion_position[0] == position[0] && g_los_motion_id == LOS_CURSOR_ID);
+    /* Selecting a unit immediately restores its observer and identification checks. */
+    *(u32 *)(selection+0x30) = 1; tick += 16; los_update(cursor,position);
+    CHECK(g_los_authorized_id == 7 && g_los_overlay_work.header.shooter_id == 7);
+    CHECK(g_los_overlay_work.header.origin[0] == *(float *)(shooter_spatial+0x30));
+    g_los_controls = LOS_CONTROL_HELD | LOS_CONTROL_MESH;
+    tick += 16; los_update(cursor,position);
+    float mesh_radius = g_los_overlay_work.header.radius;
+    CHECK(!g_los_overlay_work.header.detection.count);
+    los_toggle_optics(); tick += 16; los_update(cursor,position);
+    CHECK(g_los_overlay_work.header.radius == mesh_radius && g_los_overlay_work.header.detection.count == 5);
+    *(u32 *)(selection+0x30) = 2; los_update(cursor,position);
+    CHECK(!g_los_overlay_work.header.active && g_los_extras_authorized_id == 0xFFFFFFFFu);
+    *(u32 *)(selection+0x30) = 0; tick += 16; los_update(cursor,position);
+    CHECK(g_los_authorized_id == LOS_CURSOR_ID);
+    g_los_extras_exchange = 1; missing_terrain = 1; los_update(cursor,position); g_los_extras_exchange = 0;
+    CHECK(!g_los_overlay_work.header.active && g_los_extras_authorized_id == 0xFFFFFFFFu);
+    emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    missing_terrain = 0; los_update(cursor,0); CHECK(!g_los_overlay_work.header.active);
+    position[0] = 0.0f/0.0f; los_update(cursor,position); CHECK(!g_los_overlay_work.header.active);
+    alt = 0; los_update(cursor,position); CHECK(!los_input_active());
+    alt = 1; CHECK(los_input_active());
+    CHECK(los_controls_state() == (LOS_CONTROL_HELD | LOS_CONTROL_MESH | LOS_CONTROL_OPTICS));
+    alt = 0; los_controls_sync();
 }
 
 static int los_test_main(void)
@@ -1858,6 +1948,8 @@ static int los_test_main(void)
     update_cursor();
     CHECK(!g_los_sweep_garrison.count && g_los_overlay_work.header.started_tick == tick);
     *(u32 *)(module_descriptor+0x1A4) = 4096; district_points[1][0] = 100;
+
+    check_cursor_and_mesh();
 
     if (failed) { printf("LOS regression tests FAILED at line %d\n",failed); return 1; }
     puts("LOS regression tests passed"); return 0;

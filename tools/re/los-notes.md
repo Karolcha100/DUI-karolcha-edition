@@ -1,9 +1,31 @@
 # Ground line-of-sight overlay — WarGame3.exe build 131544
 
-Hold left Alt with one ground unit/helicopter selected (right Alt is not read). The first press starts in spotting mode;
+Hold left Alt with no selection for a cursor observer, or one ground unit/helicopter for a unit observer
+(right Alt is not read). The first press enables only the terrain mesh;
 later presses restore the previous session's toggles. The rail's SLT/OPT buttons switch to exposure and back while
-Alt is held; release saves the toggles and hides the overlays. Supply units show only their resupply radius.
+Alt is held; release saves the toggles and hides the overlays. MESH replaces the roster/log toggle while Alt
+is held and independently controls wash/grid/contour. With neither SLT nor OPT on, its radius uses spotting
+settings but no detection rings are sampled. Supply units show only their resupply radius.
 The current viewing team must have identified the selection (see Identification below).
+
+Left Alt is read from the game's key table, not from Windows: `TUserInputAdapter_Win` (singleton pointer
+`20159A0`, stored by its constructor at `7C543F`; the window procedure `7D1B00` passes it to `7CC270`) has its
+keyboard object at `+18` with one byte per key at `+1+key`. Its message pump (vtable slot 0, `7CCE90`; key
+handler `7CB140`) maps keys by scan code and, after every key message, brings `A4`/`A5` (left/right Alt) in
+step with `GetKeyboardState` (`7CB3C0`); focus loss clears every key (`7CB4E0`). So left Alt is the byte at
+`adapter+BD`. LoS makes no USER32 call: `GetAsyncKeyState` was polled from the render and cursor threads
+until a tester with Chinese/Japanese IMEs lost the keyboard to the IME a few seconds into each match, only
+with LoS enabled. With the key table the tester reported it much rarer but not gone (once, after a whole
+match; his log shows the new build and one genuine Alt session). The Windows-side reason is still not
+established.
+
+Alt menu command. Releasing Alt alone makes `DefWindowProc` send `WM_SYSCOMMAND`/`SC_KEYMENU`. The window
+procedure swallows it (with `SC_SIZE`/`SC_MOVE`, block `7D1CD6`) only when `dl` is set, i.e. in fullscreen
+(`[200A41C]+A8` set and `5BA370()->+C` clear; `WM_NCHITTEST` is forced to client under the same flag). A
+windowed game (style `CA0000`: caption and system menu, `66A49B`) passes it on and enters menu mode, where
+keys go to the system menu. Vanilla has no use for a bare Alt; LoS does, so with LoS installed byte
+`7D1DC8[0]` of the `F100..F170` case table goes 0 -> 2 (return 0, as for `SC_SCREENSAVE`). Alt+Space and F10
+no longer open the system menu in a window. Whether this is what the tester hit is not known.
 Planes (spatial kind>4) are rejected in both modes. The current runtime has one query/render path;
 former probes, test geometry, diagnostic detours and Fire Pos. compatibility modes are removed.
 Earlier Fire Pos. shading was confirmed accurate and visible on native Windows. Alt-only activation
@@ -15,7 +37,15 @@ white contour replace that shading; native Windows validation is pending.
 - `BDE0D0` is cursor feedback (`void thiscall(cursor,event,order,position,flag)`, ret16).
   The hook forwards once, then produces a budgeted chunk on the same IA thread. A nonblocking worker
   guard makes competing/reentrant calls forward without touching the producer.
-- Cursor+70 is active; selected IA list at+3C has data+2C/count+30. Require exactly one unit.
+- Cursor+70 is active; selected IA list at+3C has data+2C/count+30. One entry uses the unit; zero
+  entries uses the world XYZ third argument. Multiple entries are rejected. `BE0787..BE079B` passes
+  that vec3 from the cursor update even with no selection; `BDE104..BDE12B` explicitly handles the
+  empty list inside the existing callback. The caller bytes are fingerprinted.
+  The cursor observer uses reserved value identity `FFFFFFFE`, never passed to module lookups.
+  Its eye is terrain XYZ + (0,0,520), ground category 2, range 260000 engine units, optics 60,
+  stealth 1, and no garrison/armor. Detection rings use those reference values, but its mesh disk
+  always covers the full default ground range. WPN uses 700/1750/2275 tactical metres.
+  Missing/invalid cursor coordinates or missing terrain revoke both render authorizations.
   Unit+20 is its registered ID; +E4 masked by~3 is its spatial module.
 - Windows traces confirmed query and render threads differ. Only copied coordinates, classifications,
   snapshots and metadata cross chunks or threads. No live IA pointer survives its callback.
@@ -374,12 +404,12 @@ Arc endpoints use sin(half-angle)=live threshold and cos=sqrt(1-sin²).
 
 ## Rail controls and weapon envelopes
 
-`los_controls.h` owns one atomic bitset. The rail's SLT/OPT/WPN/FA buttons call
+`los_controls.h` owns one atomic bitset. The rail's SLT/OPT/WPN/FA/MESH buttons call
 `los_control_toggle`; `los_controls_state` returns the live session bits.
 Stealth selects exposure; optics selects spotting. Enabling either clears the
-other atomically; weapons/armor remain independent. `los_controls_sync` in
+other atomically; weapons/armor/mesh remain independent. `los_controls_sync` in
 `los.h` restores the saved toggles on left-Alt press and saves them on release.
-Only OPT is saved before the first session. Supply units bypass these choices
+Only MESH is saved before the first session. Supply units bypass these choices
 and show only their resupply radius.
 
 Weapon source: `A80670..A80687` registers WeaponManagerControllerName at module

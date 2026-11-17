@@ -331,6 +331,19 @@ int main(void)
     render_rail(&m,1,"los");
     los_toggle_optics(); CHECK(!(los_controls_state() & LOS_CONTROL_STEALTH));
     CHECK(los_controls_state() & LOS_CONTROL_OPTICS);
+    /* Alt repurposes only the collapse button; hit IDs prevent a press from
+     * becoming a roster click when Alt is released before the mouse. */
+    rh_layout mesh_layout, idle_layout;
+    CHECK(rh_arrange(&mesh_layout,W-8,24,H-24,1,&m));
+    const float *mesh_button = mesh_layout.button[RH_MESH];
+    float mesh_x = (mesh_button[0]+mesh_button[2])/2, mesh_y = (mesh_button[1]+mesh_button[3])/2;
+    CHECK(rh_hit(&mesh_layout,mesh_x,mesh_y) == RH_MESH);
+    int mesh_press = 0; rh_click(&mesh_press,RH_MESH,1,0);
+    m.los = 0; CHECK(rh_arrange(&idle_layout,W-8,24,H-24,1,&m));
+    CHECK(rh_hit(&idle_layout,mesh_x,mesh_y) == RH_PLAYERS_TOGGLE);
+    CHECK(!rh_click(&mesh_press,RH_PLAYERS_TOGGLE,2,0));
+    m.los = 1; los_toggle_mesh(); m.controls = los_controls_state();
+    render_rail_h(&m,1,"los-mesh-hover",RH_MESH);
     m.speeds = 0; m.open = 1; render_rail(&m,1.5f,"multiplayer");
     render_rail(&m,2,"fit-gap");
 

@@ -3,7 +3,7 @@
 #include "event_queue.h"
 #define RH_PLAYERS 20
 enum { RH_NONE, RH_FASTER, RH_SLOWER, RH_MARK0, RH_MARK1, RH_MARK2, RH_MARK3,
-       RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_TIMER, RH_EVENT0 };
+       RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_MESH, RH_TIMER, RH_EVENT0 };
 typedef struct { char name[64]; int score, ping; } rh_player;
 typedef struct {
     int score[2], target[2], count[2];
@@ -95,7 +95,7 @@ static int rh_arrange(rh_layout *l, float right, float top, float bottom, float 
         memcpy(l->button[id], a, sizeof a);
     }
     float a[4] = {x+5*s,y+117*s,right-5*s,y+141*s};
-    memcpy(l->button[RH_PLAYERS_TOGGLE], a, sizeof a);
+    memcpy(l->button[m->los ? RH_MESH : RH_PLAYERS_TOGGLE], a, sizeof a);
     l->players[0] = x-215*s; l->players[1] = top;
     l->players[2] = x+s; l->players[3] = top+(52+17*(m->count[0]+m->count[1]))*s;
     if (l->players[3] > l->rect[3]) l->players[3] = l->rect[3];
@@ -159,7 +159,7 @@ static const char *rh_tip(int id)
 {
     static const char *const tip[] = {"FASTER","SLOWER","ATTACK","DEFEND","HELP","CUSTOM MESSAGE",
                                       "STEALTH / EXPOSURE","OPTICS / SPOTTING","WEAPON RANGES","FRONT ARMOR",
-                                      "PLAYERS","TIME"};
+                                      "PLAYERS","LINE OF SIGHT MESH","TIME"};
     return id >= RH_FASTER && id <= RH_TIMER ? tip[id-RH_FASTER] : 0;
 }
 
@@ -250,13 +250,18 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         else rh_icon(d,r,i,PL_TEXT);
         if (hover == id || (!m->los && on)) rh_hover(d,r,s);
     }
-    const float *r = l->button[RH_PLAYERS_TOGGLE];
+    const float *r = l->button[m->los ? RH_MESH : RH_PLAYERS_TOGGLE];
     rh_rect(d,x+7*s,r[1]-6*s,right-7*s,r[1]-5*s,PL_LINE);
-    rh_button(d,r[0],r[1],r[2],r[3],s,0);
-    b.n = 0; b.b[0] = 0; sb_s(&b,m->open ? "> " : "< ");
-    if (m->open == 2) sb_s(&b,"LOG"); else sb_i(&b,m->count[0]+m->count[1]);
-    rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,PL_TEXT,1);
-    if (hover == RH_PLAYERS_TOGGLE || m->open) rh_hover(d,r,s);
+    int mesh_on = (m->controls & LOS_CONTROL_MESH) != 0;
+    rh_button(d,r[0],r[1],r[2],r[3],s,m->los && !mesh_on);
+    b.n = 0; b.b[0] = 0;
+    if (m->los) sb_s(&b,"MESH");
+    else {
+        sb_s(&b,m->open ? "> " : "< ");
+        if (m->open == 2) sb_s(&b,"LOG"); else sb_i(&b,m->count[0]+m->count[1]);
+    }
+    rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,m->los && !mesh_on ? PL_OFF_T : PL_TEXT,1);
+    if (hover == (m->los ? RH_MESH : RH_PLAYERS_TOGGLE) || (!m->los && m->open)) rh_hover(d,r,s);
     if (m->open == 1) {
         float px = l->players[0], pr = l->players[2], py = top+6*s;
         rh_rect(d,px,top,pr,l->players[3],PL_BG);

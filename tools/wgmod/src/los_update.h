@@ -51,7 +51,7 @@ static int los_watch_changed(const los_overlay_frame *frame, const los_ground_co
     }
     return 0;
 }
-static void los_update(void *cursor)
+static void los_update(void *cursor, const float *position)
 {
     g_los_authorized_id = 0xFFFFFFFFu;
     g_los_extras_authorized_id = 0xFFFFFFFFu;
@@ -66,46 +66,58 @@ static void los_update(void *cursor)
         los_log_once(LOS_DIAG_INACTIVE,"wgmod: LOS waiting: cursor active flag is zero while Alt held\n");
         los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
     }
-    if (!heap_ptr(selected) || *(u32 *)(selected+0x30) != 1 ||
-        !heap_ptr((void *)*(u32 *)(selected+0x2C))) {
-        los_log_once(LOS_DIAG_SELECTION,"wgmod: LOS waiting: cursor selection is not exactly one unit while Alt held\n");
-        los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
-    }
-    void *shooter = (void *)*(u32 *)*(u32 *)(selected+0x2C);
-    if (!heap_ptr(shooter)) { los_overlay_clear(); return; }
-    if (!los_selection_identified(shooter)) {
-        los_log_once(LOS_DIAG_IDENTIFICATION,"wgmod: LOS unavailable: selected unit is not identified by the viewing team\n");
-        los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
-    }
-    int supply = los_supply_module(*(const u32 *)((const u8 *)shooter+0x20)) != 0;
-    /* Suppliers bypass optics and get their resupply radius alone. Other ground
-     * units/helicopters without optics get nothing; planes keep weapon rings. */
-    {
-        los_unit kind;
-        los_capture_unit(&kind,shooter,0);
-        if (!supply && kind.spatial_kind <= 4 && !(los_ground_optical_strength(kind.id) > 0)) {
+    if (!heap_ptr(selected)) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
+    u32 selected_count = *(u32 *)(selected+0x30);
+    int detached = selected_count == 0;
+    void *shooter = 0;
+    los_ground_context ground;
+    los_unit unit;
+    long long start = 0, end = 0;
+    QueryPerformanceCounter(&start);
+    if (!(los_units_per_metre() > 0)) { los_overlay_clear(); return; }
+    if (detached) {
+        if (!los_ground_prepare_cursor(&ground,&unit,position)) {
+            los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+        }
+    } else {
+        if (selected_count != 1 || !heap_ptr((void *)*(u32 *)(selected+0x2C))) {
+            los_log_once(LOS_DIAG_SELECTION,"wgmod: LOS waiting: cursor selection contains multiple units\n");
+            los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+        }
+        shooter = (void *)*(u32 *)*(u32 *)(selected+0x2C);
+        if (!heap_ptr(shooter)) { los_overlay_clear(); return; }
+        if (!los_selection_identified(shooter)) {
+            los_log_once(LOS_DIAG_IDENTIFICATION,"wgmod: LOS unavailable: selected unit is not identified by the viewing team\n");
+            los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+        }
+        los_capture_unit(&unit,shooter,0);
+        int supply = los_supply_module(unit.id) != 0;
+        if (!supply && unit.spatial_kind <= 4 && !(los_ground_optical_strength(unit.id) > 0)) {
             los_log_once(LOS_DIAG_NO_OPTICS,"wgmod: LOS unavailable: selected non-supply unit has no ground optics\n");
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }
+        g_los_extras_authorized_id = unit.id;
+        /* Supply and planes keep their independent range overlays. */
+        if (supply || !mode) {
+            los_extras_update(shooter,start);
+            los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+        }
+        if (!los_ground_prepare(&ground,shooter,0,mode)) {
+            los_extras_update(shooter,start);
+            los_overlay_reject("no ground/helicopter sight module or no ground optics"); return;
+        }
+        los_capture_unit(&unit,shooter,ground.snapshot);
+        los_log_once(LOS_DIAG_SELECTED,"wgmod: LOS single unit accepted\n");
     }
-    g_los_authorized_id = *(u32 *)((u8 *)shooter+0x20);
-    g_los_extras_authorized_id = g_los_authorized_id;
-    los_log_once(LOS_DIAG_SELECTED,"wgmod: LOS single unit accepted\n");
-    long long start = 0, end = 0;
-    QueryPerformanceCounter(&start);
-    u32 extra_slots = los_extras_update(shooter,start);
-    if (supply || !mode) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
-    los_ground_context ground;
-    if (!(los_units_per_metre() > 0) || !los_ground_prepare(&ground,shooter,0,mode)) {
-        los_overlay_reject("no ground/helicopter sight module or no ground optics"); return;
-    }
+    g_los_authorized_id = unit.id;
+    g_los_extras_authorized_id = unit.id;
+    u32 extra_slots = detached ? los_extras_update_cursor(&unit,start) : los_extras_update(shooter,start);
+    if (!mode) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
     los_detection_profile detection;
     if (!los_detection_prepare(&detection,mode,shooter,&ground)) {
         los_overlay_reject("no valid ground optics/stealth values"); return;
     }
     los_log_once(LOS_DIAG_QUERY,"wgmod: LOS ground sight ready; sampling terrain\n");
-    los_unit unit;
-    los_capture_unit(&unit,shooter,ground.snapshot);
     u32 tick = GetTickCount();
     float units = los_units_per_metre();
     int same_unit = g_los_motion_id == unit.id;
@@ -120,7 +132,11 @@ static void los_update(void *cursor)
     if (moved || !same_unit) memcpy(g_los_motion_position,ground.snapshot,sizeof g_los_motion_position);
     g_los_motion_id = unit.id;
     int moving = tick-g_los_motion_tick < 400;
-    float radius = los_detection_radius(&detection);
+    float radius = detached ? g_los_reference_ground_sight : los_detection_radius(&detection);
+    u32 controls = los_controls_state();
+    u32 mesh = (controls & LOS_CONTROL_MESH) != 0;
+    /* Keep the spotting radius, but spend no terrain slots on disabled rings. */
+    if (!(controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH))) detection.count = 0;
     u32 cells = g_los_overlay_cells;
     if (moving) {
         /* A power-of-two moving grid always has a small initial lattice, even
@@ -134,7 +150,7 @@ static void los_update(void *cursor)
      * altitude changes. Restarting every metre can starve a climbing helicopter. */
     int defer_changes = moving && frame->header.adaptive && !frame->header.complete;
     int restart = !frame->header.active || frame->header.shooter_id != unit.id ||
-        frame->header.detection.mode != detection.mode ||
+        frame->header.detection.mode != detection.mode || frame->header.mesh != mesh ||
         !los_garrison_equal(&g_los_sweep_garrison,&ground.garrison) ||
         (!defer_changes && !los_detection_equal(&frame->header.detection,&detection)) ||
         frame->header.cells != cells ||
@@ -167,7 +183,7 @@ static void los_update(void *cursor)
         /* Retain the last mesh of this unit during resampling. Never translate
          * terrain vertices: all published XYZ remain at actual terrain positions. */
         int retain = same_unit && frame->header.active &&
-            frame->header.detection.mode == detection.mode &&
+            frame->header.detection.mode == detection.mode && frame->header.mesh == mesh &&
             (moving || los_detection_equal(&frame->header.detection,&detection)) &&
             frame->header.shooter_id == unit.id && tick-g_los_overlay_last_query_tick < 2000;
         /* Retain nearby finished stationary detail during resampling. Large
@@ -186,7 +202,7 @@ static void los_update(void *cursor)
             published->shooter_id == unit.id && published->detection.mode == detection.mode &&
             published->units_per_metre == units;
         los_overlay_begin(&unit,ground.snapshot,radius,cells,tick,!retain,&detection);
-        frame->header.adaptive = moving;
+        frame->header.adaptive = moving; frame->header.mesh = mesh;
         if (moving) los_adaptive_begin(frame);
         memcpy(g_los_sweep_snapshot,ground.snapshot,sizeof g_los_sweep_snapshot);
         g_los_sweep_forest = ground.forest;
@@ -202,7 +218,7 @@ static void los_update(void *cursor)
     memcpy(ground.eye,frame->header.eye,sizeof ground.eye);
     /* Optics caps the sampled disk, not the engine's forest-cost budget. */
     ground.range = g_los_sweep_range;
-    if (!moving && los_watch_changed(frame,&ground,start)) {
+    if (mesh && !moving && los_watch_changed(frame,&ground,start)) {
         /* Treat it as movement: the next callback starts a fast adaptive sweep. */
         g_los_motion_tick = tick;
         los_log_once(LOS_DIAG_WATCH,"wgmod: LOS obstacle change seen while stationary; re-sweeping\n");
@@ -211,7 +227,7 @@ static void los_update(void *cursor)
     u32 count = los_overlay_point_count(frame);
     u32 ring_points = los_overlay_ring_points(frame);
     u32 decorations = los_overlay_decoration_points(frame);
-    u32 total = count+decorations;
+    u32 total = (mesh ? count : 0)+decorations;
     u32 preview = cells/los_overlay_frame_stride(frame);
     u32 coarse_end = decorations+(preview+1)*(preview+1);
     int had_preview = frame->header.next >= coarse_end;
@@ -235,7 +251,7 @@ static void los_update(void *cursor)
                     index-count < ring_points ? frame->ring[index-count].state :
                     frame->labels[index-count-ring_points].state);
                 if (!known) los_overlay_sample(frame,index,&ground);
-                frame->header.sampled = moving ? frame->header.next == coarse_end &&
+                frame->header.sampled = !mesh ? frame->header.next == total : moving ? frame->header.next == coarse_end &&
                     g_los_adaptive_head == g_los_adaptive_tail : frame->header.next == total;
             }
         }

@@ -10,6 +10,8 @@ typedef struct {
 static fn_cursor_feedback orig_cursor_feedback;
 static fn_key_state g_los_key_state;
 static long long g_los_frequency;
+/* Reserved identity for a value-only cursor observer; never used for module lookup. */
+#define LOS_CURSOR_ID 0xFFFFFFFEu
 enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
 #include "game_palette.h"
 #include "los_controls.h"
@@ -18,8 +20,22 @@ enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
 static int los_alt_held(void)
 { return (g_los_key_state(0xA4) & 0x8000) != 0; }
 
+/* The key comes from the game's own key table, never from Windows. TUserInputAdapter_Win (singleton
+ * pointer at 20159A0, stored by its constructor at 7C543F) keeps one byte per key at +18+1+key. Only its
+ * message pump writes them, on the window thread (7CB140); 7CB3C0 keeps A4 (left Alt) in step with
+ * GetKeyboardState after every key message and 7CB4E0 clears every key when the window loses focus.
+ * A byte read is safe from the render and cursor threads and makes LoS free of Windows calls.
+ * GetAsyncKeyState was polled there before; a thread's first USER32 call makes it a Windows input
+ * thread, the suspected reason an IME took over one tester's keyboard whenever LoS was enabled. */
+static u8 *const *g_los_input_adapter = (u8 *const *)0x020159A0;
+static short WINAPI los_game_key_state(int key)
+{
+    const u8 *adapter = *g_los_input_adapter;
+    return key > 0 && key < 256 && heap_ptr(adapter) && adapter[0x18+1+key] ? (short)0x8000 : 0;
+}
+
 /* The tool exists only while Alt is held. Pressing Alt starts a session with the
- * toggles the previous session ended with (spotting mode the first time); the rail
+ * toggles the previous session ended with (mesh only the first time); the rail
  * buttons change it while Alt stays down; releasing Alt saves the toggles and hides
  * them, discarding any stray toggle made without Alt.
  * Every thread that asks for the input state runs this, so whichever sees the
@@ -44,7 +60,7 @@ static u32 los_input_mode(void)
 {
     u32 controls = los_controls_sync();
     if (controls & LOS_CONTROL_STEALTH) return LOS_MODE_EXPOSURE;
-    if (controls & LOS_CONTROL_OPTICS) return LOS_MODE_SPOTTING;
+    if (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_MESH)) return LOS_MODE_SPOTTING;
     return LOS_MODE_NONE;
 }
 
@@ -138,7 +154,7 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
         orig_cursor_feedback(cursor,event,order,position,flag); return;
     }
     orig_cursor_feedback(cursor,event,order,position,flag);
-    los_update(cursor);
+    los_update(cursor,position);
     __sync_lock_release(&g_los_overlay_worker);
 }
 
@@ -148,6 +164,8 @@ static void install_los(void)
     /* Guard the recovered game layouts and every query/task entry before hooking. */
     static const wg_fingerprint guards[] = {
         {0xB3B860,0x743,0x7B5BE5AAu}, {0xBDE0D0,0x24D,0x70079FADu},
+        /* Cursor callback caller: world XYZ is the third argument, even with no selection. */
+        {0xBE0787,0x19,0xC23BBCB0u},
         {0xB91FC2,0x10,0xF02D4954u}, {0xBD7607,0x20,0x3286B4CAu},
         {0xBAF300,0x19A,0x76DE387Du}, {0xBAF220,0xCB,0x326B7FCFu},
         {0xBA9DF0,0x34,0x4736A88Bu}, {0xBB0DCE,0x1C,0x1693863Du},
@@ -185,7 +203,15 @@ static void install_los(void)
         /* Supply module key/value view, resolved radius and instance identity. */
         {0xA80408,0x1C,0x0047D67Bu}, {0xBE6496,0x32,0x806FFB3Cu},
         {0xCF33C4,0x47,0xBFBBB44Fu}, {0xCE4F34,0x19,0x7970301Au},
-        {0x19B9F60,0x54,0x329B4C9Cu}
+        {0x19B9F60,0x54,0x329B4C9Cu},
+        /* Key table: input adapter singleton, its use by the window procedure, the
+         * keyboard object at +18 and the left Alt byte the pump keeps current. */
+        {0x7C543F,0x6,0xA576FCEBu}, {0x7D1B00,0x24,0xCCA18B88u},
+        {0x7CBE95,0xA,0xB4CBD34Fu}, {0x7CB3C0,0x79,0xD7893AF0u},
+        {0x7CC2E4,0x10,0x05F4C091u},
+        /* WM_SYSCOMMAND: both range checks, the shared swallow-or-default block and the F100 tables. */
+        {0x7D1C0D,0x2E,0xD64D37FBu}, {0x7D1C90,0x1C,0x0BF3D2B8u}, {0x7D1CD6,0xC,0xC42614E3u},
+        {0x7D1DB8,0x10,0x2EC2385Du}, {0x7D1DC8,0x71,0x961509D5u}
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
@@ -193,9 +219,9 @@ static void install_los(void)
             g_los_overlay = 0; return;
         }
 
-    g_los_key_state = (fn_key_state)GetProcAddress(GetModuleHandleA("user32.dll"),"GetAsyncKeyState");
-    if (!g_los_key_state || !QueryPerformanceFrequency(&g_los_frequency) || g_los_frequency <= 0) {
-        log_s("wgmod: LOS disabled (input or timer unavailable)\n");
+    g_los_key_state = los_game_key_state;
+    if (!QueryPerformanceFrequency(&g_los_frequency) || g_los_frequency <= 0) {
+        log_s("wgmod: LOS disabled (timer unavailable)\n");
         g_los_overlay = 0; return;
     }
     static const u8 prologue[5] = {0x55,0x8B,0xEC,0x6A,0xFF};
@@ -203,8 +229,15 @@ static void install_los(void)
     if (!orig_cursor_feedback) { g_los_overlay = 0; return; }
     install_los_render_task();
     if (g_los_overlay) {
-        log_s("wgmod: LOS enabled; hold left Alt (rail SLT/OPT/WPN/FA); ground units/helicopters only\n");
+        log_s("wgmod: LOS enabled; hold left Alt (rail SLT/OPT/WPN/FA/MESH); cursor or selected unit\n");
+        log_s("wgmod: LOS reads left Alt from the game's key table (no Windows key polling)\n");
         log_s("wgmod: LOS contour renderer; white grid = hidden, white line = visibility boundary\n");
         log_s("wgmod: LOS runtime diagnostics v1 (each milestone/reason logged once)\n");
+        /* Releasing Alt alone sends WM_SYSCOMMAND/SC_KEYMENU; the window procedure swallows it only in
+         * fullscreen (7D1CD6), so a window enters menu mode and the next keys go to the system menu. Left Alt
+         * is the LoS key, so route SC_KEYMENU to the return-0 case SC_SCREENSAVE uses: 7D1DC8[0] 0 -> 2. */
+        static const u8 swallow = 2;
+        patch_bytes(0x7D1DC8,&swallow,1);
+        log_s("wgmod: Alt menu command ignored in windowed mode too (left Alt is the LoS key)\n");
     }
 }

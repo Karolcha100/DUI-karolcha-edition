@@ -142,8 +142,8 @@ LoS activation uses `los_input_active` only after successful LoS installation.
 SLT/OPT/WPN/FA call `los_control_toggle` with the existing 1/2/4/8 bits. Stealth and
 optics exclude each other; weapons and armor combine. The tool exists only while Alt
 (left Alt only) is held: `los_controls_sync` sets bit 16 (`LOS_CONTROL_HELD`) and
-restores the saved toggles on press (OPT before the first session). Release saves
-the current toggles in bits 8..11 and clears the live bits, so marker icons return
+restores the saved toggles on press (MESH before the first session). Release saves
+the current toggles in bits 8..11 and 13 and clears the live bits, so marker icons return
 as soon as Alt is released. Rail teardown clears the live session while retaining
 the saved choices.
 
@@ -162,3 +162,8 @@ quads, including a log that fills the queue mid-draw. Click tests cover releases
 and modal cancellation. `run-panel.sh` and `run-los.sh` pass too. These tests cannot
 establish native focus/modal behavior or live multiplayer/skirmish transitions;
 those still require an in-game pass.
+
+While LoS is active, `RH_MESH` replaces `RH_PLAYERS_TOGGLE` in the same rectangle.
+It toggles `LOS_CONTROL_MESH` (32) independently of the four existing bits. A separate
+hit identity prevents a press made in one Alt state from activating the other action
+on release. The roster/log button returns on Alt release; its open state is retained.

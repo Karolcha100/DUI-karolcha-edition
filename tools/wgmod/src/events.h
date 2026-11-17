@@ -3,6 +3,7 @@
  * Queue lock never spans an engine call. See notification-notes.md for producer evidence. */
 #include "event_policy.h"
 #include "event_sound.h"
+#include "event_objective.h"
 static int g_events_enabled = 1, g_events_active, g_events_offscreen = 1;
 static u32 g_events_merge_ms = 15000, g_events_sound_ms = 1500;
 static u32 g_events_damage_min = 2, g_events_suppression_min = 200, g_events_hit_ms = 6000;
@@ -15,6 +16,8 @@ static volatile u32 g_events_lock;
 static u32 g_events_once;
 static u32 g_events_pending, g_events_sound_tick, g_events_epoch, g_events_viewer, g_events_time;
 static int g_events_sounded;
+/* Pointers refer only to immutable startup configuration, never to engine/stack data. */
+static const es_sound *g_events_pending_sound[EQ_KINDS];
 
 static void events_config(const char *path)
 {
@@ -38,6 +41,7 @@ static void events_config(const char *path)
             log_s("wgmod: invalid event sound (silent): "); log_s(eq_keys[i]); log_s("\n");
         }
     }
+    eo_config(path);
 }
 static void events_lock(void)
 { while (__sync_lock_test_and_set(&g_events_lock,1)) __asm__ volatile("pause"); }
@@ -87,7 +91,8 @@ static int events_position_eligible_locked(const float *position, u32 tick)
     return !g_events_offscreen || (position && g_events_view_valid &&
         tick-g_events_view_tick <= 1000 && !ep_on_screen(g_events_view_matrix,position));
 }
-static void events_emit_subject(u32 kind, const char *text, const float *position, u32 subject)
+static void events_emit_subject(u32 kind, const char *text, const float *position, u32 subject,
+                                const es_sound *sound)
 {
     if (!g_events_active) return;
     u32 viewer = (u32)events_local();
@@ -103,7 +108,10 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
     }
     if (kind == EQ_HALF || kind == EQ_QUARTER) g_events_once |= 1u<<kind;
     int result = eq_push_subject(&g_events,kind,text,position,now,g_events_merge_ms,subject);
-    if (result == 1 && g_events_sound[kind].cue) g_events_pending |= 1u<<kind;
+    if (result == 1 && sound->cue) {
+        g_events_pending |= 1u<<kind;
+        g_events_pending_sound[kind] = sound; /* Latest audible occurrence of this kind wins. */
+    }
     events_unlock();
 }
 /* UI thread only. Camera chain is the native Space descriptor's 9AABD0 path.
@@ -164,6 +172,11 @@ static void events_string(const u32 *ref, char *out, u32 cap)
 }
 static void events_message_subject(u32 kind, const char *detail, const float *position, u32 subject)
 {
+    const eo_override *o = eo_find(kind,detail);
+    const es_sound *sound = o && o->has_sound ? &o->sound : &g_events_sound[kind];
+    if (o && *o->text) {
+        events_emit_subject(kind,o->text,position,subject,sound); return;
+    }
     char text[EQ_TEXT];
     eq_copy(text,eq_labels[kind],sizeof text);
     u32 n = slen(text);
@@ -171,7 +184,7 @@ static void events_message_subject(u32 kind, const char *detail, const float *po
         text[n++] = ':'; text[n++] = ' ';
         eq_copy(text+n,detail,sizeof text-n);
     }
-    events_emit_subject(kind,text,position,subject);
+    events_emit_subject(kind,text,position,subject,sound);
 }
 static void events_message(u32 kind, const char *detail, const float *position)
 { events_message_subject(kind,detail,position,0); }
@@ -399,9 +412,8 @@ static int events_stock_sound(u32 cue)
     }
     return 0;
 }
-static void events_play_sound(u32 kind)
+static void events_play_sound(u32 kind, const es_sound *sound)
 {
-    const es_sound *sound = &g_events_sound[kind];
     int played = sound->cue == ES_WAV ? es_play_wav(sound->path) : events_stock_sound(sound->cue);
     if (!played && !(g_events_sound_warned & (1u<<kind))) {
         g_events_sound_warned |= 1u<<kind;
@@ -418,10 +430,11 @@ static void events_audio(void)
     u32 pending = g_events_pending;
     g_events_pending = 0; /* cooldown drops cues, never rows; no delayed alarm backlog */
     u32 kind = es_choose(pending);
+    const es_sound *sound = kind < EQ_KINDS ? g_events_pending_sound[kind] : 0;
     int play = kind < EQ_KINDS && (!g_events_sounded || now-g_events_sound_tick >= g_events_sound_ms);
     if (play) { g_events_sound_tick = now; g_events_sounded = 1; }
     events_unlock();
-    if (play) events_play_sound(kind);
+    if (play) events_play_sound(kind,sound);
 }
 
 static void events_patch_bytes(u32 at, const u8 *bytes, u32 n)
