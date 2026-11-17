@@ -149,7 +149,7 @@ the sim writes. Bytes pair as `+N` / `+N+1`, dwords as `+N` / `+N+4`, records as
 | ` +0x108` int | | | aim target, −1 = none (inferred) |
 | ` +0x110` int | | | aim progress 0..100 (inferred; steps of 9 and 24/25 seen) |
 | `+0x138` byte | `+0x139` | C 0x11 | Setter `0x11CBE60` is an empty stub; flips together with `+0x162`. |
-| `+0x13C` dword | `+0x140` | C 0x12 | Setter `0x11CCAF0`: events 0x22 and square 7 (MinorCrit texture). |
+| `+0x13C` dword | `+0x140` | C 0x12 | **Loaded passenger** texture, 0 = none. Setter `0x11CCAF0`: event 0x22 (`F+0x120` = texture), then square 7 shown (0x11 + 0x12, value 0, no blink) or hidden (0x13). See "Loaded transports". |
 | `+0x148` dword | `+0x14C` | C 0x15 | Unit count. |
 | `+0x15C` byte | `+0x15D` | C 0x18 | Event 8 → `K+0x14D`, which pulses the label in K's draw (`0x11BE531`). **(seen in game)** Set while the unit is undetected. |
 | `+0x15E` / `+0x160` / `+0x162` / `+0x164` byte | `+1` | C 0x19..0x1C | Bullets / missiles / shells / supply being refilled → squares 3 / 4 / 5 / 6, refill textures. |
@@ -173,7 +173,7 @@ registration at `0x9B4200`):
 | 4 | MissileTexture `+0x5C` | MissileRefillTexture `+0x6C` | missile fraction / `+0x160` |
 | 5 | ShellTexture `+0x54` | ShellRefillTexture `+0x70` | shell fraction / `+0x162` |
 | 6 | none | SupplyRefillTexture `+0x80` | `+0x164` |
-| 7 | MinorCritTexture (`F+0x120`) | | `+0x13C` |
+| 7 | passenger's TransportedTexture (`F+0x120`) | | `+0x13C` |
 
 Other descriptor textures: IsAimingTexture `+0x48`, IsAimingBlinkingTexture `+0x4C`, GaugeTexture `+0x68`,
 TransportTexture `+0x84`, MinorCritTexture `+0x88`.
@@ -186,7 +186,19 @@ TransportTexture `+0x84`, MinorCritTexture `+0x88`.
 (the label pulses); tiles may keep vanilla's "low" (< 25 %) meaning; the stun timer stays even though durations
 vary per unit.
 
-**Still open:** `+0x13C`.
+**Loaded transports (static, 2026-11-16).** `+0x13C` was the open field: it is the loaded-passenger icon.
+`0xC02AB0` (called per tick from `0xC0308D` and `0xC032F8`): if the label's entity has a component in the pool at
+`module+0x20` (the transporter side), and an owner check `0xB7ABA0(unit's player, local player)` passes (inferred:
+own/allied), it takes the **last** entry of that component's passenger list (`0x6E11A0`), gets the passenger's
+TTransportableModule from the pool at `module+0x44`, and `0xD8C1A0` returns `[[tm+4]+0x3C]`, the
+`TTransportableModuleDescriptor.TransportedTexture`. `0xC01D80` writes it to `L+0x140`; otherwise `L+0x140 = 0`.
+The square is drawn by TFeedbackIcons like the others (index 7 takes `F+0x120` before the refill switch,
+`0x11B5CC5`), steady, never in refill form. 290 transportable descriptors use 15 textures,
+`LabelIcons/Transport*.png`: `Transport_REGINF` (92), `Transport_RECO` (43), `Transport_COMMAND` (23),
+`Transport_ATGM` (17), plus `ELIINF`, `LAAD`, `FLAME`, `SUPPORT`, `CMD`, `howitzer`, `flak`, `APC`, `armored`,
+`supply` and a generic `Transport.png`. The label descriptor's own `TransportTexture` (`+0x84`) and
+`IsTransporter` (`+0x1F`) are not set in NDF / not read. `MinorCritTexture` (`+0x88`) is used by TCriticalIcon
+(`0x11ADE41`), not square 7.
 
 ### Facts the redesign build uses (static, 2026-11-14)
 

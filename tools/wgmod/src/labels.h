@@ -176,8 +176,9 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  *  - Status squares (TFeedbackIcons F, draw replaced): drawn as packed half-height tiles right of the plate, from F's
  *    own list ({index, blink byte, refill byte, padding} x8 at F+0xB0, count F+0xF0), so they show exactly when vanilla's squares would
  *    (below 25 %, or being refilled; own and allied labels only). Top row shells, missiles, bullets; bottom row
- *    repair, fuel, supply. Black/white tile = low, yellow = being refilled. The panic square (2) and the minor-crit square (7)
- *    are dropped: the morale ring and the crit line say the same.
+ *    repair, fuel, supply. Black/white tile = low, yellow = being refilled. The panic square (2) is dropped: the
+ *    morale ring says the same. The loaded-passenger square (7, the passenger's own texture) stays vanilla's, drawn
+ *    by vanilla right of the plate, and the tiles move right of it.
  *  - Aiming icon (TAimingIcon, draw replaced by nothing): a slim bar left of the unit icon, drawn from the icon's draw.
  *    It reads the aiming icon's own state: shown while both its textures are set (+0x74, +0x78, set by event 0x19 at
  *    0x11BA5C7, cleared by 0x1B), filled to 1 - [+0x7C] (the event value is 1 - progress, 0x11CC0CC). So it follows
@@ -220,6 +221,10 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
 #define LR_FB_LIST       0x0B0
 #define LR_FB_COUNT      0x0F0         /* live entries; +0x114 counts vanilla's cached image widgets */
 #define LR_FB_REFILL     5             /* entry +4 is blink, +5 selects the refill texture */
+#define LR_FB_CACHE      0x0F4         /* vanilla's cached image widgets, one per list entry */
+#define LR_FB_NCACHE     0x114
+#define LR_FB_DIRTY      0x13C         /* byte: rebuild the cache from the list on the next draw */
+#define LR_FB_LOADED     7             /* loaded-passenger square, drawn by vanilla */
 #define LR_TEXT_KIND     0x0B4
 #define LR_TEXT_STATUS   0x0C
 #define LR_L_MORALE      0x09C
@@ -687,6 +692,34 @@ static void lr_feedback_state(const u8 *fb, int have[8], int refill[8])
     }
 }
 
+/* Square 7 is the loaded-passenger square (label-notes.md "Loaded transports"): the texture is the last passenger's
+ * TransportedTexture (LabelIcons/Transport_*.png), which the untextured batch can't draw, so vanilla draws it as before.
+ * For the call F's list holds only that entry (restored after). Vanilla rebuilds its image widgets (F+0xF4, count
+ * F+0x114) from the list only when F+0x13C is set (0x11B5A5A); every rebuild with the redesign on goes through here,
+ * so a one-widget cache is the square-7 one, and anything else is marked for a rebuild. Returns the square's right
+ * edge, or 0 when it can't be read. */
+static float lr_loaded_square(u8 *f, void *ctx, const float *plate)
+{
+    u32 n = *(u32 *)(f + LR_FB_COUNT), i = 0;
+    while (i < n && *(u32 *)(f + LR_FB_LIST + 8 * i) != LR_FB_LOADED) i++;
+    if (i >= n) return 0;
+    u8 saved[8 * 8];
+    memcpy(saved, f + LR_FB_LIST, sizeof saved);
+    memcpy(f + LR_FB_LIST, saved + 8 * i, 8);
+    *(u32 *)(f + LR_FB_COUNT) = 1;
+    if (*(u32 *)(f + LR_FB_NCACHE) != 1) f[LR_FB_DIRTY] = 1;
+    ((fn_panel_draw)LR_FEEDBACK_DRAW)(f, ctx);
+    memcpy(f + LR_FB_LIST, saved, sizeof saved);
+    *(u32 *)(f + LR_FB_COUNT) = n;
+    u8 *w = *(u8 **)(f + LR_FB_CACHE);
+    if (*(u32 *)(f + LR_FB_NCACHE) != 1 || !readable(w, LP_RECT + 16)) return 0;
+    const float *wr = (const float *)(w + LP_RECT);
+    float h = plate[3] - plate[1];
+    /* Same screen space as the plate, just right of it; otherwise don't trust it. */
+    if (!(wr[2] > wr[0]) || !(wr[0] >= plate[2] - h) || !(wr[2] <= plate[2] + 4 * h)) return 0;
+    return wr[2];
+}
+
 static void THISCALL lr_feedback_draw(void *f, void *ctx)
 {
     if (!g_label_redesign) { ((fn_panel_draw)LR_FEEDBACK_DRAW)(f, ctx); return; }
@@ -694,6 +727,8 @@ static void THISCALL lr_feedback_draw(void *f, void *ctx)
     if (!k) { g_lr_n[LR_TILE_MISS]++; lr_log_miss("tiles", f, 0); return; }
     int have[8] = {0}, refill[8] = {0};
     lr_feedback_state(f, have, refill);
+    const float *r = lr_plate_rect(k);
+    float loaded_x1 = have[LR_FB_LOADED] ? lr_loaded_square(f, ctx, r) : 0;
     static const u32 row[2][3] = {{5, 4, 3}, {1, 0, 6}};   /* shells, missiles, bullets / repair, fuel, supply */
     int any = 0;
     for (int j = 0; j < 2; j++) for (int i = 0; i < 3; i++) any |= have[row[j][i]];
@@ -701,9 +736,9 @@ static void THISCALL lr_feedback_draw(void *f, void *ctx)
     g_lr_n[LR_TILES]++;
     pdraw d;
     if (!lr_begin(k, ctx, &d)) return;
-    const float *r = lr_plate_rect(k);
     float h = r[3] - r[1], u = lr_unit(h), gap = lr_px(u), sz = snap((h - gap) / 2);
     float x0 = snap(r[2] + 2 * u), ytop = snap((r[1] + r[3]) / 2 - gap / 2 - sz);
+    if (loaded_x1 + gap > x0) x0 = snap(loaded_x1 + gap);   /* tiles continue right of the loaded square */
     for (int j = 0; j < 2; j++) {
         float x = x0, y = ytop + j * (sz + gap);
         for (int i = 0; i < 3; i++) {
@@ -829,6 +864,8 @@ static int lr_checks(void)
     static const u8 c_ustun[13] = {0x80, 0xBE, 0xC7, 0x01, 0x00, 0x00, 0x00, 0x74, 0x04, 0xC6, 0x47, 0x18, 0x01};  /* 0xBFE161: stun flag into rec+0x18 */
     static const u8 c_lrec[8] = {0x8B, 0x06, 0x3B, 0x81, 0xAC, 0x00, 0x00, 0x00};  /* 0xC01993: rec vs L+0xAC */
     static const u8 c_xroot[6] = {0x8B, 0x8E, 0x08, 0x01, 0x00, 0x00};  /* 0x11BE80E: X draw reads its root [X+0x108] */
+    static const u8 c_fbdirty[35] = {0x80, 0xBF, 0x3C, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x84, 0x18, 0x03, 0x00, 0x00, 0xC6, 0x87, 0x3C, 0x01, 0x00, 0x00, 0x00, 0xE8, 0xAD, 0xDC, 0xF0, 0xFF, 0xC7, 0x87, 0x14, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};  /* 0x11B5A5A: rebuild flag, cache count */
+    if (!bytes_match(0x11B5A5A, c_fbdirty, 35)) return 0;
     if (!bytes_match(0xCA0637, c_regen, 64) || !bytes_match(0xCA070F, c_unstun, 92) ||
         !bytes_match(0xC59AC4, c_crit1, 35) || !bytes_match(0xC59B78, c_crit2, 33) ||
         !bytes_match(LR_LABEL_DTOR, c_dtor, 10) || !bytes_match(0x11BD58B, c_fb, 37) ||
