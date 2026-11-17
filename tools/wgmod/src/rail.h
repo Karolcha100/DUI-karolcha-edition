@@ -34,36 +34,59 @@ static int rh_widget(u8 *w, u32 vt, u32 size)
 { return readable(w,size) && *(u32 *)w == vt; }
 
 /* Game clock. The base game rules object (TWargameTacticalGameRules and its four subclasses) is created at match
- * setup, 0xAAA26A, from the start-of-match stream; the session keeps it at +0x3C. Its UI-visible state, read as is
- * (no engine call) from the UI thread like the world's clock in events.h:
+ * setup, 0xAAA26A, by the start-of-match stream reader 0xAAA0E0. That reader runs on the world itself ([201D318]:
+ * 0xB5BE4A loads it into ecx for 0xAB3D40 -> 0xAAA0E0) and 0xAAA271 is the only store of a rules pointer into
+ * world+0x3C (the world ctor and dtors zero it), so the rail reads it from there every frame instead of capturing
+ * it. Its UI-visible state, read as is (no engine call) from the UI thread like the world's clock in events.h:
  *   +0x08 float seconds, counted down (timer mode 1) or up (mode 2) by the base tick 0xAB4BC0 on every sim tick
  *   +0x64 timer-mode object (the virtual getter at vtable+4 returns it); its +0x08 int is that mode
  *   +0x4C/+0x50 vector of 8-byte (minutes, seconds) pairs: [0] half time, [1] quarter time (see rh_clock_derive)
  * The tick 0xC1D240 consumes the same fields. The pointer is only trusted while its vtable is one of the five rules
- * classes and the world is the one that existed when it was captured. */
-typedef void *(__attribute__((cdecl)) *rh_rules_fn)(u32);
-static volatile u32 g_rh_rules, g_rh_rules_world;
-static void *__attribute__((cdecl)) rh_make_rules(u32 mode)
+ * classes. A campaign map (game types 3..5) builds TWargameStrategicGameRules (0xC0B370) instead, which has no
+ * match clock. */
+enum { RH_CLOCK_SHOWN, RH_CLOCK_OFF, RH_CLOCK_NO_WORLD, RH_CLOCK_NO_RULES, RH_CLOCK_CLASS, RH_CLOCK_NO_MODE,
+       RH_CLOCK_VALUE };
+
+/* Logs why the clock is hidden (or the raw reading once it shows) whenever that changes, so one match in the game
+ * says which step failed. Each state is logged once per rules object (once per match). */
+static void rh_clock_note(int why, u32 key, u32 a, u32 b, u32 c)
 {
-    void *rules = ((rh_rules_fn)0xC15FC0)(mode);
-    g_rh_rules_world = *(u32 *)0x201D318;
-    g_rh_rules = (u32)rules;
-    return rules;
+    static int last = -1;
+    static u32 last_key;
+    if (why == last && key == last_key) return;
+    last = why; last_key = key;
+    switch (why) {
+    case RH_CLOCK_NO_WORLD: log_s("wgmod: game clock hidden: no world\n"); break;
+    case RH_CLOCK_NO_RULES: log_hex("wgmod: game clock hidden: no rules object in world ",a); break;
+    case RH_CLOCK_CLASS:    log_hex("wgmod: game clock hidden: rules class not a tactical one, vtable ",a); break;
+    case RH_CLOCK_NO_MODE:  log_hex("wgmod: game clock hidden: unreadable timer-mode object in rules ",a); break;
+    case RH_CLOCK_VALUE:
+        log_hex("wgmod: game clock hidden: timer mode (1 down, 2 up) = ",a);
+        log_hex("wgmod: game clock hidden: seconds = ",b);
+        break;
+    case RH_CLOCK_SHOWN:
+        log_hex("wgmod: game clock mode (1 down, 2 up) = ",a);
+        log_hex("wgmod: game clock seconds = ",b);
+        log_hex("wgmod: game clock half-time seconds = ",c);
+        break;
+    }
 }
 
 static void rh_clock_read(rh_model *m)
 {
     static const u32 vts[5] = {0x19AEF88,0x19AEFFC,0x19AF070,0x19AF0E4,0x19AF158};
     m->has_left = m->has_spent = 0;
-    u8 *r = (u8 *)g_rh_rules;
-    if (!g_rail_timer || !r || !readable(r,0x68)) return;
-    u32 world = *(u32 *)0x201D318;
-    if (!g_rh_rules_world) g_rh_rules_world = world;   /* the world may be created after the rules */
-    if (!world || world != g_rh_rules_world) return;
+    m->timer_view = g_rh_timer_view;
+    if (!g_rail_timer) return;
+    u8 *world = *(u8 **)0x201D318;
+    if (!readable(world,0x40)) { rh_clock_note(RH_CLOCK_NO_WORLD,0,0,0,0); return; }
+    u8 *r = *(u8 **)(world+0x3C);
+    if (!readable(r,0x68)) { rh_clock_note(RH_CLOCK_NO_RULES,(u32)world,(u32)world,0,0); return; }
     int known = 0;
     for (int i = 0; i < 5; i++) known |= *(u32 *)r == vts[i];
+    if (!known) { rh_clock_note(RH_CLOCK_CLASS,(u32)r,*(u32 *)r,0,0); return; }
     u8 *mode = *(u8 **)(r+0x64);
-    if (!known || !readable(mode,0xC)) return;
+    if (!readable(mode,0xC)) { rh_clock_note(RH_CLOCK_NO_MODE,(u32)r,(u32)r,0,0); return; }
     int pairs = 0, ms[4] = {0,0,0,0};
     u8 *list = *(u8 **)(r+0x4C);
     u32 n = *(u32 *)(r+0x50) & 0x7FFFFFF;
@@ -74,16 +97,12 @@ static void rh_clock_read(rh_model *m)
         for (u32 i = 0; i < n*2; i++) ms[i] = *(int *)(list+i*4);
         if (ms[0] < 0 || ms[1] < 0 || ms[2] < 0 || ms[3] < 0 || ms[0] > 100000 || ms[2] > 100000) pairs = 0;
     }
-    rh_clock_derive(m,*(int *)(mode+8),*(float *)(r+8),pairs,ms);
-    static u32 logged;
-    if (logged != (u32)r && (m->has_left || m->has_spent)) {   /* once per match, to check the reading in the log */
-        logged = (u32)r;
-        log_hex("wgmod: game clock mode (1 down, 2 up) = ",(u32)*(int *)(mode+8));
-        log_hex("wgmod: game clock seconds = ",(u32)(int)*(float *)(r+8));
-        log_hex("wgmod: game clock half-time seconds = ",pairs ? (u32)(ms[0]*60+ms[1]) : 0);
-        log_hex("wgmod: game clock left (1) / elapsed (2) known = ",(u32)(m->has_left | m->has_spent<<1));
-    }
-    m->timer_view = g_rh_timer_view;
+    int timer_mode = *(int *)(mode+8);
+    float seconds = *(float *)(r+8);
+    rh_clock_derive(m,timer_mode,seconds,pairs,ms);
+    if (m->has_left || m->has_spent)
+        rh_clock_note(RH_CLOCK_SHOWN,(u32)r,(u32)timer_mode,(u32)(int)seconds,pairs ? (u32)(ms[0]*60+ms[1]) : 0);
+    else rh_clock_note(RH_CLOCK_VALUE,(u32)r,(u32)timer_mode,*(u32 *)(r+8),0);   /* raw float bits: NaN/inf show as such */
 }
 
 /* The stock manager computes +A6 before creating/attaching its speed dropdown
@@ -501,6 +520,5 @@ static void install_rail(void)
     patch_u32(RH_SPEED_VT+12,(u32)rh_input_speed);
     static const u32 calls[] = {0x11E48F1,0x11E38F4,0x120FD4B};
     for (u32 i = 0; i < 3; i++) patch_u32(calls[i]+1,(u32)rh_score_children-(calls[i]+5));
-    if (g_rail_timer) patch_u32(0xAAA26A+1,(u32)rh_make_rules-(0xAAA26A+5));
     log_s("wgmod: right HUD enabled (icon rail, game clock, collapsible roster, LoS controls)\n");
 }

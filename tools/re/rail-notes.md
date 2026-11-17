@@ -61,8 +61,9 @@ Native non-ASCII names have the same transliteration limitations as the bottom p
 ## Game clock
 
 The old score/time panel had the match clock; the rail's clock block (top of the rail, `rail_layout.h`) reads it from
-the match rules object instead of the native widget. Static analysis only; not yet checked in game (the first run
-logs `wgmod: game clock ...` lines with the raw reading).
+the match rules object instead of the native widget. Confirmed working in game (2026-11-16). The first build captured
+the pointer at creation and showed nothing in a real match (no `game clock` lines in `wgmod.log`, cause not known); the
+current one reads it directly and logs why it is hidden (see below).
 
 | Object | Field |
 | --- | --- |
@@ -78,13 +79,19 @@ when the timer mode is 1, so the clock then counts the time left and the match l
 countdown match with no usable pairs shows only the countdown and a click does nothing. A count-up match shows `+08` as
 elapsed. Other modes show nothing.
 
-The session creates the rules object at `AAA26A` (`call C15FC0(mode)` then `mov [esi+3C],eax`), inside the
-start-of-match stream reader, which runs on a loader/sim thread. The rail redirects that one call to capture the pointer
-(cdecl, one argument); the pair vector is filled after the call, so nothing is read there. The factory is also called
-from `9EC965` (a property-driven path); it is not hooked, because it may build objects that are not the session's. The
-UI thread reads the fields as plain memory like `events_now` does, and trusts the pointer only while the vtable is one of
-the five above and `[201D318]` (the world) still equals the value seen at capture (or was null then). The toggle state
-resets with the rail's other state when the main container changes.
+The rules object is created at `AAA26A` (`call C15FC0(mode)` then `mov [esi+3C],eax`) inside the start-of-match
+stream reader `AAA0E0`. That reader runs on the world itself: its only caller chain is `B5BE4A` `mov ecx,[201D318]` ->
+`AB3D40` -> `AAA0E0`, and `AAA271` is the only store of a rules pointer into `world+3C` (the world ctor `AAB3F0` and the
+dtors zero it). So the rail reads `[[201D318]+3C]` every frame; no hook. The pointer is trusted only while its vtable is
+one of the five above. When `[[world+38]+8]+4` is 3, 4 or 5 (`C68880`) the reader builds `TWargameStrategicGameRules`
+(`C0B370`, vtable `19AED00`, the campaign map) instead; it has no `+64` params object and gets no clock. The factory is
+also called from `9EC965` and the tick from `9EC764` etc.: those are script-binding wrappers, not a second clock.
+`+64` is `TModernWarfareTacticalGameRulesParams` (`19B7578`); its `+08` mode is read from the stream at `AB394D`.
+
+Each time the clock's state changes (once per rules object) the log says why it is hidden (`no world`, `no rules
+object`, `rules class ... vtable`, `unreadable timer-mode object`, or the raw mode and seconds when neither reading is
+usable) or gives the reading once it shows. The toggle state resets with the rail's other state when the main
+container changes.
 
 ## Speed availability and actions
 
