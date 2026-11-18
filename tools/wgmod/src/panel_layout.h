@@ -59,7 +59,7 @@ typedef struct {
     int morale, supp, supp_max;        /* morale state 0..3; supp < 0: suppression unknown */
     int rank, rank_top; float xp;      /* rank < 0: unknown; xp < 0: progress hidden (an enemy's) */
     int has_fuel; float fuel, fuel_max;
-    float autonomy_s, autonomy_max_s;  /* movement time left / on a full tank, in seconds; < 0 unknown */
+    float autonomy_s, autonomy_max_s;  /* base-rate movement time left / on a full tank, seconds; < 0 unknown */
     int fuel_crit;                     /* a fuel crit is active: higher consumption or a leak */
     int has_supply; float supply, supply_max;   /* supply < 0: hidden (an enemy's: the max alone) */
     char passenger[40];                /* name of the unit it carries, "" for none */

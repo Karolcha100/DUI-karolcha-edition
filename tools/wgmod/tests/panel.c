@@ -643,10 +643,9 @@ static void check_indicators(void)
     render(1, &m, "build/panel-four-vehicles-s100.ppm");
     render(1.5f, &m, "build/panel-four-vehicles-s150.ppm");
 
-    /* Fuel crits: the third unit burns twice as fast (solid red row, shorter left and max), the fourth leaks. */
-    m.u[2].fuel_crit = 1; m.u[2].autonomy_s /= 2; m.u[2].autonomy_max_s /= 2;
-    m.u[3].fuel_crit = 1; m.u[3].autonomy_s = pm_autonomy(1000, 1000.f / 1800 * .2f, 2, 1);
-    m.u[3].autonomy_max_s = m.u[3].autonomy_s;
+    /* Fuel crits: increased consumption and a leak turn the rows red, keeping both numbers on the base-rate scale. */
+    m.u[2].fuel_crit = 1;
+    m.u[3].fuel_crit = 1;
     render(1, &m, "build/panel-fuel-crit-s100.ppm");
     render(1.5f, &m, "build/panel-fuel-crit-s150.ppm");
 

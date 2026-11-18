@@ -403,9 +403,9 @@ grey block. These additional statuses use own/allied sim data only, and add no t
 Alignment is deliberately limited to the turret kinds whose readiness check has been traced; native Windows
 validation of these statuses is pending.
 The sim clock is run on smoothly between its 0.2 s ticks. Movement autonomy (seconds left / on a full tank)
-follows the sim's own burn (0xC7182C): per 0.2 s tick a moving unit burns rate * multiplier + idle * 0.2, with rate =
-FuelCapacity / FuelMoveDuration * 0.2 and the multiplier / idle leak set only by the fuel crits (the fuel row turns
-solid red while one is active); raw fuel counts are kept in the debug log.
+uses the normal consumption rate, FuelCapacity / FuelMoveDuration, for both numbers. Increased-consumption
+and leak crits drain the remaining fuel faster without changing the display's scale or full-tank maximum.
+The fuel row turns solid red while either crit is active; raw fuel counts are kept in the debug log.
 Supply vehicles
 show their supply in the weapons row and, once identified, the game's *AMMO* / *FUEL* / *REPAIR* toggles beside it
 (grey when that kind of supply is switched off; clickable on your own only); unarmed units have no weapons row. Every unit shows its veterancy. Health segments are grouped

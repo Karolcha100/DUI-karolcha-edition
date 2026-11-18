@@ -16,7 +16,8 @@
  *          0xC73E50), +0x24 idle burn per second (only TCriticalEffect_LoseFuel's leak, setter 0xC75180),
  *          +0x28 consumption multiplier (only TCriticalEffect_IncreaseFuelConsumption, setter 0xC75120; 1 otherwise).
  *          All copied from TFuelModule +0x18..+0x28 by 0xC73970. The sim burns rate * multiplier + idle * 0.2 per
- *          tick while moving (0xC7182C); autonomy = fuel / that burn * 0.2 s (pm_autonomy).
+ *          tick while moving (0xC7182C). Displayed autonomy uses the base rate for both current and max:
+ *          crits drain the current value faster without changing its scale or the full-tank maximum.
  *          The game's panel (Update 0x11E099F..0x11E0A64, then 0x11DDD40 with the stack's sums at P+0xD8 / P+0xD4)
  *          shows one fuel text for the stack: coloured only for an identified unit (current / max <= 0.4 Text[3],
  *          0 Text[6], else Text[0]); "current / max" (T_SLASH2) only for identified own or allied units, the max
@@ -400,8 +401,8 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
             pm_fuel_coarse(&u->fuel, &u->fuel_max);
         } else {
             float rate = pm_f(fm, 0x20), idle = pm_f(fm, 0x24), mult = pm_f(fm, 0x28);
-            u->autonomy_s = pm_autonomy(u->fuel, rate, idle, mult);
-            u->autonomy_max_s = pm_autonomy(u->fuel_max, rate, idle, mult);
+            u->autonomy_s = pm_autonomy(u->fuel, rate, 0, 1);
+            u->autonomy_max_s = pm_autonomy(u->fuel_max, rate, 0, 1);
             u->fuel_crit = idle > 0 || (mult >= 0 && mult != 1);
         }
     }
