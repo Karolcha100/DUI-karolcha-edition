@@ -236,8 +236,11 @@ static void los_render_overlay(void *batch)
     __sync_lock_release(&g_los_overlay_exchange);
     los_profile_end(copy_start,&g_los_profile_render.copy_us,0);
     const los_overlay_frame *frame = &g_los_overlay_render;
+    u32 mode = los_input_mode();
+    /* The cursor observer always sweeps in spotting mode (mesh only). */
+    if (mode && frame->header.shooter_id == LOS_CURSOR_ID) mode = LOS_MODE_SPOTTING;
     if (!frame->header.active || frame->header.shooter_id != g_los_authorized_id ||
-        frame->header.detection.mode != los_input_mode() || GetTickCount() - frame->header.tick > 2000) goto done;
+        frame->header.detection.mode != mode || GetTickCount() - frame->header.tick > 2000) goto done;
     u32 controls = los_controls_state();
     int mesh = (controls & LOS_CONTROL_MESH) && frame->header.mesh;
     int rings = (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH)) != 0;

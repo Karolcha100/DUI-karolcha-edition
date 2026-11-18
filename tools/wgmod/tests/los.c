@@ -1747,7 +1747,7 @@ static void check_follow_switching(float *position)
      * callback still runs, but only one producer chunk uses the raw mouse XYZ. */
     hover_count = 0;
     los_follow_click(1,0); input_cursor(position);
-    CHECK(g_los_authorized_id == LOS_CURSOR_ID && g_los_extras_authorized_id == LOS_CURSOR_ID);
+    CHECK(g_los_authorized_id == LOS_CURSOR_ID && g_los_extras_authorized_id == 0xFFFFFFFFu);
     CHECK(*(u32 *)(selection+0x30) == 1 && *(u32 *)(selection+0x2C) == selection_data &&
           *(u32 *)selection_data == selection_unit);
     CHECK(g_los_overlay_work.header.origin[0] == position[0]);
@@ -1814,35 +1814,32 @@ static void check_cursor_and_mesh(void)
     u32 sequence = g_los_overlay_work.header.sequence;
     g_los_overlay_worker = 1; input_cursor(0); g_los_overlay_worker = 0;
     CHECK(cursor_inputs == 2 && g_los_overlay_work.header.sequence == sequence && g_los_authorized_id == LOS_CURSOR_ID);
-    CHECK(los_close(g_los_overlay_work.header.detection.ranges[0],LOS_DETECTION_CALIBRATION*60/stealth_distance_scale,.1f));
+    CHECK(!g_los_overlay_work.header.detection.count);
     for (u32 i = 0; i < 30 && !g_los_overlay_work.header.complete; i++) { tick += 16; input_cursor(position); }
-    /* Mesh only uses the optics radius, without drawing detection rings/labels. */
     /* Open ground is clear: only the observer's centre marker, white dot then dark rim. */
     emitted = 0; los_render_overlay(batch); CHECK(emitted == 2*LOS_MARKER_SEGMENTS);
     const los_overlay_point *rim = g_los_overlay_render.header.marker;
     CHECK(g_los_overlay_render.header.shooter_id == LOS_CURSOR_ID && rim[0].state == 1);
     CHECK(los_close(rim[0].position[0]-position[0],LOS_MARKER_RADIUS*los_units_per_metre(),1));
     CHECK(rim[0].position[2] == terrain_z(rim[0].position[0],rim[0].position[1]));
-    los_toggle_optics(); tick += 16; input_cursor(position);
-    for (u32 i = 0; i < 30 && !g_los_overlay_work.header.complete; i++) { tick += 16; input_cursor(position); }
-    emitted = 0; los_render_overlay(batch); CHECK(emitted > 0);
-    los_toggle_mesh(); tick += 16; input_cursor(position);
-    for (u32 i = 0; i < 30 && !g_los_overlay_work.header.complete; i++) { tick += 16; input_cursor(position); }
-    CHECK(g_los_overlay_work.header.complete && !g_los_overlay_work.header.mesh);
-    CHECK(g_los_overlay_work.header.next == los_overlay_decoration_points(&g_los_overlay_work));
-    CHECK(!g_los_overlay_work.points[0].state); /* No hidden-ground sampling when off. */
-    emitted = 0; los_render_overlay(batch); CHECK(emitted > 0);
-    los_toggle_stealth(); tick += 16; input_cursor(position);
-    CHECK(g_los_overlay_work.header.detection.mode == LOS_MODE_EXPOSURE);
-    CHECK(los_close(g_los_overlay_work.header.detection.ranges[0],LOS_DETECTION_CALIBRATION*40/stealth_distance_scale,.1f));
-    CHECK(g_los_overlay_work.header.radius == g_los_reference_ground_sight);
-    los_toggle_weapons(); los_toggle_front_armor();
+    /* The free observer never draws rings: OPT, SLT, WPN and FA neither
+     * restart its sweep nor add anything to the mesh and centre marker. */
+    sequence = g_los_overlay_work.header.sequence;
+    los_toggle_optics(); los_toggle_stealth(); los_toggle_weapons(); los_toggle_front_armor();
     for (u32 i = 0; i < 10; i++) { tick += 16; input_cursor(position); }
-    const los_extras_header *extra = &g_los_extras_work.header;
-    CHECK(extra->id == LOS_CURSOR_ID && extra->count == 3 && !extra->armor);
-    CHECK(extra->rings[0].radius == 700*extra->units && extra->rings[1].radius == 1750*extra->units &&
-          extra->rings[2].radius == 2275*extra->units);
-    emitted = 0; los_render_extras(batch); CHECK(emitted == 3*LOS_EXTRA_SEGMENTS);
+    CHECK(g_los_overlay_work.header.sequence == sequence && g_los_overlay_work.header.complete);
+    CHECK(g_los_overlay_work.header.detection.mode == LOS_MODE_SPOTTING &&
+          !g_los_overlay_work.header.detection.count && g_los_overlay_work.header.mesh);
+    CHECK(g_los_overlay_work.header.radius == g_los_reference_ground_sight);
+    emitted = 0; los_render_overlay(batch); CHECK(emitted == 2*LOS_MARKER_SEGMENTS);
+    CHECK(g_los_extras_authorized_id == 0xFFFFFFFFu);
+    emitted = 0; los_render_extras(batch); CHECK(!emitted);
+    /* With MESH off it draws nothing at all, whichever ring toggles are on. */
+    los_toggle_mesh(); tick += 16; input_cursor(position);
+    CHECK(!g_los_overlay_work.header.active && g_los_extras_authorized_id == 0xFFFFFFFFu);
+    emitted = 0; los_render_overlay(batch); los_render_extras(batch); CHECK(!emitted);
+    los_toggle_mesh(); tick += 16; input_cursor(position);
+    CHECK(g_los_overlay_work.header.active && g_los_overlay_work.header.mesh);
     position[0] += 50000; tick += 16; input_cursor(position);
     CHECK(g_los_motion_position[0] == position[0] && g_los_motion_id == LOS_CURSOR_ID);
     /* Selecting a unit immediately restores its observer and identification checks. */
@@ -1859,7 +1856,7 @@ static void check_cursor_and_mesh(void)
     /* A stack uses the cursor observer, even after a click on a unit; back to one unit
      * restores unit tracking. */
     *(u32 *)(selection+0x30) = 2; tick += 16; input_cursor(position);
-    CHECK(g_los_authorized_id == LOS_CURSOR_ID && g_los_extras_authorized_id == LOS_CURSOR_ID &&
+    CHECK(g_los_authorized_id == LOS_CURSOR_ID && g_los_extras_authorized_id == 0xFFFFFFFFu &&
           g_los_overlay_work.header.shooter_id == LOS_CURSOR_ID);
     hover_count = 1; los_follow_click(1,0); tick += 16; input_cursor(position); hover_count = 0;
     CHECK(g_los_authorized_id == LOS_CURSOR_ID && !(g_los_controls & LOS_CONTROL_FOLLOW_MOUSE));

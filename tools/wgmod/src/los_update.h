@@ -111,8 +111,12 @@ static void los_update(void *cursor, const float *position)
         los_log_once(LOS_DIAG_SELECTED,"wgmod: LOS single unit accepted\n");
     }
     g_los_authorized_id = unit.id;
-    g_los_extras_authorized_id = unit.id;
-    u32 extra_slots = detached ? los_extras_update_cursor(&unit,start) : los_extras_update(shooter,start);
+    /* The free (cursor) observer draws only the mesh: no weapon, optics or
+     * stealth rings, and nothing at all with MESH off. Its mode is fixed, so
+     * the ring toggles never restart its sweep. */
+    g_los_extras_authorized_id = detached ? 0xFFFFFFFFu : unit.id;
+    u32 extra_slots = detached ? 0 : los_extras_update(shooter,start);
+    if (detached) mode = los_controls_state() & LOS_CONTROL_MESH ? LOS_MODE_SPOTTING : LOS_MODE_NONE;
     if (!mode) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
     los_detection_profile detection;
     if (!los_detection_prepare(&detection,mode,shooter,&ground)) {
@@ -137,7 +141,7 @@ static void los_update(void *cursor, const float *position)
     u32 controls = los_controls_state();
     u32 mesh = (controls & LOS_CONTROL_MESH) != 0;
     /* Keep the spotting radius, but spend no terrain slots on disabled rings. */
-    if (!(controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH))) detection.count = 0;
+    if (detached || !(controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH))) detection.count = 0;
     u32 cells = g_los_overlay_cells;
     if (moving) {
         /* A power-of-two moving grid always has a small initial lattice, even

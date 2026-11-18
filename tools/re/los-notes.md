@@ -62,8 +62,9 @@ white contour replace that shading; native Windows validation is pending.
   coordinate storage and the feedback caller are fingerprinted and checked against the executable.
   The cursor observer uses reserved value identity `FFFFFFFE`, never passed to module lookups.
   Its eye is terrain XYZ + (0,0,520), ground category 2, range 260000 engine units, optics 60,
-  stealth 1, and no garrison/armor. Detection rings use those reference values, but its mesh disk
-  always covers the full default ground range. WPN uses 700/1750/2275 tactical metres.
+  stealth 1, and no garrison/armor. It draws only the mesh disk over the full default ground range:
+  no detection, weapon or armor rings, a fixed spotting mode (OPT/SLT/WPN/FA never restart it), no
+  extras authorization, and nothing with MESH off.
   Missing/invalid cursor coordinates or missing terrain revoke both render authorizations.
   Unit+20 is its registered ID; +E4 masked by~3 is its spatial module.
 - `los_follow.h` keeps the mouse override in the session-local control bit 128. Root HUD input

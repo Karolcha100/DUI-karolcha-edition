@@ -260,22 +260,3 @@ static u32 los_extras_update(const u8 *shooter, long long start)
     }
     return los_extras_update_candidate(candidate,start);
 }
-
-/* Keep the large candidate off los_update's frame: this freestanding DLL has
- * no CRT stack-probe helper for an inlined frame exceeding one page. */
-static __attribute__((noinline)) u32 los_extras_update_cursor(const los_unit *unit, long long start)
-{
-    los_extras_header candidate;
-    memset(&candidate,0,sizeof candidate);
-    candidate.id = LOS_CURSOR_ID;
-    candidate.flags = los_controls_state() & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);
-    candidate.units = los_units_per_metre();
-    memcpy(candidate.origin,unit->position,sizeof candidate.origin);
-    if (candidate.flags & LOS_CONTROL_WEAPONS) {
-        los_weapon_add_ring(&candidate,700*candidate.units,0,0);
-        los_weapon_add_ring(&candidate,1750*candidate.units,0,0);
-        los_weapon_add_ring(&candidate,2275*candidate.units,0,0);
-    }
-    candidate.total = candidate.count*(LOS_EXTRA_SEGMENTS+1)*2;
-    return los_extras_update_candidate(candidate,start);
-}

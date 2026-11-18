@@ -81,10 +81,9 @@ the hidden-ground wash, grid, and visibility contour. OPT/SLT rings and labels c
 mesh off. With only MESH enabled, the radius is the same as OPT would use, without displaying its rings.
 
 In mouse mode, the observer uses a ground-level sight point (terrain height plus the stock
-520-engine-unit sight offset), the stock ground sight limit (3500 tactical metres at the stock
-distance multiplier), Poor optics **60**, and Poor stealth **1**. OPT and SLT draw their usual
-reference rings using those values; the cursor mesh always extends to the stock ground sight limit.
-WPN draws ground-range rings at **700, 1750, and 2275 tactical metres**. FA draws no cone in cursor mode.
+520-engine-unit sight offset) and the stock ground sight limit (3500 tactical metres at the stock
+distance multiplier). It draws only the mesh and its centre dot: SLT, OPT, WPN and FA add no rings
+or labels (and do not restart the sweep), and with MESH off nothing is drawn.
 Cursor mode does not infer garrison firing positions or a real unit's cover/firing modifiers.
 
 - **OPT — spotting** (the default): the selected unit's live optics against open-ground enemy stealth
