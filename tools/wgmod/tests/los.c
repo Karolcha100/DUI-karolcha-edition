@@ -1259,10 +1259,10 @@ static void check_detection_modes(void)
     *(float *)(optics+0x30) = 80;
     CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
     CHECK(los_detection_prepare(&profile,LOS_MODE_SPOTTING,shooter,&context));
-    const float expected[5] = {207792.203f,138528.141f,103896.102f,83116.883f,69264.070f};
+    const float expected[5] = {LOS_DETECTION_CALIBRATION*207792.203f,LOS_DETECTION_CALIBRATION*138528.141f,LOS_DETECTION_CALIBRATION*103896.102f,LOS_DETECTION_CALIBRATION*83116.883f,LOS_DETECTION_CALIBRATION*69264.070f};
     CHECK(profile.count == 5);
     for (u32 i = 0; i < 5; i++) CHECK(los_close(profile.ranges[i],expected[i],1));
-    CHECK(los_close(profile.ranges[0]/los_units_per_metre(),2797.203f,.01f));
+    CHECK(los_close(profile.ranges[0]/los_units_per_metre(),2997.003f,.01f));
     CHECK(los_detection_radius(&profile) == profile.ranges[0] && context.range == 260000);
     const char *const stealth_names[5] = {"Poor","Medium","Good","Very Good","Exceptional"};
     const char *const optics_names[6] = {"Bad","Poor","Medium","Good","Very Good","Exceptional"};
@@ -1305,16 +1305,16 @@ static void check_detection_modes(void)
     *(float *)(visibility_module+0x24) = 2*stealth_distance_scale;
     CHECK(los_detection_prepare(&profile,LOS_MODE_EXPOSURE,shooter,&context));
     CHECK(profile.count == 6 && context.range == 260000);
-    const float exposure[6] = {51948.051f,77922.078f,103896.102f,155844.156f,220779.219f,260000};
+    const float exposure[6] = {LOS_DETECTION_CALIBRATION*51948.051f,LOS_DETECTION_CALIBRATION*77922.078f,LOS_DETECTION_CALIBRATION*103896.102f,LOS_DETECTION_CALIBRATION*155844.156f,LOS_DETECTION_CALIBRATION*220779.219f,260000};
     for (u32 i = 0; i < 6; i++) CHECK(los_close(profile.ranges[i],exposure[i],1));
     /* A forest cover bonus and a firing penalty are already combined by the
      * live visibility module; never apply cover a second time in the overlay. */
     *(float *)(visibility_module+0x24) = 2*3.75f*stealth_distance_scale;
     CHECK(los_detection_prepare(&profile,LOS_MODE_EXPOSURE,shooter,&context));
-    CHECK(los_close(profile.ranges[0],13852.814f,1));
+    CHECK(los_close(profile.ranges[0],LOS_DETECTION_CALIBRATION*13852.814f,1));
     *(float *)(visibility_module+0x24) = 2*3.75f*stealth_distance_scale/2;
     CHECK(los_detection_prepare(&profile,LOS_MODE_EXPOSURE,shooter,&context));
-    CHECK(los_close(profile.ranges[0],27705.628f,1));
+    CHECK(los_close(profile.ranges[0],LOS_DETECTION_CALIBRATION*27705.628f,1));
     *(float *)(visibility_module+0x24) = 2*stealth_distance_scale;
     optics_array[7] = saved_optics; optics_range = 260000;
     los_overlay_clear(); update_cursor();
@@ -1329,7 +1329,7 @@ static void check_detection_modes(void)
         CHECK(x*x+y*y <= expected[0]*expected[0]+expected[0]);
     }
     /* A smaller display disk must not become the starting forest budget.
-     * 260000-20000 still covers this endpoint; 207792-20000 would hide it. */
+     * 260000-20000 still covers this endpoint; the detection radius minus 20000 would not. */
     run_count = 1; run_lengths[0] = 20000; run_types[0] = 2;
     terrain_types[2][0x55] = 1; *(float *)(terrain_types[2]+0xC) = 1;
     los_overlay_clear(); update_cursor();
@@ -1372,8 +1372,8 @@ static void check_detection_modes(void)
     u32 sequence = frame->header.sequence;
     *(float *)(visibility_module+0x24) *= 3.75f; update_cursor();
     CHECK(frame->header.sequence != sequence && !g_los_retain_detail);
-    CHECK(los_close(frame->header.radius,220/(2*3.75f*stealth_distance_scale),1) &&
-          los_close(frame->header.detection.ranges[0],13852.814f,1));
+    CHECK(los_close(frame->header.radius,LOS_DETECTION_CALIBRATION*220/(2*3.75f*stealth_distance_scale),1) &&
+          los_close(frame->header.detection.ranges[0],LOS_DETECTION_CALIBRATION*13852.814f,1));
     *(float *)(visibility_module+0x24) = 0; update_cursor();
     CHECK(!g_los_overlay_published.header.active);
     *(float *)(visibility_module+0x24) = 2*stealth_distance_scale;
@@ -1814,7 +1814,7 @@ static void check_cursor_and_mesh(void)
     u32 sequence = g_los_overlay_work.header.sequence;
     g_los_overlay_worker = 1; input_cursor(0); g_los_overlay_worker = 0;
     CHECK(cursor_inputs == 2 && g_los_overlay_work.header.sequence == sequence && g_los_authorized_id == LOS_CURSOR_ID);
-    CHECK(los_close(g_los_overlay_work.header.detection.ranges[0],60/stealth_distance_scale,.1f));
+    CHECK(los_close(g_los_overlay_work.header.detection.ranges[0],LOS_DETECTION_CALIBRATION*60/stealth_distance_scale,.1f));
     for (u32 i = 0; i < 30 && !g_los_overlay_work.header.complete; i++) { tick += 16; input_cursor(position); }
     /* Mesh only uses the optics radius, without drawing detection rings/labels. */
     /* Open ground is clear: only the observer's centre marker, white dot then dark rim. */
@@ -1834,7 +1834,7 @@ static void check_cursor_and_mesh(void)
     emitted = 0; los_render_overlay(batch); CHECK(emitted > 0);
     los_toggle_stealth(); tick += 16; input_cursor(position);
     CHECK(g_los_overlay_work.header.detection.mode == LOS_MODE_EXPOSURE);
-    CHECK(los_close(g_los_overlay_work.header.detection.ranges[0],40/stealth_distance_scale,.1f));
+    CHECK(los_close(g_los_overlay_work.header.detection.ranges[0],LOS_DETECTION_CALIBRATION*40/stealth_distance_scale,.1f));
     CHECK(g_los_overlay_work.header.radius == g_los_reference_ground_sight);
     los_toggle_weapons(); los_toggle_front_armor();
     for (u32 i = 0; i < 10; i++) { tick += 16; input_cursor(position); }
@@ -2035,9 +2035,9 @@ static int los_test_main(void)
     CHECK(los_close(optics_range/los_units_per_metre(),3500,.01f));
     alt = 1; g_los_overlay_cells = 64;
     los_overlay_clear(); update_cursor();
-    CHECK(los_close(g_los_overlay_work.header.radius,207792.203f,1));
+    CHECK(los_close(g_los_overlay_work.header.radius,LOS_DETECTION_CALIBRATION*207792.203f,1));
     optics_range = 312000; update_cursor();
-    CHECK(los_close(g_los_overlay_work.header.radius,207792.203f,1));
+    CHECK(los_close(g_los_overlay_work.header.radius,LOS_DETECTION_CALIBRATION*207792.203f,1));
     distance_multiplier = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
     distance_multiplier = 1; optics_range = 13000;
     /* Query budget remains bounded when terrain calls become expensive. */

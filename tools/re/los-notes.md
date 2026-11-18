@@ -204,6 +204,13 @@ mode against the copied frame, suppressing obsolete modes before the producer ca
   Open-ground detection range is optics / (stealth * this scale), in engine units, clamped to sight
   and the existing minimum. Spotting tests stealth {1,1.5,2,2.5,3}; exposure tests optics
   {40,60,80,120,170,220} against the live effective visibility value.
+- Calibration: that formula gives 35 tactical metres per optics point (Bad 40 vs Poor stealth =
+  1399 m), but in-game spotting is empirically 37.5 (1500/1000/750 m for Bad vs Poor/Medium/Good,
+  2250/1500/1125 for Poor optics). Both modes scale by LOS_DETECTION_CALIBRATION = 15/14. The
+  source is not located: CAAAD0 returns raw +30 optics, 103B5xx divides optics by the same scale,
+  CA6830/B586A0 only queue 36-byte candidate records (optics at +1C); the final comparator that
+  consumes them was not found. The metre scale is correct: weapon PorteeMaximale values convert
+  to their unit-card figures (169000 = 2275 m, 182000 = 2450 m), so weapon rings are unscaled.
 - Reference observers use stock ground sight260000 engine units (3500 tactical metres with .35).
   Exposure needs the optics module (ground optics > 0) but not a usable live sight range.
   These are hypothetical opponents; the rings do not inspect enemies or their terrain/altitude/modifiers.

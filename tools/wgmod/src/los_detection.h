@@ -2,7 +2,12 @@
  * visibility+24 = descriptor.UnitStealthBonus * live cover * GD scale / noise.
  * Scanner configuration+30 is live ground OpticalStrength. All distances here
  * are native engine units; tactical conversion is performed only for widths.
- * Reference opponents are on open ground, with stock 260000-unit ground sight. */
+ * Reference opponents are on open ground, with stock 260000-unit ground sight.
+ * The engine formula gives 35 tactical metres per optics point (Bad vs Poor
+ * stealth = 1399 m), but spotting in game is verified at 37.5 (1500 m): an
+ * unlocated 15/14 factor in the final spotting test. Weapon ranges convert to
+ * their unit-card figures, so the metre scale itself is right. */
+#define LOS_DETECTION_CALIBRATION (15.0f/14.0f)
 static const float *g_los_stealth_distance_scale = (const float *)0x2026264;
 static const float g_los_reference_stealth[5] = {1,1.5f,2,2.5f,3};
 static const float g_los_reference_optics[6] = {40,60,80,120,170,220};
@@ -39,8 +44,8 @@ static int los_detection_prepare(los_detection_profile *out, u32 mode, const u8 
         out->count = 5;
     }
     for (u32 i = 0; i < out->count; i++) {
-        float range = mode == LOS_MODE_EXPOSURE ? g_los_reference_optics[i]/visibility :
-            ground->optical_strength/(g_los_reference_stealth[i]*scale);
+        float range = LOS_DETECTION_CALIBRATION*(mode == LOS_MODE_EXPOSURE ? g_los_reference_optics[i]/visibility :
+            ground->optical_strength/(g_los_reference_stealth[i]*scale));
         if (!los_finite(range)) return 0;
         if (range > ground->range) range = ground->range;
         if (range < *g_los_overlay_minimum_range) range = *g_los_overlay_minimum_range;
