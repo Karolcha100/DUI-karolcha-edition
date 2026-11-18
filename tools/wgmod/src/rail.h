@@ -436,8 +436,8 @@ static void rh_input_dispatch(void *root, void *input, u8 *event)
 static void THISCALL rh_input_main(void *root, void *input, u8 *event)
 {
     rh_input_dispatch(root,input,event);
-    /* Include clicks consumed by native widgets, the panel, and our rail.
-     * Let their normal actions finish before publishing the tracking intent. */
+    /* Let native widgets, the panel and our rail act first: a press any of them
+     * consumed is passed as over_ui, which LoS tracking ignores. */
     if (readable(event,0x40))
         los_follow_click(*(int *)(event+0x38),event[0x2C] ||
             ((event[0x33] || *(u32 *)(event+0x34)) && *(u32 *)(event+0x34) != 2));

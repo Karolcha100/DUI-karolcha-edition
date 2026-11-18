@@ -1717,8 +1717,8 @@ static void check_follow_switching(float *position)
     CHECK(g_los_overlay_work.header.origin[0] == position[0]);
     position[0] += 1000; input_cursor(position);
     CHECK(g_los_motion_position[0] == position[0]);
-    /* Hover, release, and right clicks cannot reattach. Even a stale previous
-     * hovered unit must not turn a consumed HUD click into a unit click. */
+    /* Hover, release, and right clicks cannot reattach. A press the HUD consumed
+     * is ignored, even with a stale hovered unit in the list. */
     hover_count = 1;
     los_follow_click(0,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
     los_follow_click(2,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
@@ -1730,6 +1730,9 @@ static void check_follow_switching(float *position)
     CHECK(g_los_authorized_id == 7 && snapshot_calls == snapshots+1);
     CHECK(g_los_overlay_work.header.origin[0] == *(float *)(shooter_spatial+0x30));
     hover_count = 0; input_cursor(position); CHECK(g_los_authorized_id == 7);
+    /* A rail or panel button press with no unit under the mouse keeps the unit. */
+    los_follow_click(1,1); CHECK(!(los_controls_raw() & (LOS_CONTROL_FOLLOW_MOUSE | LOS_FOLLOW_CLICK)));
+    input_cursor(position); CHECK(g_los_authorized_id == 7);
     los_follow_click(1,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
     /* Native selection changes (including keyboard selection) restore the unit
      * observer and all its identification checks. */
@@ -1741,9 +1744,9 @@ static void check_follow_switching(float *position)
     *(u32 *)(shooter+0x20) = 7; input_cursor(position); CHECK(g_los_authorized_id == 7);
     /* A session-local mouse override and a pending click never survive closing
      * and reopening LoS, even if the query worker missed the closed interval. */
-    los_follow_click(1,1);
+    los_follow_click(1,0);
     alt = 0; los_controls_sync();
-    los_follow_click(1,1); /* LoS off: ignored. */
+    los_follow_click(1,0); /* LoS off: ignored. */
     alt = 1; input_cursor(position); CHECK(g_los_authorized_id == 7);
     los_follow_click(1,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
     *(u32 *)(selection+0x30) = 0; input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);

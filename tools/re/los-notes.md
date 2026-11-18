@@ -9,7 +9,7 @@ settings but no detection rings are sampled. Supply units show only their resupp
 The current viewing team must have identified the selection (see Identification below).
 While LoS is active, a left press away from units switches to the cursor observer without changing
 the selection. A unit click (including the same selected unit) or a changed selection restores unit
-tracking. The override ends with the LoS session. UI clicks count as away from units.
+tracking. The override ends with the LoS session. Clicks the HUD consumes (rail, panel) change nothing.
 
 Left Alt is read from the game's key table, not from Windows: `TUserInputAdapter_Win` (singleton pointer
 `20159A0`, stored by its constructor at `7C543F`; the window procedure `7D1B00` passes it to `7CC270`) has its
@@ -69,8 +69,8 @@ white contour replace that shading; native Windows validation is pending.
   (`rail.h`) publishes left presses after native/custom widgets run, including whether UI consumed them.
   Only that intent crosses threads. Shared cursor input refreshes its under-mouse IA list at +78
   (`BE006A..BE0073`), using data+2C/count+30 (`BE0010..BE001C`). The query worker consumes the click:
-  an unconsumed press with a unit under the mouse reattaches, otherwise it detaches. Consumed UI clicks
-  never reuse a stale battlefield hover. Selection count/registered-ID changes clear the override;
+  a press with a unit under the mouse reattaches, otherwise it detaches. A consumed UI press is dropped
+  before it is published, so it neither detaches nor reuses a stale battlefield hover. Selection count/registered-ID changes clear the override;
   render-side control synchronization drops it when the session closes. No selection or order is changed.
 - Windows traces confirmed query and render threads differ. Only copied coordinates, classifications,
   snapshots and metadata cross chunks or threads. No live IA pointer survives its callback.

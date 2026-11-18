@@ -890,15 +890,16 @@ static void los_root_input_checks(void)
     u8 event[0x40] = {0};
     *(int *)(event+0x38) = 1;
     rh_input_main(0,0,event);
-    assert(follow_native_calls == 1 && (los_controls_raw() & LOS_FOLLOW_CLICK) &&
-           !(los_controls_raw() & LOS_FOLLOW_UI));
+    assert(follow_native_calls == 1 && (los_controls_raw() & LOS_FOLLOW_CLICK));
     assert(los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE);
     /* Native UI consumption is observed after forwarding, with no event edits
-     * by LoS. A release and a right press do not publish a left click. */
+     * by LoS; a consumed press leaves tracking alone. A release and a right
+     * press do not publish a left click. */
+    g_los_controls = LOS_CONTROL_HELD | LOS_CONTROL_MESH;
     follow_native_consumed = 1;
     rh_input_main(0,0,event);
-    assert(follow_native_calls == 2 && (los_controls_raw() & LOS_FOLLOW_UI) && event[0x33]);
-    __sync_fetch_and_and(&g_los_controls,~(LOS_FOLLOW_CLICK | LOS_FOLLOW_UI));
+    assert(follow_native_calls == 2 && event[0x33] &&
+           !(los_controls_raw() & (LOS_FOLLOW_CLICK | LOS_CONTROL_FOLLOW_MOUSE)));
     *(int *)(event+0x38) = 2; rh_input_main(0,0,event);
     *(int *)(event+0x38) = 0; *(int *)(event+0x3C) = 1; rh_input_main(0,0,event);
     assert(follow_native_calls == 4 && !(los_controls_raw() & LOS_FOLLOW_CLICK));
