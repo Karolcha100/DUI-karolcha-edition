@@ -31,7 +31,7 @@
  * bars and no times or salvo, the morale state word instead of the suppression number (its bar filled to the state),
  * fuel as normal / low / empty only (a full, 40 % or empty bar; autonomy ???/max, the max without crits), the supply as ???/max, and the rank
  * without its progress. Unidentified units also show no fuel (the game gives them no low / empty colour).
- * Weapon icons are left out: the game's icons are textures we can't draw.
+ * Weapon names have their native texture icon on the left, tinted with the name when switched off.
  */
 
 #define PM_COLS 3
@@ -72,6 +72,7 @@ typedef struct {
     char name[48];
     int command;              /* the name carried the game's #command tag */
     char wname[PM_COLS][32];
+    u32 wicon[PM_COLS];       /* borrowed native UI textures, used only during this panel Draw */
     pm_unit u[4];
     int enemy;                /* not own or allied: rounds left, salvo, countdowns and suppression are hidden */
     int sup_toggles;          /* identified supply vehicle: the game's ammo / fuel / repair toggles are shown */
@@ -407,9 +408,13 @@ static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int
     }
 
     char nm[32];
-    float gap = pl_px(c, 6), name_w = right - gap - (x0 + pad);
+    float gap = pl_px(c, 6), name_x = x0 + pad;
+    float icon_w = pd_weapon_icon(m->wicon[col], name_x, y0, y1, pl_px(c, 24), pl_px(c, 16),
+                                 off ? PX_OFF_T : PX_TEXT);
+    if (icon_w > 0) name_x += icon_w + gap;
+    float name_w = right - gap - name_x;
     if (blocked == PM_BLOCK_MOVING) name_w -= gap + pl_text_w(c->tiny, "MOVING");
-    float end = pl_text_fit(d, c->wname, x0 + pad, base, pl_up(nm, sizeof nm, m->wname[col]), name_w,
+    float end = pl_text_fit(d, c->wname, name_x, base, pl_up(nm, sizeof nm, m->wname[col]), name_w,
                             off ? PX_OFF_T : PX_TEXT);
     if (blocked == PM_BLOCK_MOVING) pd_text(d, c->tiny, end + gap, base, "MOVING", PX_MUTE);
 }
@@ -773,6 +778,8 @@ static void pl_tooltip(pdraw *d, const pl_ctx *c, const pm_model *m, float mx, f
 {
     const char *tip = pl_tip_text(m, mx, my);
     if (!tip) return;
+    /* Native texture submissions must precede this overlay as well as follow the card backgrounds. */
+    if (g_pi_n && d->ctx && d->drawer) { pd_submit(d); pi_flush(d); }
     float pad = pl_px(c, 5), w = snap(pl_text_w(c->small, tip) + 2 * pad), h = pl_px(c, 16);
     float tx = snap(mx - w / 2), ty1 = snap(my - pl_px(c, 10)), ty = ty1 - h;
     if (tx + w > px1) tx = px1 - w;
@@ -785,6 +792,7 @@ static void pl_tooltip(pdraw *d, const pl_ctx *c, const pm_model *m, float mx, f
 /* Draws the panel centred on cx with its bottom at y = bottom. */
 static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
 {
+    g_pi_n = 0;
     pl_ctx c;
     float s = d->s * (g_panel_scale / 100.0f);
     c.s = s;

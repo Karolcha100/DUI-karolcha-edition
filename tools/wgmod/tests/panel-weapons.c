@@ -28,6 +28,7 @@ static void mount(u32 t, u32 w, int group, u32 stock, u32 name)
     *(u32 *)(wp + 4) = name;
     *(int *)(wp + 0x1C) = group;
     *(u32 *)(wp + 0x20) = stock;
+    *(u32 *)(wp + 0x24) = 100 + name;
     wp[0x28] = 1;
 }
 
@@ -62,6 +63,7 @@ int main(void)
     CHECK(sizeof(void *) == 4);
     reset();
     pm_unit_weapons(&model, 0, data, 10, 0);
+    CHECK(model.wicon[0] == 100 && model.wicon[1] == 101 && model.wicon[2] == 102);
     for (u32 c = 0; c < 3; c++) {
         CHECK(model.u[0].w[c].valid && model.u[0].w[c].rounds == 2);
         CHECK(model.wcol[c][0] == c + 1);
@@ -120,6 +122,7 @@ int main(void)
     snapshot.w[3] = snapshot.w[2];
     pm_unit_weapons(&model, 0, data, 10, 0);
     CHECK(!strcmp(model.wname[1], "ALT") && model.u[0].w[1].rounds == 2);
+    CHECK(model.wicon[1] == 103);
     CHECK(model.wcol[1][0] == 2 && model.wcol[1][1] == 2 && model.wcol[2][0] == 3);
 
     /* A negative interface group is hidden even when its stock ID looks like a valid column. */

@@ -6,6 +6,8 @@ mkdir -p build
 python3 tests/check-panel.py
 clang -O2 -Wall -Wextra -Wno-unused-function tests/panel.c -lm -pthread -o build/test-panel
 ./build/test-panel
+clang -O2 -Wall -Wextra -Wno-unused-function tests/panel-textures.c -lm -pthread -o build/test-panel-textures
+./build/test-panel-textures
 clang -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast \
     tests/panel-input.c -o build/test-panel-input
 ./build/test-panel-input

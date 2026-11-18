@@ -377,10 +377,13 @@ health, muted green at 95 % and up; health segments coloured by health; a morale
 and 75% thresholds, coloured by the morale state, with the suppression number, blank at 0; under it, built the same
 way, a fuel level bar with the remaining movement time in minutes:seconds, amber at 40 % or less (the game's own rule) and a red dashed track
 once the tank is empty). A unit below 40 % health is critical: red top edge, warm
-background and red index, in its chip and its fire-detail rows. Above that, three weapon blocks: name and **real**
+background and red index, in its chip and its fire-detail rows. Above that, three weapon blocks: the native weapon
+icon to the left of the name, and **real**
 rounds left / full load summed over the stack, the count muted at ≥ 90 %, normal at ≥ 40 %, amber at ≥ 15 %, else
 red; *REARM* when all is gone, "N EMPTY" in a stack, one unit's salvo reload countdown while its fire detail is down; a
-weapon that is off is a grey block. While a weapon is engaged (`[panel] fire_detail=1`: always) a fire-detail block
+weapon that is off is a grey block with its icon and name dimmed. Icons preserve their proportions and scale
+with the HUD; missing textures leave the name's space intact. Native Windows visual validation of the icons
+is pending. While a weapon is engaged (`[panel] fire_detail=1`: always) a fire-detail block
 sits above it with a row per unit: numerical hit chance, separate aim (cyan, top) and reload (dark green, bottom) bars,
 and time to the next shot (the longer of the salvo reload and aim countdowns), else the rounds left in the salvo;
 *EMPTY* for a unit out of that ammo. Aim and reload bars and countdowns all use the sim's own start and end
@@ -412,7 +415,7 @@ of your own stack carries another (UI transport module, key `+0x1A0`: passenger 
 top line and the passenger's name goes in its carrier's; like the game's panel, enemy cargo isn't
 shown. Sections
 whose UI module is missing are left out rather than shown as zero (seen for selections with small positive ids, which
-look like unit cards rather than units on the map). The game's weapon icons are textures and are left out.
+look like unit cards rather than units on the map).
 
 The panel shows nothing the game's own panel doesn't (flags from its Update, see `src/panel_model.h`). An
 **enemy** (not your own or an ally's, `P+0xE0`) shows each weapon's full load without the rounds left, and in the

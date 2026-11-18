@@ -9,7 +9,7 @@ from pe import PE, EXE
 pe = PE(EXE)
 root = Path(__file__).resolve().parents[1]
 checks = 0
-for name in ('panel_model.h', 'panel_buttons.h'):
+for name in ('panel_model.h', 'panel_buttons.h', 'panel_textures.h'):
     source = (root / 'src' / name).read_text()
     arrays = {}
     for match in re.finditer(r'static const u8 (\w+)\[\d+\] = \{(.*?)\};', source, re.S):

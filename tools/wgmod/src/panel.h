@@ -310,6 +310,20 @@ static void pd_log_geometry(const float *r, float s, const float *clip)
     log_s(b.b);
 }
 
+static void pd_submit(pdraw *d)
+{
+    int fail = g_panel_batch ? pb_flush(d) : 0;
+    if (fail) {
+        /* 1-2 layer manager/vtable, 3 material, 4 format, 5 manager, 6-8 batch entry/vtable, 9 allocation */
+        sbuf b = {{0}, 0};
+        sb_s(&b, "wgmod: panel batch check "); sb_i(&b, fail);
+        sb_s(&b, " failed, falling back to one FillRect per rectangle\n");
+        log_s(b.b);
+        g_panel_batch = 0;
+    }
+}
+
+#include "panel_textures.h"
 #include "panel_layout.h"
 #ifndef PANEL_NO_GAME
 #include "panel_model.h"
@@ -393,16 +407,8 @@ static void THISCALL hk_panel_draw(void *panel, void *ctx)
     g_pl_hits.shown = 0;
     if (pm_collect(p, &g_pm)) pd_panel(&d, pd_center_x(rect), rect[3], &g_pm);
     wb_relocate(p);
-    int fail = g_panel_batch ? pb_flush(&d) : 0;
-    if (fail) {
-        /* 1-2 layer manager / its vtable, 3 material, 4 vertex format, 5 batch manager, 6-8 batch entry / batch /
-         * its vtable, 9 vertex allocation */
-        sbuf b = {{0}, 0};
-        sb_s(&b, "wgmod: panel batch check "); sb_i(&b, fail);
-        sb_s(&b, " failed, falling back to one FillRect per rectangle\n");
-        log_s(b.b);
-        g_panel_batch = 0;
-    }
+    pd_submit(&d);
+    pi_flush(&d);
     QueryPerformanceCounter(&t1);
 
     u32 us = g_pd_freq ? (u32)((double)(t1 - t0) * 1000000.0 / (double)g_pd_freq) : 0;
@@ -484,6 +490,7 @@ static void install_panel_redraw(void)
     QueryPerformanceFrequency(&g_pd_freq);
     orig_panel_draw = (fn_panel_draw)hook(PANEL_DRAW, b_draw, 8, (void *)hk_panel_draw);
     if (orig_panel_draw) {
+        install_panel_textures();
         log_s(g_panel_batch ? "wgmod: panel redraw enabled (batched)\n"
                             : "wgmod: panel redraw enabled (one FillRect per rectangle)\n");
         install_panel_input();

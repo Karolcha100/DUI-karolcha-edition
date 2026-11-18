@@ -59,7 +59,10 @@ static void pm_unit_weapons(pm_model *pm, u32 slot, const u8 *wd, float now, int
             int first = !o->valid;
             /* the first weapon of a column names it, unless its turret is using another weapon of the column */
             if (first || (int)w == active) {
-                if (slot == 0) pm_wstr(*(const u32 *)(wp + 4), pm->wname[c], sizeof pm->wname[c]);
+                if (slot == 0) {
+                    pm_wstr(*(const u32 *)(wp + 4), pm->wname[c], sizeof pm->wname[c]);
+                    pm->wicon[c] = *(const u32 *)(wp + 0x24);
+                }
                 o->on = wp[0x28] != 0;
                 o->engaged = (tur[0x14] & 0x80) && (active < 0 ? first : (int)w == active);
                 o->hit = *(const int *)(tur + 0x10);

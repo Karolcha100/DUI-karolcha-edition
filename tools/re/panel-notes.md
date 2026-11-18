@@ -71,3 +71,14 @@ actual reader with 32-bit native records, including sparse and reordered groups,
 firing modes, distinct groups sharing a deduplication index, negative groups, stacks, empty ammo,
 missing snapshots and click-column mappings. Real ammo and countdowns still use the group's
 simulation stock, independently of `+0x20`.
+
+Weapon icons use the UI weapon's borrowed texture pointer at `+0x24`, selected alongside the name
+in `panel_weapons.h`. Native `0x11DF0DD..0x11DF0E6` passes that pointer to `0x117E1F0`, which stores
+it in the toggle button at `B+0xEC`. Native Draw reads it at `0x11F97D0`, queries its float width/height
+with thiscall `0x7CD280(texture, size_out)`, and submits it at `0x11F98B6` through thiscall
+`0x10E11D0(drawer, ctx, rect, texture, bgra, layer)`. The redraw uses those same size/draw helpers,
+with fingerprint checks in `panel_textures.h`, fitting each icon into 24×16 layout pixels and tinting
+it with the name colour. The three-icon queue is consumed on the UI thread after the rectangle batch
+and before any tooltip. No texture references survive the Draw or are retained/released by the mod.
+Host regressions cover placement at multiple scales, aspect ratio, off-state tint, missing textures,
+selection changes and submission; native Windows appearance remains to be checked.
