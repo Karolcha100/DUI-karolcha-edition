@@ -53,7 +53,9 @@ typedef void(THISCALL *fn_panel_draw)(void *panel, void *ctx);
 
 static fn_panel_draw orig_panel_draw;
 
-typedef struct { void *drawer, *ctx; float s; u32 rects; } pdraw;
+/* The resource table supplies separate rectangle (+10) and texture (+28) drawers.
+ * Their +C fields hold different material types; they are not interchangeable. */
+typedef struct { void *drawer, *ctx; float s; u32 rects; void *texture_drawer; } pdraw;
 
 /* Tiny string builder for labels and the log. */
 typedef struct { char b[160]; u32 n; } sbuf;
@@ -402,7 +404,8 @@ static void THISCALL hk_panel_draw(void *panel, void *ctx)
 
     long long t0, t1;
     QueryPerformanceCounter(&t0);
-    pdraw d = {drawer, ctx, s, 0};
+    void *texture_drawer = *(void **)(r2 + 0x28);
+    pdraw d = {drawer, ctx, s, 0, texture_drawer};
     g_pb_n = 0;
     g_pl_hits.shown = 0;
     if (pm_collect(p, &g_pm)) pd_panel(&d, pd_center_x(rect), rect[3], &g_pm);

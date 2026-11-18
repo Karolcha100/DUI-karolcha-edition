@@ -327,7 +327,7 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
     if (memcmp(&next,&previous,sizeof next)) g_rh_pressed = g_rh_hover = 0;
     g_rh_layout = next;
     pf_load_once();
-    pdraw d = {drawer,ctx,g_rh_layout.s,0};
+    pdraw d = {drawer,ctx,g_rh_layout.s,0,0};
     g_pb_n = 0;
     rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
     if (g_panel_batch && pb_flush(&d)) {

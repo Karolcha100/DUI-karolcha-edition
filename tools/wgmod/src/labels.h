@@ -366,7 +366,7 @@ static int lr_begin(u8 *k, void *ctx, pdraw *d)
     float s = 1;
     void *drawer = lp_drawer(k, &s);
     if (!drawer) return 0;
-    d->drawer = drawer; d->ctx = ctx; d->s = s; d->rects = 0;
+    d->drawer = drawer; d->ctx = ctx; d->s = s; d->rects = 0; d->texture_drawer = 0;
     return 1;
 }
 static void lr_end(pdraw *d)

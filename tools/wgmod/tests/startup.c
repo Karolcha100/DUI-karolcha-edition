@@ -847,6 +847,26 @@ static void label_line_checks(void)
     memset((void *)g_lr_crit_kind, 0, sizeof g_lr_crit_kind);
 }
 
+static void panel_texture_dependency_checks(void)
+{
+    /* Reject a different native drawer layout/call before enabling texture submission. */
+    const u32 sites[] = {0x11F931A, 0x11F982F, 0x11F98B6};
+    fixture(); g_pi_size = 0; g_pi_draw = 0;
+    install_panel_textures();
+    assert(g_pi_size && g_pi_draw);
+    for (u32 i = 0; i < sizeof sites / sizeof sites[0]; i++) {
+        fixture(); g_pi_size = 0; g_pi_draw = 0;
+        u32 page = sites[i] & ~4095u;
+        assert(!mprotect((void *)page,4096,PROT_READ|PROT_WRITE));
+        *(u8 *)sites[i] ^= 1;
+        assert(!mprotect((void *)page,4096,PROT_READ|PROT_EXEC));
+        install_panel_textures();
+        assert(!g_pi_size && !g_pi_draw);
+    }
+    fixture();
+    puts("panel textures: native drawer layout and submission dependency rejection pass");
+}
+
 static int follow_native_calls, follow_native_consumed;
 static short WINAPI follow_held_key(int key)
 { return key == 0xA4 ? (short)0x8000 : 0; }
@@ -895,6 +915,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
+    panel_texture_dependency_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

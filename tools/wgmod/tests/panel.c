@@ -143,7 +143,7 @@ static void render(float s, const pm_model *m, const char *path)
     /* FillRect path */
     g_panel_batch = 0;
     backdrop();
-    pdraw d = {0, 0, s, 0};
+    pdraw d = {0, 0, s, 0, 0};
     rect_calls = 0;
     draw(&d, s, m);
     memcpy(ref, fb, sizeof fb);
@@ -154,7 +154,7 @@ static void render(float s, const pm_model *m, const char *path)
         g_panel_batch = 1;
         backdrop();
         g_pb_n = 0;
-        pdraw e = {0, 0, s, 0};
+        pdraw e = {0, 0, s, 0, 0};
         draw(&e, s, m);
         u32 n = g_pb_n, base = 1000;
         float *v = malloc(16 * 4 * n);
@@ -530,7 +530,7 @@ static void check_indicators(void)
     m.u[0].w[0] = wpn(1, 40, 50, 0, 4, .7f);
     fire(&m.u[0], 0, 17, .4f);
     g_panel_batch = 1;
-    pdraw d = {0, 0, 1, 0};
+    pdraw d = {0, 0, 1, 0, 0};
     g_panel_scale = 100; g_pb_n = 0; pd_panel(&d, W/2, H-20, &m);
     CHECK(g_pl_hits.frame[2] - g_pl_hits.frame[0] == 600);
     g_panel_scale = 125; g_pb_n = 0; pd_panel(&d, W/2, H-20, &m);

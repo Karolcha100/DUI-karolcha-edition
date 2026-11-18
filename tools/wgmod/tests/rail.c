@@ -154,13 +154,13 @@ static void render_rail_h(rh_model *m, float scale, const char *name, int hover)
         CHECK(l.players[3] >= l.players[1]+392*l.s);
 
     static float ref[H][W][3];
-    pdraw d = {0,0,l.s,0};
+    pdraw d = {0,0,l.s,0,0};
     g_panel_batch = 0; backdrop();
     rh_draw(&d,&l,m,hover);
     memcpy(ref,fb,sizeof fb);
     for (int idx16 = 0; idx16 < 2; idx16++) {
         g_panel_batch = 1; backdrop(); g_pb_n = g_pb_dropped = g_spilled = 0; g_spill_idx16 = idx16;
-        pdraw batch = {0,0,l.s,0};
+        pdraw batch = {0,0,l.s,0,0};
         rh_draw(&batch,&l,m,hover);
         CHECK(!g_pb_dropped && g_spilled+g_pb_n == d.rects);
         raster_queue(idx16);
@@ -212,7 +212,7 @@ static void test_minimap(void)
                 }
             }
             static float ref[H][W][3];
-            pdraw d = {0,0,scale,0};
+            pdraw d = {0,0,scale,0,0};
             g_panel_batch = 0; backdrop();
             mm_draw(&d,font,label); memcpy(ref,fb,sizeof fb);
             for (int idx16 = 0; idx16 < 2; idx16++) {

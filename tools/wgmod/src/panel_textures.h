@@ -1,5 +1,8 @@
 /* Native weapon textures. The UI weapon's +0x24 is the same borrowed texture passed to B+0xEC by
  * 0x11DF0DD. Query its size and draw it through the game's texture helpers, without owning the resource.
+ * The texture helper's this pointer is resource-table+0x28 (native 0x11F9326), not the rectangle
+ * drawer at +0x10. The latter supplies a TMeshMaterial where the helper expects its base technique,
+ * causing a later virtual call through RTTI data when the renderer processes the queued material.
  * Icons occupy disjoint spaces in the weapon cards; submit them after the panel's untextured batch so
  * their backgrounds cannot cover them. The queue lasts only for this UI-thread Draw. */
 typedef float *(THISCALL *fn_pi_size)(void *texture, float *size);
@@ -40,11 +43,12 @@ static float pd_weapon_icon(u32 icon, float x, float y0, float y1, float maxw, f
 
 static void pi_flush(pdraw *d)
 {
+    if (!heap_ptr(d->texture_drawer) || !g_pi_draw) { g_pi_n = 0; return; }
     for (u32 i = 0; i < g_pi_n; i++) {
         const pi_icon *q = &g_pi[i];
         u32 rgba = q->rgba;
         u8 bgra[4] = {(u8)(rgba >> 8), (u8)(rgba >> 16), (u8)(rgba >> 24), (u8)rgba};
-        g_pi_draw(d->drawer, d->ctx, q->r, q->texture, bgra, -1);
+        g_pi_draw(d->texture_drawer, d->ctx, q->r, q->texture, bgra, -1);
     }
     g_pi_n = 0;
 }
@@ -56,8 +60,14 @@ static void install_panel_textures(void)
     static const u8 c_size[10] = {0x55,0x8B,0xEC,0x6A,0xFF,0x68,0x08,0x63,0x83,0x01};
     static const u8 c_draw[16] = {0x53,0x56,0x8B,0x74,0x24,0x14,0x8B,0xD9,0x57,0x8B,0xCE,0xE8,0x10,0xC0,0x6E,0xFF};
     static const u8 c_submit[13] = {0x50,0xFF,0xB7,0xEC,0x00,0x00,0x00,0x8D,0x44,0x24,0x40,0xF3,0x0F};
+    static const u8 c_drawers[22] = {0x8B,0x8F,0x00,0x01,0x00,0x00,0x8B,0x41,0x04,0x8B,0x40,0x0C,
+        0x8B,0x50,0x28,0x8B,0x40,0x10,0x89,0x54,0x24,0x10};
+    static const u8 c_texture_this[4] = {0x8B,0x4C,0x24,0x14}; /* +10 after pushing the layer */
+    static const u8 c_texture_call[5] = {0xE8,0x15,0x79,0xEE,0xFF};
     if (!bytes_match(0x11DF0DD, c_icon, 14) || !bytes_match(0x7CD280, c_size, 10) ||
-        !bytes_match(0x10E11D0, c_draw, 16) || !bytes_match(0x11F9845, c_submit, 13)) {
+        !bytes_match(0x10E11D0, c_draw, 16) || !bytes_match(0x11F9845, c_submit, 13) ||
+        !bytes_match(0x11F931A, c_drawers, 22) || !bytes_match(0x11F982F, c_texture_this, 4) ||
+        !bytes_match(0x11F98B6, c_texture_call, 5)) {
         log_s("wgmod: panel weapon textures unavailable (expected WarGame3.exe build 131544)\n");
         return;
     }

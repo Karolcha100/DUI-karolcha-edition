@@ -112,7 +112,7 @@ static void label(float px, float py, float u, float p, int firing, int dimmed, 
     float sz = lr_px(17 * u), x1 = snap(px - 4 * u), y0 = snap(py + (h - sz) / 2);
     tile[0] = x1 - sz; tile[1] = y0; tile[2] = sz;
     if (p < 0) return;
-    pdraw d = {0, 0, 1, 0};
+    pdraw d = {0, 0, 1, 0, 0};
     lr_lock_tile(&d, x1 - sz, y0, sz, p, firing, dimmed, refill, u);
     flush();
 }

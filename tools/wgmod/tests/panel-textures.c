@@ -14,7 +14,7 @@ static float *texture_size(void *texture, float *out)
 }
 static void texture_draw(void *drawer, void *ctx, const float *r, void *texture, const u8 *color, int layer)
 {
-    CHECK(drawer == (void *)1 && ctx == (void *)2 && layer == -1);
+    CHECK(drawer == (void *)3 && ctx == (void *)2 && layer == -1);
     CHECK(draws < g_pi_n);
     const pi_icon *q = &g_pi[draws++];
     CHECK(texture == q->texture && !memcmp(r, q->r, sizeof q->r));
@@ -32,7 +32,9 @@ int main(void)
         m.wicon[c] = c + 1;
         m.u[0].w[c] = wpn(c != 1, 100, 100, 10, 10, -1);
     }
-    pdraw d = {(void *)1, (void *)2, 1, 0};
+    /* Distinct resources, as in the game: rectangles at table+10, textures at +28.
+     * Passing the rectangle drawer to the texture helper corrupts its material. */
+    pdraw d = {(void *)1, (void *)2, 1, 0, (void *)3};
     g_panel_batch = 1;
     for (int pass = 0; pass < 3; pass++) {
         d.s = pass == 0 ? 1 : pass == 1 ? 1.5f : 2;
@@ -63,6 +65,12 @@ int main(void)
     pl_tooltip(&d, &c, &m, (tip[0] + tip[2]) / 2, (tip[1] + tip[3]) / 2, 0, 1200);
     CHECK(draws == 3 && !g_pi_n);
     g_panel_batch = 1;
+    /* A missing texture drawer drops this frame's icons; it cannot fall back to rectangles. */
+    pd_panel(&d, 600, 300, &m);
+    CHECK(g_pi_n == 3);
+    d.texture_drawer = 0; draws = 0; pi_flush(&d);
+    CHECK(!draws && !g_pi_n);
+    d.texture_drawer = (void *)3;
     /* Portrait texture fits by height; missing/bad resources reserve no label space. */
     dimensions[0] = 16; dimensions[1] = 64;
     CHECK(pd_weapon_icon(1, 10, 0, 24, 24, 16, PX_TEXT) == 4);

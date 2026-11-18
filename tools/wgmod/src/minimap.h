@@ -34,7 +34,7 @@ static void THISCALL mm_draw_minimap(void *widget, void *ctx)
     const pf_size *font = pf_pick(12*scale);
     mm_label label[4];
     if (!mm_arrange(label,(const float *)(w+0x14),scale,font,cs[0],cs[1])) return;
-    pdraw d = {drawer,ctx,scale,0};
+    pdraw d = {drawer,ctx,scale,0,0};
     g_pb_n = 0;
     mm_draw(&d,font,label);
     if (g_panel_batch && pb_flush(&d)) {

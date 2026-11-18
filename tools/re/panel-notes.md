@@ -76,9 +76,30 @@ Weapon icons use the UI weapon's borrowed texture pointer at `+0x24`, selected a
 in `panel_weapons.h`. Native `0x11DF0DD..0x11DF0E6` passes that pointer to `0x117E1F0`, which stores
 it in the toggle button at `B+0xEC`. Native Draw reads it at `0x11F97D0`, queries its float width/height
 with thiscall `0x7CD280(texture, size_out)`, and submits it at `0x11F98B6` through thiscall
-`0x10E11D0(drawer, ctx, rect, texture, bgra, layer)`. The redraw uses those same size/draw helpers,
+`0x10E11D0(texture_drawer, ctx, rect, texture, bgra, layer)`. Both drawers come from
+`resources = [[style+4]+0xC]`: the rectangle drawer is `[resources+0x10]`, but the texture drawer is
+`[resources+0x28]`. Native `0x11F931A..0x11F9330` loads both separately; `0x11F982F` reloads the latter
+for the icon submission. The redraw keeps both pointers in its per-draw context and uses the texture drawer
+for icons, including the flush before a tooltip. These native accesses and the submit call are fingerprinted.
+The redraw uses those same size/draw helpers,
 with fingerprint checks in `panel_textures.h`, fitting each icon into 24×16 layout pixels and tinting
 it with the name colour. The three-icon queue is consumed on the UI thread after the rectangle batch
 and before any tooltip. No texture references survive the Draw or are retained/released by the mod.
 Host regressions cover placement at multiple scales, aspect ratio, off-state tint, missing textures,
 selection changes and submission; native Windows appearance remains to be checked.
+
+### Deployment-end crash, 2026-11-18
+
+The supplied `wargame3_131544_crash_2026_11_18T11_14_31C0.mdmp` matches the local DLL's PE timestamp
+`0x6AFD87A0`. Its exception is `0xC0000005` at `0x01B0A8B4`, with return address `0x007BC666`:
+the native mesh renderer at `0x7BC663` calls `[vtable+0x2C]` on a `TMeshMaterial` (vtable
+`0x0194A538`). That slot is the next class's RTTI locator, not executable code. The rectangle drawer's
+`+0xC` is already a material; the texture helper treats its drawer's `+0xC` as a base technique and
+wraps it in another material (`0x10E0594..0x10E05A1`, `0x10E31FE`). Passing the rectangle drawer
+therefore queues a material whose technique is itself a material, explaining the later invalid virtual
+call. No mod code needs to remain on the stack when it fails. The log's last entry binds the first
+weapon control, consistent with the first weapon-icon submission at the deployment transition.
+
+The host texture regression now supplies distinct rectangle and texture drawers and fails with the old
+submission path. It also checks that a missing texture drawer drops queued icons. Native Windows
+retesting of deployment-to-match and weapon selection is still required.
