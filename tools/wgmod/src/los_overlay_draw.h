@@ -70,6 +70,7 @@ static int los_overlay_uniform_patch(const los_overlay_frame *frame, u32 x, u32 
     float z11 = frame->points[base+step*stride+step].position[2];
     for (u32 j = 0; j <= step; j++) for (u32 i = 0; i <= step; i++) {
         const los_overlay_point *point = &frame->points[base + j*stride + i];
+        if (point->state == 4) continue; /* Off the disk: clipped away anyway. */
         if (point->state != state) return 0;
         if (state == 1) continue;
         float u = (float)i / (float)step, v = (float)j / (float)step;

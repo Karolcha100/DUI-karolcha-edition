@@ -375,6 +375,36 @@ static void check_contour_clipping(void)
     frame->points[0].state = frame->points[1].state = 2;
     frame->points[17] = frame->points[18] = frame->points[0];
     CHECK(los_contour_draw_patch(batch,frame,&outside,0,&quads) && !quads);
+    /* A coarse rim patch with real corners past the radius is filled out to
+     * the arc, not dropped or cut along a chord; grid lines stop at the circle. */
+    frame->header.cells = 0; frame->header.radius = 100; frame->header.units_per_metre = 1;
+    const float rim[4][2] = {{50,30},{50,-30},{120,30},{120,-30}};
+    for (u32 i = 0; i < 4; i++) frame->points[i] = (los_overlay_point){{rim[i][0],rim[i][1],rim[i][0]*.5f},2};
+    for (int pass = LOS_DRAW_FILL; pass <= LOS_DRAW_GRID; pass += LOS_DRAW_GRID-LOS_DRAW_FILL) {
+        quads = 0;
+        CHECK(los_contour_draw_patch(batch,frame,&patch,pass,&quads) && quads);
+        float covered = 0;
+        for (u32 q = 0; q < quads; q++) {
+            const los_mesh_vertex *v = &g_los_overlay_vertices[q*4];
+            covered -= triangle_area(v,v+3,v+1)+triangle_area(v,v+2,v+3);
+            for (u32 i = 0; i < 4; i++) {
+                CHECK(v[i].position[0]*v[i].position[0]+v[i].position[1]*v[i].position[1] <= 100*100*1.0001f);
+                /* Arc points lie on the source face's plane. */
+                if (pass == LOS_DRAW_FILL) CHECK(los_close(v[i].position[2],v[i].position[0]*.5f+26,.01f));
+            }
+        }
+        /* Square [50,120]x[-30,30] AND the r=100 disk: 2908.7 square units. */
+        if (pass == LOS_DRAW_FILL) CHECK(covered > 2900 && covered < 2909);
+    }
+    /* A visibility boundary through the rim is stroked only inside the disk. */
+    frame->points[2].state = frame->points[3].state = 1;
+    quads = 0;
+    CHECK(los_contour_draw_patch(batch,frame,&patch,LOS_DRAW_STROKE,&quads) && quads == 2);
+    for (u32 i = 0; i < quads*4; i++) {
+        const float *v = g_los_overlay_vertices[i].position;
+        CHECK(v[0]*v[0]+v[1]*v[1] <= 100*100*1.0001f);
+    }
+    quads = 0;
     /* Stroke colour/width is independent of fill opacity and clipped at radius. */
     frame->header.radius = 1; g_los_overlay_opacity = 1;
     los_overlay_point a = {{1,0,0},2}, b = {{0,1,0},2};
@@ -642,16 +672,20 @@ static void check_terrain_reuse_and_profile(void)
     los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection);
     los_overlay_sample(frame,count+segments*2,&ground);
     CHECK(frame->ring[segments*2].state == 1);
-    /* Projected boundary endpoints close a hidden disk without extending it. */
+    /* Guard-band endpoints keep their real XY and terrain height past the
+     * radius (the renderer clips at the circle), with the rim's visibility. */
     for (u32 i = 0; i < count; i++) los_overlay_sample(frame,i,&ground);
     const los_overlay_point *edge = &frame->points[9*17+16];
-    CHECK(edge->state == 1); /* Unprojected (256,32) was outside the old disk. */
+    float step = frame->header.step, guard = 256+step*1.414214f;
     float squared = edge->position[0]*edge->position[0]+edge->position[1]*edge->position[1];
-    CHECK(squared <= 256*256 && squared > 255*255);
+    CHECK(edge->state == 1 && squared > 256*256 && squared <= guard*guard);
+    CHECK(los_close(edge->position[2],terrain_z(edge->position[0],edge->position[1]),.01f));
     for (u32 i = 0; i < count; i++) {
         const los_overlay_point *p = &frame->points[i];
-        if (los_overlay_surface(p))
-            CHECK(p->position[0]*p->position[0]+p->position[1]*p->position[1] <= 256*256+.1f);
+        float level = (float)los_overlay_point_level(frame,i%17,i/17), reach = 256+step*level*1.414214f;
+        squared = p->position[0]*p->position[0]+p->position[1]*p->position[1];
+        if (los_overlay_surface(p)) CHECK(squared <= reach*reach+.1f);
+        else CHECK(p->state == 4);
     }
     /* Instrumentation records measured engine work only when explicitly on. */
     before = counter;
@@ -2013,7 +2047,7 @@ static int los_test_main(void)
     los_overlay_clear(); missing_terrain = 1; update_cursor();
     for (u32 i=0;i<20 && !g_los_overlay_work.header.complete;i++) update_cursor();
     for (u32 i=0;i<los_overlay_point_count(&g_los_overlay_work);i++)
-        CHECK(g_los_overlay_work.points[i].state == 3);
+        CHECK(g_los_overlay_work.points[i].state == 3 || g_los_overlay_work.points[i].state == 4);
     missing_terrain = 0; los_overlay_clear(); update_cursor();
     for (u32 i=0;i<100 && !g_los_overlay_work.header.complete;i++) update_cursor();
     CHECK(g_los_overlay_work.header.complete);
@@ -2034,21 +2068,32 @@ static int los_test_main(void)
     g_los_overlay_cells = 512; los_overlay_clear(); update_cursor();
     for (u32 i=0;i<3000 && !g_los_overlay_work.header.complete;i++) update_cursor();
     CHECK(g_los_overlay_work.header.complete && g_los_overlay_published.header.complete);
-    u32 visible=0, hidden=0;
+    u32 visible=0, hidden=0, outside=0;
     const los_overlay_frame *frame = &g_los_overlay_work;
     for (u32 i=0;i<los_overlay_point_count(frame);i++) {
         const los_overlay_point *point = &frame->points[i];
-        if (point->state == 3) continue;
+        if (point->state == 3 || point->state == 4) continue;
+        /* Guard-band points outside the radius take the rim's visibility. */
+        float target[3] = {point->position[0],point->position[1],point->position[2]};
+        float rx = target[0]-frame->header.origin[0], ry = target[1]-frame->header.origin[1];
+        float rim = rx*rx+ry*ry, radius = frame->header.radius;
+        if (rim > radius*radius) {
+            float length; __asm__("sqrtss %1, %0" : "=x"(length) : "x"(rim));
+            target[0] = frame->header.origin[0]+rx*(radius*.99999988f/length);
+            target[1] = frame->header.origin[1]+ry*(radius*.99999988f/length);
+            target[2] = terrain_z(target[0],target[1]);
+            outside++;
+        }
         float squared=0;
         for (u32 axis=0;axis<3;axis++) {
-            float d=point->position[axis]+g_los_ground_offset[axis]-frame->header.eye[axis];
+            float d=target[axis]+g_los_ground_offset[axis]-frame->header.eye[axis];
             squared+=d*d;
         }
-        float range=oracle_hidden(point->position[0],point->position[1]) ? 2 : optics_range+2;
+        float range=oracle_hidden(target[0],target[1]) ? 2 : optics_range+2;
         CHECK((point->state==1) == (squared<=range*range));
         visible+=point->state==1; hidden+=point->state==2;
     }
-    CHECK(visible && hidden);
+    CHECK(visible && hidden && outside); /* The guard band samples real rim terrain. */
     short_indices=1; emitted=0; los_render_overlay(batch);
     CHECK(emitted>LOS_OVERLAY_RING && allocations==commits);
     check_adaptive_boundaries();

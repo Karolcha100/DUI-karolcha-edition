@@ -167,8 +167,10 @@ clearing in the sight lines) trigger a moving-style sweep, which shows the chang
 and then refines back to the full grid. Each sweep freezes its sight point
 for consistent queries. Terrain vertices stay at their actual world coordinates. Heights and visibility
 between probes are approximate, including the four interpolated terrain corners of each label; coarse triangles
-can cross steep relief before refinement arrives. Boundary cells use projected terrain endpoints
-to close the disk without extending beyond the detection radius.
+can cross steep relief before refinement arrives. A guard band past the detection radius is
+sampled at real terrain, wide enough for every patch size that touches the disk, and the renderer
+clips hidden faces, grid lines and contours to the circle, so the rim stays round even while a
+moving sweep is still coarse.
 
 The contour renderer replaces the previous interpolated white shading. Each terrain triangle is
 clipped into a uniformly coloured hidden polygon; clear vertices no longer produce a wide alpha
@@ -245,7 +247,7 @@ supply-radius-only rendering (including FOBs and supply helicopters), plane weap
 selection/plane clears, all detection tiers, live cover/noise,
 clipped white wash/grid, independent white contours, every cell classification including saddle cases,
 queried transition heights and edge deduplication/saturation, missing transition terrain,
-coincident-circle terrain reuse, profiling counters, disk-edge projection,
+coincident-circle terrain reuse, profiling counters, guard-band sampling and disk clipping,
 category captions/colours, 432km/h climbing flight at 16/50ms callback intervals,
 per-viewer identification and denial during exchange contention, query budgets, missing terrain, live sight
 radius and tactical conversion, progressive enumeration for every supported grid size, full-density

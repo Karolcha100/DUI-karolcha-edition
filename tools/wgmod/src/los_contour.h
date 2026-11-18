@@ -20,6 +20,15 @@ static void los_contour_track_edge(los_overlay_frame *frame, u32 a, u32 b)
     if (a > b) { u32 swap = a; a = b; b = swap; }
     const los_overlay_point *pa = &frame->points[a], *pb = &frame->points[b];
     if (!((pa->state == 1 && pb->state == 2) || (pa->state == 2 && pb->state == 1))) return;
+    /* Guard-band edges wholly outside the disk are clipped away: spend no
+     * probes on them. A chord through the rim keeps its midpoint crossing. */
+    float radius = frame->header.radius*frame->header.radius, outside = 0;
+    for (u32 i = 0; i < 2; i++) {
+        const los_overlay_point *p = i ? pb : pa;
+        float x = p->position[0]-frame->header.origin[0], y = p->position[1]-frame->header.origin[1];
+        outside += x*x+y*y > radius;
+    }
+    if (outside == 2 && frame->header.radius > 0) return;
     u32 slot = los_contour_slot(frame,a,b);
     if (frame->edge_hash[slot]) return;
     if (frame->header.edge_count == LOS_CONTOUR_MAX_EDGES) {
@@ -65,7 +74,7 @@ static void los_contour_sample(los_overlay_frame *frame, const los_ground_contex
     los_overlay_point point;
     for (u32 axis = 0; axis < 3; axis++)
         point.position[axis] = a->position[axis]+(b->position[axis]-a->position[axis])*fraction;
-    los_overlay_classify(&point,ground);
+    los_overlay_classify_disk(&frame->header,&point,ground);
     if (point.state == 3) {
         edge->fraction = -1; /* A known terrain hole must not be filled over. */
         frame->header.edge_next++; return;

@@ -41,11 +41,15 @@ static int los_adaptive_split(const los_overlay_frame *frame, u32 x, u32 y, u32 
 {
     u32 stride = frame->header.cells+1, base = y*stride+x, half = step/2;
     u32 state = frame->points[base].state;
+    /* A corner beyond the guard band means the patch misses the disk. */
+    if (state == 4 || frame->points[base+step].state == 4 ||
+        frame->points[base+step*stride].state == 4 || frame->points[base+step*stride+step].state == 4) return 0;
     float z00 = frame->points[base].position[2], z10 = frame->points[base+step].position[2];
     float z01 = frame->points[base+step*stride].position[2];
     float z11 = frame->points[base+step*stride+step].position[2];
     for (u32 j = 0; j <= step; j += half) for (u32 i = 0; i <= step; i += half) {
         const los_overlay_point *point = &frame->points[base+j*stride+i];
+        if (point->state == 4) continue; /* Only children missing the disk use it. */
         if (point->state != state) return 1;
         if (state != 2) continue;
         float u = (float)i/step, v = (float)j/step;

@@ -23,7 +23,9 @@ typedef struct {
 } los_detection_profile;
 typedef struct {
     float position[3];
-    u32 state; /* 0 unknown, 1 visible, 2 hidden, 3 no surface/outside disk */
+    /* 0 unknown, 1 visible, 2 hidden, 3 no terrain surface,
+     * 4 beyond the guard band: no patch touching the disk can use it. */
+    u32 state;
 } los_overlay_point;
 typedef struct {
     u32 sequence, active, tick, shooter_id, cells, next, complete, adaptive, started_tick;
@@ -322,6 +324,35 @@ static void los_overlay_classify(los_overlay_point *point, const los_ground_cont
     los_profile_end(start,&g_los_profile_query.visibility_us,&g_los_profile_query.visibility_calls);
 }
 
+/* Disk-aware probe for lattice and boundary points. A point in the guard band
+ * outside the radius keeps its real XY and terrain height, so the mesh around
+ * the rim is real ground that the renderer clips to the circle. Its visibility
+ * is the ground on the circle in the same direction: beyond the sight radius
+ * the engine reports everything hidden, which would pull a false boundary in. */
+static void los_overlay_classify_disk(const los_overlay_header *h, los_overlay_point *point,
+                                      const los_ground_context *ground)
+{
+    float x = point->position[0]-h->origin[0], y = point->position[1]-h->origin[1];
+    float squared = x*x+y*y, length;
+    if (!(squared > h->radius*h->radius)) { los_overlay_classify(point,ground); return; }
+    point->state = 3;
+    if (!los_ground_height(point->position[0],point->position[1],&point->position[2])) return;
+    __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+    los_overlay_point rim = *point;
+    rim.position[0] = h->origin[0]+x*(h->radius*.99999988f/length);
+    rim.position[1] = h->origin[1]+y*(h->radius*.99999988f/length);
+    los_overlay_classify(&rim,ground);
+    point->state = rim.state;
+}
+
+/* Largest power-of-two patch that can use lattice point (x,y) as a corner. */
+static u32 los_overlay_point_level(const los_overlay_frame *frame, u32 x, u32 y)
+{
+    u32 level = 1, maximum = los_overlay_frame_stride(frame);
+    while (level < maximum && x % (level*2) == 0 && y % (level*2) == 0) level *= 2;
+    return level;
+}
+
 static void los_overlay_sample(los_overlay_frame *frame, u32 index, const los_ground_context *ground)
 {
     u32 count = los_overlay_point_count(frame), cells = frame->header.cells;
@@ -331,18 +362,15 @@ static void los_overlay_sample(los_overlay_frame *frame, u32 index, const los_gr
         point = &frame->points[index];
         float step = frame->header.step, x, y;
         los_overlay_lattice(frame, index % (cells + 1), index / (cells + 1), &x, &y);
-        point->state = 3;
+        point->state = 4;
         float squared = x*x+y*y;
-        /* A one-cell guard band closes boundary cells instead of dropping
-         * every face with an outside corner. Project those endpoints onto
-         * the circle before terrain/visibility queries; triangles stay inside. */
-        float guard = radius+step*1.414214f;
+        /* Sample a guard band past the radius, so every patch that touches
+         * the disk has all four corners and the renderer can clip it to the
+         * circle. A patch of size s touching the disk has its corners within
+         * radius+s*sqrt(2); a point is a corner of patches up to its level. */
+        u32 level = los_overlay_point_level(frame,index % (cells+1),index / (cells+1));
+        float guard = radius+step*(float)level*1.414214f;
         if (squared > guard*guard) return;
-        if (squared > radius*radius) {
-            float length;
-            __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
-            x *= radius*.99999988f/length; y *= radius*.99999988f/length;
-        }
         point->position[0] = frame->header.origin[0] + x;
         point->position[1] = frame->header.origin[1] + y;
     } else if (index-count < los_overlay_ring_points(frame)) {
@@ -374,7 +402,7 @@ static void los_overlay_sample(los_overlay_frame *frame, u32 index, const los_gr
         los_overlay_label_corner(frame,label_index/4,label_index%4,point->position);
     }
     if (index < count) {
-        los_overlay_classify(point,ground);
+        los_overlay_classify_disk(&frame->header,point,ground);
         los_contour_track(frame,index);
     } else {
         point->state = los_ground_height(point->position[0],point->position[1],&point->position[2]) ? 1 : 3;

@@ -278,9 +278,15 @@ metres, clipped at the outer limit. Each label adds four terrain probes. Default
 spacing at3500m sight. Query chunks target3000us and at most512 slots; a single game call can exceed
 the budget.
 
-Boundary lattice points within one fine-cell diagonal outside the disk are projected onto its
-radius before terrain and visibility sampling. More distant points remain absent. This closes
-fine boundary cells with inscribed chords, without sampling terrain at an undisplayed outer radius.
+Lattice points outside the disk are sampled when a patch that touches the disk can use them as
+a corner: within radius + level*step*sqrt(2), where level is the largest power-of-two patch with a
+corner there (capped at the frame's coarsest stride). They keep their real XY and terrain height;
+their visibility (and that of boundary probes past the rim) is taken on the circle in the same
+direction, because beyond the sight radius the engine reports all ground hidden. Points farther out
+are state 4 and never block merging or force splits. The renderer clips every hidden polygon, grid
+line and contour to the circle, following the arc in about one-degree pieces. Before this, only
+fine points were projected onto the radius, so coarse moving patches at the rim, whose outer
+corners were absent, were dropped and the rim showed as coarse steps.
 Coincident/clamped detection-ring edges reuse earlier height results within the same frozen sweep,
 including misses. This cache contains values only and is cleared on every new sweep; no assumption
 about terrain-service lifetimes across world updates is required.

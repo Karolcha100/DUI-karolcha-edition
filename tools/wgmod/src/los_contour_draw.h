@@ -100,11 +100,131 @@ static int los_contour_grid(void *batch, const los_overlay_frame *frame,
 
 enum { LOS_DRAW_FILL, LOS_DRAW_STROKE, LOS_DRAW_GRID };
 
+/* Clipping to the disk. Guard-band lattice points sit at their real XY outside
+ * the radius, so rim patches are whole terrain faces; cut them at the circle
+ * here. The cut follows the arc in about one-degree pieces, like the rings. */
+#define LOS_CLIP_ARC_PIECES 24
+#define LOS_CLIP_MAX (4+8+4*LOS_CLIP_ARC_PIECES)
+static int los_clip_inside(const los_overlay_frame *frame, const los_overlay_point *p)
+{
+    float x = p->position[0]-frame->header.origin[0], y = p->position[1]-frame->header.origin[1];
+    /* No radius (bare test frames) means no disk to clip to, as in strip(). */
+    return !(frame->header.radius > 0) || x*x+y*y <= frame->header.radius*frame->header.radius;
+}
+
+/* Parameters t0 <= t1 where segment p->q meets the circle; 0 if it misses. */
+static int los_clip_roots(const los_overlay_frame *frame, const los_overlay_point *p,
+                          const los_overlay_point *q, float *t0, float *t1)
+{
+    float fx = p->position[0]-frame->header.origin[0], fy = p->position[1]-frame->header.origin[1];
+    float dx = q->position[0]-p->position[0], dy = q->position[1]-p->position[1];
+    float a = dx*dx+dy*dy, b = fx*dx+fy*dy, r = frame->header.radius;
+    float c = fx*fx+fy*fy-r*r, disc = b*b-a*c, root;
+    if (!(a > 0) || !(disc > 0)) return 0;
+    __asm__("sqrtss %1, %0" : "=x"(root) : "x"(disc));
+    *t0 = (-b-root)/a; *t1 = (-b+root)/a;
+    if (*t0 < 0) *t0 = 0;
+    if (*t1 > 1) *t1 = 1;
+    return *t0 < *t1;
+}
+
+static void los_clip_lerp(const los_overlay_point *p, const los_overlay_point *q, float t,
+                          los_overlay_point *out)
+{
+    for (u32 axis = 0; axis < 3; axis++)
+        out->position[axis] = p->position[axis]+(q->position[axis]-p->position[axis])*t;
+    out->state = 2;
+}
+
+/* Height on the plane of the source lattice triangle, for arc points. */
+static float los_clip_plane(const los_overlay_point *t, float x, float y)
+{
+    float ax = t[1].position[0]-t[0].position[0], ay = t[1].position[1]-t[0].position[1];
+    float bx = t[2].position[0]-t[0].position[0], by = t[2].position[1]-t[0].position[1];
+    float det = ax*by-ay*bx, px = x-t[0].position[0], py = y-t[0].position[1];
+    if (!(det > 1e-6f || det < -1e-6f)) return t[0].position[2];
+    float u = (px*by-py*bx)/det, v = (ax*py-ay*px)/det;
+    return t[0].position[2]+(t[1].position[2]-t[0].position[2])*u+(t[2].position[2]-t[0].position[2])*v;
+}
+
+/* Interior arc points from exit to entry, both already on the circle. Rim
+ * polygons are small against the radius, so the arc between them is minor. */
+static u32 los_clip_arc(const los_overlay_frame *frame, const los_overlay_point *plane,
+                        const los_overlay_point *from, const los_overlay_point *to,
+                        los_overlay_point *out)
+{
+    float r = frame->header.radius, ox = frame->header.origin[0], oy = frame->header.origin[1];
+    float ax = from->position[0]-ox, ay = from->position[1]-oy;
+    float bx = to->position[0]-ox, by = to->position[1]-oy;
+    float dx = bx-ax, dy = by-ay, chord = dx*dx+dy*dy, length;
+    __asm__("sqrtss %1, %0" : "=x"(length) : "x"(chord));
+    /* One piece per degree of arc (chord/r radians for a minor arc). */
+    u32 pieces = (u32)(length/r*57.29578f)+1, count = 0;
+    if (pieces > LOS_CLIP_ARC_PIECES) pieces = LOS_CLIP_ARC_PIECES;
+    for (u32 k = 1; k < pieces; k++) {
+        float t = (float)k/(float)pieces, x = ax+dx*t, y = ay+dy*t, squared = x*x+y*y;
+        if (!(squared > 0)) continue;
+        __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+        los_overlay_point *p = &out[count++];
+        p->position[0] = ox+x*(r*.99999988f/length);
+        p->position[1] = oy+y*(r*.99999988f/length);
+        p->position[2] = los_clip_plane(plane,p->position[0],p->position[1]);
+        p->state = 2;
+    }
+    return count;
+}
+
+/* Convex polygon AND disk, still convex and in the same winding. `plane` is
+ * the source lattice triangle. Returns the clipped vertex count (0 = gone). */
+static u32 los_clip_polygon(const los_overlay_frame *frame, const los_overlay_point *plane,
+                            const los_overlay_point *in, u32 count, los_overlay_point *out)
+{
+    u32 inside = 0;
+    for (u32 i = 0; i < count; i++) inside += los_clip_inside(frame,&in[i]);
+    if (inside == count) {
+        for (u32 i = 0; i < count; i++) out[i] = in[i];
+        return count;
+    }
+    /* Boundary walk: kept vertices plus each crossing, tagged entry or exit. */
+    los_overlay_point walk[12];
+    u8 kind[12]; /* 0 vertex, 1 entry, 2 exit */
+    u32 n = 0;
+    for (u32 i = 0; i < count; i++) {
+        const los_overlay_point *p = &in[i], *q = &in[(i+1)%count];
+        int pin = los_clip_inside(frame,p), qin = los_clip_inside(frame,q);
+        if (pin) { walk[n] = *p; kind[n++] = 0; }
+        if (pin && qin) continue;
+        float t0, t1;
+        if (!los_clip_roots(frame,p,q,&t0,&t1)) continue;
+        if (!pin) { los_clip_lerp(p,q,t0,&walk[n]); kind[n++] = 1; }
+        if (!qin) { los_clip_lerp(p,q,t1,&walk[n]); kind[n++] = 2; }
+    }
+    if (n < 2) return 0;
+    u32 total = 0;
+    for (u32 i = 0; i < n; i++) {
+        out[total++] = walk[i];
+        if (kind[i] == 2 && kind[(i+1)%n] == 1)
+            total += los_clip_arc(frame,plane,&walk[i],&walk[(i+1)%n],&out[total]);
+    }
+    return total >= 3 ? total : 0;
+}
+
+/* A fan over a convex polygon, two triangles per batch quad. */
+static int los_clip_fan(void *batch, const los_overlay_point *polygon, u32 count, u32 *quads)
+{
+    for (u32 i = 1; i+1 < count; i += 2) {
+        /* Map to the batch's 0,3,1 / 0,2,3 winding: (0,i,i+1) and (0,i+1,i+2). */
+        const los_overlay_point *last = &polygon[i+2 < count ? i+2 : i+1];
+        if (!los_overlay_add_quad(batch,&polygon[0],last,&polygon[i],&polygon[i+1],0,quads)) return 0;
+    }
+    return 1;
+}
+
 static int los_contour_triangle(void *batch, const los_overlay_frame *frame,
                                 u32 a, u32 b, u32 c, int pass, u32 *quads)
 {
     u32 indices[3] = {a,b,c}, count = 0, crossings = 0;
-    los_overlay_point polygon[4], cross[2];
+    los_overlay_point polygon[4], cross[2], clipped[LOS_CLIP_MAX];
     for (u32 i = 0; i < 3; i++) {
         u32 previous = indices[(i+2)%3], current = indices[i];
         const los_overlay_point *p = &frame->points[previous], *q = &frame->points[current];
@@ -115,12 +235,24 @@ static int los_contour_triangle(void *batch, const los_overlay_frame *frame,
         }
         if (q->state == 2) polygon[count++] = *q;
     }
-    if (pass == LOS_DRAW_STROKE) return crossings != 2 || los_contour_stroke(batch,frame,&cross[0],&cross[1],quads);
+    if (pass == LOS_DRAW_STROKE) {
+        if (crossings != 2) return 1;
+        int in0 = los_clip_inside(frame,&cross[0]), in1 = los_clip_inside(frame,&cross[1]);
+        if (!in0 || !in1) {
+            float t0, t1;
+            if (!los_clip_roots(frame,&cross[0],&cross[1],&t0,&t1)) return 1;
+            los_overlay_point ends[2];
+            los_clip_lerp(&cross[0],&cross[1],in0 ? 0 : t0,&ends[0]);
+            los_clip_lerp(&cross[0],&cross[1],in1 ? 1 : t1,&ends[1]);
+            cross[0] = ends[0]; cross[1] = ends[1];
+        }
+        return los_contour_stroke(batch,frame,&cross[0],&cross[1],quads);
+    }
     if (count < 3) return 1;
-    if (pass == LOS_DRAW_GRID) return los_contour_grid(batch,frame,polygon,count,quads);
-    /* Map a cyclic 3/4-vertex polygon to the batch's 0,3,1 / 0,2,3 winding.
-     * A triangle consumes one quad slot with one degenerate triangle. */
-    return los_overlay_add_quad(batch,&polygon[0],&polygon[count-1],&polygon[1],&polygon[2],0,quads);
+    const los_overlay_point plane[3] = {frame->points[a],frame->points[b],frame->points[c]};
+    count = los_clip_polygon(frame,plane,polygon,count,clipped);
+    if (pass == LOS_DRAW_GRID) return los_contour_grid(batch,frame,clipped,count,quads);
+    return los_clip_fan(batch,clipped,count,quads);
 }
 
 static int los_contour_draw_patch(void *batch, const los_overlay_frame *frame,
@@ -139,7 +271,10 @@ static int los_contour_draw_patch(void *batch, const los_overlay_frame *frame,
     }
     const los_overlay_point *a = &frame->points[q->a], *b = &frame->points[q->b];
     const los_overlay_point *c = &frame->points[q->c], *d = &frame->points[q->d];
-    if (a->state == 2 && b->state == 2 && c->state == 2 && d->state == 2) {
+    /* Whole hidden faces inside the disk; rim faces take the clipped path. */
+    if (a->state == 2 && b->state == 2 && c->state == 2 && d->state == 2 &&
+        los_clip_inside(frame,a) && los_clip_inside(frame,b) &&
+        los_clip_inside(frame,c) && los_clip_inside(frame,d)) {
         if (pass == LOS_DRAW_STROKE) return 1;
         if (pass == LOS_DRAW_FILL) return los_overlay_add_quad(batch,a,b,c,d,0,quads);
         /* Follow the mesh's own a-d diagonal so lines stay on its two planes. */
