@@ -618,12 +618,13 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     float x = x0 + pl_px(c, PL_C_PADX), r = x1 - pl_px(c, PL_C_PADX), y = y0 + edge + pl_px(c, PL_C_PADT);
     sbuf b = {{0}, 0};
 
-    /* passenger */
+    /* passenger: centred between the chip's top and line 1 (the critical edge's room above it included), not in its
+     * own line, which sits below that room */
     if (cargo) {
-        float lh = pl_px(c, PL_C_CARGO);
+        float lh = pl_px(c, PL_C_CARGO), l1y = y + lh + pl_px(c, PL_C_GAP);
         if (u->passenger[0]) {
             char nm[40];
-            float base = pl_base(c->tiny, y, y + lh), mk = pl_px1(c, 4), my = snap(y + (lh - mk) / 2);
+            float base = pl_base(c->tiny, y0, l1y), mk = pl_px1(c, 4), my = snap((y0 + l1y - mk) / 2);
             pd_rect(d, x, my, x + mk, my + mk, PX_TEXT);     /* marker, like vanilla's icon */
             pl_text_fit(d, c->tiny, x + mk + pl_px(c, 4), base, pl_up(nm, sizeof nm, u->passenger),
                         r - (x + mk + pl_px(c, 4)), PX_TEXT);
