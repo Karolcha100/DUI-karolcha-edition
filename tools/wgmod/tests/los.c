@@ -1442,7 +1442,7 @@ static void check_supply_radius(void)
             const los_overlay_point *p = g_los_extras_work.points;
             CHECK(los_close(p[0].position[0]-h->origin[0],radii[k]-h->units*2,.1f));
             emitted = 0; los_render_extras(batch); CHECK(emitted == 60);
-            CHECK(g_los_overlay_vertices[0].colour == 0xFFFFFFFFu);
+            CHECK(g_los_overlay_vertices[0].colour == (0xFF000000u | (GP_BLOCK_30 >> 8)));
         }
     }
     /* A changed live radius starts a fresh circle, independent of stock/toggles. */
@@ -1505,13 +1505,17 @@ static void check_extra_features(void)
     los_toggle_mesh(); los_toggle_optics();
     los_toggle_stealth();
     CHECK(los_controls_state() == (held|LOS_CONTROL_STEALTH) && los_input_mode() == LOS_MODE_EXPOSURE);
-    los_toggle_weapons(); los_toggle_front_armor(); los_toggle_optics();
-    CHECK(los_controls_state() == (held|LOS_CONTROL_OPTICS|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    /* Stealth, optics and weapon rings exclude each other; the cone does not. */
+    los_toggle_weapons(); CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS) && !los_input_mode());
+    los_toggle_front_armor(); los_toggle_optics();
+    CHECK(los_controls_state() == (held|LOS_CONTROL_OPTICS|LOS_CONTROL_ARMOR));
     CHECK(los_input_mode() == LOS_MODE_SPOTTING);
-    los_toggle_optics(); CHECK(!los_input_mode() && los_input_active());
+    los_toggle_weapons(); CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    CHECK(!los_input_mode() && los_input_active());
+    /* Switching stealth on and off again does not bring the weapon rings back. */
     los_toggle_stealth(); los_toggle_stealth();
-    CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
-    los_control_toggle(3); CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    CHECK(los_controls_state() == (held|LOS_CONTROL_ARMOR));
+    los_toggle_weapons(); los_control_toggle(3); CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
     /* Releasing Alt hides every toggle; the next press restores the last session's,
      * even with no detection mode, and a stray toggle made without Alt is dropped. */
     alt = 0; CHECK(!los_input_active() && !los_controls_state() && !los_input_mode());
@@ -1521,8 +1525,8 @@ static void check_extra_features(void)
     los_toggle_stealth(); los_toggle_front_armor();
     alt = 0; CHECK(!los_input_active() && !los_controls_state());
     alt = 1; CHECK(los_input_mode() == LOS_MODE_EXPOSURE);
-    CHECK(los_controls_state() == (held|LOS_CONTROL_STEALTH|LOS_CONTROL_WEAPONS));
-    los_toggle_stealth(); los_toggle_front_armor();
+    CHECK(los_controls_state() == (held|LOS_CONTROL_STEALTH));
+    los_toggle_weapons(); los_toggle_front_armor();
     CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
 
     g_los_front_threshold = &front_threshold;
@@ -1691,7 +1695,10 @@ static void check_extra_features(void)
     /* Planes have no ground optics either, but keep their weapon rings. */
     *(u32 *)(shooter_spatial+0xE4) = 5; los_toggle_weapons(); tick += 10; los_update(cursor,0);
     CHECK(g_los_extras_authorized_id == 7 && !g_los_overlay_work.header.active);
-    los_toggle_weapons(); *(u32 *)(shooter_spatial+0xE4) = 2; *(float *)(optics+0x30) = 80;
+    CHECK(los_controls_state() == (held|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    /* Stealth back on replaces the weapon rings. */
+    los_toggle_stealth(); CHECK(los_controls_state() == (held|LOS_CONTROL_STEALTH|LOS_CONTROL_ARMOR));
+    *(u32 *)(shooter_spatial+0xE4) = 2; *(float *)(optics+0x30) = 80;
     tick += 10; los_update(cursor,0); CHECK(g_los_extras_authorized_id == 7);
     los_toggle_front_armor();
     los_toggle_stealth(); los_update(cursor,0); CHECK(!g_los_overlay_work.header.active);

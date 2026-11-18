@@ -325,12 +325,14 @@ int main(void)
     m.open = 1; render_rail(&m,1,"roster-s100");
     render_rail(&m,1.5f,"roster-s150");
     m.los = 1;
-    los_toggle_stealth(); los_toggle_weapons(); los_toggle_front_armor();
+    los_toggle_weapons(); los_toggle_stealth(); los_toggle_front_armor();
     m.controls = los_controls_state();
-    CHECK(m.controls == (LOS_CONTROL_STEALTH|LOS_CONTROL_WEAPONS|LOS_CONTROL_ARMOR));
+    CHECK(m.controls == (LOS_CONTROL_STEALTH|LOS_CONTROL_ARMOR));
     render_rail(&m,1,"los");
     los_toggle_optics(); CHECK(!(los_controls_state() & LOS_CONTROL_STEALTH));
     CHECK(los_controls_state() & LOS_CONTROL_OPTICS);
+    los_toggle_weapons(); CHECK(!(los_controls_state() & (LOS_CONTROL_STEALTH|LOS_CONTROL_OPTICS)));
+    CHECK(los_controls_state() & LOS_CONTROL_WEAPONS);
     /* Alt repurposes only the collapse button; hit IDs prevent a press from
      * becoming a roster click when Alt is released before the mouse. */
     rh_layout mesh_layout, idle_layout;

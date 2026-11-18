@@ -1,6 +1,7 @@
 /* Rail button callbacks (SLT / OPT / WPN / FA / MESH). No game orders here.
  * Stealth = selected unit's exposure; optics = selected unit's spotting.
- * One atomic word makes their mutual exclusion visible to every thread.
+ * The three ring sets (stealth, optics, weapons) are mutually exclusive: turning
+ * one on turns the other two off. One atomic word makes that visible to every thread.
  * LOS_CONTROL_HELD marks an Alt session: los_controls_sync() (los.h) starts one
  * when left Alt goes down and hides every toggle on release, unless LOS_CONTROL_LATCHED
  * (a double tap of left Alt) keeps the session open without the key. The released session's
@@ -9,7 +10,8 @@
 enum {
     LOS_CONTROL_STEALTH = 1, LOS_CONTROL_OPTICS = 2,
     LOS_CONTROL_WEAPONS = 4, LOS_CONTROL_ARMOR = 8,
-    LOS_CONTROL_MESH = 32, LOS_CONTROL_TOGGLES = 47, LOS_CONTROL_HELD = 16, LOS_CONTROL_LATCHED = 64,
+    LOS_CONTROL_MESH = 32, LOS_CONTROL_TOGGLES = 47,
+    LOS_CONTROL_RINGS = LOS_CONTROL_STEALTH | LOS_CONTROL_OPTICS | LOS_CONTROL_WEAPONS, LOS_CONTROL_HELD = 16, LOS_CONTROL_LATCHED = 64,
     /* Tracking is session-local; it is neither a rail toggle nor a saved choice. */
     LOS_CONTROL_FOLLOW_MOUSE = 128,
     LOS_CONTROL_SAVED_SHIFT = 8, LOS_CONTROL_SAVED = LOS_CONTROL_TOGGLES << LOS_CONTROL_SAVED_SHIFT
@@ -31,10 +33,7 @@ static void los_control_toggle(u32 control)
     do {
         before = los_controls_raw();
         after = before ^ control;
-        if (after & control) {
-            if (control == LOS_CONTROL_STEALTH) after &= ~LOS_CONTROL_OPTICS;
-            if (control == LOS_CONTROL_OPTICS) after &= ~LOS_CONTROL_STEALTH;
-        }
+        if ((after & control) && (control & LOS_CONTROL_RINGS)) after &= ~(LOS_CONTROL_RINGS & ~control);
     } while (!__sync_bool_compare_and_swap(&g_los_controls,before,after));
 }
 

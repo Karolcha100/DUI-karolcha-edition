@@ -62,7 +62,7 @@ Intervening buildings, hills and forest still count along each ray. Both OPT and
 rule. Clear samples stop at the first visible origin; hidden samples check all origins, so
 building overlays can take longer to update. Native Windows validation of garrison sight
 and performance is pending.
-Supply units (trucks, helicopters, ships and FOBs) show only a white, terrain-following
+Supply units (trucks, helicopters, ships and FOBs) show only a yellow, terrain-following
 resupply-radius circle while left Alt is held, regardless of the rail toggles. The radius comes
 from the game's resolved supply range for that unit, including its default-range fallback.
 It shows geometric reach even when supply is empty or switched off, rather than promising an
@@ -109,9 +109,9 @@ The rail buttons call `los_control_toggle()` in `src/los_controls.h` with these 
 
 | Control bit | Behavior |
 | --- | --- |
-| `LOS_CONTROL_STEALTH` | Exposure mode, using the selected unit's live stealth. Turns optics mode off. |
-| `LOS_CONTROL_OPTICS` | Spotting mode, using the selected unit's live optics. Turns stealth mode off. |
-| `LOS_CONTROL_WEAPONS` | Independently toggles mounted weapon range envelopes. |
+| `LOS_CONTROL_STEALTH` | Exposure mode, using the selected unit's live stealth. Turns optics and weapon rings off. |
+| `LOS_CONTROL_OPTICS` | Spotting mode, using the selected unit's live optics. Turns stealth and weapon rings off. |
+| `LOS_CONTROL_WEAPONS` | Mounted weapon range envelopes. Turns stealth and optics modes off. |
 | `LOS_CONTROL_ARMOR` | Independently toggles the hull's front armor sector (selected units only). |
 | `LOS_CONTROL_MESH` | Independently toggles the terrain visibility mesh. Uses spotting range when neither OPT nor SLT is on. |
 
@@ -121,7 +121,7 @@ the `LOS_CONTROL_SAVED` bits of the same word and drops any toggle made without 
 session the saved toggles are `LOS_CONTROL_MESH`. `LOS_CONTROL_LATCHED`, flipped by a double tap
 (`los_tap_track()`), keeps the session open while Alt is up; the session ends on the first sync that
 sees neither Alt nor the latch.
-Weapon ranges and the cone can coexist with either detection mode or work alone.
+Only one ring set (SLT, OPT or WPN) shows at a time; the cone and the mesh coexist with any of them or work alone.
 
 Weapon rings show ground (yellow), helicopter (cyan), and aircraft (white) maximum ranges; dim dashed
 rings mark positive minimum ranges. Identical envelopes of the same category are merged. These are
