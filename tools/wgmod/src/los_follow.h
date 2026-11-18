@@ -41,5 +41,6 @@ static int los_follow_detached(const u8 *cursor, const u8 *selected)
             else after |= LOS_CONTROL_FOLLOW_MOUSE;
         }
     } while (!__sync_bool_compare_and_swap(&g_los_controls,before,after));
-    return !count || (after & LOS_CONTROL_FOLLOW_MOUSE) != 0;
+    /* No selection or a stack: the cursor observer. */
+    return count != 1 || (after & LOS_CONTROL_FOLLOW_MOUSE) != 0;
 }

@@ -189,9 +189,11 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
     }
     orig_cursor_feedback(cursor,event,order,position,flag);
     u8 *c = cursor, *selected = (u8 *)*(u32 *)(c+0x3C);
-    /* Calls nested in shared input only forward: that hook owns the worker. */
-    if (!heap_ptr(selected) || *(u32 *)(selected+0x30))
-        los_update(cursor,los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
+    /* Calls nested in shared input only forward: that hook owns the worker.
+     * A stack or a mouse override uses the cursor observer, so sample the mouse. */
+    u32 count = heap_ptr(selected) ? *(u32 *)(selected+0x30) : 0;
+    if (!heap_ptr(selected) || count)
+        los_update(cursor,count != 1 || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
     __sync_lock_release(&g_los_overlay_worker);
 }
 

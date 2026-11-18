@@ -1,6 +1,6 @@
 # Ground line-of-sight overlay — WarGame3.exe build 131544
 
-Hold left Alt with no selection for a cursor observer, or one ground unit/helicopter for a unit observer
+Hold left Alt with no selection or a stack (2+ units) for a cursor observer, or one ground unit/helicopter for a unit observer
 (right Alt is not read). The first press enables only the terrain mesh;
 later presses restore the previous session's toggles. The rail's SLT/OPT buttons switch to exposure and back while
 Alt is held; release saves the toggles and hides the overlays. MESH replaces the roster/log toggle while Alt
@@ -51,7 +51,8 @@ white contour replace that shading; native Windows validation is pending.
   The hook forwards once. Standalone calls produce a budgeted chunk on the same IA thread;
   calls nested in shared input only forward because that input owns the nonblocking worker guard.
 - Cursor+70 is active; selected IA list at+3C has data+2C/count+30. One entry uses the unit;
-  multiple entries are rejected. `BE0787..BE079B` passes world XYZ as feedback's third argument.
+  multiple entries use the cursor observer, so feedback then samples cursor+0C, not its position argument.
+  `BE0787..BE079B` passes world XYZ as feedback's third argument.
   Although `BDE104..BDE12B` handles an empty list, the ordinary empty-selection path never reaches it:
   `BE00B9..BE00D4` calls vtable+38 instead of +34 (`BE0130`/`BE0A20`). Hook shared cursor input
   `BDFEF0` (`u32 thiscall(cursor,position,units,targets,flag,feedback)`, ret20) as well. Forward once,
@@ -226,7 +227,7 @@ Suppliers use the existing bounded extras producer and mesh renderer for one whi
 rings and front armor, even with every rail toggle on; holding Alt with every toggle off still
 shows the circle. No ground optics are required, covering trucks, helicopters, ships and FOBs.
 Nonfinite/nonpositive radii yield no geometry. Empty stock and disabled supply do not change its
-geometric reach. Alt release, identification loss, multiple selection and stale-frame timeouts
+geometric reach. Alt release, identification loss, a stack selection and stale-frame timeouts
 hide it through the existing authorization/render gates. Regression coverage exercises these
 paths and return to ordinary LoS; native Windows appearance/ABI validation remains pending.
 

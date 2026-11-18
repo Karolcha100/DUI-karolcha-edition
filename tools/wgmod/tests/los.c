@@ -1822,8 +1822,15 @@ static void check_cursor_and_mesh(void)
     los_toggle_optics(); tick += 16; input_cursor(position);
     CHECK(g_los_overlay_work.header.radius == mesh_radius && g_los_overlay_work.header.detection.count == 5);
     check_follow_switching(position);
-    *(u32 *)(selection+0x30) = 2; input_cursor(position);
-    CHECK(!g_los_overlay_work.header.active && g_los_extras_authorized_id == 0xFFFFFFFFu);
+    /* A stack uses the cursor observer, even after a click on a unit; back to one unit
+     * restores unit tracking. */
+    *(u32 *)(selection+0x30) = 2; tick += 16; input_cursor(position);
+    CHECK(g_los_authorized_id == LOS_CURSOR_ID && g_los_extras_authorized_id == LOS_CURSOR_ID &&
+          g_los_overlay_work.header.shooter_id == LOS_CURSOR_ID);
+    hover_count = 1; los_follow_click(1,0); tick += 16; input_cursor(position); hover_count = 0;
+    CHECK(g_los_authorized_id == LOS_CURSOR_ID && !(g_los_controls & LOS_CONTROL_FOLLOW_MOUSE));
+    *(u32 *)(selection+0x30) = 1; tick += 16; input_cursor(position);
+    CHECK(g_los_authorized_id == 7);
     *(u32 *)(selection+0x30) = 0; tick += 16; input_cursor(position);
     CHECK(g_los_authorized_id == LOS_CURSOR_ID);
     g_los_extras_exchange = 1; missing_terrain = 1; input_cursor(position); g_los_extras_exchange = 0;
@@ -1956,8 +1963,11 @@ static int los_test_main(void)
     check_stationary_refresh();
     check_obstacle_watch();
     alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
+    /* A stack's feedback samples the mouse (cursor+0C) for the cursor observer. */
     alt = 1; update_cursor(); *(u32 *)(selection+0x30) = 2;
-    update_cursor(); CHECK(!g_los_overlay_published.header.active); *(u32 *)(selection+0x30) = 1;
+    update_cursor(); CHECK(g_los_authorized_id == LOS_CURSOR_ID &&
+                           g_los_overlay_work.header.shooter_id == LOS_CURSOR_ID);
+    *(u32 *)(selection+0x30) = 1;
     optics_array[8] = (u32)optics; *(u32 *)(shooter+0x20) = 8; update_cursor();
     CHECK(g_los_overlay_published.header.shooter_id == 8 && g_los_overlay_published.header.next == 0);
     *(u32 *)(shooter+0x20) = 7; update_cursor();

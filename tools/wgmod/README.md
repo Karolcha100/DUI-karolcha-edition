@@ -50,8 +50,8 @@ next to `version.dll` (see *Panel font*); without it the panel uses its built-in
 The **ground line-of-sight overlay** is available with `[los] enabled=1`. Hold left Alt: with no units
 selected it follows the ground under the mouse; selecting one ground unit or helicopter anchors it to
 that unit. Left-click the ground (not a unit or the HUD) to switch to mouse tracking while keeping the unit selected;
-click a unit to follow it again. Changing the selected unit also restores unit tracking. Multiple selections
-do not activate a unit overlay. The viewing team must have identified a selected unit; merely spotted,
+click a unit to follow it again. Changing the selected unit also restores unit tracking. With a stack (more
+than one unit) selected it follows the mouse, as with no selection. The viewing team must have identified a selected unit; merely spotted,
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
 (`grid_m`, default 100 tactical metres) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
