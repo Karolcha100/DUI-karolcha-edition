@@ -1586,6 +1586,13 @@ static void check_extra_features(void)
     *(float *)(extra_ammo+0x70) = 30001;
     CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 2);
     *(float *)(extra_ammo+0x70) = 1000;
+    /* Weapons switched off on the panel (W+0 = 1, or 2 while guiding) draw
+     * nothing; the other weapon on the same ammo still does. */
+    *(u32 *)extra_weapons = 1;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 4);
+    *(u32 *)(extra_weapons+0x70) = 2;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && !invalid.count);
+    *(u32 *)extra_weapons = *(u32 *)(extra_weapons+0x70) = 0;
     memset(&invalid,0,sizeof invalid);
     for (u32 i = 0; i < LOS_WEAPON_MAX_RINGS+10; i++) los_weapon_add_ring(&invalid,(float)i+1,0,0);
     CHECK(invalid.count == LOS_WEAPON_MAX_RINGS && invalid.overflow);

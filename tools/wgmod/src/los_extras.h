@@ -99,13 +99,20 @@ static void los_weapon_ranges(los_extras_header *out, const u8 *manager)
         u32 n = *(const u32 *)(turret+0x24);
         if (n > 16 || (n && !heap_ptr(weapons))) continue;
         for (u32 w = 0; w < n; w++) {
-            const u8 *mounted = (const u8 *)*(const u32 *)(weapons+w*0x70+0x14);
+            const u8 *weapon = weapons+w*0x70;
+            /* Weapons the player switched off on the weapon panel draw no ring.
+             * The toggle reaches turret 0xD8FB90 -> 0xCE1360, which sets W+0 to
+             * 1 (2 while it still guides a missile) and back to 0; the panel's
+             * enabled byte is W+0x5C = (W+0 == 0) (0xCE1753). */
+            if (*(const u32 *)weapon) continue;
+            const u8 *mounted = (const u8 *)*(const u32 *)(weapon+0x14);
             if (!heap_ptr(mounted)) continue;
             const u8 *ammo = (const u8 *)*(const u32 *)(mounted+0xC);
             if (!heap_ptr(ammo)) continue;
             /* C2F81D..896: PorteeMaximale/Minimale at +6C/+70,
              * TBA at +74/+78, HA at +7C/+80. Native distance, not metres.
-             * Show mounted envelopes even if disabled, empty or reloading. */
+             * Switched-on weapons show their envelopes even if crit-disabled
+             * (W+0x69), empty or reloading. */
             for (u32 category = 0; category < 3; category++) {
                 float max = *(const float *)(ammo+0x6C+category*8);
                 float min = *(const float *)(ammo+0x70+category*8);
