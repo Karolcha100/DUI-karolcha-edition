@@ -696,10 +696,78 @@ static void label_option_checks(void)
     g_label_crit_line = 1;
     patch_begin("labels"); install_labels(); assert(patch_commit());
     assert(orig_crit_build && !orig_stun_tick && *(u32 *)(LR_CRITS_VT + 8) == (u32)lr_crits_draw);
-    assert(*(u32 *)(LR_TEXT_VT + 8) == LR_TEXT_DRAW);
+    assert(*(u32 *)(LR_TEXT_VT + 8) == (u32)lr_text_draw);   /* ROUT and evacuation move to the line */
 
     g_label_tiles = g_label_lock_tile = g_label_crit_line = g_label_morale_ring = g_label_stun_stripes = 1;
     fixture();
+}
+
+/* The crit line's words: evacuation alone in white, else ROUT / STUNROUT first, then crit words in red. */
+static void label_line_checks(void)
+{
+    static u8 l[0x200];
+    static u32 crits[4 * 3];
+    char text[LR_LINE_MAX][24];
+    u32 col;
+    memset(l, 0, sizeof l); memset((void *)g_lr_crit_kind, 0, sizeof g_lr_crit_kind);
+    g_lr_crit_kind[5] = 1; g_lr_crit_kind[6] = LR_CRIT_IMMOB; g_lr_crit_kind[7] = 1;
+    u32 e[3][4] = {{5, 0, 0, 0}, {6, 0, 0, 0}, {7, 0, 0, 0}};
+    float t = 22.2f; memcpy(&e[0][2], &t, 4); e[0][3] = 1;   /* SLOW, 23 s left */
+    memcpy(crits, e, sizeof e);
+    *(u32 *)(l + LP_L_CRITS) = 3 | 0x08000000; *(u32 **)(l + LP_L_CRITS + 4) = crits;
+
+    int stripes = g_label_stun_stripes;
+    g_label_stun_stripes = 0;   /* without stripes, ROUT / STUNROUT go on the line */
+    assert(lr_line_text(l, text, &col) == 2 && col == GP_TEXT_6);
+    assert(!__builtin_strcmp(text[0], "SLOW 23s") && !__builtin_strcmp(text[1], "IMMOB"));   /* the second SLOW folds into the first */
+    l[LR_L_ROUTED] = 1;
+    assert(lr_line_text(l, text, &col) == 3 && !__builtin_strcmp(text[0], "ROUT") && !__builtin_strcmp(text[1], "SLOW 23s"));
+    l[LR_L_STUNNED] = 1;
+    assert(lr_line_text(l, text, &col) == 3 && !__builtin_strcmp(text[0], "STUNROUT"));
+    *(u32 *)(l + LP_L_CRITS) = 0;
+    assert(lr_line_text(l, text, &col) == 1 && !__builtin_strcmp(text[0], "STUNROUT"));   /* routed with no crits */
+    g_label_stun_stripes = 1;   /* with stripes, rout is on the plate instead */
+    assert(lr_line_text(l, text, &col) == 0);
+    *(u32 *)(l + LP_L_CRITS) = 3 | 0x08000000;
+    assert(lr_line_text(l, text, &col) == 2 && !__builtin_strcmp(text[0], "SLOW 23s"));
+    *(u32 *)(l + LP_L_CRITS) = 0;
+    l[LR_L_ROUTED] = l[LR_L_STUNNED] = 0;
+    assert(lr_line_text(l, text, &col) == 0);
+
+    /* Stripes: stunned white with the timer; ROUT and STUNROUT red at full width. */
+    float f; u32 sc;
+    assert(!lr_stripes(l, 0.5f, &f, &sc));
+    l[LR_L_STUNNED] = 1;
+    assert(lr_stripes(l, 0.5f, &f, &sc) && f == 0.5f && sc == GP_BLOCK_21);
+    assert(lr_stripes(l, -1, &f, &sc) && f == 1);   /* no stun record yet: full */
+    l[LR_L_ROUTED] = 1;
+    assert(lr_stripes(l, 0.25f, &f, &sc) && f == 1 && sc == 0xFF54544Bu);
+    l[LR_L_STUNNED] = 0;
+    assert(lr_stripes(l, -1, &f, &sc) && f == 1 && sc == 0xFF54544Bu);
+    g_label_stun_stripes = 0;
+    assert(!lr_stripes(l, -1, &f, &sc));
+    l[LR_L_ROUTED] = 0;
+
+    static const char *const evac[5] = {0, "BINGO", "WINCHESTER", "CRIT", "EVAC"};
+    *(u32 *)(l + LP_L_CRITS) = 3 | 0x08000000; l[LR_L_ROUTED] = 1;
+    for (u32 r = 1; r <= 4; r++) {
+        *(u32 *)(l + LR_L_EVAC) = r;
+        assert(lr_line_text(l, text, &col) == 1 && col == GP_TEXT_15 && !__builtin_strcmp(text[0], evac[r]));
+    }
+    *(u32 *)(l + LR_L_EVAC) = 5;   /* 5 or more: no evacuation */
+    assert(lr_line_text(l, text, &col) == 3 && col == GP_TEXT_6);
+
+    /* The status slot with the crit line: evacuation and ROUT always hidden; STUNNED only without stripes. */
+    for (g_label_stun_stripes = 0; g_label_stun_stripes < 2; g_label_stun_stripes++) {
+        assert(lr_status_hidden(LR_TEXT_EVAC, 1, 0, 0) && lr_status_hidden(LR_TEXT_STATUS, 1, 1, 1));
+        assert(lr_status_hidden(LR_TEXT_STATUS, 1, 0, 0));   /* stale text after recovery */
+        assert(lr_status_hidden(LR_TEXT_STATUS, 1, 0, 1) == g_label_stun_stripes);
+        assert(!lr_status_hidden(LR_TEXT_EVAC, 0, 0, 0));
+        assert(lr_status_hidden(LR_TEXT_STATUS, 0, 1, 0) == g_label_stun_stripes);   /* rout: red stripes */
+        assert(lr_status_hidden(LR_TEXT_STATUS, 0, 0, 1) == g_label_stun_stripes);
+    }
+    g_label_stun_stripes = stripes;
+    memset((void *)g_lr_crit_kind, 0, sizeof g_lr_crit_kind);
 }
 
 int main(void)
@@ -708,7 +776,7 @@ int main(void)
     assert(mmap((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
-    panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks();
+    panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;

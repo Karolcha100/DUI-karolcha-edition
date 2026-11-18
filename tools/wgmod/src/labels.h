@@ -51,6 +51,9 @@
 #define LP_L_K          0x1D8         /* L -> C; [C] = K */
 
 static void lr_plate(u8 *k, void *ctx, const float *r);
+#define LR_LINE_MAX 9   /* ROUT / STUNROUT, then up to 8 crit words */
+static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 *col);
+static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MAX][24], u32 n, u32 col);
 static void lr_icon(u8 *icon, void *ctx);
 static void lr_aim_forget(u8 *l);
 static void lr_scan(u8 *k);
@@ -191,14 +194,20 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  *    salvo reload come from the sim: hooks on 0xBFDF20 / 0xC017C0 (the label's per-tick ammo / aim record) read the
  *    active weapon of the turret the label shows (its last shot W+0x30, its stock's salvo state); a drop in L's ammo
  *    fractions (L+0xF8) also counts as a shot.
- *  - Crit list (TMinorCritsList, draw replaced): one red line of short words above the plate, from L's crit list
- *    (L+0x1A4, {key, text handle, time, timed}). The key is the crit effect's [+0x20] (0xC59B96); the sim-side hook on
- *    0xC59AB0 records key -> effect class from the active effects, and each class has one word.
- *  - STUNNED text (TTextElement kind 0xC, draw wrapped): hidden whenever the label is not routed; ROUT and
- *    STUNROUT still show.
+ *  - Crit list (TMinorCritsList, draw replaced by nothing): one red line of short words above the plate, drawn from
+ *    the plate wrapper while the full label ([K+0xB8], which holds the crit list) is visible, so it shows even with
+ *    no crits (vanilla may hide an empty list). Words come from L's crit list (L+0x1A4, {key, text handle, time,
+ *    timed}). The key is the crit effect's [+0x20] (0xC59B96); the sim-side hook on 0xC59AB0 records key -> effect
+ *    class from the active effects, and each class has one word. Without stun stripes, a routed label leads with
+ *    ROUT (STUNROUT when also stunned). A plane being evacuated (L+0x1B4 = 1..4) shows only its reason in white instead: BINGO, WINCHESTER,
+ *    CRIT, EVAC.
+ *  - Status slot ([K+0xDC], a TTextElement shared by STUNNED / ROUT / STUNROUT, kind 0xC, and the evacuation
+ *    reason, kind 0xE; events 0xD / 0xF): with the crit line on, hidden except STUNNED while stun stripes are off.
+ *    Other kind-0xC text elements are hidden while stun stripes are on.
  *  - Plate (the plate-draw wrapper): stun stripes, then the morale ring over the plate edge (worried 1 px green,
  *    shaken 2 px orange, panicked 3 px red, morale state L+0x9C, every relation).
- *  - Stun stripes: white diagonal stripes over the plate, width = stun time left. The sim-side hook on 0xCA0620 (the
+ *  - Stun stripes: white diagonal stripes over the plate, width = stun time left. Routed labels (ROUT and STUNROUT)
+ *    get them in red at full width for the whole rout. The sim-side hook on 0xCA0620 (the
  *    damage module's per-tick regen and unstun check) records, per unit id, the stun start [+0x1CC], the duration
  *    (worked out the same way as 0xCA070F) and the sim clock. Without a record the stripes are full.
  *
@@ -249,6 +258,11 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
 #define LR_L_MORALE      0x09C
 #define LR_L_STUNNED     0x0A8
 #define LR_L_ROUTED      0x0A9
+#define LR_L_EVAC        0x1B4         /* evacuation reason: 1 bingo, 2 winchester, 3 crit, 4 order (0x11B6650) */
+#define LR_TEXT_EVAC     0x0E
+#define LR_K_FULL        0x0B8         /* K -> the full label's container (plate, crit list, status slot) */
+#define LR_K_STATUS      0x0DC         /* K -> the status slot text element */
+#define LR_VISIBLE       0x026         /* element flags byte: bit 0 visible (0x10C4BD9) */
 #define LR_DMG_STUN_T0   0x1CC
 #define LR_DMG_STUNNED   0x1C7
 
@@ -658,28 +672,42 @@ static void THISCALL lr_crit_build(void *mod, void *out)
 /* ---- plate: stun stripes and morale ring ---- */
 
 /* White stripes at 135 degrees ("/") over x0..x1, cut at the time left; stripes crossing an edge go in 2 px bands. */
-static void lr_hatch(pdraw *d, float x0, float y0, float x1, float y1, float f, float u)
+static void lr_hatch(pdraw *d, float x0, float y0, float x1, float y1, float f, float u, u32 col)
 {
     if (f > 1) f = 1;
     float cx1 = snap(x0 + (x1 - x0) * f), h = y1 - y0;
     if (cx1 - x0 < 1 || h < 2) return;
-    if (!g_panel_batch) { pd_rect(d, x0, y0, cx1, y1, GP_BLOCK_21); return; }
+    if (!g_panel_batch) { pd_rect(d, x0, y0, cx1, y1, col); return; }
     float w = 4 * u, per = 9 * u;   /* Stun artboard B: 4.8 px on / 6 px off at 1.7x, measured across the stripe */
     if (w < 2) w = 2;
     if (per < w + 2) per = w + 2;
     int nb = (int)(h / (2 * u)) + 1;
     if (nb > 16) nb = 16;
     for (float bx = x0 - h - w; bx < cx1; bx += per) {
-        if (bx >= x0 && bx + w + h <= cx1) { lr_quad(d, bx, y0, bx + w, y1, h, h, GP_BLOCK_21); continue; }
+        if (bx >= x0 && bx + w + h <= cx1) { lr_quad(d, bx, y0, bx + w, y1, h, h, col); continue; }
         for (int i = 0; i < nb; i++) {
             float ya = y0 + h * i / nb, yb = y0 + h * (i + 1) / nb;
             float la = bx + (y1 - ya), lb = bx + (y1 - yb), ra = la + w, rb = lb + w;
             la = la < x0 ? x0 : la > cx1 ? cx1 : la;  ra = ra < x0 ? x0 : ra > cx1 ? cx1 : ra;
             lb = lb < x0 ? x0 : lb > cx1 ? cx1 : lb;  rb = rb < x0 ? x0 : rb > cx1 ? cx1 : rb;
             if (ra <= la && rb <= lb) continue;
-            lr_quad(d, lb, ya, rb, yb, la - lb, ra - rb, GP_BLOCK_21);
+            lr_quad(d, lb, ya, rb, yb, la - lb, ra - rb, col);
         }
     }
+}
+
+/* Rout stripes: the palette's panicked red at the white stripes' own alpha. */
+#define LR_ROUT_STRIPES ((GP_TEXT_6 & 0xFFFFFF00u) | (GP_BLOCK_21 & 0xFFu))
+
+/* The plate's stripes for L: 0 for none, else 1 with the fraction to cover and the colour. Stunned: white, width =
+ * stun time left (full without a record). Routed (ROUT or STUNROUT): red, full width for as long as the rout lasts;
+ * rout has no timer (it ends on a behaviour-state transition, 0xBE5200 / 0xBE6200 -> 0xC584E0(0)). */
+static int lr_stripes(const u8 *l, float stun_left, float *f, u32 *col)
+{
+    if (!g_label_stun_stripes || (!l[LR_L_STUNNED] && !l[LR_L_ROUTED])) return 0;
+    *f = !l[LR_L_ROUTED] && stun_left >= 0 ? stun_left : 1;
+    *col = l[LR_L_ROUTED] ? LR_ROUT_STRIPES : GP_BLOCK_21;
+    return 1;
 }
 
 static void lr_plate(u8 *k, void *ctx, const float *r)
@@ -689,22 +717,31 @@ static void lr_plate(u8 *k, void *ctx, const float *r)
     g_lr_n[LR_PLATES]++;
     lr_diag();
     if (!l) { g_lr_n[LR_NOL]++; return; }
-    int morale = *(int *)(l + LR_L_MORALE), stunned = g_label_stun_stripes && l[LR_L_STUNNED];
+    int morale = *(int *)(l + LR_L_MORALE);
+    float stun_f = 1;
+    u32 stripe_col = 0;
+    int stunned = lr_stripes(l, l[LR_L_STUNNED] ? lr_stun_left((u32)l) : -1, &stun_f, &stripe_col);
     int ring = g_label_morale_ring && morale >= 1 && morale <= 3;
-    if (!stunned && !ring) return;
+    /* The crit line belongs to the full label; merged labels hide [K+0xB8] (0x11BE757) and show no crits. */
+    u8 *full = *(u8 **)(k + LR_K_FULL);
+    char text[LR_LINE_MAX][24];
+    u32 col = 0, words = g_label_crit_line && readable(full, LR_VISIBLE + 1) && (full[LR_VISIBLE] & 1)
+                             ? lr_line_text(l, text, &col) : 0;
+    if (!stunned && !ring && !words) return;
     if (stunned) g_lr_n[LR_STUN]++;
     if (ring) g_lr_n[LR_RING]++;
+    if (words) g_lr_n[LR_CRITS]++;
     pdraw d;
     if (!lr_begin(k, ctx, &d)) return;
     float u = lr_unit(r[3] - r[1]);
     if (stunned) {
-        float f = lr_stun_left((u32)l);
-        if (f >= 0) g_lr_n[LR_TIMER]++;
-        lr_hatch(&d, r[0] + 1, r[1] + 1, r[2] - 1, r[3] - 1, f < 0 ? 1 : f, u);
+        if (stun_f < 1) g_lr_n[LR_TIMER]++;
+        lr_hatch(&d, r[0] + 1, r[1] + 1, r[2] - 1, r[3] - 1, stun_f, u, stripe_col);
     }
     if (ring)
         pd_frame(&d, r[0], r[1], r[2], r[3], lr_px(morale * u),
                  morale == 3 ? GP_TEXT_6 : morale == 2 ? GP_TEXT_3 : GP_TEXT_12);
+    if (words) lr_line_draw(&d, r, u, text, words, col);
     lr_end(&d);
 }
 
@@ -1018,33 +1055,43 @@ static float lr_text_w(const pf_size *f, const char *s)
     return w;
 }
 
-static void THISCALL lr_crits_draw(void *list, void *ctx)
+static const char *const lr_evac_word[5] = {0, "BINGO", "WINCHESTER", "CRIT", "EVAC"};
+
+/* The crit line's words for L, and their colour. An evacuating plane shows only its reason, in white. Otherwise red:
+ * ROUT or STUNROUT first when there are no stun stripes to show it, then the crit words. Crit entries are {key, text handle, seconds left (float), timed byte};
+ * the sim rebuilds them each tick as expiry - now (0xC59AB0) and the commit copies them to L unconditionally
+ * (0x9B59A9). Timed crits get "WORD 23s", rounded up so the last second doesn't read 0; a word shared by several crits
+ * shows the longest timer. */
+static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 *col)
 {
-    if (!g_label_redesign) { ((fn_panel_draw)LR_CRITS_DRAW)(list, ctx); return; }
-    u8 *k = lr_elem_k(list), *l = k ? lr_label(k) : 0;
-    if (!l) { g_lr_n[LR_CRIT_MISS]++; if (!k) lr_log_miss("crit line", list, 0); return; }
-    u32 n = *(u32 *)(l + LP_L_CRITS) & 0x7FFFFFF;
-    const u32 *e = *(const u32 **)(l + LP_L_CRITS + 4);
-    if (!n || n > 32 || !readable(e, 16 * n)) return;
-    /* Entries are {key, text handle, seconds left (float), timed byte}; the sim rebuilds them each tick as expiry - now
-     * (0xC59AB0) and the commit copies them to L unconditionally (0x9B59A9). Timed crits get "WORD 23s", rounded up
-     * so the last second doesn't read 0; a word shared by several crits shows the longest timer. */
-    const char *word[8];
-    float secs[8];
-    u32 nw = 0;
+    u32 evac = *(const u32 *)(l + LR_L_EVAC), nw = 0;
+    if (evac >= 1 && evac <= 4) {
+        *col = GP_TEXT_15;
+        memcpy(text[0], lr_evac_word[evac], slen(lr_evac_word[evac]) + 1);
+        return 1;
+    }
+    *col = GP_TEXT_6;
+    if (l[LR_L_ROUTED] && !g_label_stun_stripes) {   /* with stripes, rout is red stripes on the plate */
+        const char *w = l[LR_L_STUNNED] ? "STUNROUT" : "ROUT";
+        memcpy(text[nw++], w, slen(w) + 1);
+    }
+    u32 n = *(const u32 *)(l + LP_L_CRITS) & 0x7FFFFFF;
+    const u32 *e = *(const u32 *const *)(l + LP_L_CRITS + 4);
+    if (!n || n > 32 || !readable(e, 16 * n)) return nw;
+    const char *word[LR_LINE_MAX - 1];
+    float secs[LR_LINE_MAX - 1];
+    u32 nc = 0;
     for (u32 i = 0; i < n; i++, e += 4) {
         const char *w = lr_crit_word[e[0] < LR_CRIT_KEYS ? g_lr_crit_kind[e[0]] : 0];
         if (!w) continue;
         float t = -1;   /* untimed */
         if (*(const u8 *)(e + 3) && *(const float *)(e + 2) >= 0) t = *(const float *)(e + 2);
         u32 j = 0;
-        while (j < nw && word[j] != w) j++;
-        if (j == nw) { if (nw == 8) continue; word[nw] = w; secs[nw++] = t; }
+        while (j < nc && word[j] != w) j++;
+        if (j == nc) { if (nc == LR_LINE_MAX - 1) continue; word[nc] = w; secs[nc++] = t; }
         else if (t > secs[j]) secs[j] = t;
     }
-    if (!nw) return;
-    char text[8][24];
-    for (u32 i = 0; i < nw; i++) {
+    for (u32 i = 0; i < nc; i++) {
         sbuf b = {{0}, 0};
         sb_s(&b, word[i]);
         if (secs[i] >= 0) {
@@ -1053,38 +1100,54 @@ static void THISCALL lr_crits_draw(void *list, void *ctx)
             if (t > 9999) t = 9999;
             sb_s(&b, " "); sb_i(&b, t); sb_s(&b, "s");
         }
-        memcpy(text[i], b.b, b.n + 1);   /* at most "-HANDL 9999s" */
+        memcpy(text[nw++], b.b, b.n + 1);   /* at most "-HANDL 9999s" */
     }
-    g_lr_n[LR_CRITS]++;
-    pdraw d;
-    if (!lr_begin(k, ctx, &d)) return;
-    const float *r = lr_plate_rect(k);
-    float u = lr_unit(r[3] - r[1]);
+    return nw;
+}
+
+/* One line centred above the plate r, words joined by dots, with a 1 px dark shadow. */
+static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MAX][24], u32 n, u32 col)
+{
     const pf_size *f = pf_pick(11 * u);
     float dot = lr_px(2 * u), sp = lr_px(3 * u), total = 0;
-    for (u32 i = 0; i < nw; i++) total += lr_text_w(f, text[i]) + (i ? 2 * sp + dot : 0);
+    for (u32 i = 0; i < n; i++) total += lr_text_w(f, text[i]) + (i ? 2 * sp + dot : 0);
     float left = snap((r[0] + r[2]) / 2 - total / 2), base = snap(r[1] - 3 * u - f->descent);
     float dy = snap(base - f->ascent * 0.35f - dot / 2);
     for (int pass = 0; pass < 2; pass++) {   /* shadow, then the text */
         float o = pass ? 0 : 1, x = left + o;
-        u32 col = pass ? GP_TEXT_6 : GP_BLOCK_29;
-        for (u32 i = 0; i < nw; i++) {
-            if (i) { pd_rect(&d, x + sp, dy + o, x + sp + dot, dy + o + dot, col); x += 2 * sp + dot; }
-            x = pd_text(&d, f, x, base + o, text[i], col);
+        u32 c = pass ? col : GP_BLOCK_29;
+        for (u32 i = 0; i < n; i++) {
+            if (i) { pd_rect(d, x + sp, dy + o, x + sp + dot, dy + o + dot, c); x += 2 * sp + dot; }
+            x = pd_text(d, f, x, base + o, text[i], c);
         }
     }
-    lr_end(&d);
 }
 
-/* ---- STUNNED text ---- */
+/* The crit list itself draws nothing: the plate wrapper draws the line, crits or not. */
+static void THISCALL lr_crits_draw(void *list, void *ctx)
+{
+    if (!g_label_redesign) ((fn_panel_draw)LR_CRITS_DRAW)(list, ctx);
+}
+
+/* ---- status slot: STUNNED / ROUT / STUNROUT / evacuation ---- */
+
+/* Whether a status text (kind 0xC or 0xE) is hidden. With stun stripes, STUNNED / ROUT / STUNROUT are the white /
+ * red stripes, so every stun/rout text is hidden, also while its hide event is still pending after recovery. slot:
+ * the full label's status slot with the crit line on; the evacuation reason is on the line, and without stripes so
+ * is ROUT / STUNROUT, leaving STUNNED to show only while stunned and not routed (no stale ROUT after recovery). */
+static int lr_status_hidden(u32 kind, int slot, int routed, int stunned)
+{
+    if (slot) return kind == LR_TEXT_EVAC || g_label_stun_stripes || routed || !stunned;
+    return kind == LR_TEXT_STATUS && g_label_stun_stripes;
+}
 
 static void THISCALL lr_text_draw(void *t, void *ctx)
 {
-    if (g_label_redesign && *(u32 *)((u8 *)t + LR_TEXT_KIND) == LR_TEXT_STATUS) {
+    u32 kind = *(u32 *)((u8 *)t + LR_TEXT_KIND);
+    if (g_label_redesign && (kind == LR_TEXT_STATUS || kind == LR_TEXT_EVAC)) {
         u8 *k = lp_owner(t), *l = k ? lr_label(k) : 0;
-        /* The status widget can outlive L's stun flag while its hide event is pending. Keep suppressing it after
-         * recovery too, or the cached STUNNED text flashes back. Routed labels still draw ROUT / STUNROUT. */
-        if (l && !l[LR_L_ROUTED]) { g_lr_n[LR_STATUS_HIDDEN]++; return; }
+        int slot = g_label_crit_line && k && *(void **)(k + LR_K_STATUS) == t;
+        if (l && lr_status_hidden(kind, slot, l[LR_L_ROUTED], l[LR_L_STUNNED])) { g_lr_n[LR_STATUS_HIDDEN]++; return; }
     }
     ((fn_panel_draw)LR_TEXT_DRAW)(t, ctx);
 }
@@ -1111,6 +1174,19 @@ static int lr_checks(void)
     static const u8 c_lrec[8] = {0x8B, 0x06, 0x3B, 0x81, 0xAC, 0x00, 0x00, 0x00};  /* 0xC01993: rec vs L+0xAC */
     static const u8 c_xroot[6] = {0x8B, 0x8E, 0x08, 0x01, 0x00, 0x00};  /* 0x11BE80E: X draw reads its root [X+0x108] */
     static const u8 c_fbdirty[35] = {0x80, 0xBF, 0x3C, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x84, 0x18, 0x03, 0x00, 0x00, 0xC6, 0x87, 0x3C, 0x01, 0x00, 0x00, 0x00, 0xE8, 0xAD, 0xDC, 0xF0, 0xFF, 0xC7, 0x87, 0x14, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};  /* 0x11B5A5A: rebuild flag, cache count */
+    static const u8 c_evac[6] = {0xFF, 0xB7, 0xB4, 0x01, 0x00, 0x00};   /* 0x9B4E7B: push [L+0x1B4] (evac setter) */
+    static const u8 c_slot[6] = {0x89, 0x8B, 0xDC, 0x00, 0x00, 0x00};   /* 0x11B1D8F: K+0xDC = status slot */
+    static const u8 c_slotk[2] = {0x6A, 0x0C};                          /* 0x11B1D64: built as kind 0xC */
+    static const u8 c_evslot[6] = {0x8B, 0x88, 0xDC, 0x00, 0x00, 0x00}; /* 0x11BB183: event 0xF uses K+0xDC */
+    static const u8 c_evkind[10] = {0xC7, 0x81, 0xB4, 0x00, 0x00, 0x00, 0x0E, 0x00, 0x00, 0x00};  /* 0x11BB1B6: kind 0xE */
+    static const u8 c_full[6] = {0x8B, 0x8F, 0xB8, 0x00, 0x00, 0x00};   /* 0x11BE748: merged hides [K+0xB8] */
+    static const u8 c_fullhide[4] = {0x80, 0x61, 0x26, 0xFE};           /* 0x11BE757: and [ecx+0x26],~1 */
+    static const u8 c_vis[7] = {0x8A, 0x46, 0x26, 0xA8, 0x01, 0x74, 0x31};  /* 0x10C4BD9: children drawn while +0x26 bit 0 */
+    if (!bytes_match(0x9B4E7B, c_evac, 6) || !bytes_match(0x11B1D8F, c_slot, 6) || !bytes_match(0x11B1D64, c_slotk, 2) ||
+        !bytes_match(0x11BB183, c_evslot, 6) || !bytes_match(0x11BB1B6, c_evkind, 10) ||
+        !bytes_match(0x11BE748, c_full, 6) || !bytes_match(0x11BE757, c_fullhide, 4) ||
+        !bytes_match(0x10C4BD9, c_vis, 7))
+        return 0;
     if (!bytes_match(0x11B5A5A, c_fbdirty, 35)) return 0;
     if (!bytes_match(0xCA0637, c_regen, 64) || !bytes_match(0xCA070F, c_unstun, 92) ||
         !bytes_match(0xC59AC4, c_crit1, 35) || !bytes_match(0xC59B78, c_crit2, 33) ||
@@ -1195,12 +1271,12 @@ static void install_labels(void)
     }
     if (g_label_crit_line) {
         patch_u32(LR_CRITS_VT + 8, (u32)lr_crits_draw);
+        patch_u32(LR_TEXT_VT + 8, (u32)lr_text_draw);   /* the status slot's text moves to the line */
         static const u8 h_crit[5] = {0x83, 0xEC, 0x34, 0x53, 0x55};         /* sub esp,0x34; push ebx; push ebp */
         orig_crit_build = (lr_fn_2)hook(LR_CRIT_BUILD, h_crit, 5, (void *)lr_crit_build);
         log_s(orig_crit_build ? "wgmod: label redesign: crit words on\n" : "wgmod: label redesign: crit words off\n");
     }
     if (g_label_stun_stripes) {
-        patch_u32(LR_TEXT_VT + 8, (u32)lr_text_draw);
         static const u8 h_tick[6] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1};   /* sub esp,8; push esi; mov esi,ecx */
         static const u8 h_unit[7] = {0x8B, 0x4C, 0x24, 0x04, 0x83, 0x39, 0x00};   /* mov ecx,[esp+4]; cmp dword [ecx],0 */
         static const u8 h_lbl[6] = {0x57, 0x8B, 0xF9, 0x8B, 0x4F, 0x10};          /* push edi; mov edi,ecx; mov ecx,[edi+0x10] */

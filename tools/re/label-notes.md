@@ -69,7 +69,7 @@ The element event switch is at `0x11BA4E2` (`cmp eax,0x25`, jump table
 | Event | Effect |
 |---|---|
 | `0xA` / `0xB` / `0xC` | Add or remove a crit line (`TTextElement` type `0xD` in the crit list). |
-| `0xD` / `0xE` | Show or hide the STUNNED / ROUT / STUNROUT text in slot `X+0xDC` (type `0xC`). |
+| `0xD` / `0xE` | Show or hide the STUNNED / ROUT / STUNROUT text in slot `X+0xDC` (type `0xC`). Ignored while the slot holds the evacuation text (`+0x199` set by event `0xF`, cleared by `0x10`); `+0x198` = shown. |
 | `0xF` / `0x10` | Show or hide the plane evacuation text in the same slot `X+0xDC` (type `0xE`). The tokens come from `0x11B6650`: `EVAC_BINGO` / `EVAC_WINCH` / `EVAC_CRITI` / `EVAC_ORDER` (`0x19FF7B8..`). |
 | `0x13` (indices 0–5) | Feedback-related (inferred: the "out of" squares). |
 | `0x14` / `0x15` | Show or hide refill squares by index 0–6. |
@@ -484,3 +484,19 @@ below record the original investigation; they are not a list of missing implemen
   the crit id → token mapping; events `0x22..0x25`; ally, enemy and other plate
   tints; the "(13)" in a seen label "JIKSA-HWAGI-BAN (13)" (part of the name, or
   added by the label?).
+
+**Status slot and crit line (static, 2026-11-18).** `K+0xDC` is built as a TTextElement of kind `0xC`
+(`0x11B1D64`) under the full label `[K+0xB8]`, like the crit list `K+0xE0`. Event `0xF` (`0x11BB156`) puts the
+evacuation token in the same element, sets its kind to `0xE` and locks it (`+0x199`) against the stun/rout events.
+The evacuation reason is the applied field `L+0x1B4` (pending `+0x1B8`), pushed by `0x9B4E7B`; `0x11B6650` maps
+1 `EVAC_BINGO`, 2 `EVAC_WINCH`, 3 `EVAC_CRITI`, 4 `EVAC_ORDER`, anything else shows nothing. Merged labels hide
+`[K+0xB8]` and show the compact set `[K+0xE4]` (`0x11BE748`), which has no crit list. Child draws skip elements
+whose `+0x26` bit 0 is clear (`0x10C4BD9`). The redesign draws the crit line from the plate wrapper while
+`[K+0xB8]` is visible: routed labels lead with ROUT / STUNROUT, and an evacuation reason replaces the whole line with
+one white word (BINGO, WINCHESTER, CRIT, EVAC; user decision 2026-11-18).
+
+**Rout has no timer (static, 2026-11-18).** The routed flag (damage module `+0x1C6`) is written only by
+`0xC9EDA0(bool)`, reached through `0xC584E0` from a behaviour state machine: enter actions `0xBE5070` / `0xBE6080`
+set it, exit actions `0xBE5200` / `0xBE6200` clear it (registered at `0xBE70C9` / `0xBE74E4` with other actions).
+No stored end time, so the redesign shows ROUT and STUNROUT as red stripes at full width for the whole rout, user
+decision 2026-11-18; the ROUT / STUNROUT words stay on the crit line only with `stun_stripes=0`.
