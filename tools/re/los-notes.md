@@ -463,7 +463,11 @@ TBA max/min+74/+78, HA max/min+7C/+80. These are engine-unit ammunition limits.
 Weapons the player switched off are skipped: the panel toggle reaches turret `D8FB90` ->
 `CE1360`, which sets weapon+0 to 1 (2 while still guiding) and back to 0, and `CE1753` publishes the
 panel's enabled byte as weapon+5C = (weapon+0 == 0). Switched-on weapons are still drawn when
-crit-disabled (+69), empty or reloading. Equal
+crit-disabled (+69), empty or reloading. Only the weapon panel's columns draw: each sim weapon keeps
+its panel entry at +34 (`D8A5FA` copies it to the UI turret in weapon order), so +50 is the entry's
++1C interface group, copied at `CE179E` from mounted `SalvoStockIndex_ForInterface` (+18, `CE4FA2`).
+As in the panel (`11E1110`), groups below 0 are hidden and the lowest three groups are the columns,
+chosen regardless of on/off. Equal
 category/radius/minimum entries merge, bounded at96 entries with an overflow
 flag. Ground is yellow, TBA cyan, HA white; minima are dim dashed circles.
 They are geometric envelopes, independent of detection caps and shot eligibility.

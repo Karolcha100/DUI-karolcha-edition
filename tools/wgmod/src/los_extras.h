@@ -86,12 +86,43 @@ static void los_weapon_add_ring(los_extras_header *out, float radius, u32 catego
     ring->radius = radius; ring->category = category; ring->minimum = minimum;
 }
 
+/* Each sim weapon keeps its own weapon-panel entry at W+34 (D8A5FA copies
+ * it into the UI turret in weapon order), so W+50 is the entry's +1C
+ * interface group: CE179E copies it from mounted SalvoStockIndex_ForInterface
+ * (+18, registered at CE4FA2). The panel (11E1110) hides groups below 0 and
+ * shows the lowest three; only weapons of those columns get rings. */
+#define LOS_WEAPON_COLUMNS 3
+static u32 los_weapon_columns(const u32 *turrets, u32 count, int columns[LOS_WEAPON_COLUMNS])
+{
+    u32 n = 0;
+    for (u32 t = 0; t < count; t++) {
+        const u8 *turret = (const u8 *)turrets[t];
+        if (!heap_ptr(turret)) continue;
+        const u8 *weapons = (const u8 *)*(const u32 *)(turret+0x20);
+        u32 nw = *(const u32 *)(turret+0x24);
+        if (nw > 16 || (nw && !heap_ptr(weapons))) continue;
+        for (u32 w = 0; w < nw; w++) {
+            int group = *(const int *)(weapons+w*0x70+0x50);
+            if (group < 0) continue;
+            u32 c = 0;
+            while (c < n && columns[c] < group) c++;
+            if (c == LOS_WEAPON_COLUMNS || (c < n && columns[c] == group)) continue;
+            if (n < LOS_WEAPON_COLUMNS) n++;
+            for (u32 k = n-1; k > c; k--) columns[k] = columns[k-1];
+            columns[c] = group;
+        }
+    }
+    return n;
+}
+
 static void los_weapon_ranges(los_extras_header *out, const u8 *manager)
 {
     if (!heap_ptr(manager) || *(const u32 *)manager != 0x19BF3A8) return;
     const u32 *turrets = (const u32 *)*(const u32 *)(manager+0x20);
     u32 count = *(const u32 *)(manager+0x24);
     if (count > 16 || (count && !heap_ptr(turrets))) return;
+    int columns[LOS_WEAPON_COLUMNS];
+    u32 shown = los_weapon_columns(turrets,count,columns);
     for (u32 t = 0; t < count; t++) {
         const u8 *turret = (const u8 *)turrets[t];
         if (!heap_ptr(turret)) continue;
@@ -105,6 +136,10 @@ static void los_weapon_ranges(los_extras_header *out, const u8 *manager)
              * 1 (2 while it still guides a missile) and back to 0; the panel's
              * enabled byte is W+0x5C = (W+0 == 0) (0xCE1753). */
             if (*(const u32 *)weapon) continue;
+            int group = *(const int *)(weapon+0x50);
+            u32 c = 0;
+            while (c < shown && columns[c] != group) c++;
+            if (c == shown) continue;
             const u8 *mounted = (const u8 *)*(const u32 *)(weapon+0x14);
             if (!heap_ptr(mounted)) continue;
             const u8 *ammo = (const u8 *)*(const u32 *)(mounted+0xC);

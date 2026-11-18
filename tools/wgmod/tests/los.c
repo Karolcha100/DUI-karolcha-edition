@@ -1401,8 +1401,8 @@ static void check_detection_modes(void)
 }
 
 
-static u8 extra_manager[0x28], extra_turret[0x28], extra_weapons[0xE0];
-static u8 extra_mounted[0x10], extra_ammo[0x84];
+static u8 extra_manager[0x28], extra_turret[0x28], extra_weapons[6*0x70];
+static u8 extra_mounted[0x10], extra_ammo[0x84], column_mounted[4][0x10], column_ammo[4][0x84];
 static u32 extra_turrets[1], extra_table[1], extra_vtable[16], extra_modules[32];
 /* Sim damage module -> descriptor -> common damage -> blindage -> front armor. */
 static u32 damage_table[1], damage_vtable[16], damage_modules[32];
@@ -1593,6 +1593,31 @@ static void check_extra_features(void)
     *(u32 *)(extra_weapons+0x70) = 2;
     CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && !invalid.count);
     *(u32 *)extra_weapons = *(u32 *)(extra_weapons+0x70) = 0;
+    /* Only the weapon panel's columns draw: the three lowest W+0x50 interface
+     * groups >= 0, chosen whether or not their weapons are switched on. */
+    {
+        static const int group[4] = {7,3,-1,1};
+        for (u32 i = 0; i < 4; i++) {
+            u8 *weapon = extra_weapons+(2+i)*0x70;
+            *(u32 *)(weapon+0x14) = (u32)column_mounted[i];
+            *(int *)(weapon+0x50) = group[i];
+            *(u32 *)(column_mounted[i]+0xC) = (u32)column_ammo[i];
+            *(float *)(column_ammo[i]+0x6C) = 20000+1000*i;
+        }
+        *(u32 *)(extra_turret+0x24) = 6;
+        CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 6);
+        int shown21000 = 0, shown23000 = 0;
+        for (u32 i = 0; i < invalid.count; i++) {
+            CHECK(invalid.rings[i].radius != 20000 && invalid.rings[i].radius != 22000);
+            shown21000 |= invalid.rings[i].radius == 21000;
+            shown23000 |= invalid.rings[i].radius == 23000;
+        }
+        CHECK(shown21000 && shown23000);
+        *(u32 *)(extra_weapons+5*0x70) = 1; /* group 1 switched off still holds its column */
+        CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 5);
+        *(u32 *)(extra_weapons+5*0x70) = 0;
+        *(u32 *)(extra_turret+0x24) = 2;
+    }
     memset(&invalid,0,sizeof invalid);
     for (u32 i = 0; i < LOS_WEAPON_MAX_RINGS+10; i++) los_weapon_add_ring(&invalid,(float)i+1,0,0);
     CHECK(invalid.count == LOS_WEAPON_MAX_RINGS && invalid.overflow);
