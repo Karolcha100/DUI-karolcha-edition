@@ -183,6 +183,33 @@ static int los_overlay_draw_ring(void *batch, const los_overlay_frame *frame,
     return 1;
 }
 
+/* Detached (cursor) observer: a small white dot with a dark rim at the shown
+ * sweep's centre. While the mouse moves, the last finished sweep stays on
+ * screen, so the cursor alone does not say where that sweep looks from. */
+static int los_overlay_draw_marker(void *batch, const los_overlay_frame *frame, u32 *quads)
+{
+    const los_overlay_header *h = &frame->header;
+    if (h->shooter_id != LOS_CURSOR_ID || h->marker[0].state != 1) return 1;
+    static const float bands[3] = {0,LOS_MARKER_FILL,1};
+    for (u32 band = 0; band < 2; band++) {
+        u32 colour = band ? GP_ARGB(GP_BLOCK_4) : GP_ARGB(GP_TEXT_15);
+        for (u32 i = 0; i < LOS_MARKER_SEGMENTS; i++) {
+            /* Ring order: inner/outer at this angle, then at the next one. */
+            los_overlay_point p[4];
+            for (u32 k = 0; k < 4; k++) {
+                const los_overlay_point *rim = &h->marker[(i+k/2)%LOS_MARKER_SEGMENTS];
+                float t = bands[band+(k & 1)];
+                for (u32 axis = 0; axis < 3; axis++)
+                    p[k].position[axis] = h->origin[axis]+(rim->position[axis]-h->origin[axis])*t;
+                p[k].position[2] += 26; /* above the fill, like the ring captions */
+                p[k].state = 1;
+            }
+            if (!los_overlay_add_quad(batch,&p[0],&p[1],&p[2],&p[3],colour,quads)) return 0;
+        }
+    }
+    return 1;
+}
+
 static void los_render_overlay(void *batch)
 {
     if (!__sync_bool_compare_and_swap(&g_los_overlay_render_busy, 0, 1)) return;
@@ -245,6 +272,7 @@ static void los_render_overlay(void *batch)
     if (quads && !los_overlay_flush(batch, quads)) goto done;
     quads = 0;
     if (rings && !los_overlay_draw_labels(batch,frame,&quads)) goto done;
+    if (!los_overlay_draw_marker(batch,frame,&quads)) goto done;
     if (quads) los_overlay_flush(batch,quads);
     u32 draw_us = los_profile_end(draw_start,0,&g_los_profile_render.chunks);
     u32 submit_us = g_los_profile_render.submit_us-submit_before;

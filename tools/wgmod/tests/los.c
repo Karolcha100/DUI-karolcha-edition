@@ -179,7 +179,9 @@ static void THISCALL overlay_commit(void *b, u32 handle)
         CHECK(los_close(v->position[2],height+26,.02f) ||
               (v->colour == 0xFFFFFFFF && los_close(v->position[2],height+39,los_units_per_metre()*.02f+.02f)) ||
               (grid && los_close(v->position[2],height+32,los_units_per_metre()*.02f+.02f)) ||
-              (caption && los_close(v->position[2],height+52,.02f)));
+              (caption && los_close(v->position[2],height+52,.02f)) ||
+              /* Cursor observer marker: white dot and dark rim, lifted like the captions. */
+              ((v->colour == 0xFFFAFFFF || v->colour == 0xB3222426) && los_close(v->position[2],height+52,.02f)));
         CHECK(v->u == 13000 && v->v == 0.5f && !v->extrude[0] && !v->extrude[1]);
         int weapon = rgb == 0xCDD700 || rgb == 0xFAFFFF || rgb == 0x75FFFF;
         CHECK((weapon && ((v->colour >> 24) == 255 || (v->colour >> 24) == 150)) ||
@@ -1781,7 +1783,12 @@ static void check_cursor_and_mesh(void)
     CHECK(los_close(g_los_overlay_work.header.detection.ranges[0],60/stealth_distance_scale,.1f));
     for (u32 i = 0; i < 30 && !g_los_overlay_work.header.complete; i++) { tick += 16; input_cursor(position); }
     /* Mesh only uses the optics radius, without drawing detection rings/labels. */
-    emitted = 0; los_render_overlay(batch); CHECK(!emitted); /* Open ground is clear. */
+    /* Open ground is clear: only the observer's centre marker, white dot then dark rim. */
+    emitted = 0; los_render_overlay(batch); CHECK(emitted == 2*LOS_MARKER_SEGMENTS);
+    const los_overlay_point *rim = g_los_overlay_render.header.marker;
+    CHECK(g_los_overlay_render.header.shooter_id == LOS_CURSOR_ID && rim[0].state == 1);
+    CHECK(los_close(rim[0].position[0]-position[0],LOS_MARKER_RADIUS*los_units_per_metre(),1));
+    CHECK(rim[0].position[2] == terrain_z(rim[0].position[0],rim[0].position[1]));
     los_toggle_optics(); tick += 16; input_cursor(position);
     for (u32 i = 0; i < 30 && !g_los_overlay_work.header.complete; i++) { tick += 16; input_cursor(position); }
     emitted = 0; los_render_overlay(batch); CHECK(emitted > 0);

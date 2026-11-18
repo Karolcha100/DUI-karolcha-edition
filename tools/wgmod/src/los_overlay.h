@@ -5,6 +5,10 @@
 #define LOS_OVERLAY_RING 360
 #define LOS_OVERLAY_MAX_RINGS 6
 #define LOS_OVERLAY_LABEL_HEIGHT 26
+/* Cursor observer's centre marker: display choices, not game rules. */
+#define LOS_MARKER_SEGMENTS 24
+#define LOS_MARKER_RADIUS 11.0f /* tactical metres, dark rim included */
+#define LOS_MARKER_FILL .65f    /* the white dot's share of that radius */
 /* Bounded transition cache. Saturation leaves a midpoint contour at grid
  * accuracy; it never drops a sampled island or grows an unbounded queue. */
 #define LOS_CONTOUR_MAX_EDGES 16384
@@ -29,6 +33,8 @@ typedef struct {
      * one extra cell of extent, so every sweep samples the same ground points. */
     float grid[2], step;
     los_detection_profile detection;
+    /* Cursor observer only: terrain under the marker's rim around origin. */
+    los_overlay_point marker[LOS_MARKER_SEGMENTS];
 } los_overlay_header;
 typedef struct {
     los_overlay_header header;
@@ -184,6 +190,23 @@ static void los_overlay_reject(const char *reason)
     }
 }
 
+static void los_overlay_ring_direction(u32 index, float *x, float *y);
+static void los_overlay_sample_marker(los_overlay_frame *frame)
+{
+    float r = frame->header.units_per_metre*LOS_MARKER_RADIUS;
+    for (u32 i = 0; i < LOS_MARKER_SEGMENTS; i++) {
+        los_overlay_point *p = &frame->header.marker[i];
+        float x, y;
+        los_overlay_ring_direction(i*(LOS_OVERLAY_RING/LOS_MARKER_SEGMENTS),&x,&y);
+        p->position[0] = frame->header.origin[0]+x*r;
+        p->position[1] = frame->header.origin[1]+y*r;
+        /* Missing terrain at the rim keeps the centre's height: the dot stays whole. */
+        if (!los_ground_height(p->position[0],p->position[1],&p->position[2]))
+            p->position[2] = frame->header.origin[2];
+        p->state = 1;
+    }
+}
+
 static void los_overlay_begin(const los_unit *unit, const float *origin, float sight_range, u32 cells,
                               u32 tick, int clear_published, const los_detection_profile *detection)
 {
@@ -213,6 +236,7 @@ static void los_overlay_begin(const los_unit *unit, const float *origin, float s
     memset(frame->ring, 0, sizeof frame->ring);
     memset(frame->labels, 0, sizeof frame->labels);
     memset(frame->edge_hash, 0, sizeof frame->edge_hash);
+    if (unit->id == LOS_CURSOR_ID) los_overlay_sample_marker(frame);
     if (clear_published) los_overlay_publish(tick,1);
 }
 
