@@ -4,6 +4,11 @@
 
 static int g_countdown = 1;   /* [airport] countdown */
 static int g_label_redesign;     /* [labels] redesign: the redesigned label status elements (labels.h) */
+static int g_label_tiles = 1;        /* [labels] tiles: packed status tiles instead of vanilla's squares */
+static int g_label_lock_tile = 1;    /* [labels] lock_tile: lock-on tile left of the plate instead of the crosshair */
+static int g_label_crit_line = 1;    /* [labels] crit_line: one line of crit words instead of the crit list */
+static int g_label_morale_ring = 1;  /* [labels] morale_ring: morale-coloured plate edge */
+static int g_label_stun_stripes = 1; /* [labels] stun_stripes: stun timer stripes instead of STUNNED; needs crit_line */
 static int g_weapon_icons = 1;   /* [weapons] instant_icons */
 static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
 static u32 g_los_overlay_cells = 512;
@@ -36,6 +41,11 @@ static void load_config(HANDLE self)
     g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
     g_label_redesign = (int)GetPrivateProfileIntA("labels", "redesign", 0, path);
     g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 1, path);
+    g_label_tiles = (int)GetPrivateProfileIntA("labels", "tiles", 1, path) != 0;
+    g_label_lock_tile = (int)GetPrivateProfileIntA("labels", "lock_tile", 1, path) != 0;
+    g_label_crit_line = (int)GetPrivateProfileIntA("labels", "crit_line", 1, path) != 0;
+    g_label_morale_ring = (int)GetPrivateProfileIntA("labels", "morale_ring", 1, path) != 0;
+    g_label_stun_stripes = (int)GetPrivateProfileIntA("labels", "stun_stripes", 1, path) != 0;
     g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 0, path);
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);

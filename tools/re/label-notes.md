@@ -366,10 +366,31 @@ All fields below are on the damage module.
   the bottom row holds repair, fuel, then supply. Tiles are packed
   left with no gaps. Black glyphs on white mean low; yellow `#CDD700` (`GP_BLOCK_30`)
   means being resupplied (color correction, 2026-11-14). No pulsing.
-- **Aim bar:** a slim white bar left of the icon, filled from the bottom. It
-  stays full until a new target, which is the vanilla aiming icon's own
-  behaviour, so we reuse its data. No shot flash or burst (too noisy on
-  fast-firing units).
+- **Lock-on tile** (user design "Lock-on tile", 2026-11-18,
+  https://claude.ai/artifact/4dCmLNswbGfMN9awweJGFo; replaces the aim bar): a
+  17 × 17 design-px tile 4 px left of the plate, centred on its height. Dark
+  tile, white ring filling clockwise from 12 o'clock while aiming, four
+  crosshair ticks. Locked: white tile, dark ring, ticks and centre dot. It
+  stays full until a new target (the vanilla aiming icon's own behaviour, so we
+  reuse its data); nothing is drawn before the first aim. The user's sequence
+  (2026-11-18): the first shot flashes white for 0.4 s (full opacity, 2 px
+  halo; 0.4 s chosen on the design's test bench), then dims to 45 %; while the
+  unit keeps firing it blinks 0.4 s flash / 0.4 s dim on its own clock; when
+  the salvo is spent the dimmed tile fills from the bottom over the salvo
+  reload, then is full white until the next shot; a new target starts over.
+  The unit icon never changes. This supersedes the earlier "no shot flash"
+  decision, which was about flashing the icon. Refill driver = salvo reload
+  timer (user's choice over resupply). Data: the label's per-tick record
+  writer calls `0xBFDF20(units, &id, rec, &flag)` per unit; the map entry is
+  the sim weapon manager M, `M+0x20` its turrets T, `0x5BA420` = `T+0x1B4`,
+  T's UI copy (`0xD8FD20`: +0 state, +4 active weapon index, +8 aim, +0xC
+  reload, +0x14 flags, bit 7 engaged); the first engaged turret with an
+  active weapon sets the flag and fills rec+0x10..+0x1E (so `L+0x10C` aim and
+  `L+0x110` reload, ints 0..100; vanilla's ring is min of the two). Hooks on
+  it and `0xC017C0` read that turret's active weapon `[T+0x80]`: last shot
+  `W+0x30` (a shot) and its stock's salvo reload. Ammo-fraction drops in
+  `L+0xF8` also count as shots. Untested in game; `wgmod.log` counts shots
+  and reloads every 10 s.
 - **Crits:** vanilla's crit list, drawn as one red line of short words joined
   with " · ". Each effect class gets one word: SLOW, TURRET, BLIND, -ACC,
   JAM, -STAB, -FUEL, LEAK, -AMMO, COMMS, -HANDL, DSBLD, +DMG, DEAD, and
@@ -399,7 +420,7 @@ fade, culling and clicks, replacing their status elements. The
 [HUD README](../wgmod/README.md#label-redesign-test-build) lists the patch sites.
 
 - Plate hooks draw stun stripes before child contents and add morale rings from `L+0x9C`.
-- The native feedback list drives packed glyph tiles; native aiming-icon state drives the aim bar.
+- The native feedback list drives packed glyph tiles; native aiming-icon state drives the lock-on tile.
 - A simulation hook maps active crit keys to effect classes for the short-word crit line.
 - Damage-record hooks carry the longest remaining stun into a copied label timer.
 - Label destruction clears the K-to-L and element-to-K caches. Startup regressions cover cache reuse.
@@ -431,7 +452,7 @@ The later run 4 field map above resolves the feedback and morale fields.
    (events `0x13`–`0x15`), and the crit list entry layout.
 3. **Hide vanilla elements:** status squares, aiming icon, crit list,
    STUNNED/ROUT text.
-4. **Draw** the morale ring and aim bar (label data only), then the status
+4. **Draw** the morale ring and aim bar (label data only; now the lock-on tile), then the status
    tiles, then the crit line using the wgmod font.
 5. **Stun timer:** label → units → damage module lookup; take the longest
    remaining stun. Add a slanted-quad variant to `pb_write` (about 15 quads per

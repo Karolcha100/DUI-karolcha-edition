@@ -328,12 +328,25 @@ from two read-only simulation hooks.
 | Address | Function | Change |
 |---|---|---|
 | call sites `0x11BE4C8`, `0x11BE7C6` | plate draw `0x11B7170` | after the plate: stun stripes, then the morale ring (state `L+0x9C`: worried green, shaken orange, panicked red; 1 / 2 / 3 px) |
-| vtable `0x19FF4DC[2]` | `TUnitIcon` draw | after the icon: the aim bar, from the aiming icon's own state (`K+0xD4`: textures `+0x74`/`+0x78`, `1 - [+0x7C]` progress) |
-| vtable `0x19FF6F4[2]` | `TAimingIcon` draw | nothing (the bar replaces it) |
-| vtable `0x19FF5BC[2]` | `TFeedbackIcons` draw | packed tiles right of the plate from its list (`+0xB0`, live count `+0xF0`, refill byte at entry `+5`): shells, missiles, bullets on top; repair, fuel, supply below; black/white = low, yellow = refilling. The loaded-passenger square (index 7) is still drawn by vanilla (list cut to that entry for the call), tiles to its right |
+| vtable `0x19FF4DC[2]` | `TUnitIcon` draw | after the icon: the lock-on tile 4 design px left of the plate, from the aiming icon's own state (`K+0xD4`: textures `+0x74`/`+0x78`, `1 - [+0x7C]` progress). Dark tile with a ring filling clockwise while aiming; white with a dark ring and dot when locked. The first shot flashes it (full opacity, halo) for 0.4 s; continued fire blinks 0.4 s flash / 0.4 s dim; between shots 45 % opacity; a salvo reload fills it from the bottom, then it is full white until the next shot. A new target starts over |
+| vtable `0x19FF6F4[2]` | `TAimingIcon` draw | nothing (the tile replaces it) |
+| vtable `0x19FF5BC[2]` | `TFeedbackIcons` draw | packed tiles right of the plate from its list (`+0xB0`, live count `+0xF0`, refill byte at entry `+5`): shells, missiles, bullets on top; repair, fuel, supply below; black/white = low, yellow = refilling. The loaded-passenger square (index 7), and the panic square (index 2) with `morale_ring=0`, are still drawn by vanilla (list cut to those entries for the call), tiles to their right |
 | vtable `0x19FF654[2]` | `TMinorCritsList` draw | one red line of words from the crit list `L+0x1A4`, each with its seconds left |
 | vtable `0x19FF608[2]` | `TTextElement` draw | skip kind `0xC` whenever not routed, including pending removal after recovery; routed labels keep ROUT / STUNROUT |
 | vtable `0x1987B48[5]` / `[0]` | label update / destructor | remember / forget K -> L, and every element mapped to K |
+Each part has its own switch, read only while `redesign=1`; all are on by default. A part that is off installs none of
+its patches or hooks, so vanilla's own element draws:
+
+| Key | Part | Patches and hooks it owns |
+|---|---|---|
+| `tiles` | status tiles | `TFeedbackIcons` draw |
+| `lock_tile` | lock-on tile | `TUnitIcon` and `TAimingIcon` draws, `0xBFDF20`, `0xC017C0` |
+| `crit_line` | crit line | `TMinorCritsList` draw, `0xC59AB0` |
+| `morale_ring` | morale ring | none (drawn in the shared plate wrapper); when off, the tiles leave the panic square (index 2) to vanilla |
+| `stun_stripes` | stun stripes, STUNNED hidden | `TTextElement` draw, `0xCA0620`, `0xBFE080`, `0xC01980`; forced off unless `crit_line=1` |
+
+The plate wrapper, label update and destructor are always installed with `redesign=1`.
+
 | `0xCA0620` | damage module regen + unstun check (sim) | track the sim clock and its rate |
 | `0xBFE080` / `0xC01980` | one unit's damage into the label's record / the record into L (sim) | keep the longest stun left among the label's units (start `+0x1CC`, duration as `0xCA070F` works it out) and store it under L |
 | `0xC59AB0` | crit module: active crits (sim) | record crit key (`effect+0x20`) -> effect class, which picks the word |
@@ -343,6 +356,7 @@ from two read-only simulation hooks.
 Clicking a weapon and the weapons-off order both send the same network action (`0xCFFA10`), so the weapons switch
 at the same time either way: one lockstep turn later. The click just doesn't wait: the button flips its own state
 at once and bumps a pending counter, so the panel's next refresh doesn't overwrite it with the old state. The
+| `0xBFDF20` / `0xC017C0` | one unit's weapons into the label's ammo / aim record / the record into L (sim) | for the turret the label shows (first engaged, `[T+0x1B4]`), its active weapon `[T+0x80]`: last shot `W+0x30` and the stock's salvo reload (rounds left in the salvo `S+0x08` = 0, reserve `S+0x00` > 0, next shot `S+0x20` in the future, not a guided wait), stored under L for the lock-on tile |
 order does neither, so its icons wait for the simulation to report back.
 
 | Address | Function | Change |

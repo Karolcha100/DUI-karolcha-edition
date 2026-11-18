@@ -227,6 +227,15 @@ static void label_checks(void)
     g_pb_n = 0;
     g_panel_batch = batch;
 
+    /* Vanilla's share of the feedback list: kept indices only, in list order, flags with them. */
+    u8 list[64] = {0}, out[64];
+    const u32 order[5] = {3, 7, 2, 0, 9};
+    for (u32 i = 0; i < 5; i++) { *(u32 *)(list + 8 * i) = order[i]; list[8 * i + 4] = (u8)(10 + i); }
+    assert(lr_keep_entries(list, 5, 1u << 7, out) == 1 && *(u32 *)out == 7 && out[4] == 11);
+    assert(lr_keep_entries(list, 5, 1u << 7 | 1u << 2, out) == 2);
+    assert(*(u32 *)out == 7 && *(u32 *)(out + 8) == 2 && out[12] == 12);
+    assert(lr_keep_entries(list, 5, 1u << 5, out) == 0);
+
     /* Reject incompatible native layouts at both corrected field boundaries. */
     const u32 fields[] = {0x11B5B8E, 0x11B5CD4};
     for (u32 i = 0; i < sizeof fields / sizeof fields[0]; i++) {
@@ -433,7 +442,7 @@ static void executable_checks(void)
     fixture();
     orig_wpn_publish = 0;
     g_countdown = g_weapon_icons = g_panel_redraw = g_rail_redraw = g_events_enabled = 1;
-    g_los_overlay = g_label_redesign = 1;
+    g_los_overlay = g_label_redesign = g_label_lock_tile = 1;
     install_game_features();
     assert(orig_pm_damage_update && orig_pm_damage_publish);
     assert(g_panel_dtor_ok && orig_icon_dtor && orig_set_refit_bar && orig_icon_draw);
@@ -445,6 +454,8 @@ static void executable_checks(void)
     assert(orig_panel_destroy && *(u8 *)0x11D60A0 == 0xE9);
     assert(*(u32 *)(PANEL_VTABLE) == 0x11D6C50);
     assert(*(u32 *)(LP_LABEL_VT) == (u32)lr_label_dtor);
+    assert(*(u32 *)(LR_FEEDBACK_VT+8) == (u32)lr_feedback_draw && *(u32 *)(LR_AIM_VT+8) == (u32)lr_aim_draw);
+    assert(*(u32 *)(LP_ICON_VT+8) == (u32)lp_icon_draw && *(u32 *)(LR_TEXT_VT+8) == (u32)lr_text_draw);
     assert(*(u32 *)(RH_MAIN_VT+8) == (u32)rh_draw_main);
     assert(*(u32 *)(MM_VT+8) == (u32)mm_draw_minimap);
     for (u32 i = 0; i < 3; i++)
@@ -661,13 +672,43 @@ static void income_checks(void)
     puts("income: all three calls, signed values, retained text ownership, dependency rejection and rollback pass");
 }
 
+/* Each [labels] part off leaves vanilla's element and installs none of its hooks; stun stripes need the crit line. */
+static void label_option_checks(void)
+{
+    fixture();
+    orig_crit_build = orig_stun_tick = orig_dmg_label = 0; orig_dmg_unit = 0;
+    g_label_redesign = g_label_stun_stripes = 1;
+    g_label_tiles = g_label_lock_tile = g_label_crit_line = g_label_morale_ring = 0;
+    patch_begin("labels"); install_labels(); assert(patch_commit());
+    assert(g_label_redesign && !g_label_stun_stripes);
+    assert(!orig_crit_build && !orig_stun_tick && !orig_dmg_unit && !orig_dmg_label);
+    assert(*(u32 *)(LR_FEEDBACK_VT + 8) == LR_FEEDBACK_DRAW && *(u32 *)(LR_AIM_VT + 8) == LR_AIM_DRAW);
+    assert(*(u32 *)(LP_ICON_VT + 8) == LP_ICON_DRAW && *(u32 *)(LR_CRITS_VT + 8) == LR_CRITS_DRAW);
+    assert(*(u32 *)(LR_TEXT_VT + 8) == LR_TEXT_DRAW);
+    assert(!memcmp((void *)LR_STUN_TICK, executable_image() + LR_STUN_TICK - WG_IMAGE_BASE, 6));
+    assert(!memcmp((void *)LR_CRIT_BUILD, executable_image() + LR_CRIT_BUILD - WG_IMAGE_BASE, 5));
+    assert(*(u32 *)LP_LABEL_VT == (u32)lr_label_dtor && *(u32 *)(LP_LABEL_VT + 0x14) == (u32)lp_update);
+    assert(LP_PLATE_CALL1 + 5 + *(u32 *)(LP_PLATE_CALL1 + 1) == (u32)lp_plate_draw);
+
+    /* The crit line alone: its hook, not the stun ones. */
+    fixture();
+    orig_crit_build = orig_stun_tick = orig_dmg_label = 0; orig_dmg_unit = 0;
+    g_label_crit_line = 1;
+    patch_begin("labels"); install_labels(); assert(patch_commit());
+    assert(orig_crit_build && !orig_stun_tick && *(u32 *)(LR_CRITS_VT + 8) == (u32)lr_crits_draw);
+    assert(*(u32 *)(LR_TEXT_VT + 8) == LR_TEXT_DRAW);
+
+    g_label_tiles = g_label_lock_tile = g_label_crit_line = g_label_morale_ring = g_label_stun_stripes = 1;
+    fixture();
+}
+
 int main(void)
 {
     assert(sizeof(void *) == 4);
     assert(mmap((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
-    panel_destroy_checks(); root_input_dependency_checks(); executable_checks();
+    panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks();
     panel_damage_snapshot_checks(); income_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;

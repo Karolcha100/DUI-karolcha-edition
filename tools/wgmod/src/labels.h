@@ -31,6 +31,8 @@
  * {count | flags, data}, 16-byte entries (0x11CC250). Our update wrapper records K -> L (xmap below).
  */
 
+#include "label_draw.h"
+
 #define LP_LABEL_VT     0x01987B48u   /* TGfxInstanceCompanyInfoLabel */
 #define LP_LABEL_UPDATE 0x009B4930u   /* its vt[5] */
 #define LP_X_VT         0x019FF3ACu   /* TUIWargame2InGameCompanyLabelContainer */
@@ -50,6 +52,7 @@
 
 static void lr_plate(u8 *k, void *ctx, const float *r);
 static void lr_icon(u8 *icon, void *ctx);
+static void lr_aim_forget(u8 *l);
 static void lr_scan(u8 *k);
 static void lr_emap_forget(u8 *k);
 
@@ -179,10 +182,15 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  *    repair, fuel, supply. Black/white tile = low, yellow = being refilled. The panic square (2) is dropped: the
  *    morale ring says the same. The loaded-passenger square (7, the passenger's own texture) stays vanilla's, drawn
  *    by vanilla right of the plate, and the tiles move right of it.
- *  - Aiming icon (TAimingIcon, draw replaced by nothing): a slim bar left of the unit icon, drawn from the icon's draw.
- *    It reads the aiming icon's own state: shown while both its textures are set (+0x74, +0x78, set by event 0x19 at
- *    0x11BA5C7, cleared by 0x1B), filled to 1 - [+0x7C] (the event value is 1 - progress, 0x11CC0CC). So it follows
- *    vanilla exactly, including "full until a new target".
+ *  - Aiming icon (TAimingIcon, draw replaced by nothing): the lock-on tile left of the plate, drawn from the unit
+ *    icon's draw (label_draw.h). It reads the aiming icon's own state: shown while both its textures are set (+0x74,
+ *    +0x78, set by event 0x19 at 0x11BA5C7, cleared by 0x1B), ring filled to 1 - [+0x7C] (the event value is
+ *    1 - progress, 0x11CC0CC). So it follows vanilla exactly, including "full until a new target". Locked: the first
+ *    shot flashes it for 0.4 s, continued fire blinks 0.4 s flash / 0.4 s dim, and between shots it is dimmed; during
+ *    a salvo reload it fills from the bottom, and once reloaded it is full white until the next shot. Shots and the
+ *    salvo reload come from the sim: hooks on 0xBFDF20 / 0xC017C0 (the label's per-tick ammo / aim record) read the
+ *    active weapon of the turret the label shows (its last shot W+0x30, its stock's salvo state); a drop in L's ammo
+ *    fractions (L+0xF8) also counts as a shot.
  *  - Crit list (TMinorCritsList, draw replaced): one red line of short words above the plate, from L's crit list
  *    (L+0x1A4, {key, text handle, time, timed}). The key is the crit effect's [+0x20] (0xC59B96); the sim-side hook on
  *    0xC59AB0 records key -> effect class from the active effects, and each class has one word.
@@ -193,6 +201,10 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  *  - Stun stripes: white diagonal stripes over the plate, width = stun time left. The sim-side hook on 0xCA0620 (the
  *    damage module's per-tick regen and unstun check) records, per unit id, the stun start [+0x1CC], the duration
  *    (worked out the same way as 0xCA070F) and the sim clock. Without a record the stripes are full.
+ *
+ * Each part has its own [labels] switch (tiles, lock_tile, crit_line, morale_ring, stun_stripes); a part that is off
+ * leaves vanilla's element alone and installs nothing of its own. Stun stripes need the crit line. With the morale
+ * ring off, the tiles leave the panic square (2) to vanilla, like the loaded-passenger square.
  *
  * K -> L comes from the update hook (xmap); L's destructor drops the entry.
  */
@@ -218,6 +230,11 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
 #define LR_AIM_TEX0      0x074
 #define LR_AIM_TEX1      0x078
 #define LR_AIM_LEFT      0x07C         /* 1 - aim progress */
+#define LR_L_AMMO        0x0F8         /* missile / shell / bullet fractions, -1 = no such weapon */
+#define LR_WPN_UNIT      0x00BFDF20u   /* one unit's weapons into the label's ammo / aim record (cdecl) */
+#define LR_WPN_LABEL     0x00C017C0u   /* that record into L's pending fields (label module, rec), ret 4 */
+#define LR_T_ACTIVE      0x080         /* sim turret T -> its active weapon W */
+#define LR_T_UI          0x1B4         /* T's UI copy: +0x4 active weapon index (-1 none), +0x14 flags (bit 7 engaged) */
 #define LR_FB_LIST       0x0B0
 #define LR_FB_COUNT      0x0F0         /* live entries; +0x114 counts vanilla's cached image widgets */
 #define LR_FB_REFILL     5             /* entry +4 is blink, +5 selects the refill texture */
@@ -225,6 +242,7 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
 #define LR_FB_NCACHE     0x114
 #define LR_FB_DIRTY      0x13C         /* byte: rebuild the cache from the list on the next draw */
 #define LR_FB_LOADED     7             /* loaded-passenger square, drawn by vanilla */
+#define LR_FB_PANIC      2             /* panic square: dropped for the morale ring, else drawn by vanilla */
 #define LR_TEXT_KIND     0x0B4
 #define LR_TEXT_STATUS   0x0C
 #define LR_L_MORALE      0x09C
@@ -240,7 +258,7 @@ typedef void *(THISCALL *lr_fn_dtor)(void *, int);
 static volatile float g_lr_rate = 1;   /* sim seconds per real second (stun timer) */
 static u32 g_lr_fail;
 /* Counters for the 10 s diagnostic line: what each part found. */
-enum { LR_PLATES, LR_NOL, LR_RING, LR_STUN, LR_TIMER, LR_TILES, LR_TILE_MISS, LR_AIM, LR_CRITS, LR_CRIT_MISS,
+enum { LR_PLATES, LR_NOL, LR_RING, LR_STUN, LR_TIMER, LR_TILES, LR_TILE_MISS, LR_AIM, LR_SHOTS, LR_RELOADS, LR_CRITS, LR_CRIT_MISS,
        LR_STATUS_HIDDEN, LR_N };
 static u32 g_lr_n[LR_N], g_lr_period;
 static void lr_diag(void)
@@ -249,7 +267,7 @@ static void lr_diag(void)
     if (!g_lr_period) g_lr_period = t;
     if (t - g_lr_period < 10000) return;
     static const char *const nm[LR_N] = {"plates", "no-label", "rings", "stunned", "timed", "tile-draws", "tile-miss",
-                                         "aim-bars", "crit-lines", "crit-miss", "stunned-text-hidden"};
+                                         "lock-tiles", "shots", "reloads", "crit-lines", "crit-miss", "stunned-text-hidden"};
     lp_buf b = {{0}, 0};
     lp_s(&b, "wgmod: label redesign over 10 s:");
     for (int i = 0; i < LR_N; i++) { lp_s(&b, " "); lp_s(&b, nm[i]); lp_s(&b, "="); lp_u(&b, g_lr_n[i]); g_lr_n[i] = 0; }
@@ -310,15 +328,9 @@ static void *THISCALL lr_label_dtor(void *l, int flags)
 {
     u8 *c = *(u8 **)((u8 *)l + LP_L_K);
     if (heap_ptr(c)) { xmap_drop(*(void **)c, l); lr_emap_forget(*(u8 **)c); }
+    if (g_label_lock_tile) lr_aim_forget(l);
     return ((lr_fn_dtor)LR_LABEL_DTOR)(l, flags);
 }
-
-static float lr_unit(float plate_h)   /* mockup pixels -> screen pixels: the mockup plate is 34 px at 1x */
-{
-    float u = plate_h / 34.0f;
-    return u < 0.5f ? 0.5f : u > 4 ? 4 : u;
-}
-static float lr_px(float v) { float r = snap(v); return r < 1 ? 1 : r; }
 
 static int lr_begin(u8 *k, void *ctx, pdraw *d)
 {
@@ -338,19 +350,6 @@ static void lr_end(pdraw *d)
         lp_s(&b, "wgmod: label redesign: batch check "); lp_u(&b, (u32)fail); lp_s(&b, " failed");
         lp_end(&b);
     }
-}
-
-/* A trapezoid: x0..x1 along the bottom (y1), the top corners shifted by t0 / t1. Batched only; the FillRect path draws
- * the bottom rectangle. */
-static void lr_quad(pdraw *d, float x0, float y0, float x1, float y1, float t0, float t1, u32 rgba)
-{
-    if (!g_panel_batch || (t0 == 0 && t1 == 0)) { pd_rect(d, x0, y0, x1, y1, rgba); return; }
-    if (!(rgba & 0xFF) || y1 <= y0 || x1 < x0 || x1 + t1 < x0 + t0 || (x1 <= x0 && x1 + t1 <= x0 + t0)) return;
-    if (g_pb_n >= PB_MAX && !PB_SPILL(d)) { g_pb_dropped++; return; }
-    pb_quad *q = &g_pb[g_pb_n++];
-    q->x0 = x0; q->y0 = y0; q->x1 = x1; q->y1 = y1; q->t0 = t0; q->t1 = t1;
-    q->argb = (rgba >> 8) | (rgba << 24);
-    d->rects++;
 }
 
 /* ---- stun timer (sim side writes, UI reads) ---- */
@@ -491,6 +490,118 @@ static void THISCALL lr_dmg_label(void *mod, void *rec)
     g_lr_acc.rec = 0;
 }
 
+/* ---- lock-on tile: salvo reload and last shot (sim side writes, UI reads) ---- */
+
+#define LR_WPN_SLOTS 4096
+typedef struct { volatile u32 key, seq; volatile float start, ready, last, written; } lr_wpn_slot;
+typedef struct { float start, ready, last, written; } lr_wpn_rec;   /* start < ready: a salvo reload */
+static lr_wpn_slot g_lr_wpn[LR_WPN_SLOTS];   /* key = the label L */
+
+static float lr_sim_clock(void)   /* sim thread: the sim time, as 0xBB04D0 */
+{
+    const u8 *c = *(const u8 *const *)SIM_CLOCK;
+    return heap_ptr(c) ? (float)*(const int *)(c + 0xD0) * 0.2f : -1;
+}
+
+static void lr_wpn_put(u32 key, float start, float ready, float last, float now)
+{
+    u32 h = id_hash(key >> 3);
+    lr_wpn_slot *s = 0, *spare = 0;
+    for (u32 i = 0; i < 32; i++) {
+        lr_wpn_slot *t = &g_lr_wpn[(h + i) & (LR_WPN_SLOTS - 1)];
+        if (t->key == key) { s = t; break; }
+        if (t->key == 0) { if (!spare) spare = t; break; }
+        if (!spare && (now < t->written || now - t->written > 10)) spare = t;   /* dead label or an older match */
+    }
+    if (!s) s = spare;
+    if (!s) return;
+    s->seq++; LR_BARRIER();
+    s->key = key; s->start = start; s->ready = ready; s->last = last; s->written = now;
+    LR_BARRIER(); s->seq++;
+}
+
+/* UI thread: label L's record; 0 without one. */
+static int lr_wpn_get(u32 key, lr_wpn_rec *r)
+{
+    u32 h = id_hash(key >> 3);
+    lr_wpn_slot *s = 0;
+    for (u32 i = 0; i < 32; i++) {
+        lr_wpn_slot *t = &g_lr_wpn[(h + i) & (LR_WPN_SLOTS - 1)];
+        if (t->key == key) { s = t; break; }
+        if (t->key == 0) return 0;
+    }
+    if (!s) return 0;
+    for (int tries = 0; tries < 4; tries++) {
+        u32 a = s->seq;
+        if (a & 1) continue;
+        LR_BARRIER();
+        r->start = s->start; r->ready = s->ready; r->last = s->last; r->written = s->written;
+        LR_BARRIER();
+        if (s->seq == a) return s->key == key;
+    }
+    return 0;
+}
+
+/* 0xC02C20 resets a flag, calls 0xBFDF20(units, &id, rec, &flag) for each unit of the label, then 0xC017C0(label
+ * module, rec). 0xBFDF20 fills rec's aim fields from the first turret that is engaged ([T+0x1B4+0x14] bit 7) with an
+ * active weapon ([T+0x1B4+4] != -1), and sets the flag. That turret's active weapon W = [T+0x80] gives the last shot
+ * (W+0x30) and its stock S = [W+0x6C] the salvo state (panel_model.h): S+0x08 rounds left in the salvo, S+0x00 the
+ * reserve, S+0x20 the time the next shot is allowed, S+0x28 state (3 = a guided shot outstanding, not a reload).
+ * Sim thread only. */
+static struct { void *rec; float now, start, ready, last; } g_lr_wacc;
+typedef void(__attribute__((cdecl)) *lr_fn_wunit)(void *, void *, void *, void *);
+static lr_fn_wunit orig_wpn_unit;
+static void __attribute__((cdecl)) lr_wpn_unit(void *units, void *id, void *rec, void *flag)
+{
+    u8 before = flag ? *(u8 *)flag : 1;
+    orig_wpn_unit(units, id, rec, flag);
+    if (before || !flag || !*(u8 *)flag) return;   /* this unit gave the label its turret */
+    u32 *map = units;   /* the lookup at 0xBFDF24, as 0xBFE080's */
+    if (!map || !map[0] || !id) return;
+    u32 i = *(unsigned short *)id;
+    u8 *m = i < map[2] ? ((u8 **)map[1])[i] : 0;
+    if (!m && i < map[4]) m = ((u8 **)map[3])[i];
+    if (!heap_ptr(m)) return;
+    u8 **tur = *(u8 ***)(m + 0x20);
+    u32 nt = *(u32 *)(m + 0x24);
+    if (!heap_ptr(tur) || nt > 16) return;
+    for (u32 t = 0; t < nt; t++) {
+        u8 *T = tur[t];
+        if (!heap_ptr(T)) continue;
+        u8 *ui = T + LR_T_UI;
+        if (*(int *)(ui + 4) == -1 || (signed char)ui[0x14] >= 0) continue;
+        u8 *W = *(u8 **)(T + LR_T_ACTIVE);
+        if (!heap_ptr(W)) return;
+        float now = lr_sim_clock(), last = *(float *)(W + 0x30), start = 0, ready = 0;
+        u8 *S = *(u8 **)(W + 0x6C);
+        if (heap_ptr(S) && *(int *)(S + 8) == 0 && *(int *)S > 0 && *(int *)(S + 0x28) != 3 && *(float *)(S + 0x20) > now) {
+            ready = *(float *)(S + 0x20);
+            if (last >= 0 && last < ready && ready - last < 600) start = last;   /* the reload's real length */
+            else {
+                u8 *mount = *(u8 **)(W + 0x14), *A = heap_ptr(mount) ? *(u8 **)(mount + 0xC) : 0;
+                float base = heap_ptr(A) ? *(float *)(A + 0xD0) : 0;
+                start = base > 0 && base < 600 ? ready - base : ready;
+                if (start < ready && start > now) start = now;
+            }
+        }
+        g_lr_wacc.rec = rec; g_lr_wacc.now = now; g_lr_wacc.start = start; g_lr_wacc.ready = ready; g_lr_wacc.last = last;
+        return;
+    }
+}
+static lr_fn_2 orig_wpn_label;
+static void THISCALL lr_wpn_label(void *mod, void *rec)
+{
+    orig_wpn_label(mod, rec);
+    u8 *l = *(u8 **)((u8 *)mod + 0x10);
+    float now = lr_sim_clock();
+    if (!heap_ptr(l) || now < 0) { g_lr_wacc.rec = 0; return; }
+    if (g_lr_wacc.rec == rec && g_lr_wacc.now == now)
+        lr_wpn_put((u32)l, g_lr_wacc.start, g_lr_wacc.ready, g_lr_wacc.last, now);
+    else
+        lr_wpn_put((u32)l, 0, 0, -1, now);   /* nothing engaged: no reload, no shot clock */
+    g_lr_wacc.rec = 0;   /* rec is the writer's stack local, the same for every label */
+}
+
 /* ---- crit words ---- */
 
 /* Effect classes by complete-object vtable, and the spec's word for each (label-notes.md "Redesign"). */
@@ -577,8 +688,8 @@ static void lr_plate(u8 *k, void *ctx, const float *r)
     g_lr_n[LR_PLATES]++;
     lr_diag();
     if (!l) { g_lr_n[LR_NOL]++; return; }
-    int morale = *(int *)(l + LR_L_MORALE), stunned = l[LR_L_STUNNED];
-    int ring = morale >= 1 && morale <= 3;
+    int morale = *(int *)(l + LR_L_MORALE), stunned = g_label_stun_stripes && l[LR_L_STUNNED];
+    int ring = g_label_morale_ring && morale >= 1 && morale <= 3;
     if (!stunned && !ring) return;
     if (stunned) g_lr_n[LR_STUN]++;
     if (ring) g_lr_n[LR_RING]++;
@@ -667,7 +778,7 @@ typedef struct { u32 n; lr_part p[6]; } lr_glyph;
 static const lr_glyph lr_glyphs[7] = {
     {3, {{5, 13, 19, 21, 0, 0}, {5, 8, 19, 13, 0, -5}, {7, 4, 12, 6.6f, 0, 0}}},                    /* 0 fuel: jerrycan */
     {2, {{10, 3.5f, 14, 20.5f, 0, 0}, {3.5f, 10, 20.5f, 14, 0, 0}}},                                /* 1 repair: plus */
-    {0, {{0}}},                                                                                     /* 2 panic: dropped */
+    {0, {{0}}},                                                                                     /* 2 panic: never a tile */
     {6, {{5, 9, 8.5f, 20, 0, 0}, {5, 7, 8.5f, 9, 1, -1}, {10.2f, 9, 13.7f, 20, 0, 0},               /* 3 bullets */
          {10.2f, 7, 13.7f, 9, 1, -1}, {15.4f, 9, 18.9f, 20, 0, 0}, {15.4f, 7, 18.9f, 9, 1, -1}}},
     {3, {{10.5f, 3, 13.5f, 7, 1.5f, -1.5f}, {10.5f, 7, 13.5f, 18, 0, 0}, {7, 15, 17, 20, 3.5f, -3.5f}}}, /* 4 missile */
@@ -697,32 +808,49 @@ static void lr_feedback_state(const u8 *fb, int have[8], int refill[8])
     }
 }
 
-/* Square 7 is the loaded-passenger square (label-notes.md "Loaded transports"): the texture is the last passenger's
- * TransportedTexture (LabelIcons/Transport_*.png), which the untextured batch can't draw, so vanilla draws it as before.
- * For the call F's list holds only that entry (restored after). Vanilla rebuilds its image widgets (F+0xF4, count
- * F+0x114) from the list only when F+0x13C is set (0x11B5A5A); every rebuild with the redesign on goes through here,
- * so a one-widget cache is the square-7 one, and anything else is marked for a rebuild. Returns the square's right
- * edge, or 0 when it can't be read. */
-static float lr_loaded_square(u8 *f, void *ctx, const float *plate)
+/* The entries of F's list (n of them, at list) whose index is in keep, in list order, copied to out; returns how many. */
+static u32 lr_keep_entries(const u8 *list, u32 n, u32 keep, u8 *out)
 {
-    u32 n = *(u32 *)(f + LR_FB_COUNT), i = 0;
-    while (i < n && *(u32 *)(f + LR_FB_LIST + 8 * i) != LR_FB_LOADED) i++;
-    if (i >= n) return 0;
+    u32 m = 0;
+    for (u32 i = 0; i < n && i < 8; i++) {
+        u32 idx = *(const u32 *)(list + 8 * i);
+        if (idx < 8 && (keep >> idx & 1)) memcpy(out + 8 * m++, list + 8 * i, 8);
+    }
+    return m;
+}
+
+/* Squares vanilla still draws (bit per index in keep). Square 7 is the loaded-passenger square (label-notes.md
+ * "Loaded transports"): the texture is the last passenger's TransportedTexture (LabelIcons/Transport_*.png), which
+ * the untextured batch can't draw. Square 2 (panic) is kept when the morale ring is off. For the call F's list holds
+ * only the kept entries (restored after). Vanilla rebuilds its image widgets (F+0xF4, count F+0x114) from the list
+ * only when F+0x13C is set (0x11B5A5A); every rebuild with the redesign on goes through here, and the kept subset only
+ * changes when the full list does (which sets that flag), so a cache of the kept count is the kept one, and anything
+ * else is marked for a rebuild. Returns the right edge of the last square, or 0 when none is drawn or it can't be
+ * read. */
+static float lr_vanilla_squares(u8 *f, void *ctx, const float *plate, u32 keep)
+{
+    u32 n = *(u32 *)(f + LR_FB_COUNT);
+    if (!n || n > 8) return 0;
     u8 saved[8 * 8];
     memcpy(saved, f + LR_FB_LIST, sizeof saved);
-    memcpy(f + LR_FB_LIST, saved + 8 * i, 8);
-    *(u32 *)(f + LR_FB_COUNT) = 1;
-    if (*(u32 *)(f + LR_FB_NCACHE) != 1) f[LR_FB_DIRTY] = 1;
+    u32 m = lr_keep_entries(saved, n, keep, f + LR_FB_LIST);
+    if (!m) return 0;
+    *(u32 *)(f + LR_FB_COUNT) = m;
+    if (*(u32 *)(f + LR_FB_NCACHE) != m) f[LR_FB_DIRTY] = 1;
     ((fn_panel_draw)LR_FEEDBACK_DRAW)(f, ctx);
     memcpy(f + LR_FB_LIST, saved, sizeof saved);
     *(u32 *)(f + LR_FB_COUNT) = n;
-    u8 *w = *(u8 **)(f + LR_FB_CACHE);
-    if (*(u32 *)(f + LR_FB_NCACHE) != 1 || !readable(w, LP_RECT + 16)) return 0;
-    const float *wr = (const float *)(w + LP_RECT);
-    float h = plate[3] - plate[1];
-    /* Same screen space as the plate, just right of it; otherwise don't trust it. */
-    if (!(wr[2] > wr[0]) || !(wr[0] >= plate[2] - h) || !(wr[2] <= plate[2] + 4 * h)) return 0;
-    return wr[2];
+    if (*(u32 *)(f + LR_FB_NCACHE) != m) return 0;
+    float h = plate[3] - plate[1], x1 = 0;
+    for (u32 i = 0; i < m; i++) {
+        u8 *w = *(u8 **)(f + LR_FB_CACHE + 4 * i);
+        if (!readable(w, LP_RECT + 16)) return 0;
+        const float *wr = (const float *)(w + LP_RECT);
+        /* Same screen space as the plate, just right of it; otherwise don't trust it. */
+        if (!(wr[2] > wr[0]) || !(wr[0] >= plate[2] - h) || !(wr[2] <= plate[2] + 4 * m * h)) return 0;
+        if (wr[2] > x1) x1 = wr[2];
+    }
+    return x1;
 }
 
 static void THISCALL lr_feedback_draw(void *f, void *ctx)
@@ -733,7 +861,8 @@ static void THISCALL lr_feedback_draw(void *f, void *ctx)
     int have[8] = {0}, refill[8] = {0};
     lr_feedback_state(f, have, refill);
     const float *r = lr_plate_rect(k);
-    float loaded_x1 = have[LR_FB_LOADED] ? lr_loaded_square(f, ctx, r) : 0;
+    u32 keep = 1u << LR_FB_LOADED | (g_label_morale_ring ? 0 : 1u << LR_FB_PANIC);
+    float vanilla_x1 = lr_vanilla_squares(f, ctx, r, keep);
     static const u32 row[2][3] = {{5, 4, 3}, {1, 0, 6}};   /* shells, missiles, bullets / repair, fuel, supply */
     int any = 0;
     for (int j = 0; j < 2; j++) for (int i = 0; i < 3; i++) any |= have[row[j][i]];
@@ -743,7 +872,7 @@ static void THISCALL lr_feedback_draw(void *f, void *ctx)
     if (!lr_begin(k, ctx, &d)) return;
     float h = r[3] - r[1], u = lr_unit(h), gap = lr_px(u), sz = snap((h - gap) / 2);
     float x0 = snap(r[2] + 2 * u), ytop = snap((r[1] + r[3]) / 2 - gap / 2 - sz);
-    if (loaded_x1 + gap > x0) x0 = snap(loaded_x1 + gap);   /* tiles continue right of the loaded square */
+    if (vanilla_x1 + gap > x0) x0 = snap(vanilla_x1 + gap);   /* tiles continue right of vanilla's squares */
     for (int j = 0; j < 2; j++) {
         float x = x0, y = ytop + j * (sz + gap);
         for (int i = 0; i < 3; i++) {
@@ -756,7 +885,93 @@ static void THISCALL lr_feedback_draw(void *f, void *ctx)
     lr_end(&d);
 }
 
-/* ---- aim bar (from the unit icon's draw) ---- */
+/* ---- lock-on tile (from the unit icon's draw) ---- */
+
+/* Per label L: what the tile remembers between frames. Small open table; a lost entry restarts its state. */
+#define LR_AIM_SLOTS 1024
+typedef struct {
+    u8 *l;
+    float ammo[3];       /* L's ammo fractions last frame */
+    float sim_last;      /* the weapon's last shot (sim time) last frame, -1 unknown */
+    u32 shot_ms;         /* real time of the latest shot */
+    lr_pulse pulse;
+    u8 shot, fired, reloading;
+} lr_aim_slot;
+static lr_aim_slot g_lr_aim[LR_AIM_SLOTS];
+
+static lr_aim_slot *lr_aim_slot_of(u8 *l, int add)
+{
+    u32 h = ((u32)l >> 4) * 2654435761u, spare = LR_AIM_SLOTS;
+    for (u32 i = 0; i < 8; i++) {
+        u32 k = (h + i) & (LR_AIM_SLOTS - 1);
+        if (g_lr_aim[k].l == l) return &g_lr_aim[k];
+        if (!g_lr_aim[k].l && spare == LR_AIM_SLOTS) spare = k;
+    }
+    if (!add) return 0;
+    lr_aim_slot *s = &g_lr_aim[spare != LR_AIM_SLOTS ? spare : h & (LR_AIM_SLOTS - 1)];
+    memset(s, 0, sizeof *s);
+    s->l = l;
+    s->sim_last = -1;
+    memcpy(s->ammo, l + LR_L_AMMO, sizeof s->ammo);
+    return s;
+}
+
+static void lr_aim_forget(u8 *l)
+{
+    lr_aim_slot *s = lr_aim_slot_of(l, 0);
+    if (s) s->l = 0;
+}
+
+/* The tile's state for label L at aim progress p (the user's sequence): aiming fills the ring; the first shot
+ * flashes for a phase; while the unit keeps firing it blinks flash / dim; between shots it is dimmed; a salvo reload
+ * fills it from the bottom (a flash in progress first finishes); reloaded, it is full white until the next shot;
+ * a new target (p < 1) starts over. */
+static void lr_aim_state(u8 *l, float p, int *flashing, int *dimmed, float *refill)
+{
+    *flashing = *dimmed = 0;
+    *refill = -1;
+    lr_aim_slot *s = l ? lr_aim_slot_of(l, 1) : 0;
+    if (!s) return;
+    u32 ms = GetTickCount();
+    float now = sim_now();
+
+    /* a shot: an ammo fraction went down, or the weapon's last-shot time moved */
+    int shot = 0;
+    const float *a = (const float *)(l + LR_L_AMMO);
+    for (int i = 0; i < 3; i++) {
+        if (a[i] >= 0 && s->ammo[i] >= 0 && a[i] < s->ammo[i]) shot = 1;
+        s->ammo[i] = a[i];
+    }
+    lr_wpn_rec w;
+    int have = lr_wpn_get((u32)l, &w) && now >= 0 && now - w.written < 2 && now + 1 >= w.written;
+    if (have && w.last >= 0) {
+        if (s->sim_last >= 0 && w.last > s->sim_last) shot = 1;
+        s->sim_last = w.last;
+    }
+
+    if (p < 1) {   /* aiming: a new target starts over */
+        memset(&s->pulse, 0, sizeof s->pulse);
+        s->shot = s->fired = s->reloading = 0;
+        return;
+    }
+    if (shot) { s->shot = 1; s->shot_ms = ms; g_lr_n[LR_SHOTS]++; }
+
+    float r = have && w.ready > w.start && now < w.ready ? (now - w.start) / (w.ready - w.start) : -1;
+    if (r >= 0) {
+        if (r > 1) r = 1;
+        if (!s->reloading) g_lr_n[LR_RELOADS]++;
+        s->reloading = 1;
+    } else if (s->reloading) {   /* reloaded: full white until the next shot */
+        s->reloading = s->fired = s->shot = 0;
+    }
+
+    /* Firing: a shot this frame always starts a flash; otherwise recent shots keep the blink going, until a reload. */
+    int firing = shot || (s->shot && ms - s->shot_ms < LR_FIRING_MS && r < 0);
+    *flashing = lr_pulse_update(&s->pulse, ms, firing);
+    if (*flashing) s->fired = 1;
+    *dimmed = s->fired;
+    *refill = r;
+}
 
 static void lr_icon(u8 *icon, void *ctx)
 {
@@ -770,16 +985,17 @@ static void lr_icon(u8 *icon, void *ctx)
     g_lr_n[LR_AIM]++;
     float p = 1 - *(float *)(a + LR_AIM_LEFT);
     if (!(p >= 0)) p = 0;
-    if (p > 1) p = 1;
+    if (p > 0.999f) p = 1;
+    int flashing, dimmed;
+    float refill;
+    lr_aim_state(lr_label(k), p, &flashing, &dimmed, &refill);
     pdraw d;
     if (!lr_begin(k, ctx, &d)) return;
-    const float *ir = (const float *)(icon + LP_RECT);
-    float u = k == g_lp_plate_k ? lr_unit(g_lp_plate[3] - g_lp_plate[1]) : lr_unit((ir[3] - ir[1]) * 34 / 23);
-    float x1 = snap(ir[0] - lr_px(u)), x0 = x1 - lr_px(4 * u), y0 = snap(ir[1]), y1 = snap(ir[3]);
-    pd_frame(&d, x0, y0, x1, y1, 1, GP_TEXT_4);
-    pd_rect(&d, x0 + 1, y0 + 1, x1 - 1, y1 - 1, GP_BLOCK_10);
-    float fy = snap(y1 - 1 - (y1 - y0 - 2) * p);
-    pd_rect(&d, x0 + 1, fy, x1 - 1, y1 - 1, GP_LINE_1);
+    /* Design slot: 17 px wide, 4 px left of the plate, the tile centred on the plate's height. */
+    const float *r = lr_plate_rect(k);
+    float u = lr_unit(r[3] - r[1]), sz = lr_px(17 * u);
+    float x1 = snap(r[0] - 4 * u), y0 = snap((r[1] + r[3] - sz) / 2);
+    lr_lock_tile(&d, x1 - sz, y0, sz, p, flashing, dimmed, refill, u);
     lr_end(&d);
 }
 
@@ -945,28 +1161,57 @@ static void install_labels(void)
         g_label_redesign = 0;
         return;
     }
+    if (g_label_stun_stripes && !g_label_crit_line) {
+        g_label_stun_stripes = 0;
+        log_s("wgmod: label redesign: stun stripes off (they need crit_line=1)\n");
+    }
+    /* Shared plumbing: the plate draw also maps each label's elements (lr_scan), which the tiles and crit line use. */
     patch_u32(LP_PLATE_CALL1 + 1, (u32)lp_plate_draw - (LP_PLATE_CALL1 + 5));
     patch_u32(LP_PLATE_CALL2 + 1, (u32)lp_plate_draw - (LP_PLATE_CALL2 + 5));
-    patch_u32(LP_ICON_VT + 8, (u32)lp_icon_draw);
     patch_u32(LP_LABEL_VT + 0x14, (u32)lp_update);
-    {
-        patch_u32(LP_LABEL_VT, (u32)lr_label_dtor);
-        patch_u32(LR_FEEDBACK_VT + 8, (u32)lr_feedback_draw);
+    patch_u32(LP_LABEL_VT, (u32)lr_label_dtor);
+    if (g_label_tiles) patch_u32(LR_FEEDBACK_VT + 8, (u32)lr_feedback_draw);
+    if (g_label_lock_tile) {
+        patch_u32(LP_ICON_VT + 8, (u32)lp_icon_draw);
         patch_u32(LR_AIM_VT + 8, (u32)lr_aim_draw);
+        /* The turret lookup in 0xBFDF20 (M+0x20 turrets, 0x5BA420 = T+0x1B4) and T's UI copy (0xD8FD3E). */
+        static const u8 h_wunit[7] = {0x8B, 0x4C, 0x24, 0x04, 0x83, 0x39, 0x00};   /* mov ecx,[esp+4]; cmp dword [ecx],0 */
+        static const u8 h_wlbl[6] = {0x55, 0x8B, 0x69, 0x10, 0x85, 0xED};          /* push ebp; mov ebp,[ecx+0x10]; test */
+        static const u8 c_wtur[6] = {0x8B, 0x70, 0x20, 0x8B, 0x40, 0x24};          /* 0xBFDF5F */
+        static const u8 c_wui[7] = {0x8D, 0x81, 0xB4, 0x01, 0x00, 0x00, 0xC3};     /* 0x5BA420 */
+        static const u8 c_tpub[18] = {0x8B, 0xB3, 0x80, 0x00, 0x00, 0x00, 0x8B, 0xBB, 0x84, 0x00, 0x00, 0x00,
+                                      0x89, 0xBB, 0xB4, 0x01, 0x00, 0x00};         /* 0xD8FD3E */
+        if (bytes_match(0xBFDF5F, c_wtur, 6) && bytes_match(0x5BA420, c_wui, 7) && bytes_match(0xD8FD3E, c_tpub, 18)) {
+            orig_wpn_unit = (lr_fn_wunit)hook(LR_WPN_UNIT, h_wunit, 7, (void *)lr_wpn_unit);
+            if (orig_wpn_unit) orig_wpn_label = (lr_fn_2)hook(LR_WPN_LABEL, h_wlbl, 6, (void *)lr_wpn_label);
+        }
+        log_s(orig_wpn_label ? "wgmod: label redesign: salvo reload on\n"
+                             : "wgmod: label redesign: salvo reload off (shots from ammo only)\n");
+    }
+    if (g_label_crit_line) {
         patch_u32(LR_CRITS_VT + 8, (u32)lr_crits_draw);
+        static const u8 h_crit[5] = {0x83, 0xEC, 0x34, 0x53, 0x55};         /* sub esp,0x34; push ebx; push ebp */
+        orig_crit_build = (lr_fn_2)hook(LR_CRIT_BUILD, h_crit, 5, (void *)lr_crit_build);
+        log_s(orig_crit_build ? "wgmod: label redesign: crit words on\n" : "wgmod: label redesign: crit words off\n");
+    }
+    if (g_label_stun_stripes) {
         patch_u32(LR_TEXT_VT + 8, (u32)lr_text_draw);
         static const u8 h_tick[6] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1};   /* sub esp,8; push esi; mov esi,ecx */
-        static const u8 h_crit[5] = {0x83, 0xEC, 0x34, 0x53, 0x55};         /* sub esp,0x34; push ebx; push ebp */
-        orig_stun_tick = (lr_fn_2)hook(LR_STUN_TICK, h_tick, 6, (void *)lr_stun_tick);
-        orig_crit_build = (lr_fn_2)hook(LR_CRIT_BUILD, h_crit, 5, (void *)lr_crit_build);
         static const u8 h_unit[7] = {0x8B, 0x4C, 0x24, 0x04, 0x83, 0x39, 0x00};   /* mov ecx,[esp+4]; cmp dword [ecx],0 */
         static const u8 h_lbl[6] = {0x57, 0x8B, 0xF9, 0x8B, 0x4F, 0x10};          /* push edi; mov edi,ecx; mov ecx,[edi+0x10] */
+        orig_stun_tick = (lr_fn_2)hook(LR_STUN_TICK, h_tick, 6, (void *)lr_stun_tick);
         if (orig_stun_tick) {
             orig_dmg_unit = (lr_fn_unit)hook(LR_DMG_UNIT, h_unit, 7, (void *)lr_dmg_unit);
             if (orig_dmg_unit) orig_dmg_label = (lr_fn_2)hook(LR_DMG_LABEL, h_lbl, 6, (void *)lr_dmg_label);
         }
         log_s(orig_dmg_label ? "wgmod: label redesign: stun timer on\n" : "wgmod: label redesign: stun timer off (full stripes)\n");
-        log_s(orig_crit_build ? "wgmod: label redesign: crit words on\n" : "wgmod: label redesign: crit words off\n");
-        log_s(g_panel_batch ? "wgmod: label redesign enabled\n" : "wgmod: label redesign enabled (FillRect: no stripes or glyph slants)\n");
     }
+    lp_buf b = {{0}, 0};
+    lp_s(&b, g_panel_batch ? "wgmod: label redesign enabled:" : "wgmod: label redesign enabled (FillRect: no stripes or glyph slants):");
+    if (g_label_tiles) lp_s(&b, " tiles");
+    if (g_label_lock_tile) lp_s(&b, " lock_tile");
+    if (g_label_crit_line) lp_s(&b, " crit_line");
+    if (g_label_morale_ring) lp_s(&b, " morale_ring");
+    if (g_label_stun_stripes) lp_s(&b, " stun_stripes");
+    lp_end(&b);
 }
