@@ -260,7 +260,9 @@ static u32 los_extras_update(const u8 *shooter, long long start)
     return los_extras_update_candidate(candidate,start);
 }
 
-static u32 los_extras_update_cursor(const los_unit *unit, long long start)
+/* Keep the large candidate off los_update's frame: this freestanding DLL has
+ * no CRT stack-probe helper for an inlined frame exceeding one page. */
+static __attribute__((noinline)) u32 los_extras_update_cursor(const los_unit *unit, long long start)
 {
     los_extras_header candidate;
     memset(&candidate,0,sizeof candidate);

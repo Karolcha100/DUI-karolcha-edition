@@ -9,6 +9,8 @@ enum {
     LOS_CONTROL_STEALTH = 1, LOS_CONTROL_OPTICS = 2,
     LOS_CONTROL_WEAPONS = 4, LOS_CONTROL_ARMOR = 8,
     LOS_CONTROL_MESH = 32, LOS_CONTROL_TOGGLES = 47, LOS_CONTROL_HELD = 16,
+    /* Tracking is session-local; it is neither a rail toggle nor a saved choice. */
+    LOS_CONTROL_FOLLOW_MOUSE = 128,
     LOS_CONTROL_SAVED_SHIFT = 8, LOS_CONTROL_SAVED = LOS_CONTROL_TOGGLES << LOS_CONTROL_SAVED_SHIFT
 };
 static volatile u32 g_los_controls = LOS_CONTROL_MESH << LOS_CONTROL_SAVED_SHIFT;

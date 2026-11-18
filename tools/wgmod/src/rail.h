@@ -393,7 +393,7 @@ static void rh_action(int action)
 }
 
 static int g_rh_input_ok;   /* the root input hook is in: the bottom panel's weapon cells and hover depend on it */
-static void THISCALL rh_input_main(void *root, void *input, u8 *event)
+static void rh_input_dispatch(void *root, void *input, u8 *event)
 {
     /* Give native modal windows and the message editor first refusal. The old
      * score/speed/flare targets are suppressed below; consume our area before
@@ -433,6 +433,16 @@ static void THISCALL rh_input_main(void *root, void *input, u8 *event)
     } else { g_rh_pressed = g_rh_hover = 0; g_rh_event_press = 0; }
 }
 
+static void THISCALL rh_input_main(void *root, void *input, u8 *event)
+{
+    rh_input_dispatch(root,input,event);
+    /* Include clicks consumed by native widgets, the panel, and our rail.
+     * Let their normal actions finish before publishing the tracking intent. */
+    if (readable(event,0x40))
+        los_follow_click(*(int *)(event+0x38),event[0x2C] ||
+            ((event[0x33] || *(u32 *)(event+0x34)) && *(u32 *)(event+0x34) != 2));
+}
+
 /* The invisible old widgets must not retain their old mouse targets. The native
  * flare hotkey listener is separate, and still operates normally. */
 static void THISCALL rh_input_score(void *w, void *input, u8 *event)
@@ -462,9 +472,9 @@ static void *THISCALL rh_destroy_main(void *root, int flags)
 
 static void install_rail(void)
 {
-    /* The root input hook also feeds the bottom panel's hover highlights, so it goes in for either feature. */
+    /* Root input also feeds panel hover and LoS tracking, even without a HUD redraw. */
     if (!g_rail_redraw) log_s("wgmod: right HUD off in wgmod.ini\n");
-    if (!g_rail_redraw && !g_panel_redraw) return;
+    if (!g_rail_redraw && !g_panel_redraw && !g_los_overlay) return;
     /* Hash whole reader/input routines as well as the three call sites before any
      * patch. Shared rendering is guarded by install_panel_redraw's renderer checks. */
     static const wg_fingerprint guards[] = {
@@ -537,7 +547,7 @@ static void install_rail(void)
         }
     patch_u32(RH_MAIN_VT+12,(u32)rh_input_main);
     g_rh_input_ok = 1;
-    if (!g_rail_redraw) { log_s("wgmod: hover tracking enabled for the selected-unit panel\n"); return; }
+    if (!g_rail_redraw) { log_s("wgmod: root input enabled for panel hover / LOS tracking\n"); return; }
     install_events();
     patch_u32(RH_MAIN_VT+8,(u32)rh_draw_main);
     patch_u32(RH_MAIN_VT,(u32)rh_destroy_main);

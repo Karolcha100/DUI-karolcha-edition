@@ -68,7 +68,7 @@ static void los_update(void *cursor, const float *position)
     }
     if (!heap_ptr(selected)) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
     u32 selected_count = *(u32 *)(selected+0x30);
-    int detached = selected_count == 0;
+    int detached = los_follow_detached(c,selected);
     void *shooter = 0;
     los_ground_context ground;
     los_unit unit;

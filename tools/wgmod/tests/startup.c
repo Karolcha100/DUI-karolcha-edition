@@ -847,6 +847,46 @@ static void label_line_checks(void)
     memset((void *)g_lr_crit_kind, 0, sizeof g_lr_crit_kind);
 }
 
+static int follow_native_calls, follow_native_consumed;
+static short WINAPI follow_held_key(int key)
+{ return key == 0xA4 ? (short)0x8000 : 0; }
+static void THISCALL follow_native_input(void *root, void *input, u8 *event)
+{
+    (void)root; (void)input; follow_native_calls++;
+    if (follow_native_consumed) event[0x33] = 1;
+}
+
+static void los_root_input_checks(void)
+{
+    /* Click tracking must work with both replacement HUDs disabled. */
+    fixture(); g_los_overlay = 1; g_panel_redraw = g_rail_redraw = g_rh_input_ok = 0;
+    patch_begin("standalone LOS root input"); install_rail();
+    assert(g_patch_count == 1 && patch_commit() && g_rh_input_ok);
+    assert(*(u32 *)(RH_MAIN_VT+12) == (u32)rh_input_main);
+    rh_input_fn saved_input = rh_main_input;
+    rh_main_input = follow_native_input;
+    g_los_key_state = follow_held_key; g_los_controls = LOS_CONTROL_HELD | LOS_CONTROL_MESH;
+    g_rh_visible = g_wb_actions_enabled = 0;
+    u8 event[0x40] = {0};
+    *(int *)(event+0x38) = 1;
+    rh_input_main(0,0,event);
+    assert(follow_native_calls == 1 && (los_controls_raw() & LOS_FOLLOW_CLICK) &&
+           !(los_controls_raw() & LOS_FOLLOW_UI));
+    assert(los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE);
+    /* Native UI consumption is observed after forwarding, with no event edits
+     * by LoS. A release and a right press do not publish a left click. */
+    follow_native_consumed = 1;
+    rh_input_main(0,0,event);
+    assert(follow_native_calls == 2 && (los_controls_raw() & LOS_FOLLOW_UI) && event[0x33]);
+    __sync_fetch_and_and(&g_los_controls,~(LOS_FOLLOW_CLICK | LOS_FOLLOW_UI));
+    *(int *)(event+0x38) = 2; rh_input_main(0,0,event);
+    *(int *)(event+0x38) = 0; *(int *)(event+0x3C) = 1; rh_input_main(0,0,event);
+    assert(follow_native_calls == 4 && !(los_controls_raw() & LOS_FOLLOW_CLICK));
+    g_los_controls = 0; rh_main_input = saved_input;
+    fixture();
+    puts("LOS root input: standalone hook, native forwarding, UI consumption and mouse transitions pass");
+}
+
 int main(void)
 {
     assert(sizeof(void *) == 4);
@@ -854,7 +894,7 @@ int main(void)
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_line_checks();
-    panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks();
+    panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

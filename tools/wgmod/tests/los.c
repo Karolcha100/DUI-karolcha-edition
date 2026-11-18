@@ -927,7 +927,8 @@ static void THISCALL normal_cursor(void *c,u32 event,void *order,void *position,
 static void update_cursor(void)
 { tick += 16; hk_cursor_feedback(cursor,4,(void *)0xAB,0,1); }
 
-static u32 cursor_inputs;
+static u32 cursor_inputs, hover_count;
+static u8 under_mouse[0x34];
 static u32 THISCALL normal_cursor_input(void *c, const float *position, void *units,
                                         void *targets, int flag, int feedback)
 {
@@ -936,6 +937,8 @@ static u32 THISCALL normal_cursor_input(void *c, const float *position, void *un
     if (cursor[0x70]) {
         float invalid[3] = {__builtin_inff(),__builtin_inff(),__builtin_inff()};
         memcpy(cursor+0x0C,position ? position : invalid,12);
+        *(u32 *)(cursor+0x78) = (u32)under_mouse;
+        *(u32 *)(under_mouse+0x30) = hover_count;
         /* Native BE00B9..BE00D4 bypasses the selected feedback when empty. */
         if (*(u32 *)(selection+0x30)) hk_cursor_feedback(cursor,4,(void *)0xAB,0,1);
     }
@@ -1661,6 +1664,53 @@ static void check_extra_features(void)
 
 /* Exercise the real producer/consumer paths, including switches between a unit
  * and the value-only observer and render-side toggles before the next update. */
+static void check_follow_switching(float *position)
+{
+    u32 selection_data = *(u32 *)(selection+0x2C);
+    u32 selection_unit = *(u32 *)selection_data;
+    /* Terrain click detaches without editing the selection. The selected native
+     * callback still runs, but only one producer chunk uses the raw mouse XYZ. */
+    hover_count = 0;
+    los_follow_click(1,0); input_cursor(position);
+    CHECK(g_los_authorized_id == LOS_CURSOR_ID && g_los_extras_authorized_id == LOS_CURSOR_ID);
+    CHECK(*(u32 *)(selection+0x30) == 1 && *(u32 *)(selection+0x2C) == selection_data &&
+          *(u32 *)selection_data == selection_unit);
+    CHECK(g_los_overlay_work.header.origin[0] == position[0]);
+    position[0] += 1000; input_cursor(position);
+    CHECK(g_los_motion_position[0] == position[0]);
+    /* Hover, release, and right clicks cannot reattach. Even a stale previous
+     * hovered unit must not turn a consumed HUD click into a unit click. */
+    hover_count = 1;
+    los_follow_click(0,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
+    los_follow_click(2,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
+    los_follow_click(1,1); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
+    /* Clicking the already-selected unit reattaches; moving over empty ground
+     * afterwards leaves it attached. The hover list is refreshed inside native input. */
+    u32 snapshots = snapshot_calls;
+    los_follow_click(1,0); input_cursor(position);
+    CHECK(g_los_authorized_id == 7 && snapshot_calls == snapshots+1);
+    CHECK(g_los_overlay_work.header.origin[0] == *(float *)(shooter_spatial+0x30));
+    hover_count = 0; input_cursor(position); CHECK(g_los_authorized_id == 7);
+    los_follow_click(1,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
+    /* Native selection changes (including keyboard selection) restore the unit
+     * observer and all its identification checks. */
+    *(u32 *)(shooter+0x20) = 8; optics_array[8] = (u32)optics;
+    input_cursor(position); CHECK(g_los_authorized_id == 8);
+    visibility_module[0x28] = 1;
+    input_cursor(position); CHECK(g_los_authorized_id == 0xFFFFFFFFu);
+    visibility_module[0x28] = 2;
+    *(u32 *)(shooter+0x20) = 7; input_cursor(position); CHECK(g_los_authorized_id == 7);
+    /* A session-local mouse override and a pending click never survive closing
+     * and reopening LoS, even if the query worker missed the closed interval. */
+    los_follow_click(1,1);
+    alt = 0; los_controls_sync();
+    los_follow_click(1,1); /* LoS off: ignored. */
+    alt = 1; input_cursor(position); CHECK(g_los_authorized_id == 7);
+    los_follow_click(1,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
+    *(u32 *)(selection+0x30) = 0; input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
+    *(u32 *)(selection+0x30) = 1; input_cursor(position); CHECK(g_los_authorized_id == 7);
+}
+
 static void check_cursor_and_mesh(void)
 {
     orig_cursor_input = normal_cursor_input;
@@ -1722,6 +1772,7 @@ static void check_cursor_and_mesh(void)
     CHECK(!g_los_overlay_work.header.detection.count);
     los_toggle_optics(); tick += 16; input_cursor(position);
     CHECK(g_los_overlay_work.header.radius == mesh_radius && g_los_overlay_work.header.detection.count == 5);
+    check_follow_switching(position);
     *(u32 *)(selection+0x30) = 2; input_cursor(position);
     CHECK(!g_los_overlay_work.header.active && g_los_extras_authorized_id == 0xFFFFFFFFu);
     *(u32 *)(selection+0x30) = 0; tick += 16; input_cursor(position);

@@ -49,7 +49,9 @@ next to `version.dll` (see *Panel font*); without it the panel uses its built-in
 
 The **ground line-of-sight overlay** is available with `[los] enabled=1`. Hold left Alt: with no units
 selected it follows the ground under the mouse; selecting one ground unit or helicopter anchors it to
-that unit. Multiple selections do not activate an overlay. The viewing team must have identified a selected unit; merely spotted,
+that unit. Left-click anywhere except a unit to switch to mouse tracking while keeping the unit selected;
+click a unit to follow it again. Changing the selected unit also restores unit tracking. Multiple selections
+do not activate a unit overlay. The viewing team must have identified a selected unit; merely spotted,
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
 (`grid_m`, default 100 tactical metres) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
@@ -74,7 +76,7 @@ While Alt is held, **MESH** replaces the players/event-log collapse button. It i
 the hidden-ground wash, grid, and visibility contour. OPT/SLT rings and labels can be shown with the
 mesh off. With only MESH enabled, the radius is the same as OPT would use, without displaying its rings.
 
-With no selection, the observer uses a ground-level sight point (terrain height plus the stock
+In mouse mode, the observer uses a ground-level sight point (terrain height plus the stock
 520-engine-unit sight offset), the stock ground sight limit (3500 tactical metres at the stock
 distance multiplier), Poor optics **60**, and Poor stealth **1**. OPT and SLT draw their usual
 reference rings using those values; the cursor mesh always extends to the stock ground sight limit.
@@ -189,8 +191,9 @@ since the previous report. Each thread logs at most once per second. Measurement
 overhead. Use these in game to assess latency; local mock timings cannot establish game performance.
 
 The game helpers supply terrain, obstacle, forest and optics calculations. Query work runs after IA
-cursor input with no selection, or after selected-unit feedback with a selection. The empty-selection
-input path bypasses the game's selected feedback callback. An independently owned render task consumes
+cursor input, after its under-mouse unit list and mouse position are refreshed. Nested selected-unit
+feedback forwards normally, sharing one query budget per input update. The root HUD input hook reports
+left clicks even when the panel and rail redraws are disabled; LoS never edits the selection. An independently owned render task consumes
 copied geometry, with no simulation queries or pointers on the render thread. The tactical UI proxy removes its task before
 freeing resources. Code fingerprints disable the feature if the expected game code does not match.
 

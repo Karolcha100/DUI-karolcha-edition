@@ -7,6 +7,9 @@ Alt is held; release saves the toggles and hides the overlays. MESH replaces the
 is held and independently controls wash/grid/contour. With neither SLT nor OPT on, its radius uses spotting
 settings but no detection rings are sampled. Supply units show only their resupply radius.
 The current viewing team must have identified the selection (see Identification below).
+While LoS is active, a left press away from units switches to the cursor observer without changing
+the selection. A unit click (including the same selected unit) or a changed selection restores unit
+tracking. The override ends with the LoS session. UI clicks count as away from units.
 
 Left Alt is read from the game's key table, not from Windows: `TUserInputAdapter_Win` (singleton pointer
 `20159A0`, stored by its constructor at `7C543F`; the window procedure `7D1B00` passes it to `7CC270`) has its
@@ -45,16 +48,16 @@ white contour replace that shading; native Windows validation is pending.
 ## Threads and ownership
 
 - `BDE0D0` is cursor feedback (`void thiscall(cursor,event,order,position,flag)`, ret16).
-  The hook forwards once, then produces a budgeted chunk on the same IA thread. A nonblocking worker
-  guard makes competing/reentrant calls forward without touching the producer.
+  The hook forwards once. Standalone calls produce a budgeted chunk on the same IA thread;
+  calls nested in shared input only forward because that input owns the nonblocking worker guard.
 - Cursor+70 is active; selected IA list at+3C has data+2C/count+30. One entry uses the unit;
   multiple entries are rejected. `BE0787..BE079B` passes world XYZ as feedback's third argument.
   Although `BDE104..BDE12B` handles an empty list, the ordinary empty-selection path never reaches it:
   `BE00B9..BE00D4` calls vtable+38 instead of +34 (`BE0130`/`BE0A20`). Hook shared cursor input
   `BDFEF0` (`u32 thiscall(cursor,position,units,targets,flag,feedback)`, ret20) as well. Forward once,
-  then produce the empty-selection chunk from cursor+0C, the world XYZ copied/clamped by
-  `BDFF42..BDFFAE`. Selected feedback remains the single-unit producer and skips empty selections.
-  Both producers share the nonblocking worker guard; no cursor pointer is retained. Input dispatch,
+  then produce one chunk for either observer from cursor+0C, the world XYZ copied/clamped by
+  `BDFF42..BDFFAE`. Acquire the worker before forwarding so nested feedback does not spend a second
+  budget or sample a unit/order position in mouse mode. No cursor pointer is retained. Input dispatch,
   coordinate storage and the feedback caller are fingerprinted and checked against the executable.
   The cursor observer uses reserved value identity `FFFFFFFE`, never passed to module lookups.
   Its eye is terrain XYZ + (0,0,520), ground category 2, range 260000 engine units, optics 60,
@@ -62,6 +65,13 @@ white contour replace that shading; native Windows validation is pending.
   always covers the full default ground range. WPN uses 700/1750/2275 tactical metres.
   Missing/invalid cursor coordinates or missing terrain revoke both render authorizations.
   Unit+20 is its registered ID; +E4 masked by~3 is its spatial module.
+- `los_follow.h` keeps the mouse override in the session-local control bit 128. Root HUD input
+  (`rail.h`) publishes left presses after native/custom widgets run, including whether UI consumed them.
+  Only that intent crosses threads. Shared cursor input refreshes its under-mouse IA list at +78
+  (`BE006A..BE0073`), using data+2C/count+30 (`BE0010..BE001C`). The query worker consumes the click:
+  an unconsumed press with a unit under the mouse reattaches, otherwise it detaches. Consumed UI clicks
+  never reuse a stale battlefield hover. Selection count/registered-ID changes clear the override;
+  render-side control synchronization drops it when the session closes. No selection or order is changed.
 - Windows traces confirmed query and render threads differ. Only copied coordinates, classifications,
   snapshots and metadata cross chunks or threads. No live IA pointer survives its callback.
 - Work/published/render frames use nonblocking CAS guards. Exchange copies are aligned words;

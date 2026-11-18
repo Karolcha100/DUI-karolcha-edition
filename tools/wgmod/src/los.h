@@ -142,6 +142,7 @@ static int los_ground_height(float x, float y, float *height)
 }
 
 #include "los_selection.h"
+#include "los_follow.h"
 #include "los_overlay.h"
 #include "los_contour.h"
 #include "los_adaptive.h"
@@ -157,27 +158,28 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
         orig_cursor_feedback(cursor,event,order,position,flag); return;
     }
     orig_cursor_feedback(cursor,event,order,position,flag);
-    u8 *selected = (u8 *)*(u32 *)((u8 *)cursor+0x3C);
-    /* Empty selections are produced once by the shared input hook below. */
-    if (!heap_ptr(selected) || *(u32 *)(selected+0x30)) los_update(cursor,position);
+    u8 *c = cursor, *selected = (u8 *)*(u32 *)(c+0x3C);
+    /* Calls nested in shared input only forward: that hook owns the worker. */
+    if (!heap_ptr(selected) || *(u32 *)(selected+0x30))
+        los_update(cursor,los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
     __sync_lock_release(&g_los_overlay_worker);
 }
 
 static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *units,
                                    void *targets, int flag, int feedback)
 {
+    int worker = g_los_overlay && __sync_bool_compare_and_swap(&g_los_overlay_worker,0,1);
     u32 result = orig_cursor_input(cursor,position,units,targets,flag,feedback);
-    if (!g_los_overlay) return result;
+    if (!worker) return result;
     los_log_once(LOS_DIAG_INPUT,"wgmod: LOS shared cursor input reached\n");
-    u8 *c = cursor, *selected = (u8 *)*(u32 *)(c+0x3C);
+    u8 *c = cursor;
     /* BE00B9..BE00D4 dispatches empty input through vtable+38 instead of
      * vtable+34, bypassing BE0130 and therefore BDE0D0. The shared input
      * has already copied/clamped the mouse's world XYZ into cursor+0C. */
-    if (heap_ptr(selected) && !*(u32 *)(selected+0x30) &&
-        __sync_bool_compare_and_swap(&g_los_overlay_worker,0,1)) {
-        los_update(cursor,(const float *)(c+0x0C));
-        __sync_lock_release(&g_los_overlay_worker);
-    }
+    /* Produce once for either observer, after the under-mouse list is refreshed.
+     * Selected feedback can carry a unit/order position instead of mouse XYZ. */
+    los_update(cursor,(const float *)(c+0x0C));
+    __sync_lock_release(&g_los_overlay_worker);
     return result;
 }
 

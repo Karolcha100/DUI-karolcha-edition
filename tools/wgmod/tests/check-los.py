@@ -30,10 +30,17 @@ assert pe.d[off:off+32] == bytes.fromhex(
 off = pe.va2off(0xBE012D)
 assert pe.d[off:off+3] == bytes.fromhex('c2 14 00')
 
+# Native shared input replaces cursor+78's under-mouse IA list before dispatching
+# feedback. The list uses the same data+2C/count+30 layout as the selection.
+off = pe.va2off(0xBE0010)
+assert pe.d[off:off+12] == bytes.fromhex('8b 4f 78 8b 55 ec 8b 41 2c 8b 49 30')
+off = pe.va2off(0xBE006A)
+assert pe.d[off:off+9] == bytes.fromhex('8b 4f 78 56 e8 fd ca 91 ff')
+
 # Selected feedback caller pushes flag, address of world XYZ, order, event (ret16).
 off = pe.va2off(0xBE0787)
 assert pe.d[off:off+7] == bytes.fromhex('50 8d 45 d8 8b cf 50')
 call = pe.va2off(0xBE079B)
 assert pe.d[call] == 0xe8
 assert 0xBE079B + 5 + struct.unpack_from('<i', pe.d, call + 1)[0] == 0xBDE0D0
-print(f'los: {len(guards)} native fingerprints, empty cursor input dispatch and feedback caller match')
+print(f'los: {len(guards)} native fingerprints, cursor dispatch, under-mouse list and feedback caller match')
