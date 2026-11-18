@@ -13,6 +13,19 @@ static float lr_unit(float plate_h)   /* mockup pixels -> screen pixels: the moc
 static float lr_px(float v) { float r = snap(v); return r < 1 ? 1 : r; }
 static u32 lr_fade(u32 rgba, float f) { return (rgba & ~0xFFu) | (u32)((rgba & 0xFF) * f + 0.5f); }
 
+/* The plate rectangle on the pixel grid. Labels sit at fractional screen positions, so each edge of the plate (and
+ * of the morale ring drawn on it) rounds to its own pixel: as a unit moves, the plate and ring grow and shrink by a
+ * pixel on alternate sides. Here the size is whole pixels and each corner lands a quarter pixel past a pixel
+ * boundary, clear of the pixel centres whether the rasteriser puts them at n or at n + 0.5, so every edge covers the
+ * same pixels each frame and the plate moves in whole-pixel steps. The corner moves by at most half a pixel. */
+static float lr_floor(float v) { float i = (float)(int)v; return i > v ? i - 1 : i; }
+static void lr_plate_snap(const float *r, float *o)
+{
+    float x = lr_floor(r[0] + 0.25f) + 0.25f, y = lr_floor(r[1] + 0.25f) + 0.25f;
+    float w = (float)(int)(r[2] - r[0] + 0.5f), h = (float)(int)(r[3] - r[1] + 0.5f);
+    o[0] = x; o[1] = y; o[2] = x + w; o[3] = y + h;
+}
+
 /* A trapezoid: x0..x1 along the bottom (y1), the top corners shifted by t0 / t1. Batched only; the FillRect path draws
  * the bottom rectangle. */
 static void lr_quad(pdraw *d, float x0, float y0, float x1, float y1, float t0, float t1, u32 rgba)

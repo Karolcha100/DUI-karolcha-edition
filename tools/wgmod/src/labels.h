@@ -94,12 +94,18 @@ static u8 *g_lp_plate_k;       /* the last plate drawn: its K and rectangle */
 static float g_lp_plate[4];
 
 typedef void(THISCALL *fn_plate_draw)(void *k, void *ctx, const float *rect);
+/* With the redesign on, vanilla's plate, the morale ring, stripes and tiles all use the snapped rectangle
+ * (lr_plate_snap), so the ring stays flush with the plate edge it covers. The label's children keep their own
+ * positions. */
 static void THISCALL lp_plate_draw(void *k, void *ctx, const float *rect)
 {
-    ((fn_plate_draw)LP_PLATE_DRAW)(k, ctx, rect);
+    float r[4];
+    if (g_label_redesign) lr_plate_snap(rect, r);
+    else memcpy(r, rect, sizeof r);
+    ((fn_plate_draw)LP_PLATE_DRAW)(k, ctx, r);
     g_lp_plate_k = k;
-    memcpy(g_lp_plate, rect, sizeof g_lp_plate);
-    if (g_label_redesign && ctx) lr_plate(k, ctx, rect);
+    memcpy(g_lp_plate, r, sizeof g_lp_plate);
+    if (g_label_redesign && ctx) lr_plate(k, ctx, r);
 }
 
 static void *lp_drawer(u8 *k, float *scale)

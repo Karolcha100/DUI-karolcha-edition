@@ -468,6 +468,8 @@ fade, culling and clicks, replacing their status elements. The
 - Damage-record hooks carry the longest remaining stun into a copied label timer.
 - Label destruction clears the K-to-L and element-to-K caches. Startup regressions cover cache reuse.
 
+Plate snapping (2026-11-18, built, untested in game): the plate rectangle arrives at fractional screen pixels, so each edge rounded on its own and the morale ring (and vanilla plate) changed width by a pixel as units moved. With `redesign=1` the plate wrapper passes vanilla `0x11B7170` and our parts a snapped rectangle (`lr_plate_snap`: whole-pixel size, corners a quarter pixel past a boundary so coverage is the same whether pixel centres sit at n or n + 0.5). Vanilla's own edge (`0x1167900`) is also unsnapped, thickness = style scale and half of it.
+
 Native validation still needs to check tile symbols, stripe layering, crit words and stun timing
 across full/merged labels, zoom levels and own/allied/enemy selections. The diagnostics in
 `wgmod.log` count rendered elements and missing label mappings every ten seconds.

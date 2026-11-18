@@ -306,6 +306,27 @@ int main(void)
 
     state_tests();
 
+    /* plate snapping: a plate sliding across sub-pixel positions keeps its pixel width, ring band widths and inner
+     * span, with pixel centres at n + 0.5 (this rasteriser) or at n (D3D9) */
+    for (int conv = 0; conv < 2; conv++) {
+        float c = conv ? 0 : 0.5f;
+        int w0 = -1, band0 = -1;
+        for (int i = 0; i < 40; i++) {
+            float raw[4] = {100.03f + i * 0.0731f, 50.11f - i * 0.047f, 181.4f + i * 0.0731f, 75.62f - i * 0.047f}, r[4];
+            lr_plate_snap(raw, r);
+            CHECK(fabsf(r[0] - raw[0]) <= 0.5f && fabsf(r[1] - raw[1]) <= 0.5f);
+            float t = lr_px(3 * lr_unit(r[3] - r[1]));
+            /* pixels whose centre lies in [a, b) */
+            #define COVER(a, b) ((int)ceilf((b) - c) - (int)ceilf((a) - c))
+            int w = COVER(r[0], r[2]), h = COVER(r[1], r[3]);
+            int band = COVER(r[0], r[0] + t) + COVER(r[2] - t, r[2]) + COVER(r[1], r[1] + t) + COVER(r[3] - t, r[3]);
+            #undef COVER
+            CHECK(w == 81 && h == 26);
+            if (w0 < 0) { w0 = w; band0 = band; }
+            CHECK(w == w0 && band == band0);
+        }
+    }
+
     static const struct { float p; int firing, dimmed; float refill; } st[] = {
         {-1, 0, 0, -1}, {0, 0, 0, -1}, {0.35f, 0, 0, -1}, {0.8f, 0, 0, -1}, {1, 1, 0, -1}, {1, 0, 1, -1}, {1, 0, 1, 0.5f},
         {1, 0, 0, -1}};
