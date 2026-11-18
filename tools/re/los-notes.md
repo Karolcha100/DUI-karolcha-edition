@@ -424,7 +424,7 @@ like optics/weapons, TModernWarfareDamageModule vtable 19B5B08. CA0990 walks
 [[[[module+4]+18]+6C]+C]+18: descriptor -> CommonDamageDescriptor (+18, C9D857) ->
 BlindageProperties (+6C, C9D7D8) -> ArmorDescriptorFront (+C, C9D5D7) -> BaseBlindage (+18, A752A6).
 Sides/rear/top follow at blindage +10/+14/+18. All six sites are fingerprinted in install_los.
-The outline extends250 tactical metres as a display choice, not a damage rule.
+The outline extends 337.5 tactical metres as a display choice, not a damage rule.
 Arc endpoints use sin(half-angle)=live threshold and cos=sqrt(1-sin²).
 
 ## Rail controls and weapon envelopes

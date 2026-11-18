@@ -1573,7 +1573,7 @@ static void check_extra_features(void)
         CHECK(los_close(invalid.forward[0],headings[i][0],.0001f) &&
               los_close(invalid.forward[1],headings[i][1],.0001f));
         f->header = invalid; los_extras_sample(f,24);
-        float r = h.units*(250-2);
+        float r = h.units*(LOS_ARMOR_LENGTH-2);
         CHECK(los_close(f->points[24].position[0]-h.origin[0],r*headings[i][0],.02f) &&
               los_close(f->points[24].position[1]-h.origin[1],r*headings[i][1],.02f));
     }
@@ -1589,7 +1589,7 @@ static void check_extra_features(void)
     front_threshold = .5f;
     CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR));
     f->header = invalid; los_extras_sample(f,0);
-    CHECK(los_close(f->points[0].position[0]-h.origin[0],(250*h.units-2*h.units)*.5f,.02f));
+    CHECK(los_close(f->points[0].position[0]-h.origin[0],(LOS_ARMOR_LENGTH*h.units-2*h.units)*.5f,.02f));
     front_threshold = .70710678118f;
     *(u32 *)(shooter_spatial+0xE4) = 4;
     CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_ARMOR) && !invalid.armor && !invalid.total);

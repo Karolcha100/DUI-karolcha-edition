@@ -125,7 +125,7 @@ valid shot or account for target armor, obstruction or turret traverse. Ranges r
 optics disk. The bounded renderer supports 96 distinct category/radius/minimum entries (excess entries
 are omitted), using 60 segments per ring. Terrain heights are sampled progressively.
 
-The white armor outline extends 250 tactical metres as a visual cue. Its opening reads the live armor
+The white armor outline extends 337.5 tactical metres as a visual cue. Its opening reads the live armor
 threshold: stock data gives 90° total, ±45° about **hull facing**. Its extent does not represent an armor
 range. It follows hull rotation through a separate producer, without waiting for the LOS sweep. The cone
 applies to ground/ship spatial kinds with at least 2 front armor (as the game shows it); infantry,

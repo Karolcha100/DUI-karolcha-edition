@@ -3,6 +3,7 @@
 #define LOS_WEAPON_MAX_RINGS 96
 #define LOS_EXTRA_SEGMENTS 60
 #define LOS_ARMOR_POINTS 86 /* 25 arc pairs, two sides of nine pairs each */
+#define LOS_ARMOR_LENGTH 337.5f /* tactical metres; display choice, not an armor rule */
 #define LOS_EXTRA_MAX_POINTS (LOS_ARMOR_POINTS + LOS_WEAPON_MAX_RINGS*(LOS_EXTRA_SEGMENTS+1)*2)
 typedef struct { float radius; u32 category, minimum; } los_weapon_ring;
 typedef struct {
@@ -182,10 +183,10 @@ static void los_extras_sample(los_extras_frame *frame, u32 index)
     los_overlay_point *p = &frame->points[index];
     float x, y, width = h->units*2;
     if (h->armor && index < LOS_ARMOR_POINTS) {
-        /* Fixed 250m display extent; only the opening describes armor.
+        /* Fixed LOS_ARMOR_LENGTH display extent; only the opening describes armor.
          * Interpolate sin(angle), derive cos: endpoints exactly obey the live
          * sector threshold without needing inverse trig or a runtime CRT. */
-        float s, c, r = h->units*250;
+        float s, c, r = h->units*LOS_ARMOR_LENGTH;
         if (index < 50) {
             s = h->threshold*((float)(index/2)/12-1);
             r += index & 1 ? width : -width;
