@@ -39,7 +39,6 @@ static void install_game_features(void)
         g_wb_actions_enabled = 0;   /* click bindings could outlive the panel */
         log_s("wgmod: panel clicks disabled (no panel destructor hook)\n");
     }
-    /* Check minimap Draw before events patches its flare pulse branch. */
     patch_begin("minimap"); install_minimap(); patch_commit();
     patch_begin("rail/events"); install_rail();
     if (!patch_commit()) { g_rail_redraw = 0; g_events_active = 0; g_rh_input_ok = 0; }

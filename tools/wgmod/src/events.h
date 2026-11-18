@@ -463,7 +463,6 @@ static int install_events(void)
         {0xBBD9D0,0xD3,0xA5326243u},
         {0xBC4B90,0x57,0x4588A3C8u},
         {0x958970,0x2F,0x34ECBB77u},
-        {0x120F370,0x95,0x219FFC24u},
         {0x6C15B0,0x30,0x5949CF33u},
         {0x6D3390,0x30,0xB068B327u},
         {0xBFC930,0xB0,0x1FE083FAu},
@@ -529,11 +528,6 @@ static int install_events(void)
      * this also avoids constructing zero-duration animation objects. */
     static const u8 death_trail[] = {0xE9,0x3D,0x01,0x00,0x00}; /* 120850B -> 120864D */
     events_patch_bytes(0x120850B,death_trail,sizeof death_trail);
-    /* Keep the beacon marker, replace its attention-grabbing scale animation with constant 1.
-     * Leave the animation evaluation/visibility/removal and all marker data intact. */
-    static const u8 flare_scale[] = {0xC7,0x45,0xC0,0x00,0x00,0x80,0x3F,
-                                    0xE9,0x53,0x00,0x00,0x00,0x90,0x90}; /* 120F3A6 -> 120F405 */
-    events_patch_bytes(0x120F3A6,flare_scale,sizeof flare_scale);
     g_events_active = 1;
     log_s("wgmod: event log enabled (20 rows, 19 event types, configurable alarms)\n");
     return 1;

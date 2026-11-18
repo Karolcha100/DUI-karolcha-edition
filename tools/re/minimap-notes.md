@@ -43,9 +43,8 @@ resize the native minimap; the compass follows its native style scale instead.
 
 `install_minimap()` fingerprints Draw, layout, vtable, cosine/sine, style lookup
 and shared rectangle/batch rendering independently of panel and rail settings.
-It runs before rail/events: events patches the flare scale branch inside native
-minimap Draw at `0x120F3A6`. The compass only changes the vtable draw slot, so
-events' later fingerprints remain valid. Its transaction is independent of
+The compass only changes the vtable draw slot; events leaves native minimap Draw
+untouched (beacons keep the stock pulse). Its transaction is independent of
 rail/events and needs no allocation or input/destructor hook.
 
 `tests/check-minimap.py` checks the supplied executable and orientation ABI.

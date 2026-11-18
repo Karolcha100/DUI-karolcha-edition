@@ -70,9 +70,15 @@ Additional tracing for this implementation resolved several earlier gaps:
   `0x120850B -> 0x120864D`, skipping only the trail append and retaining normal
   icon/map cleanup. It covers all removals through this callback, not a newly
   inferred death-versus-contact-loss classification.
-- At `0x120F3A6`, the beacon draw path's animated scale calculation is replaced by
-  constant 1, continuing at `0x120F405`. Its animation evaluation, visibility,
-  marker data, and removal lifecycle continue. Normal appearance effects remain.
+- Beacon markers keep the stock pulse; events does not patch minimap Draw. Earlier
+  builds replaced the scale at `0x120F3A6` (first with a constant 1, which drew beacons
+  4-7x their stock size); that patch is gone. For reference, native scale is
+  `min + (max-min)*(1-t)` (or `min + (1-min)*(1-t)` when entry `+0x2C` is set), with
+  min/max = `FlareMinScale`/`FlareMaxScale` from scenario `mapia.ndfbin` (stock 0.15/0.25,
+  `FlareScaleDuration` 0.5), copied from `*0x204E280 +0x40/+0x44` by `0x120B430`.
+  The tick at `0x120BD4A` ping-pongs `t` forever (`0x7CB890` forward, `0x7CD010` reverse,
+  mode 0 one-shot animation from `0x7C50A0`), so stock pulses 0.25 -> 0.15 -> 0.25 each second;
+  its time average is the midpoint.
 
 The original inventory below retains its research status/uncertainty descriptions
 where useful; the resolutions above supersede its pending baseline integration

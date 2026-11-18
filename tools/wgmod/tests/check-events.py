@@ -44,8 +44,6 @@ assert 0x120BA40+5+0x215 == 0x120BC5A
 assert raw(0x120850B,5) == bytes.fromhex('a180e20402')
 assert 0x120850B+5+0x13D == 0x120864D
 assert raw(0x120864D,7) == bytes.fromhex('f74778ffffff07')
-assert raw(0x120F3A6,14) == bytes.fromhex('80782c00742c0f28d0f30f5c5024')
-assert 0x120F3A6+7+5+0x53 == 0x120F405
 # Camera descriptor is the concrete modern-warfare descriptor, native return optional<float>.
 assert pe.u32(0x19873E8+0x28) == 0x9AABD0
 assert raw(0x9AAD1E,3) == bytes.fromhex('c20800')

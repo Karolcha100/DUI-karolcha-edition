@@ -709,10 +709,9 @@ supplies that category's cue, including per-objective overrides. Change INI sett
 When enabled, the log replaces all 17 native battlefield text popup categories, their independent
 HUD alert sounds, the death/time event-specific HQ requests, and the separate Space history.
 Minimap health/suppression warnings and removal/death trails are suppressed while icon tracking and
-cleanup continue. Beacon markers retain their visibility/lifecycle with constant scale instead of
-the attention pulse. Normal unit appearance effects, unit icons, objective displays, chat, unit
-selection/order speech and other state displays remain. No new configurable minimap pulse is added
-in this version. `[events] enabled=0` restores stock notifications and the two-state roster button
+cleanup continue. Beacon markers keep their stock look, pulse included. Normal unit appearance
+effects, unit icons, objective displays, chat, unit selection/order speech and other state
+displays remain. `[events] enabled=0` restores stock notifications and the two-state roster button
 after restart; disabling the rail also leaves stock notifications in place.
 
 Implementation: `src/event_queue.h` is the allocation-free copied-data queue; `src/event_policy.h`
