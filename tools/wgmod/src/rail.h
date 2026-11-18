@@ -19,6 +19,7 @@ typedef void (THISCALL *rh_rect_fn)(void *, const float *);
 #define RH_SET_RECT   ((rh_rect_fn)0x010C3D20)   /* SetRect(w, r): +0x14 = r, laid out, children re-laid out */
 #define RH_INVALIDATE ((fn_void_int)0x010C11A0)  /* Invalidate(w, 0): lay w out again before its next draw */
 #define RH_FLARE_STATE ((fn_void_int)0x011DE2A0) /* SetState(flare, 0..3 marker / 4 none) */
+#define RH_RELEASE_FOCUS ((fn_void)0x010C1D00) /* Release(node): clear request, ask its owner to drop it */
 static fn_panel_draw rh_main_draw = (fn_panel_draw)0x011FA310;
 static rh_input_fn rh_main_input = (rh_input_fn)0x010D4F00;
 static fn_dtor rh_main_dtor = (fn_dtor)0x011EBA30;
@@ -237,12 +238,25 @@ static u8 *rh_editor(void)
     return readable(w,0x60) && (w[0x26]&1) && !(w[0x27]&1) && rh_attached(w,g_rh_flare) ? w : 0;
 }
 
+/* SetState and detaching the editor do not release its focus node. A hidden editor can therefore consume every
+ * key even in state 4 (player trace, +128.063s). Use the native release path: it clears the pending focus request
+ * as well as the owner's child and descendant focus links. Never edit those links or reset global UI focus. */
+static void rh_editor_unfocus(void)
+{
+    if (rh_editor()) return;
+    if (!rh_widget(g_rh_flare,RH_FLARE_VT,0xE5)) return;
+    u8 *w = *(u8 **)(g_rh_flare+0xD8);
+    if (!readable(w,0xC0) || *(u32 *)(w+0xB0) != 0x19FB0DCu) return;
+    if (*(u32 *)(w+0xB4) || (w[0xBC]&1)) RH_RELEASE_FOCUS(w+0xB0);
+}
+
 /* Leaves marker / custom-message mode. SetState alone leaves the flare laid out, so its rebuild (which detaches
  * the editor) would wait for something else to invalidate it; the native listener invalidates too (0x11DCE86). */
 static void rh_flare_none(void)
 {
     RH_FLARE_STATE(g_rh_flare,4);
     RH_INVALIDATE(g_rh_flare,0);
+    rh_editor_unfocus();
 }
 
 static void THISCALL rh_score_children(void *w, void *ctx)
@@ -299,6 +313,9 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
         if (g_rh_custom_placing && !placing) { rh_flare_none(); rh_collect(&g_rh_model); }
         g_rh_custom_placing = placing;
     } else g_rh_custom_placing = 0;
+    /* Native state changes and focus regain can occur without a rail action. Only an editor the rail actually
+     * displays may keep/request focus; placement remains active and a visible MSG field keeps normal typing. */
+    rh_editor_unfocus();
     rh_layout next;
     if (!collected || !rh_arrange(&next,screen[2],top,bottom,rs,&g_rh_model)) {
         g_rh_replacing = 0; g_rh_pressed = 0;
@@ -497,6 +514,15 @@ static void install_rail(void)
         {0x10E5B40,0x2C0,0x56558627u},
         {0x10C3D20,0x32,0x544093D1u},
         {0x10C11A0,0x58,0x80D3281Au},
+        /* Editor focus node, native release and the focus-chain cleanup it dispatches through. */
+        {0x116DF45,0x1C,0x9C0A2D91u},
+        {0x19FB0DC,0x24,0xFC6E4B11u},
+        {0x10C1D00,0x28,0x9DA3C26Fu},
+        {0x10C3C40,0x92,0x5221A041u},
+        {0x10C19D0,0x25,0xFAF6D0B1u},
+        {0x1176970,0x1E,0xA304CC23u},
+        {0x10C3700,0x17,0x38E0FC38u},
+        {0x10C54B0,0x5,0xBF2DE8D4u},
         {0x11D8DFF,0x1B,0xE8EEA83Eu},
         {0x11E3863,0x17,0xC33194FBu},
         {0xC15FC0,0x40,0x5F489BB3u},

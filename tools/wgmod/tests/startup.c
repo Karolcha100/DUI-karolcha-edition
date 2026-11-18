@@ -291,6 +291,82 @@ static void panel_damage_checks(void)
     fixture();
 }
 
+/* Execute the real game's release/switch routines on synthetic UI nodes. No Windows focus APIs or game
+ * allocation are involved; the native editor node uses no-op acquired/lost callbacks in this build. */
+static void rail_editor_focus_checks(void)
+{
+    fixture();
+    u8 flare[0x100] = {0}, editor[0xC0] = {0}, placement[0x10] = {0};
+    u32 owner[8] = {0}, other[8] = {0}, child[8] = {0};
+    u32 owner_vt[6] = {0}, child_vt[5] = {0};
+    owner_vt[5] = 0x10C3C40;  /* native SetFocusedChild(node) */
+    child_vt[4] = 0x731FE0;   /* native no-op lost-focus callback */
+    owner[0] = (u32)owner_vt; child[0] = (u32)child_vt;
+    *(u32 *)flare = RH_FLARE_VT;
+    *(u8 **)(flare+0xD8) = editor;
+    *(u8 **)(flare+0xE0) = placement;
+    *(u32 *)(editor+0xB0) = 0x19FB0DC;
+    *(u8 **)(editor+8) = flare+0x54;
+    editor[0x26] = 1;
+    g_rh_flare = flare; memset(&g_rh_model,0,sizeof g_rh_model);
+
+    /* Reproduce state 4 + hidden + focused from the player log. SetState alone leaves focus intact. */
+    *(u32 *)(flare+0xDC) = 3;
+    *(u32 **)(editor+0xB4) = owner; owner[2] = (u32)(editor+0xB0); editor[0xBC] = 3;
+    *(u32 **)(editor+0xB8) = child; child[1] = (u32)(editor+0xB0);
+    RH_FLARE_STATE(flare,4);
+    assert(!rh_editor() && owner[2] == (u32)(editor+0xB0) && *(u32 *)(editor+0xB4));
+    rh_editor_unfocus();
+    assert(!owner[2] && !*(u32 *)(editor+0xB4) && !*(u32 *)(editor+0xB8) && !child[1]);
+    assert(!(editor[0xBC]&1));
+
+    /* Visible custom typing retains focus and its request. Hidden/disabled/detached editors, LoS and marker
+     * placement release it. Placement and the editor's visible flag are preserved by the cleanup. */
+    for (int scenario = 0; scenario < 7; scenario++) {
+        *(u32 *)(flare+0xDC) = 3;
+        *(u8 **)(editor+8) = flare+0x54;
+        editor[0x26] = 1; editor[0x27] = 0; placement[0xC] = 0; g_rh_model.los = 0;
+        *(u32 **)(editor+0xB4) = owner; owner[2] = (u32)(editor+0xB0); editor[0xBC] = 3;
+        if (scenario == 1) editor[0x26] = 0;
+        if (scenario == 2) editor[0x27] = 1;
+        if (scenario == 3) *(u32 *)(editor+8) = 0;
+        if (scenario == 4) g_rh_model.los = 1;
+        if (scenario == 5) placement[0xC] = 1;
+        if (scenario == 6) *(u32 *)(flare+0xDC) = 0;
+        rh_editor_unfocus();
+        assert(!!owner[2] == (scenario == 0));
+        assert(!!*(u32 *)(editor+0xB4) == (scenario == 0));
+        assert(!!(editor[0xBC]&1) == (scenario == 0));
+        assert(placement[0xC] == (scenario == 5));
+        assert(editor[0x26] == (scenario == 1 ? 0 : 1));
+    }
+
+    /* A pending request can outlive focus loss; clear it without dropping another widget's focus. */
+    *(u32 *)(flare+0xDC) = 4; editor[0xBC] = 3;
+    *(u32 *)(editor+0xB4) = 0; owner[2] = (u32)other; other[1] = (u32)owner;
+    rh_editor_unfocus(); rh_editor_unfocus();
+    assert(!(editor[0xBC]&1) && owner[2] == (u32)other && other[1] == (u32)owner);
+    /* A different widget layout is never passed to the native release function. */
+    *(u32 *)(editor+0xB0) = 0; editor[0xBC] = 3;
+    rh_editor_unfocus(); assert(editor[0xBC] == 3 && owner[2] == (u32)other);
+    g_rh_flare = 0; memset(&g_rh_model,0,sizeof g_rh_model);
+
+    /* No rail hooks are staged when one of the new native focus dependencies differs. */
+    static const u32 dependencies[] = {0x116DF45,0x19FB0DC,0x10C1D00,0x10C3C40,
+                                      0x10C19D0,0x1176970,0x10C3700,0x10C54B0};
+    for (u32 i = 0; i < sizeof dependencies/sizeof dependencies[0]; i++) {
+        fixture(); g_rail_redraw = 1;
+        u32 at = dependencies[i];
+        assert(!mprotect((void *)(at&~4095u),4096,PROT_READ|PROT_WRITE));
+        *(u8 *)at ^= 1;
+        assert(!mprotect((void *)(at&~4095u),4096,PROT_READ|PROT_EXEC));
+        patch_begin("rail focus dependency"); install_rail();
+        assert(!g_patch_count && !g_tramp_used && !alloc_calls && !protect_calls && patch_commit());
+    }
+    puts("rail editor: native focus release, pending requests, visible typing, placement and dependency rejection pass");
+    fixture();
+}
+
 static void feature_dependency_checks(void)
 {
     /* LOS, rail and events share the range-checked fingerprint API. A changed
@@ -777,7 +853,7 @@ int main(void)
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_line_checks();
-    panel_damage_snapshot_checks(); income_checks();
+    panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

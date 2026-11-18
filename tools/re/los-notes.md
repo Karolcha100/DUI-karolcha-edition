@@ -19,6 +19,16 @@ with LoS enabled. With the key table the tester reported it much rarer but not g
 match; his log shows the new build and one genuine Alt session). The Windows-side reason is still not
 established.
 
+Player capture received 2026-11-18 (`wgmod.log` in the repo root): at +128.063s,
+before Windows deactivation, `MESSAGE EDITOR focused=1 shown=0 state=4 placing=0`.
+After focus returns, W/D/S reach the game with `held=1 mods=none los=off`; repeated
+window switches leave the hidden editor focused until +159.094s. This capture
+points to the hidden message field consuming input, rather than a held modifier
+or LoS latch. The initial trigger is not established. The rail now releases the
+inactive editor through the native focus API, including its pending request;
+see [rail notes](rail-notes.md). The temporary keyboard trace and window-message
+hook were removed after diagnosis. Local regression passes; player validation is pending.
+
 Alt menu command. Releasing Alt alone makes `DefWindowProc` send `WM_SYSCOMMAND`/`SC_KEYMENU`. The window
 procedure swallows it (with `SC_SIZE`/`SC_MOVE`, block `7D1CD6`) only when `dl` is set, i.e. in fullscreen
 (`[200A41C]+A8` set and `5BA370()->+C` clear; `WM_NCHITTEST` is forced to client under the same flag). A

@@ -534,6 +534,12 @@ callback, Alt detection, single-unit selection, terrain sampling, frame publicat
 update, render-task registration/callback and mesh submission. Missing milestones locate the stalled
 stage; a waiting line may describe a temporary state, so also check for later successful milestones.
 
+The rail releases the custom-message editor's keyboard focus whenever the field is hidden or
+inactive, including while placing a message or using LoS. This addresses a player capture in which
+the hidden MSG field retained focus across window switches while ordinary key presses still reached
+the game. An open MSG field keeps native typing. The cleanup also clears pending focus requests;
+local regression passes, with native Windows/player validation pending.
+
 With LoS enabled the game ignores the menu command Windows sends when Alt (or F10) is released alone,
 in a window as it already does in fullscreen; Alt+Space no longer opens the system menu there. Details
 are in [the LOS notes](../re/los-notes.md).

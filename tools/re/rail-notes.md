@@ -134,7 +134,24 @@ from the new rectangle. Moving every descendant's rectangle by hand left the tex
 field's clip rectangle (`+F8`) and text where native layout had put them.
 Its rectangle is excluded from the roster's mouse consumption so clicks reach the editor.
 The separate native hotkey listener `11DD210` remains installed. Entering LoS uses
-native state setter `11DE2A0(flare,4)` to leave marker placement and clear focus.
+native state setter `11DE2A0(flare,4)` to leave marker mode. That setter only changes
+buttons/state and marks the layout dirty; it does **not** clear keyboard focus.
+
+The player capture in root `wgmod.log` (2026-11-18) shows the native editor hidden
+in state 4 but owning keyboard focus at +128.063s, before window deactivation.
+W/D/S still reach the game after focus returns, with no modifiers or LoS session;
+the editor retains focus across repeated window switches until +159.094s.
+`rh_editor_unfocus` now calls native release `10C1D00(editor+B0)` when the editor
+is not displayed, both after `rh_flare_none` and each replacement draw. Release
+clears the node's request bit (`+C & 1`) and asks its owner (`+4`, vt+14) to drop
+its focused child, through `10C3C40`; descendant links are cleared via `10C19D0`.
+This preserves other UI focus, typed text and marker placement. It also clears a
+pending request when the editor is not currently focused, preventing later
+reacquisition. A displayed MSG editor keeps its native focus and typing. The
+temporary keyboard trace and window-message hook have been removed; the new
+native dependencies are fingerprinted. Startup regression executes the real release/switch routines on
+synthetic nodes, including descendants, visible typing, placement and another
+widget's focus. Native Windows validation of the repair remains pending.
 
 Main input context: float mouse position `+20/+24`, blocking byte `+2C`, consumed
 byte `+33`, owner at `+34` (owner 2 remains eligible, matching `10E5B40`). Left mouse
