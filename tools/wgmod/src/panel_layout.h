@@ -559,8 +559,9 @@ static int pl_hp_segs(float max, float w)
     return 1;
 }
 
-/* chip rows, layout px: top padding, line 1 (index, veterancy, health), health segments, morale, fuel (as tall as
+/* chip rows, layout px: the critical edge's room (kept in every chip so a stack's rows line up), top padding, line 1 (index, veterancy, health), health segments, morale, fuel (as tall as
  * morale), bottom padding, gaps between; the cargo line on top when any unit of the stack carries another */
+#define PL_C_EDGE  2
 #define PL_C_PADT  3
 #define PL_C_L1    13
 #define PL_C_GAP   3
@@ -572,7 +573,7 @@ static int pl_hp_segs(float max, float w)
 
 static float pl_chip_h(const pl_ctx *c, int cargo, int fuel)
 {
-    float h = pl_px(c, PL_C_PADT) + pl_px(c, PL_C_L1) + pl_px(c, PL_C_GAP) + pl_px(c, PL_C_SEG) +
+    float h = pl_px1(c, PL_C_EDGE) + pl_px(c, PL_C_PADT) + pl_px(c, PL_C_L1) + pl_px(c, PL_C_GAP) + pl_px(c, PL_C_SEG) +
               pl_px(c, PL_C_GAP) + pl_px(c, PL_C_L3) + pl_px(c, PL_C_PADB);
     if (cargo) h += pl_px(c, PL_C_CARGO) + pl_px(c, PL_C_GAP);
     if (fuel) h += pl_px(c, PL_C_L3) + pl_px(c, PL_C_GAP);
@@ -612,8 +613,9 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     const pm_unit *u = &m->u[i];
     int crit = pl_crit(u), one = m->n == 1;
     pd_rect(d, x0, y0, x1, y1, crit ? PX_CRIT_BG : PX_CHIP);
-    if (crit) pd_rect(d, x0, y0, x1, y0 + pl_px1(c, 2), PX_CRIT);
-    float x = x0 + pl_px(c, PL_C_PADX), r = x1 - pl_px(c, PL_C_PADX), y = y0 + pl_px(c, PL_C_PADT);
+    float edge = pl_px1(c, PL_C_EDGE);
+    if (crit) pd_rect(d, x0, y0, x1, y0 + edge, PX_CRIT);
+    float x = x0 + pl_px(c, PL_C_PADX), r = x1 - pl_px(c, PL_C_PADX), y = y0 + edge + pl_px(c, PL_C_PADT);
     sbuf b = {{0}, 0};
 
     /* passenger */
