@@ -195,11 +195,10 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  *    icon's draw (label_draw.h). It reads the aiming icon's own state: shown while both its textures are set (+0x74,
  *    +0x78, set by event 0x19 at 0x11BA5C7, cleared by 0x1B), ring filled to 1 - [+0x7C] (the event value is
  *    1 - progress, 0x11CC0CC). So it follows vanilla exactly, including "full until a new target". Locked: the first
- *    shot flashes it for 0.4 s, continued fire blinks 0.4 s flash / 0.4 s dim, and between shots it is dimmed; during
- *    a salvo reload it fills from the bottom, and once reloaded it is full white until the next shot. Shots and the
- *    salvo reload come from the sim: hooks on 0xBFDF20 / 0xC017C0 (the label's per-tick ammo / aim record) read the
- *    active weapon of the turret the label shows (its last shot W+0x30, its stock's salvo state); a drop in L's ammo
- *    fractions (L+0xF8) also counts as a shot.
+ *    shot flashes it for 0.4 s, continued fire blinks 0.4 s flash / 0.4 s dim, and between shots it is dimmed (the salvo
+ *    reload is not shown). Shots come from the sim: hooks on 0xBFDF20 / 0xC017C0 (the label's per-tick ammo / aim
+ *    record) read the turret the label shows (its target, aim clock and the rounds in its weapons' stocks); a drop in
+ *    L's ammo fractions (L+0xF8) also counts as a shot.
  *  - Crit list (TMinorCritsList, draw replaced by nothing): one red line of short words above the plate, drawn from
  *    the plate wrapper while the full label ([K+0xB8], which holds the crit list) is visible, so it shows even with
  *    no crits (vanilla may hide an empty list). Words come from L's crit list (L+0x1A4, {key, text handle, time,
@@ -247,10 +246,8 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
 #define LR_AIM_LEFT      0x07C         /* 1 - aim progress */
 #define LR_L_AMMO        0x0F8         /* missile / shell / bullet fractions, -1 = no such weapon */
 #define LR_L_AIM         0x10C         /* aim progress 0..100 (+0x110 is the reload; the game's ring is their min) */
-#define LR_L_IDENT       0x1CC         /* identification: 2 = identified (event 5 -> unit icon +0xD0, 0x11BC7D0) */
 #define LR_WPN_UNIT      0x00BFDF20u   /* one unit's weapons into the label's ammo / aim record (cdecl) */
 #define LR_WPN_LABEL     0x00C017C0u   /* that record into L's pending fields (label module, rec), ret 4 */
-#define LR_T_ACTIVE      0x080         /* sim turret T -> its active weapon W */
 #define LR_T_UI          0x1B4         /* T's UI copy: +0x4 active weapon index (-1 none), +0x14 flags (bit 7 engaged) */
 #define LR_T_STATE       0x084         /* turret state: 0/1 idle, 2 aiming, 3..6 aimed */
 #define LR_T_AIM_T1      0x028         /* aim end (sim time) */
@@ -286,7 +283,7 @@ typedef void *(THISCALL *lr_fn_dtor)(void *, int);
 static volatile float g_lr_rate = 1;   /* sim seconds per real second (stun timer) */
 static u32 g_lr_fail;
 /* Counters for the 10 s diagnostic line: what each part found. */
-enum { LR_PLATES, LR_NOL, LR_RING, LR_STUN, LR_TIMER, LR_TILES, LR_TILE_MISS, LR_AIM, LR_SHOTS, LR_RELOADS, LR_CRITS, LR_CRIT_MISS,
+enum { LR_PLATES, LR_NOL, LR_RING, LR_STUN, LR_TIMER, LR_TILES, LR_TILE_MISS, LR_AIM, LR_SHOTS, LR_CRITS, LR_CRIT_MISS,
        LR_STATUS_HIDDEN, LR_N };
 static u32 g_lr_n[LR_N], g_lr_period;
 static void lr_diag(void)
@@ -295,7 +292,7 @@ static void lr_diag(void)
     if (!g_lr_period) g_lr_period = t;
     if (t - g_lr_period < 10000) return;
     static const char *const nm[LR_N] = {"plates", "no-label", "rings", "stunned", "timed", "tile-draws", "tile-miss",
-                                         "lock-tiles", "shots", "reloads", "crit-lines", "crit-miss", "stunned-text-hidden"};
+                                         "lock-tiles", "shots", "crit-lines", "crit-miss", "stunned-text-hidden"};
     lp_buf b = {{0}, 0};
     lp_s(&b, "wgmod: label redesign over 10 s:");
     for (int i = 0; i < LR_N; i++) { lp_s(&b, " "); lp_s(&b, nm[i]); lp_s(&b, "="); lp_u(&b, g_lr_n[i]); g_lr_n[i] = 0; }
@@ -525,8 +522,6 @@ typedef struct {
     u32 target, turret;       /* target handle T+0x120 (LR_NO_TARGET: nothing engaged), the turret T */
     int tstate, rounds;       /* T+0x84; rounds in its weapons' stocks (reserve + loaded), -1 unknown */
     float aim_start, aim_end; /* T+0x2C / T+0x28 */
-    float aim_base;           /* the active weapon's TempsDeVisee [[[T+0x80]+0x14]+0xC]+0x58, 0 unknown */
-    float start, ready;       /* start < ready: a salvo reload */
 } lr_wpn_data;
 typedef struct { lr_wpn_data d; float written; } lr_wpn_rec;
 
@@ -586,13 +581,11 @@ static int lr_wpn_get(u32 key, lr_wpn_rec *r)
  * handle, -1 none, 0xD891F1), its state and aim clock (T+0x84, T+0x2C start, T+0x28 end, set at 0xD8DD5D), and its
  * weapons (T+0x20, 0x70 bytes each, count T+0x24; [T+0x80] is the active one). Weapon W: W+0x30 its last shot
  * (0xCD75DA, max(last, now)), stock S = [W+0x6C] (panel_model.h): S+0x00 reserve, S+0x08 rounds left in the
- * salvo, S+0x20 the time the next shot is allowed, S+0x28 state (1 salvo spent, 3 a guided shot outstanding).
- * The reload shown is the latest-fired weapon's: the turret may switch weapons once a salvo is spent, and weapons
- * can share a stock, so the active weapon's own clock may never have run. Sim thread only. */
+ * salvo. Sim thread only. */
 static struct { void *rec; float now; lr_wpn_data d; } g_lr_wacc;
 typedef void(__attribute__((cdecl)) *lr_fn_wunit)(void *, void *, void *, void *);
 static lr_fn_wunit orig_wpn_unit;
-static void lr_wpn_turret(u8 *T, float now, lr_wpn_data *d)
+static void lr_wpn_turret(u8 *T, lr_wpn_data *d)
 {
     d->target = *(u32 *)(T + LR_T_TARGET);
     d->turret = (u32)T;
@@ -600,41 +593,15 @@ static void lr_wpn_turret(u8 *T, float now, lr_wpn_data *d)
     d->aim_start = *(float *)(T + LR_T_AIM_T0);
     d->aim_end = *(float *)(T + LR_T_AIM_T1);
     d->rounds = -1;
-    d->start = d->ready = d->aim_base = 0;
-    u8 *act = *(u8 **)(T + LR_T_ACTIVE), *mnt = heap_ptr(act) ? *(u8 **)(act + 0x14) : 0;
-    u8 *am = heap_ptr(mnt) ? *(u8 **)(mnt + 0xC) : 0;
-    if (heap_ptr(am)) d->aim_base = *(float *)(am + 0x58);
     u8 *ws = *(u8 **)(T + LR_T_WEAPONS);
     u32 nw = *(u32 *)(T + LR_T_WEAPONS + 4);
     if (!heap_ptr(ws) || nw > 16) return;
-    u8 *latest = 0;
-    float latest_t = -1e30f;
     int rounds = 0;
     for (u32 i = 0; i < nw; i++) {
-        u8 *W = ws + i * LR_W_SIZE, *S = *(u8 **)(W + 0x6C);
-        if (!heap_ptr(S)) continue;
-        rounds += *(int *)S + *(int *)(S + 8);
-        float t = *(float *)(W + 0x30);
-        if (t > latest_t) { latest_t = t; latest = W; }
+        u8 *S = *(u8 **)(ws + i * LR_W_SIZE + 0x6C);
+        if (heap_ptr(S)) rounds += *(int *)S + *(int *)(S + 8);
     }
     d->rounds = rounds;
-    if (!latest || !(latest_t >= 0)) return;
-    u8 *S = *(u8 **)(latest + 0x6C);
-    if (*(int *)(S + 8) != 0 || *(int *)S <= 0 || *(int *)(S + 0x28) == 3 || !(*(float *)(S + 0x20) > now)) return;
-    float ready = *(float *)(S + 0x20), last = latest_t;
-    for (u32 i = 0; i < nw; i++) {   /* weapons sharing the stock: the reload starts at any one's last shot */
-        u8 *W = ws + i * LR_W_SIZE;
-        if (*(u8 **)(W + 0x6C) == S && *(float *)(W + 0x30) > last) last = *(float *)(W + 0x30);
-    }
-    if (last < ready && ready - last < 600) {
-        d->start = last;   /* the reload's real length */
-    } else {
-        u8 *mount = *(u8 **)(latest + 0x14), *A = heap_ptr(mount) ? *(u8 **)(mount + 0xC) : 0;
-        float base = heap_ptr(A) ? *(float *)(A + 0xD0) : 0;
-        d->start = base > 0 && base < 600 ? ready - base : ready;
-        if (d->start < ready && d->start > now) d->start = now;   /* the UI latches the first one it sees */
-    }
-    d->ready = ready;
 }
 static void __attribute__((cdecl)) lr_wpn_unit(void *units, void *id, void *rec, void *flag)
 {
@@ -656,7 +623,7 @@ static void __attribute__((cdecl)) lr_wpn_unit(void *units, void *id, void *rec,
         u8 *ui = T + LR_T_UI;
         if (*(int *)(ui + 4) == -1 || (signed char)ui[0x14] >= 0) continue;
         float now = lr_sim_clock();
-        lr_wpn_turret(T, now, &g_lr_wacc.d);
+        lr_wpn_turret(T, &g_lr_wacc.d);
         g_lr_wacc.rec = rec; g_lr_wacc.now = now;
         return;
     }
@@ -671,7 +638,7 @@ static void THISCALL lr_wpn_label(void *mod, void *rec)
     if (g_lr_wacc.rec == rec && g_lr_wacc.now == now) {
         lr_wpn_put((u32)l, &g_lr_wacc.d, now);
     } else {
-        static const lr_wpn_data none = {LR_NO_TARGET, 0, 0, -1, 0, 0, 0, 0, 0};   /* nothing engaged */
+        static const lr_wpn_data none = {LR_NO_TARGET, 0, 0, -1, 0, 0};   /* nothing engaged */
         lr_wpn_put((u32)l, &none, now);
     }
     g_lr_wacc.rec = 0;   /* rec is the writer's stack local, the same for every label */
@@ -1023,11 +990,10 @@ static void lr_aim_idle(u8 *l)
     if (s) s->m.init = 0;
 }
 
-/* The tile's state for label L (lr_aim_step). aim: the game's own aim progress, used without a sim record. An
- * unidentified unit (L+0x1CC != 2, the state its icon goes by) never shows its reload, nor its end. */
+/* The tile's state for label L (lr_aim_step). aim: the game's own aim progress, used without a sim record. */
 static lr_aim_out lr_aim_state(u8 *l, float aim)
 {
-    lr_aim_out o = {aim >= 1 ? 1 : aim, -1, 0, 0, 0, 0};
+    lr_aim_out o = {aim >= 1 ? 1 : aim, 0, 0, 0};
     lr_aim_slot *s = l ? lr_aim_slot_of(l, 1) : 0;
     if (!s) return o;
     lr_aim_in in;
@@ -1035,7 +1001,6 @@ static lr_aim_out lr_aim_state(u8 *l, float aim)
     in.now = sim_now();
     in.ms = GetTickCount();
     in.aim = aim;
-    in.ident = *(const int *)(l + LR_L_IDENT) == 2;
     const float *a = (const float *)(l + LR_L_AMMO);
     for (int i = 0; i < 3; i++) {
         if (a[i] >= 0 && s->ammo[i] >= 0 && a[i] < s->ammo[i]) in.ammo_drop = 1;
@@ -1046,12 +1011,10 @@ static lr_aim_out lr_aim_state(u8 *l, float aim)
         w.d.target != LR_NO_TARGET) {
         in.rec = 1;
         in.target = w.d.target; in.turret = w.d.turret; in.tstate = w.d.tstate; in.rounds = w.d.rounds;
-        in.aim_start = w.d.aim_start; in.aim_end = w.d.aim_end; in.aim_base = w.d.aim_base;
-        in.rl_start = w.d.start; in.rl_ready = w.d.ready;
+        in.aim_start = w.d.aim_start; in.aim_end = w.d.aim_end;
     }
     o = lr_aim_step(&s->m, &in);
     if (o.shot) g_lr_n[LR_SHOTS]++;
-    if (o.reload_began) g_lr_n[LR_RELOADS]++;
     return o;
 }
 
@@ -1077,7 +1040,7 @@ static void lr_icon(u8 *icon, void *ctx)
     const float *r = lr_plate_rect(k);
     float u = lr_unit(r[3] - r[1]), sz = lr_px(17 * u);
     float x1 = snap(r[0] - 4 * u), y0 = snap((r[1] + r[3] - sz) / 2);
-    lr_lock_tile(&d, x1 - sz, y0, sz, st.p, st.flashing, st.dimmed, st.refill, u);
+    lr_lock_tile(&d, x1 - sz, y0, sz, st.p, st.flashing, st.dimmed, u);
     lr_end(&d);
 }
 

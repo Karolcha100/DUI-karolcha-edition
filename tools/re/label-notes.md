@@ -430,7 +430,13 @@ All fields below are on the damage module.
   rest of the fill is stretched from its current level (never steps back).
   A shot before the fill ends (the aim's 0.18 s early end) waits for it.
   Unidentified units (user, 2026-11-18): the tile shows, but never the
-  reload or its end; it stays dimmed between shots. `L+0x1CC` is the
+  reload or its end; it stays dimmed between shots.
+  Reload removed (user, 2026-11-18): in game the tile was only ever fully
+  dimmed or flashing, the fill never showed, and the user judged it too
+  noisy anyway. The tile no longer shows the salvo reload at all (record
+  and fill code gone): after the first shot it stays dimmed between shots,
+  flashing on each, until a new target. The reload RE above stays for
+  reference. `L+0x1CC` is the
   identification state: setter `0x11CD5F0`, event 5 -> `0x11B97A0` copies it
   to the unit icon's `+0xD0`, and `0x11BC7D0` shows the real icon only when it
   is 2 (otherwise the unidentified texture).
