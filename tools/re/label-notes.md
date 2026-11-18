@@ -541,6 +541,21 @@ whose `+0x26` bit 0 is clear (`0x10C4BD9`). The redesign draws the crit line fro
 `[K+0xB8]` is visible: routed labels lead with ROUT / STUNROUT, and an evacuation reason replaces the whole line with
 one white word (BINGO, WINCHESTER, CRIT, EVAC; user decision 2026-11-18).
 
+**Merged label layout (static, 2026-11-18).** The aggregate draw `0x11BDFE0` splits the group rectangle into equal
+slots in one row (each plate the full row height), sets the compact set `[K+0xE4]`'s rectangle (`+0x68`) to the slot and
+draws the plate there, so the compact elements are laid out on the plate rectangle. The compact set (built
+`0x11B202D..0x11B23A7`): `[E4+0x64]` holds TCompanyCount `K+0xEC` and TUnitIcon `K+0xE8`; directly under E4 are the
+TTextElements `K+0xFC` (kind 3, unit name, set with `K+0xC0` by `0x11B97E0`) and `K+0x100` (kind 4, owner player
+name, set with `K+0xD8` by `0x11B9BB0`, event 2), TAimingIcon `K+0xF0`, and TCriticalIcons `K+0xF4` (kind `0xC`,
+texture desc `+0x8C`, shown by event `0xD` = stun / rout, hidden by `0xE`) and `K+0xF8` (kind `0xD`, MinorCritTexture
+`+0x88`, shown when a crit line is added). Layout params (via `0x5CB300`): the aiming icon, text kinds 3 / 4 / `0xC` /
+`0xE` and crit icon `0xC` all use anchors (0.5, 1) / (0.5, 1) with offset (0, −1): centred above the plate (crit icon
+`0xC` with `+0xC` = −2, slightly higher). Crit icon `0xD` uses (0.5, 0) / (0.5, 0), offset (0, +1), `+0xC` = +2:
+below. The names show while event 7 (`K+0x14B` from model `+0xF8`, fed by the label module's handle list `+0x5C` ->
+`+0x16C`, `0x9B4F20`; inferred: mouse-over) is set on exactly one unit of the group (two or more: hidden for all,
+`K+0x14C`). The redesign draws the merged lock tile in the aiming icon's spot and, with stun stripes, skips crit icon
+kind `0xC` (user decision 2026-11-18).
+
 **Rout has no timer (static, 2026-11-18).** The routed flag (damage module `+0x1C6`) is written only by
 `0xC9EDA0(bool)`, reached through `0xC584E0` from a behaviour state machine: enter actions `0xBE5070` / `0xBE6080`
 set it, exit actions `0xBE5200` / `0xBE6200` clear it (registered at `0xBE70C9` / `0xBE74E4` with other actions).

@@ -191,7 +191,8 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  *    repair, fuel, supply. Black/white tile = low, yellow = being refilled. The panic square (2) is dropped: the
  *    morale ring says the same. The loaded-passenger square (7, the passenger's own texture) stays vanilla's, drawn
  *    by vanilla right of the plate, and the tiles move right of it.
- *  - Aiming icon (TAimingIcon, draw replaced by nothing): the lock-on tile left of the plate, drawn from the unit
+ *  - Aiming icon (TAimingIcon, draw replaced by nothing): the lock-on tile left of the plate (merged labels: centred
+ *    above it, where vanilla's merged aiming icon sits), drawn from the unit
  *    icon's draw (label_draw.h). It reads the aiming icon's own state: shown while both its textures are set (+0x74,
  *    +0x78, set by event 0x19 at 0x11BA5C7, cleared by 0x1B), ring filled to 1 - [+0x7C] (the event value is
  *    1 - progress, 0x11CC0CC). So it follows vanilla exactly, including "full until a new target". Locked: the first
@@ -241,6 +242,11 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
 
 #define LR_K_AIM         0x0D4         /* K -> TAimingIcon; a second one at K+0xF0 gets the same values */
 #define LR_K_AIM2        0x0F0
+#define LR_K_ICON2       0x0E8         /* K -> the merged (compact) label's TUnitIcon */
+#define LR_CRITICON_VT   0x019FF6ACu   /* CompanyLabel::TCriticalIcon: merged labels' K+0xF4 (kind 0xC) and K+0xF8 */
+#define LR_CRITICON_DRAW 0x011BCF30u
+#define LR_CRITICON_KIND 0x074         /* 0xC: stun / rout, centred above the plate (event 0xD); 0xD: minor crit, below */
+#define LR_CRITICON_STUN 0x0C
 #define LR_AIM_TEX0      0x074
 #define LR_AIM_TEX1      0x078
 #define LR_AIM_LEFT      0x07C         /* 1 - aim progress */
@@ -1036,11 +1042,19 @@ static void lr_icon(u8 *icon, void *ctx)
     lr_aim_out st = lr_aim_state(l, aim);
     pdraw d;
     if (!lr_begin(k, ctx, &d)) return;
-    /* Design slot: 17 px wide, 4 px left of the plate, the tile centred on the plate's height. */
+    /* Design slot: 17 px wide, 4 px left of the plate, the tile centred on the plate's height. Merged labels sit side
+     * by side, so there the tile goes where vanilla puts its merged aiming icon [K+0xF0]: centred above the plate,
+     * 4 px up. The icon being drawn tells which: merged labels draw their compact icon [K+0xE8]. */
     const float *r = lr_plate_rect(k);
-    float u = lr_unit(r[3] - r[1]), sz = lr_px(17 * u);
-    float x1 = snap(r[0] - 4 * u), y0 = snap((r[1] + r[3] - sz) / 2);
-    lr_lock_tile(&d, x1 - sz, y0, sz, st.p, st.flashing, st.dimmed, u);
+    float u = lr_unit(r[3] - r[1]), sz = lr_px(17 * u), x0, y0;
+    if (*(u8 **)(k + LR_K_ICON2) == icon) {
+        x0 = snap((r[0] + r[2] - sz) / 2);
+        y0 = snap(r[1] - 4 * u) - sz;
+    } else {
+        x0 = snap(r[0] - 4 * u) - sz;
+        y0 = snap((r[1] + r[3] - sz) / 2);
+    }
+    lr_lock_tile(&d, x0, y0, sz, st.p, st.flashing, st.dimmed, u);
     lr_end(&d);
 }
 
@@ -1155,6 +1169,14 @@ static void THISCALL lr_text_draw(void *t, void *ctx)
     ((fn_panel_draw)LR_TEXT_DRAW)(t, ctx);
 }
 
+/* Merged labels show stun / rout as an icon above the plate (TCriticalIcon kind 0xC, [K+0xF4]); the stun stripes
+ * show it on the plate instead. The minor-crit icon below (kind 0xD) stays vanilla's. */
+static void THISCALL lr_criticon_draw(void *c, void *ctx)
+{
+    if (*(u32 *)((u8 *)c + LR_CRITICON_KIND) == LR_CRITICON_STUN) { g_lr_n[LR_STATUS_HIDDEN]++; return; }
+    ((fn_panel_draw)LR_CRITICON_DRAW)(c, ctx);
+}
+
 /* ---- install ---- */
 
 /* Code and data the redesign relies on, checked where the game itself uses them. */
@@ -1185,6 +1207,15 @@ static int lr_checks(void)
     static const u8 c_full[6] = {0x8B, 0x8F, 0xB8, 0x00, 0x00, 0x00};   /* 0x11BE748: merged hides [K+0xB8] */
     static const u8 c_fullhide[4] = {0x80, 0x61, 0x26, 0xFE};           /* 0x11BE757: and [ecx+0x26],~1 */
     static const u8 c_vis[7] = {0x8A, 0x46, 0x26, 0xA8, 0x01, 0x74, 0x31};  /* 0x10C4BD9: children drawn while +0x26 bit 0 */
+    static const u8 c_icon2[6] = {0x89, 0x8B, 0xE8, 0x00, 0x00, 0x00};  /* 0x11B2124: K+0xE8 = compact unit icon */
+    static const u8 c_cikind[3] = {0x89, 0x47, 0x74};                   /* 0x11ADDA9: TCriticalIcon kind at +0x74 */
+    static const u8 c_cistun[2] = {0x6A, 0x0C};                         /* 0x11B22DC: K+0xF4 built as kind 0xC */
+    static const u8 c_ciset[6] = {0x89, 0x8B, 0xF4, 0x00, 0x00, 0x00};  /* 0x11B2307: K+0xF4 */
+    static const u8 c_cishow[6] = {0x8B, 0x88, 0xF4, 0x00, 0x00, 0x00}; /* 0x11BAE0C: event 0xD (stun / rout) shows it */
+    if (!bytes_match(0x11B2124, c_icon2, 6) || !bytes_match(0x11ADDA9, c_cikind, 3) ||
+        !bytes_match(0x11B22DC, c_cistun, 2) || !bytes_match(0x11B2307, c_ciset, 6) ||
+        !bytes_match(0x11BAE0C, c_cishow, 6) || *(u32 *)(LR_CRITICON_VT + 8) != LR_CRITICON_DRAW)
+        return 0;
     if (!bytes_match(0x9B4E7B, c_evac, 6) || !bytes_match(0x11B1D8F, c_slot, 6) || !bytes_match(0x11B1D64, c_slotk, 2) ||
         !bytes_match(0x11BB183, c_evslot, 6) || !bytes_match(0x11BB1B6, c_evkind, 10) ||
         !bytes_match(0x11BE748, c_full, 6) || !bytes_match(0x11BE757, c_fullhide, 4) ||
@@ -1297,6 +1328,7 @@ static void install_labels(void)
             if (orig_dmg_unit) orig_dmg_label = (lr_fn_2)hook(LR_DMG_LABEL, h_lbl, 6, (void *)lr_dmg_label);
         }
         log_s(orig_dmg_label ? "wgmod: label redesign: stun timer on\n" : "wgmod: label redesign: stun timer off (full stripes)\n");
+        patch_u32(LR_CRITICON_VT + 8, (u32)lr_criticon_draw);
     }
     lp_buf b = {{0}, 0};
     lp_s(&b, g_panel_batch ? "wgmod: label redesign enabled:" : "wgmod: label redesign enabled (FillRect: no stripes or glyph slants):");
