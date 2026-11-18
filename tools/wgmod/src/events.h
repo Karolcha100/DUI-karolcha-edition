@@ -108,7 +108,8 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
     }
     if (kind == EQ_HALF || kind == EQ_QUARTER) g_events_once |= 1u<<kind;
     int result = eq_push_subject(&g_events,kind,text,position,now,g_events_merge_ms,subject);
-    if (result == 1 && sound->cue) {
+    /* Every ping is a fresh placement, so a merged beacon row still sounds. */
+    if ((result == 1 || (result && kind == EQ_BEACON)) && sound->cue) {
         g_events_pending |= 1u<<kind;
         g_events_pending_sound[kind] = sound; /* Latest audible occurrence of this kind wins. */
     }
@@ -429,11 +430,14 @@ static void events_audio(void)
     events_lock();
     u32 pending = g_events_pending;
     g_events_pending = 0; /* cooldown drops cues, never rows; no delayed alarm backlog */
-    u32 kind = es_choose(pending);
+    /* Pings always sound: outside the cooldown and priority choice, without restarting the cooldown. */
+    const es_sound *beacon = pending & (1u<<EQ_BEACON) ? g_events_pending_sound[EQ_BEACON] : 0;
+    u32 kind = es_choose(pending & ~(1u<<EQ_BEACON));
     const es_sound *sound = kind < EQ_KINDS ? g_events_pending_sound[kind] : 0;
     int play = kind < EQ_KINDS && (!g_events_sounded || now-g_events_sound_tick >= g_events_sound_ms);
     if (play) { g_events_sound_tick = now; g_events_sounded = 1; }
     events_unlock();
+    if (beacon) events_play_sound(EQ_BEACON,beacon);
     if (play) events_play_sound(kind,sound);
 }
 

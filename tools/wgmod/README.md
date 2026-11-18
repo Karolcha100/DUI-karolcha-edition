@@ -710,12 +710,14 @@ are silent and reported in `wgmod.log` at startup. Missing/unplayable files or u
 descriptors are skipped and reported once per event category, without substituting a system beep;
 later occurrences can retry playback. Names and the `.wav` suffix are case-insensitive.
 
-A merged row does not replay its cue. `[events] sound_cooldown_ms=1500` sets a shared wall-clock
-interval (0–60000) for built-in and custom cues. Simultaneous enabled events produce one cue in this
-priority order: unit destruction; objective lost/enemy-secured, FOB lost, supply vehicle lost,
-supply boat lost, air corridor lost, naval corridor lost; damage then suppression; objective secured,
-FOB captured, supply vehicle captured, supply boat captured, air corridor secured, naval corridor
-secured; beacon; half-time then quarter-time. Silent events do not compete. Unchosen requests and
+A merged row does not replay its cue, except for beacons: every ping sounds, even when it merges
+into an earlier row. `[events] sound_cooldown_ms=1500` sets a shared wall-clock interval (0–60000)
+for built-in and custom cues other than beacons. Beacon cues ignore the cooldown, do not start it,
+and play alongside any other cue in the same frame. Other simultaneous enabled events produce one
+cue in this priority order: unit destruction; objective lost/enemy-secured, FOB lost, supply vehicle
+lost, supply boat lost, air corridor lost, naval corridor lost; damage then suppression; objective
+secured, FOB captured, supply vehicle captured, supply boat captured, air corridor secured, naval
+corridor secured; half-time then quarter-time. Silent events do not compete. Unchosen requests and
 requests inside the cooldown are discarded without dropping history or leaving a backlog of stale
 sounds. If several audible occurrences share a category in one frame, its latest new occurrence
 supplies that category's cue, including per-objective overrides. Change INI settings before restarting the game.

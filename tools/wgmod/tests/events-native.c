@@ -449,7 +449,7 @@ static void sound_checks(void)
     events_message(EQ_OBJECTIVE_LOST,"priority",0);
     events_message(EQ_BEACON,"priority",0);
     int before = audio_calls; events_audio();
-    assert(audio_calls == before+1 && last_cue == ES_DESTROYED && !g_events_pending);
+    assert(audio_calls == before+2 && last_cue == ES_DESTROYED && !g_events_pending);
     events_message(EQ_DAMAGED,"priority",0); events_message(EQ_OBJECTIVE_SECURED,"priority",0);
     events_audio(); assert(last_cue == ES_ALARM);
     u32 pending = (1u<<EQ_KINDS)-1;
@@ -475,24 +475,26 @@ static void sound_checks(void)
     assert(wav_calls == 1 && library_calls == 1 && proc_calls == 1);
     assert(!strcmp(last_wav,"C:\\Games\\Wargame\\sounds/beacon.wav"));
     before = audio_calls;
-    events_message(EQ_DESTROYED,"cooldown",0); events_audio(); assert(audio_calls == before);
-    wall_tick += 1500; events_audio(); assert(audio_calls == before); /* no stale stock sound */
-    events_message(EQ_BEACON,"custom",0); events_audio(); assert(wav_calls == 1); /* merge */
-    events_message(EQ_BEACON,"custom two",0); events_audio(); assert(wav_calls == 2 && library_calls == 1);
+    /* A ping does not start the shared cooldown; the next cue does. */
+    events_message(EQ_DESTROYED,"after ping",0); events_audio(); assert(audio_calls == before+1);
+    events_message(EQ_DESTROYED,"cooldown",0); events_audio(); assert(audio_calls == before+1);
+    wall_tick += 1500; events_audio(); assert(audio_calls == before+1); /* no stale stock sound */
+    events_message(EQ_BEACON,"custom",0); events_audio(); assert(wav_calls == 2); /* merged ping */
+    events_message(EQ_BEACON,"custom two",0); events_audio(); assert(wav_calls == 3 && library_calls == 1);
     wall_tick += 1500;
     events_message(EQ_BEACON,"custom lower priority",0); events_message(EQ_DESTROYED,"wins",0);
-    events_audio(); assert(audio_calls == before+1 && last_cue == ES_DESTROYED && wav_calls == 2);
+    events_audio(); assert(audio_calls == before+2 && last_cue == ES_DESTROYED && wav_calls == 4);
     wall_tick += 1500; wav_fail = 1;
     events_message(EQ_BEACON,"missing WAV",0); events_audio();
-    assert(wav_calls == 3 && audio_calls == before+1);
+    assert(wav_calls == 5 && audio_calls == before+2);
     assert(strstr(log_output,"could not play event sound: beacon_placed -> C:\\Games\\Wargame\\sounds/beacon.wav"));
     u32 logged = strlen(log_output);
     wall_tick += 1500;
     events_message(EQ_BEACON,"still missing",0); events_audio();
-    assert(wav_calls == 4 && strlen(log_output) == logged); /* report once, no default beep */
+    assert(wav_calls == 6 && strlen(log_output) == logged); /* report once, no default beep */
     wav_fail = 0;
     wall_tick += 1500;
-    events_message(EQ_BEACON,"recovered",0); events_audio(); assert(wav_calls == 5);
+    events_message(EQ_BEACON,"recovered",0); events_audio(); assert(wav_calls == 7);
     /* Optional audio API failures cannot break stock cues or repeatedly reload a DLL. */
     for (int failure = 0; failure < 3; failure++) {
         g_events_wav_loaded = 0; g_events_play_wav = 0;
@@ -509,6 +511,21 @@ static void sound_checks(void)
     before = audio_calls; int waves = wav_calls;
     events_message(EQ_BEACON,"silent",0); events_audio();
     assert(audio_calls == before && wav_calls == waves && !g_events_pending);
+    /* Pings bypass the cooldown and merging, and leave the cooldown for other cues untouched. */
+    clear(); g_events_sound_ms = 60000;
+    assert(es_parse(&g_events_sound[EQ_BEACON],EQ_BEACON,"native",g_dir));
+    assert(es_parse(&g_events_sound[EQ_DAMAGED],EQ_DAMAGED,"alarm",g_dir));
+    events_message(EQ_DAMAGED,"cooldown",0); events_audio();
+    before = audio_calls;
+    for (int i = 0; i < 3; i++) {
+        events_message(EQ_BEACON,"same player",0); events_audio();
+        assert(audio_calls == before+1+i && last_cue == ES_BEACON);
+    }
+    assert(g_events.count == 2 && g_events.row[0].count == 3);
+    events_message(EQ_DAMAGED,"still cooling",0); events_audio(); assert(audio_calls == before+3);
+    g_events_sound_ms = 0;
+    events_message(EQ_DAMAGED,"with ping",0); events_message(EQ_BEACON,"with ping",0);
+    events_audio(); assert(audio_calls == before+5 && last_cue == ES_ALARM);
 }
 static void filter_checks(void)
 {
