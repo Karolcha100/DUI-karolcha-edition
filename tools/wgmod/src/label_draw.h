@@ -198,3 +198,167 @@ static void lr_lock_tile(pdraw *d, float x0, float y0, float sz, float p, int fl
     lr_tile_layer(d, x0, y0, sz, p, 1);
     g_lr_clip0 = -1e30f;
 }
+
+/* ---- lock-on tile state (pure: labels.h fills the input from the label and its sim record) ---- */
+
+#define LR_NO_TARGET 0xFFFFFFFFu
+
+/* One frame of one label. With a sim record (rec), everything comes from the turret the game's label shows (the first
+ * engaged one): its target handle, its aim clock, the rounds left in its weapons' stocks and the latest-fired
+ * weapon's salvo reload. Without one, only the game's own aim value and the label's ammo fractions. */
+typedef struct {
+    float now;              /* sim time (sim_now), < 0 unknown */
+    u32 ms;                 /* real time */
+    int rec;                /* a fresh sim record with an engaged turret */
+    u32 target, turret;     /* rec: the turret's target handle (T+0x120) and the turret itself */
+    int tstate;             /* rec: turret state T+0x84: 0/1 idle, 2 aiming, 3..6 aimed */
+    float aim_start, aim_end;   /* rec: the aim clock T+0x2C / T+0x28 */
+    float aim_base;         /* rec: the active weapon's aim time (TempsDeVisee), the estimate for an aim not started */
+    int rounds;             /* rec: rounds in the turret's stocks (reserve + loaded), < 0 unknown */
+    float rl_start, rl_ready;   /* rec: salvo reload, start < ready while one runs */
+    float aim;              /* no rec: the game's aim progress 0..1 */
+    int ammo_drop;          /* no rec: one of the label's ammo fractions went down */
+    int ident;              /* the unit is identified (unidentified: no reload, nor its end) */
+} lr_aim_in;
+
+#define LR_SHOT_WAIT_MS 300   /* longest a shot waits for the aim ring: 0.18 s early plus a frame or two */
+
+typedef struct {
+    u8 init, locked, shot, fired, reloading, pending;
+    u32 pending_ms;      /* a shot seen before the ring finished */
+    u32 target, turret;
+    int rounds;
+    float rl_ready;      /* the salvo reload being shown (its S+0x20) */
+    float f0, t0, end;   /* its fill: f0 at sim time t0, rising to 1 at end */
+    u8 rebased;          /* end moved since the reload began */
+    u32 shot_ms;
+    lr_pulse pulse;
+} lr_aim_mem;
+
+typedef struct { float p, refill; int flashing, dimmed, shot, reload_began; } lr_aim_out;
+
+/* Aim progress from the turret's own clock, smooth between the sim's 0.2 s ticks. The sim calls the aim done once
+ * now + 0.18 s passes its end (0xD8DD8D, so it lands on a tick), up to 0.18 s early; the ring runs to the real end. */
+static float lr_aim_clock(const lr_aim_in *in)
+{
+    if (in->tstate < 2 || in->tstate > 6) return 0;
+    float a = in->aim_start, b = in->aim_end;
+    if (!(b > a && b - a < 600) || in->now < 0) return 1;   /* no clock: the game shows these as done */
+    float p = (in->now - a) / (b - a);
+    return p < 0 ? 0 : p > 1 ? 1 : p;
+}
+
+/* When the turret's aim will be done: 0 done, -1 not started and nothing to estimate it from. An aim not started yet
+ * (idle, waiting to align) is estimated as starting now. */
+static float lr_aim_end(const lr_aim_in *in)
+{
+    if (in->tstate < 2) return in->aim_base > 0 && in->aim_base < 600 && in->now >= 0 ? in->now + in->aim_base : -1;
+    if (in->tstate > 6) return 0;
+    float a = in->aim_start, b = in->aim_end;
+    if (!(b > a && b - a < 600)) return 0;
+    return b > in->now ? b : 0;
+}
+
+static float lr_fill(const lr_aim_mem *s, float now)
+{
+    if (!(s->end > s->t0) || now <= s->t0) return s->f0;
+    float v = s->f0 + (1 - s->f0) * (now - s->t0) / (s->end - s->t0);
+    return v > 1 ? 1 : v;
+}
+
+/* The user's sequence: aiming fills the ring; locked, it is white; the first shot flashes for a phase; continued fire
+ * blinks flash / dim; between shots it is dimmed; a salvo reload fills the dimmed tile from the bottom (a flash in
+ * progress first finishes) until both the reload and the re-aim are done; then it is full white until the next shot. Only a new target (handle) starts over:
+ * the turret re-aims the same target after every salvo (a spent salvo sends it back to state 1 at 0xD8B3E0), and the
+ * game's own ring (min of aim and reload, 0x11CC07C) runs through every reload; neither is a new target. */
+static lr_aim_out lr_aim_step(lr_aim_mem *s, const lr_aim_in *in)
+{
+    lr_aim_out o = {0, -1, 0, 0, 0, 0};
+    u32 tgt = in->rec ? in->target : LR_NO_TARGET;
+    if (!s->init || tgt != s->target) {
+        memset(s, 0, sizeof *s);
+        s->init = 1;
+        s->target = tgt;
+        s->turret = in->turret;
+        s->rounds = in->rec ? in->rounds : -1;
+    }
+
+    int shot;
+    if (in->rec) {
+        /* a shot: the turret's rounds went down (a guided missile counts at launch, 0xD9AE70); another turret or a
+         * resupply just moves the baseline */
+        shot = in->turret == s->turret && in->rounds >= 0 && s->rounds >= 0 && in->rounds < s->rounds;
+        s->turret = in->turret;
+        s->rounds = in->rounds;
+    } else {
+        shot = in->ammo_drop;
+    }
+
+    float p;
+    if (in->rec) {
+        /* The sim fires on the tick it calls the aim done (0xD8DF29 right after the state machine), up to 0.18 s
+         * before the aim's end: such a shot waits for the ring, at most LR_SHOT_WAIT_MS. */
+        p = s->locked ? 1 : lr_aim_clock(in);
+        if (!s->locked && shot) { s->pending = 1; s->pending_ms = in->ms; shot = 0; }
+        if (p >= 1 || (s->pending && in->ms - s->pending_ms >= LR_SHOT_WAIT_MS)) s->locked = 1;
+        if (s->locked && s->pending) { s->pending = 0; shot = 1; }
+    } else {
+        p = in->aim < 0 ? 0 : in->aim > 1 ? 1 : in->aim;
+        s->locked = p >= 1;
+        if (!s->locked) { memset(&s->pulse, 0, sizeof s->pulse); s->shot = s->fired = s->reloading = 0; }
+    }
+    if (s->locked) p = 1;
+    o.p = p;
+    if (!s->locked) return o;
+
+    /* After a spent salvo the turret re-aims (full aim time, 0xD89CF0 state 1) while the salvo reloads, and fires
+     * once both are done: the fill runs to the later of the two. A shot that comes before the fill is done (the
+     * aim's 0.18 s early end) waits for it, as for the first aim. */
+    float r = -1;
+    if (!in->ident) {
+        s->reloading = 0;   /* not even the moment it ends */
+    } else {
+        int rl = in->rec && in->now >= 0 && in->rl_ready > in->rl_start && in->now < in->rl_ready;
+        if (rl && s->reloading && in->rl_ready != s->rl_ready) {   /* the next salvo is spent already */
+            s->reloading = 0;
+            if (s->pending) { s->pending = 0; shot = 1; }
+        }
+        int was = s->reloading;
+        if (rl && !s->reloading) {   /* a new salvo reload: its start is latched when first seen */
+            s->reloading = 1;
+            s->rl_ready = in->rl_ready;
+            s->f0 = 0;
+            s->t0 = in->rl_start < in->now ? in->rl_start : in->now;
+            s->end = in->rl_ready;
+            s->rebased = 0;
+            o.reload_began = 1;
+        }
+        if (s->reloading) {
+            float aim = lr_aim_end(in), e = rl ? in->rl_ready : 0, cur = lr_fill(s, in->now);
+            if (aim > e) e = aim;
+            if (shot && was) { s->pending = 1; s->pending_ms = in->ms; shot = 0; }
+            int done = aim >= 0 && e <= in->now;
+            if (done || (s->pending && in->ms - s->pending_ms >= LR_SHOT_WAIT_MS)) {
+                s->reloading = s->fired = s->shot = 0;   /* reloaded and aimed: full white until the next shot */
+                if (s->pending) { s->pending = 0; shot = 1; }
+            } else {
+                if (e < in->now) e = in->now;   /* the aim hasn't started and has no estimate: hold */
+                if (e != s->end) {              /* the end moved: stretch what is left */
+                    s->f0 = cur; s->t0 = in->now; s->end = e; s->rebased = 1;
+                } else if (rl && !s->rebased && in->rl_start < s->t0) {
+                    s->t0 = in->rl_start;
+                }
+                r = lr_fill(s, in->now);
+            }
+        }
+    }
+    if (shot) { s->shot = 1; s->shot_ms = in->ms; o.shot = 1; }
+
+    /* Firing: a shot this frame always starts a flash; otherwise recent shots keep the blink going, until a reload. */
+    int firing = shot || (s->shot && in->ms - s->shot_ms < LR_FIRING_MS && r < 0);
+    o.flashing = lr_pulse_update(&s->pulse, in->ms, firing);
+    if (o.flashing) s->fired = 1;
+    o.dimmed = s->fired;
+    o.refill = r;
+    return o;
+}

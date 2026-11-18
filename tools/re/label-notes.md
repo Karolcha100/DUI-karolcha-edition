@@ -391,6 +391,44 @@ All fields below are on the damage module.
   `W+0x30` (a shot) and its stock's salvo reload. Ammo-fraction drops in
   `L+0xF8` also count as shots. Untested in game; `wgmod.log` counts shots
   and reloads every 10 s.
+  First in-game test (2026-11-18) found three bugs, all from reading the
+  game's ring and the active weapon's clock (static RE of the causes):
+  - Ring ended early: the sim calls the aim done once `now + 0.18 > end`
+    (`0xD8DD8D`, constant `0x19BECE0`), on a 0.2 s tick, and fires on that
+    same tick (`0xD8DF29` calls the fire loop right after the state machine),
+    so up to 0.18 s of a ~1 s aim was cut, and the game's value is
+    truncated in 0.2 s steps (`0xD8FDFD`).
+  - First shot missed: the last-shot clock only counted a change from a
+    known value.
+  - Reload never filled: a spent salvo sends the turret back to state 1
+    (`0xD8B3E0`, stock state 1 = `0xCE1F50`) and it re-aims the same target;
+    the game's ring (`0x11CC07C`) is min(aim, reload) while the salvo is spent
+    (rec `+0x1E`) or the state is 0..2, and `0xBFDF20` writes aim 0 unless the
+    UI flag bit 2 (states 2..6) is set. The tile took each dip below 1 for a
+    new target. The reload start could also be recomputed as "now" every tick.
+  Rebuilt (2026-11-18): the record now carries the turret's target handle
+  `T+0x120` (entity handle, -1 none; `0xD891F1`), state `T+0x84`, aim clock
+  `T+0x2C`/`T+0x28` (`0xD8DD5D`), the rounds in its weapons' stocks
+  (`T+0x20`, 0x70 bytes each, count `T+0x24`; reserve + loaded, so a guided
+  launch counts) and the salvo reload of the latest-fired weapon (max
+  `W+0x30` over weapons sharing its stock). The pure state machine is
+  `lr_aim_step` in `label_draw.h` (host scenarios in `tests/label-tile.c`):
+  only a new target handle restarts; the ring follows the clock smoothly
+  and a shot before its end waits for it (at most 0.3 s); the reload's first
+  seen start is latched. Engaged = `T+0x88` (target / weapon eligibility,
+  `0xD8961F` -> UI flag bit 7 at `0xD9014F`), with no stock gate. `0xBFDF20`
+  record bytes: `+0xC` state, `+0x10` active weapon index, `+0x14` aim (if
+  flag bit 2), `+0x18` reload (if bit 1), `+0x1C` bit 5, `+0x1D` engaged
+  (vanilla hides its aiming icon without it), `+0x1E` salvo spent.
+  Follow-up salvos (user, 2026-11-18): the fill shows the longer of the salvo
+  reload and the re-aim. A spent salvo always sends the turret to state 1,
+  which re-aims at once (no stock gate) for the full aim time (`0xD89CF0`:
+  state 1 = TempsDeVisee `A+0x58` x modifier `0xCE0F20`; state 0, a fresh
+  target, takes a random part of it); the next salvo fires only when both
+  are done. Fill end = max(reload end, aim end); an aim not started yet is
+  estimated as now + the active weapon's `A+0x58`; when the end moves, the
+  rest of the fill is stretched from its current level (never steps back).
+  A shot before the fill ends (the aim's 0.18 s early end) waits for it.
   Unidentified units (user, 2026-11-18): the tile shows, but never the
   reload or its end; it stays dimmed between shots. `L+0x1CC` is the
   identification state: setter `0x11CD5F0`, event 5 -> `0x11B97A0` copies it

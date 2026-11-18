@@ -117,6 +117,168 @@ static void label(float px, float py, float u, float p, int firing, int dimmed, 
     flush();
 }
 
+/* ---- lock-on tile state: a turret replayed the way the sim runs it ----
+ * Sim ticks every 0.2 s; the UI draws every 16 ms and sees the record of the last tick, its clock running on between
+ * ticks (sim_now). The turret: idle (1) -> aiming (2, clock start..end) -> aimed (3) once now + 0.18 > end, and it
+ * fires on that tick (0xD8DD8D, 0xD8DF29). */
+typedef struct {
+    u32 target;
+    int state, rounds, ident, rec;
+    float aim0, aim1, rl0, rl1, aim_base;
+} sim_tur;
+
+static lr_aim_mem g_m;
+static lr_aim_out g_o;
+static sim_tur g_t;
+static float g_t_ms;   /* frame clock, ms */
+
+/* Draw frames until sim time `until` (s). */
+static void frames(float until)
+{
+    for (; g_t_ms < until * 1000; g_t_ms += 16) {
+        lr_aim_in in;
+        memset(&in, 0, sizeof in);
+        in.now = g_t_ms / 1000;
+        in.ms = (u32)g_t_ms;
+        in.rec = g_t.rec;
+        in.target = g_t.target; in.turret = 0x1000; in.tstate = g_t.state; in.rounds = g_t.rounds;
+        in.aim_start = g_t.aim0; in.aim_end = g_t.aim1; in.rl_start = g_t.rl0; in.rl_ready = g_t.rl1;
+        in.aim_base = g_t.aim_base;
+        in.ident = g_t.ident;
+        g_o = lr_aim_step(&g_m, &in);
+    }
+}
+static int near(float a, float b, float e) { return fabsf(a - b) <= e; }
+
+static void state_tests(void)
+{
+    /* Bug 1: a 0.95 s aim from t = 0. The sim calls it done on the 0.8 s tick (0.98 > 0.95) and fires right away;
+     * the ring keeps running smoothly to 0.95 s and the shot's flash waits for it. */
+    memset(&g_m, 0, sizeof g_m); g_t_ms = 0;
+    g_t = (sim_tur){7, 2, 30, 1, 1, 0, 0.95f, 0, 0, 0};
+    frames(0.5f);
+    CHECK(near(g_o.p, 0.5f / 0.95f, 0.03f) && !g_o.flashing);
+    frames(0.8f);
+    g_t.state = 3; g_t.rounds = 29;                      /* aimed and fired on the 0.8 s tick */
+    frames(0.9f);
+    CHECK(g_o.p < 1 && g_o.p > 0.9f && !g_o.flashing);   /* still aiming on screen */
+    frames(0.97f);
+    CHECK(g_o.p == 1 && g_o.flashing);                    /* ring done: locked, the held shot flashes */
+
+    /* Bug 2: the first shot flashes for a phase, then the tile is dimmed until the next shot (3-round salvo, 1.5 s
+     * between shots, the turret stays aimed). */
+    frames(1.30f);
+    CHECK(g_o.p == 1 && g_o.flashing);
+    frames(1.45f);
+    CHECK(!g_o.flashing && g_o.dimmed && g_o.refill < 0);
+    frames(2.3f);
+    CHECK(!g_o.flashing && g_o.dimmed);
+    g_t.rounds = 28;                                      /* second shot */
+    frames(2.35f);
+    CHECK(g_o.flashing);
+    frames(3.8f);
+    g_t.rounds = 27;                                      /* third: the salvo is spent, 5 s salvo reload */
+    g_t.rl0 = 3.8f; g_t.rl1 = 8.8f;
+    /* Bug 3: the turret drops to state 1 and re-aims the same target, and the game's own ring dips meanwhile. The
+     * dimmed tile fills from the bottom over the reload, then is full white until the next shot. */
+    g_t.state = 1;
+    frames(4.2f);
+    CHECK(g_o.p == 1 && g_o.flashing);                    /* the last shot's flash finishes first */
+    g_t.state = 2; g_t.aim0 = 4.2f; g_t.aim1 = 5.2f;
+    frames(6.3f);
+    CHECK(g_o.p == 1 && !g_o.flashing && g_o.dimmed && near(g_o.refill, 2.5f / 5, 0.03f));
+    g_t.state = 3;
+    frames(8.0f);
+    CHECK(g_o.p == 1 && near(g_o.refill, 4.2f / 5, 0.03f));
+    frames(8.8f);
+    g_t.rl0 = g_t.rl1 = 0;                                /* reloaded */
+    frames(9.2f);
+    CHECK(g_o.p == 1 && !g_o.flashing && !g_o.dimmed && g_o.refill < 0);
+    g_t.rounds = 26;
+    frames(9.25f);
+    CHECK(g_o.flashing);
+
+    /* The reload's start recomputed as "now" every tick (the fallback when no last shot is known): the first one
+     * seen is kept, so the fill still runs. */
+    frames(10.0f);
+    g_t.rounds = 25; g_t.rl1 = 15.0f;
+    for (float t = 10.0f; t < 12.5f; t += 0.2f) { g_t.rl0 = t; frames(t + 0.2f); }
+    CHECK(near(g_o.refill, 2.5f / 5, 0.05f));
+
+    /* A new target starts over: the ring follows the new aim. */
+    g_t.target = 8; g_t.state = 2; g_t.aim0 = 12.6f; g_t.aim1 = 13.6f; g_t.rl0 = g_t.rl1 = 0;
+    frames(13.1f);
+    CHECK(near(g_o.p, 0.5f, 0.03f) && !g_o.flashing && !g_o.dimmed);
+    /* Nothing engaged, then the same handle again: also a new aim. */
+    g_t.rec = 0;
+    frames(13.3f);
+    g_t.rec = 1; g_t.aim0 = 13.3f; g_t.aim1 = 14.3f;
+    frames(13.8f);
+    CHECK(near(g_o.p, 0.5f, 0.03f));
+
+    /* Follow-up salvo where the re-aim outlasts the reload: a 1 s reload, the turret idle for a tick, then a 1.5 s
+     * aim. The fill runs to the aim's end without stepping back, and the shot (fired 0.18 s early) waits for it. */
+    memset(&g_m, 0, sizeof g_m); g_t_ms = 0;
+    g_t = (sim_tur){11, 3, 6, 1, 1, -5, -4, 0, 0, 1.5f};
+    frames(1.0f);
+    g_t.rounds = 5; g_t.state = 1; g_t.rl0 = 1.0f; g_t.rl1 = 2.0f;   /* last shot of the salvo */
+    frames(1.2f);
+    float f1 = g_o.refill;
+    CHECK(f1 >= 0 && f1 < 0.15f);
+    g_t.state = 2; g_t.aim0 = 1.2f; g_t.aim1 = 2.7f;
+    frames(1.21f);
+    CHECK(g_o.refill >= f1 - 1e-4f);                                  /* no step back when the end moves */
+    frames(1.95f);
+    float f2 = g_o.refill;
+    CHECK(near(f2, (0.75f / 1.5f) * (1 - f1) + f1, 0.05f));
+    frames(2.0f);
+    g_t.rl0 = g_t.rl1 = 0;                                            /* reloaded, still aiming */
+    frames(2.4f);
+    CHECK(g_o.refill > f2 && g_o.refill < 1 && !g_o.flashing && g_o.dimmed);
+    frames(2.6f);
+    g_t.state = 3; g_t.rounds = 4;                                    /* aimed on the 2.6 s tick, fired */
+    frames(2.65f);
+    CHECK(!g_o.flashing && g_o.refill < 1 && g_o.refill > 0.9f);      /* the fill finishes first */
+    frames(2.75f);
+    CHECK(g_o.flashing && g_o.p == 1);
+    /* A reload longer than the aim: the fill is the reload alone (as in the salvo above). Aim done, reload done, no
+     * shot yet: full white. */
+    frames(3.0f);
+    g_t.rounds = 3; g_t.state = 1; g_t.rl0 = 3.0f; g_t.rl1 = 6.0f;
+    frames(3.2f);
+    g_t.state = 2; g_t.aim0 = 3.2f; g_t.aim1 = 4.7f;
+    frames(4.5f);
+    CHECK(near(g_o.refill, 1.5f / 3, 0.05f));
+    g_t.state = 3;
+    frames(6.0f);
+    g_t.rl0 = g_t.rl1 = 0;
+    frames(6.1f);
+    CHECK(g_o.refill < 0 && !g_o.dimmed && !g_o.flashing);
+
+    /* Unidentified: shots flash and dim, but no reload and no end of it: dimmed throughout. */
+    memset(&g_m, 0, sizeof g_m); g_t_ms = 0;
+    g_t = (sim_tur){9, 3, 10, 0, 1, -5, -4, 0, 0, 0};
+    frames(0.1f);
+    CHECK(g_o.p == 1 && !g_o.dimmed);
+    g_t.rounds = 9; g_t.rl0 = 0.2f; g_t.rl1 = 3;
+    frames(1.5f);
+    CHECK(g_o.dimmed && g_o.refill < 0);
+    g_t.rl0 = g_t.rl1 = 0;
+    frames(4);
+    CHECK(g_o.dimmed && !g_o.flashing);
+
+    /* Without a sim record: the game's aim value, as before (only used if the hooks are off). */
+    memset(&g_m, 0, sizeof g_m);
+    lr_aim_in in;
+    memset(&in, 0, sizeof in);
+    in.aim = 0.4f; in.ident = 1;
+    g_o = lr_aim_step(&g_m, &in);
+    CHECK(near(g_o.p, 0.4f, 1e-6f));
+    in.aim = 1; in.ms = 100; in.ammo_drop = 1;
+    g_o = lr_aim_step(&g_m, &in);
+    CHECK(g_o.p == 1 && g_o.flashing);
+}
+
 static float lum(int x, int y) { return (fb[y][x][0] + fb[y][x][1] + fb[y][x][2]) / 3; }
 
 int main(void)
@@ -141,6 +303,8 @@ int main(void)
         CHECK(lr_pulse_update(&q, 5399, 0) && !lr_pulse_update(&q, 5400, 0));
         CHECK(!lr_pulse_update(&q, 5600, 0));                                   /* stopped in a dim phase: stays dim */
     }
+
+    state_tests();
 
     static const struct { float p; int firing, dimmed; float refill; } st[] = {
         {-1, 0, 0, -1}, {0, 0, 0, -1}, {0.35f, 0, 0, -1}, {0.8f, 0, 0, -1}, {1, 1, 0, -1}, {1, 0, 1, -1}, {1, 0, 1, 0.5f},
@@ -188,7 +352,7 @@ int main(void)
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
         for (int k = 0; k < 3; k++) fputc((int)(fb[y][x][k] * 255 + 0.5f), o);
     fclose(o);
-    printf("label tile: never / 0 / 35 %% / 80 %% / flash / held / refill 50 %% / locked at 1x and 2x -> build/label-tile.ppm: %s\n",
+    printf("label tile: states (full aim, first shot, salvo reload, re-aim past the reload, new target) and never / 0 / 35 %% / 80 %% / flash / held / refill 50 %% / locked at 1x and 2x -> build/label-tile.ppm: %s\n",
            fails ? "FAIL" : "pass");
     return fails != 0;
 }
