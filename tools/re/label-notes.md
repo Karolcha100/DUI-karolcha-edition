@@ -391,6 +391,11 @@ All fields below are on the damage module.
   `W+0x30` (a shot) and its stock's salvo reload. Ammo-fraction drops in
   `L+0xF8` also count as shots. Untested in game; `wgmod.log` counts shots
   and reloads every 10 s.
+  Unidentified units (user, 2026-11-18): the tile shows, but never the
+  reload or its end; it stays dimmed between shots. `L+0x1CC` is the
+  identification state: setter `0x11CD5F0`, event 5 -> `0x11B97A0` copies it
+  to the unit icon's `+0xD0`, and `0x11BC7D0` shows the real icon only when it
+  is 2 (otherwise the unidentified texture).
 - **Crits:** vanilla's crit list, drawn as one red line of short words joined
   with " · ". Each effect class gets one word: SLOW, TURRET, BLIND, -ACC,
   JAM, -STAB, -FUEL, LEAK, -AMMO, COMMS, -HANDL, DSBLD, +DMG, DEAD, and

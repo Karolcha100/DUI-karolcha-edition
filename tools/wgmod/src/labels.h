@@ -231,6 +231,7 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
 #define LR_AIM_TEX1      0x078
 #define LR_AIM_LEFT      0x07C         /* 1 - aim progress */
 #define LR_L_AMMO        0x0F8         /* missile / shell / bullet fractions, -1 = no such weapon */
+#define LR_L_IDENT       0x1CC         /* identification: 2 = identified (event 5 -> unit icon +0xD0, 0x11BC7D0) */
 #define LR_WPN_UNIT      0x00BFDF20u   /* one unit's weapons into the label's ammo / aim record (cdecl) */
 #define LR_WPN_LABEL     0x00C017C0u   /* that record into L's pending fields (label module, rec), ret 4 */
 #define LR_T_ACTIVE      0x080         /* sim turret T -> its active weapon W */
@@ -925,7 +926,8 @@ static void lr_aim_forget(u8 *l)
 /* The tile's state for label L at aim progress p (the user's sequence): aiming fills the ring; the first shot
  * flashes for a phase; while the unit keeps firing it blinks flash / dim; between shots it is dimmed; a salvo reload
  * fills it from the bottom (a flash in progress first finishes); reloaded, it is full white until the next shot;
- * a new target (p < 1) starts over. */
+ * a new target (p < 1) starts over. An unidentified unit (L+0x1CC != 2, the state its icon goes by) never shows
+ * its reload, nor its end: it stays dimmed between shots. */
 static void lr_aim_state(u8 *l, float p, int *flashing, int *dimmed, float *refill)
 {
     *flashing = *dimmed = 0;
@@ -956,8 +958,11 @@ static void lr_aim_state(u8 *l, float p, int *flashing, int *dimmed, float *refi
     }
     if (shot) { s->shot = 1; s->shot_ms = ms; g_lr_n[LR_SHOTS]++; }
 
-    float r = have && w.ready > w.start && now < w.ready ? (now - w.start) / (w.ready - w.start) : -1;
-    if (r >= 0) {
+    int ident = *(const int *)(l + LR_L_IDENT) == 2;
+    float r = ident && have && w.ready > w.start && now < w.ready ? (now - w.start) / (w.ready - w.start) : -1;
+    if (!ident) {
+        s->reloading = 0;   /* not even the moment it ends */
+    } else if (r >= 0) {
         if (r > 1) r = 1;
         if (!s->reloading) g_lr_n[LR_RELOADS]++;
         s->reloading = 1;

@@ -40,12 +40,12 @@ static void load_config(HANDLE self)
     events_config(path);
     g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
     g_label_redesign = (int)GetPrivateProfileIntA("labels", "redesign", 0, path);
-    g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 1, path);
     g_label_tiles = (int)GetPrivateProfileIntA("labels", "tiles", 1, path) != 0;
     g_label_lock_tile = (int)GetPrivateProfileIntA("labels", "lock_tile", 1, path) != 0;
     g_label_crit_line = (int)GetPrivateProfileIntA("labels", "crit_line", 1, path) != 0;
     g_label_morale_ring = (int)GetPrivateProfileIntA("labels", "morale_ring", 1, path) != 0;
     g_label_stun_stripes = (int)GetPrivateProfileIntA("labels", "stun_stripes", 1, path) != 0;
+    g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 1, path);
     g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 0, path);
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
