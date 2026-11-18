@@ -188,9 +188,10 @@ and transition-cache saturation. Query lines report the current sweep; render li
 since the previous report. Each thread logs at most once per second. Measurements include timer
 overhead. Use these in game to assess latency; local mock timings cannot establish game performance.
 
-The game helpers supply terrain, obstacle, forest and optics calculations. Query work runs after the
-existing IA cursor callback. An independently owned render task consumes copied geometry, with no
-simulation queries or pointers on the render thread. The tactical UI proxy removes its task before
+The game helpers supply terrain, obstacle, forest and optics calculations. Query work runs after IA
+cursor input with no selection, or after selected-unit feedback with a selection. The empty-selection
+input path bypasses the game's selected feedback callback. An independently owned render task consumes
+copied geometry, with no simulation queries or pointers on the render thread. The tactical UI proxy removes its task before
 freeing resources. Code fingerprints disable the feature if the expected game code does not match.
 
 The earlier Fire Pos. overlay was tested successfully on native Windows. Alt-only activation and
@@ -529,9 +530,9 @@ as query frames were published. The lifecycle regression now covers delayed Alt 
 release/press cycles and cancellation of queued callbacks on proxy destruction.
 
 When the overlay stays invisible, check `wgmod.log` from the game folder. `LOS enabled` confirms only
-installation. Runtime diagnostics v1 logs each milestone or waiting reason once per launch: cursor
-callback, Alt detection, single-unit selection, terrain sampling, frame publication, tactical proxy
-update, render-task registration/callback and mesh submission. Missing milestones locate the stalled
+installation. Runtime diagnostics v1 logs each milestone or waiting reason once per launch: shared cursor
+input, feedback callback, Alt detection, cursor observer or single-unit selection, terrain sampling,
+frame publication, tactical proxy update, render-task registration/callback and mesh submission. Missing milestones locate the stalled
 stage; a waiting line may describe a temporary state, so also check for later successful milestones.
 
 The rail releases the custom-message editor's keyboard focus whenever the field is hidden or

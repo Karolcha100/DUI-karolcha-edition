@@ -1,4 +1,4 @@
-"""Validate LOS engine helpers and the cursor-world-position calling convention."""
+"""Validate LOS helpers, cursor input dispatch and feedback calling convention."""
 import re
 import struct
 import sys
@@ -19,10 +19,21 @@ for address, length, expected in guards:
         value = ((value ^ byte) * 16777619) & 0xffffffff
     assert value == expected, f'fingerprint differs at {at:#x}'
 
-# Caller pushes flag, address of world XYZ, order, event (thiscall ret16).
+# Shared input receives five arguments (thiscall ret20), copies world XYZ to
+# cursor+0C, and dispatches an empty selection through +38, bypassing +34.
+off = pe.va2off(0xBDFF42)
+assert pe.d[off:off+6] == bytes.fromhex('8b 4d 08 8d 5f 0c')
+off = pe.va2off(0xBE00B9)
+assert pe.d[off:off+32] == bytes.fromhex(
+    '83 7f 4c 00 8b cf 8b 07 74 0a ff 75 18 ff 50 34 '
+    '8b d8 eb 0c 6a 09 6a 00 ff 50 38 bb 09 00 00 00')
+off = pe.va2off(0xBE012D)
+assert pe.d[off:off+3] == bytes.fromhex('c2 14 00')
+
+# Selected feedback caller pushes flag, address of world XYZ, order, event (ret16).
 off = pe.va2off(0xBE0787)
 assert pe.d[off:off+7] == bytes.fromhex('50 8d 45 d8 8b cf 50')
 call = pe.va2off(0xBE079B)
 assert pe.d[call] == 0xe8
 assert 0xBE079B + 5 + struct.unpack_from('<i', pe.d, call + 1)[0] == 0xBDE0D0
-print(f'los: {len(guards)} native fingerprints and cursor world-position caller match')
+print(f'los: {len(guards)} native fingerprints, empty cursor input dispatch and feedback caller match')

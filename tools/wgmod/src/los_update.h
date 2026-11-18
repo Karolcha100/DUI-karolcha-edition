@@ -79,6 +79,7 @@ static void los_update(void *cursor, const float *position)
         if (!los_ground_prepare_cursor(&ground,&unit,position)) {
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }
+        los_log_once(LOS_DIAG_CURSOR_OBSERVER,"wgmod: LOS cursor observer accepted\n");
     } else {
         if (selected_count != 1 || !heap_ptr((void *)*(u32 *)(selected+0x2C))) {
             los_log_once(LOS_DIAG_SELECTION,"wgmod: LOS waiting: cursor selection contains multiple units\n");

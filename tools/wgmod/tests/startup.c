@@ -522,7 +522,8 @@ static void executable_checks(void)
     install_game_features();
     assert(orig_pm_damage_update && orig_pm_damage_publish);
     assert(g_panel_dtor_ok && orig_icon_dtor && orig_set_refit_bar && orig_icon_draw);
-    assert(g_los_overlay && orig_cursor_feedback && orig_los_proxy_update && orig_los_proxy_destroy);
+    assert(g_los_overlay && orig_cursor_input && orig_cursor_feedback && orig_los_proxy_update && orig_los_proxy_destroy);
+    assert(*(u8 *)0xBDFEF0 == 0xE9 && *(u8 *)0xBDE0D0 == 0xE9);
     assert(orig_wpn_publish && orig_panel_draw && g_wb_actions_enabled);
     assert(g_events_active && g_rail_redraw && g_label_redesign && orig_dmg_label && orig_crit_build);
     assert(!memcmp((void *)0x11DE900, executable_image()+0x11DE900-WG_IMAGE_BASE, 0x12C));

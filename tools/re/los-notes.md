@@ -47,10 +47,15 @@ white contour replace that shading; native Windows validation is pending.
 - `BDE0D0` is cursor feedback (`void thiscall(cursor,event,order,position,flag)`, ret16).
   The hook forwards once, then produces a budgeted chunk on the same IA thread. A nonblocking worker
   guard makes competing/reentrant calls forward without touching the producer.
-- Cursor+70 is active; selected IA list at+3C has data+2C/count+30. One entry uses the unit; zero
-  entries uses the world XYZ third argument. Multiple entries are rejected. `BE0787..BE079B` passes
-  that vec3 from the cursor update even with no selection; `BDE104..BDE12B` explicitly handles the
-  empty list inside the existing callback. The caller bytes are fingerprinted.
+- Cursor+70 is active; selected IA list at+3C has data+2C/count+30. One entry uses the unit;
+  multiple entries are rejected. `BE0787..BE079B` passes world XYZ as feedback's third argument.
+  Although `BDE104..BDE12B` handles an empty list, the ordinary empty-selection path never reaches it:
+  `BE00B9..BE00D4` calls vtable+38 instead of +34 (`BE0130`/`BE0A20`). Hook shared cursor input
+  `BDFEF0` (`u32 thiscall(cursor,position,units,targets,flag,feedback)`, ret20) as well. Forward once,
+  then produce the empty-selection chunk from cursor+0C, the world XYZ copied/clamped by
+  `BDFF42..BDFFAE`. Selected feedback remains the single-unit producer and skips empty selections.
+  Both producers share the nonblocking worker guard; no cursor pointer is retained. Input dispatch,
+  coordinate storage and the feedback caller are fingerprinted and checked against the executable.
   The cursor observer uses reserved value identity `FFFFFFFE`, never passed to module lookups.
   Its eye is terrain XYZ + (0,0,520), ground category 2, range 260000 engine units, optics 60,
   stealth 1, and no garrison/armor. Detection rings use those reference values, but its mesh disk

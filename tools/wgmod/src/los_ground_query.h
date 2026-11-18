@@ -118,7 +118,7 @@ static int los_ground_prepare(los_ground_context *out, void *shooter, const void
 }
 
 /* Value-only ground observer: same geometry path, no registered simulation unit.
- * The cursor callback supplies world XYZ even when its selection list is empty. */
+ * The shared cursor input supplies world XYZ even when its selection list is empty. */
 static int los_ground_prepare_cursor(los_ground_context *out, los_unit *unit, const float *position)
 {
     if (!position) return 0;

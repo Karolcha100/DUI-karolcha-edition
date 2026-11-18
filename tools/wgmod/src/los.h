@@ -2,12 +2,14 @@
  * Query work stays on the existing IA cursor thread; rendering receives values only. */
 typedef short (WINAPI *fn_key_state)(int);
 typedef void (THISCALL *fn_cursor_feedback)(void *, u32, void *, void *, int);
+typedef u32 (THISCALL *fn_cursor_input)(void *, const float *, void *, void *, int, int);
 typedef struct {
     u32 id, spatial, spatial_kind;
     int has_position;
     float position[3], eye[3];
 } los_unit;
 static fn_cursor_feedback orig_cursor_feedback;
+static fn_cursor_input orig_cursor_input;
 static fn_key_state g_los_key_state;
 static long long g_los_frequency;
 /* Reserved identity for a value-only cursor observer; never used for module lookup. */
@@ -76,7 +78,8 @@ enum {
     LOS_DIAG_PROXY, LOS_DIAG_MANAGER, LOS_DIAG_RESOURCE, LOS_DIAG_TASK,
     LOS_DIAG_TASK_FAILED, LOS_DIAG_RENDER, LOS_DIAG_RENDER_ALT,
     LOS_DIAG_BATCH, LOS_DIAG_FRAME, LOS_DIAG_EMPTY, LOS_DIAG_SUBMITTED,
-    LOS_DIAG_ALLOCATION, LOS_DIAG_IDENTIFICATION, LOS_DIAG_WATCH, LOS_DIAG_NO_OPTICS
+    LOS_DIAG_ALLOCATION, LOS_DIAG_IDENTIFICATION, LOS_DIAG_WATCH, LOS_DIAG_NO_OPTICS,
+    LOS_DIAG_INPUT, LOS_DIAG_CURSOR_OBSERVER
 };
 static volatile u32 g_los_diagnostics;
 static void los_log_once(u32 stage, const char *message)
@@ -154,8 +157,28 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
         orig_cursor_feedback(cursor,event,order,position,flag); return;
     }
     orig_cursor_feedback(cursor,event,order,position,flag);
-    los_update(cursor,position);
+    u8 *selected = (u8 *)*(u32 *)((u8 *)cursor+0x3C);
+    /* Empty selections are produced once by the shared input hook below. */
+    if (!heap_ptr(selected) || *(u32 *)(selected+0x30)) los_update(cursor,position);
     __sync_lock_release(&g_los_overlay_worker);
+}
+
+static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *units,
+                                   void *targets, int flag, int feedback)
+{
+    u32 result = orig_cursor_input(cursor,position,units,targets,flag,feedback);
+    if (!g_los_overlay) return result;
+    los_log_once(LOS_DIAG_INPUT,"wgmod: LOS shared cursor input reached\n");
+    u8 *c = cursor, *selected = (u8 *)*(u32 *)(c+0x3C);
+    /* BE00B9..BE00D4 dispatches empty input through vtable+38 instead of
+     * vtable+34, bypassing BE0130 and therefore BDE0D0. The shared input
+     * has already copied/clamped the mouse's world XYZ into cursor+0C. */
+    if (heap_ptr(selected) && !*(u32 *)(selected+0x30) &&
+        __sync_bool_compare_and_swap(&g_los_overlay_worker,0,1)) {
+        los_update(cursor,(const float *)(c+0x0C));
+        __sync_lock_release(&g_los_overlay_worker);
+    }
+    return result;
 }
 
 static void install_los(void)
@@ -164,7 +187,9 @@ static void install_los(void)
     /* Guard the recovered game layouts and every query/task entry before hooking. */
     static const wg_fingerprint guards[] = {
         {0xB3B860,0x743,0x7B5BE5AAu}, {0xBDE0D0,0x24D,0x70079FADu},
-        /* Cursor callback caller: world XYZ is the third argument, even with no selection. */
+        /* Shared input: raw world XYZ storage and empty-selection dispatch. */
+        {0xBDFEF0,0x240,0x2C5CD5D0u},
+        /* Selected-unit feedback caller: world XYZ is the third argument. */
         {0xBE0787,0x19,0xC23BBCB0u},
         {0xB91FC2,0x10,0xF02D4954u}, {0xBD7607,0x20,0x3286B4CAu},
         {0xBAF300,0x19A,0x76DE387Du}, {0xBAF220,0xCB,0x326B7FCFu},
@@ -227,6 +252,8 @@ static void install_los(void)
     static const u8 prologue[5] = {0x55,0x8B,0xEC,0x6A,0xFF};
     orig_cursor_feedback = (fn_cursor_feedback)hook(0xBDE0D0,prologue,5,(void *)hk_cursor_feedback);
     if (!orig_cursor_feedback) { g_los_overlay = 0; return; }
+    orig_cursor_input = (fn_cursor_input)hook(0xBDFEF0,prologue,5,(void *)hk_cursor_input);
+    if (!orig_cursor_input) { g_los_overlay = 0; return; }
     install_los_render_task();
     if (g_los_overlay) {
         log_s("wgmod: LOS enabled; hold left Alt (rail SLT/OPT/WPN/FA/MESH); cursor or selected unit\n");
