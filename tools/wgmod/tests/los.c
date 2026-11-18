@@ -35,7 +35,7 @@ typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int image_matches(const wg_fingerprint *guard) { (void)guard; return 0; }
 static int g_los_overlay;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
-static int g_los_profile;
+static int g_los_profile, g_los_alt_double_tap;
 #include "../src/los.h"
 extern int puts(const char *);
 extern int printf(const char *,...);
@@ -1664,6 +1664,45 @@ static void check_extra_features(void)
 
 /* Exercise the real producer/consumer paths, including switches between a unit
  * and the value-only observer and render-side toggles before the next update. */
+/* Double-tapping left Alt latches the session; another double tap unlatches it. */
+static void alt_tap(u32 hold, u32 gap)
+{ alt = 1; los_controls_sync(); tick += hold; alt = 0; los_controls_sync(); tick += gap; }
+
+static void check_alt_double_tap(void)
+{
+    u32 saved = los_controls_raw();
+    g_los_alt_double_tap = 1;
+    tick += 1000; alt = 0; los_controls_sync();
+    CHECK(!los_input_active());
+    /* Too slow: a long hold is not a tap, and taps far apart are not a double tap. */
+    alt_tap(400,100); alt_tap(100,0); CHECK(!los_input_active());
+    tick += 1000; alt_tap(100,500); alt_tap(100,0); CHECK(!los_input_active());
+    /* Latch: the second press starts within the window, and the session survives its release. */
+    tick += 1000; alt_tap(100,200); alt_tap(100,0);
+    CHECK(los_input_active() && (los_controls_raw() & LOS_CONTROL_LATCHED));
+    u32 latched = los_controls_state();
+    tick += 5000; CHECK(los_input_active() && los_controls_state() == latched);
+    /* Rail toggles work in a latched session and are saved when it ends. */
+    los_toggle_weapons(); CHECK(los_controls_state() & LOS_CONTROL_WEAPONS);
+    /* A single tap while latched changes nothing. */
+    alt_tap(100,0); CHECK(los_input_active());
+    /* Unlatch: the session lasts while Alt is still down, then ends on release. */
+    tick += 1000; alt_tap(100,200);
+    alt = 1; los_controls_sync(); CHECK(los_input_active() && !(los_controls_raw() & LOS_CONTROL_LATCHED));
+    tick += 100; alt = 0; los_controls_sync(); CHECK(!los_input_active());
+    CHECK(los_controls_raw() & (LOS_CONTROL_WEAPONS << LOS_CONTROL_SAVED_SHIFT));
+    /* Triple tap toggles once: the flipping press cannot start the next double tap. */
+    tick += 1000; alt_tap(100,200); alt_tap(100,200); alt_tap(100,0); CHECK(los_input_active());
+    tick += 1000; alt_tap(100,200); alt_tap(100,0); CHECK(!los_input_active());
+    /* Match teardown (rail.h rh_reset) drops a latch along with the session. */
+    tick += 1000; alt_tap(100,200); alt_tap(100,0); CHECK(los_input_active());
+    __sync_fetch_and_and(&g_los_controls,LOS_CONTROL_SAVED); CHECK(!los_input_active());
+    /* Switched off, quick taps are only brief sessions. */
+    g_los_alt_double_tap = 0;
+    tick += 1000; alt_tap(100,200); alt_tap(100,0); CHECK(!los_input_active());
+    g_los_controls = saved;
+}
+
 static void check_follow_switching(float *position)
 {
     u32 selection_data = *(u32 *)(selection+0x2C);
@@ -1790,6 +1829,7 @@ static void check_cursor_and_mesh(void)
     alt = 1; CHECK(los_input_active());
     CHECK(los_controls_state() == (LOS_CONTROL_HELD | LOS_CONTROL_MESH | LOS_CONTROL_OPTICS));
     alt = 0; los_controls_sync();
+    check_alt_double_tap();
 }
 
 static int los_test_main(void)

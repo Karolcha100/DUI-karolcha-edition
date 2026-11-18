@@ -72,6 +72,10 @@ identification checks apply. Planes do not activate either detection mode but ke
 Right Alt does nothing. The tool exists only while left Alt is held: the rail buttons
 (`SLT` / `OPT` / `WPN` / `FA`, below) change what it shows, and releasing Alt hides it. The next press
 reopens it with the same buttons on; the first press of a game session enables only **MESH**.
+**Double-tapping** left Alt (each press under 250 ms, the second starting within 350 ms of the first
+release) latches the tool open: it stays up after Alt is released and the rail buttons work without
+holding Alt. Another double tap closes it (on that release); a single tap while latched does nothing,
+and a new match starts unlatched. `[los] alt_double_tap=0` turns this off.
 While Alt is held, **MESH** replaces the players/event-log collapse button. It independently toggles
 the hidden-ground wash, grid, and visibility contour. OPT/SLT rings and labels can be shown with the
 mesh off. With only MESH enabled, the radius is the same as OPT would use, without displaying its rings.
@@ -115,7 +119,9 @@ The rail buttons call `los_control_toggle()` in `src/los_controls.h` with these 
 Calling an active toggle again switches it off. `los_controls_sync()` (in `src/los.h`) starts a session
 (`LOS_CONTROL_HELD` plus the saved toggles) when Alt goes down. On release it moves the toggles into
 the `LOS_CONTROL_SAVED` bits of the same word and drops any toggle made without Alt. Before the first
-session the saved toggles are `LOS_CONTROL_MESH`.
+session the saved toggles are `LOS_CONTROL_MESH`. `LOS_CONTROL_LATCHED`, flipped by a double tap
+(`los_tap_track()`), keeps the session open while Alt is up; the session ends on the first sync that
+sees neither Alt nor the latch.
 Weapon ranges and the cone can coexist with either detection mode or work alone.
 
 Weapon rings show ground (yellow), helicopter (cyan), and aircraft (white) maximum ranges; dim dashed

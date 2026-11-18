@@ -36,22 +36,52 @@ static short WINAPI los_game_key_state(int key)
     return key > 0 && key < 256 && heap_ptr(adapter) && adapter[0x18+1+key] ? (short)0x8000 : 0;
 }
 
-/* The tool exists only while Alt is held. Pressing Alt starts a session with the
+/* Double tap. A tap is a left Alt press released within LOS_TAP_MS; a press that starts within
+ * LOS_DOUBLE_TAP_MS of a tap's release flips LOS_CONTROL_LATCHED, so the session stays open after
+ * Alt is let go (on) or closes on this release as usual (off). Edges are seen as often as any
+ * thread asks for the input state (at least once a frame), like the session itself. One thread
+ * at a time tracks them; a thread that finds the tracker busy just uses the key as it reads it.
+ * The press that flips the latch can't start the next double tap, so a triple tap toggles once.
+ * [los] alt_double_tap=0 turns it off (a latch already set still closes with the next match). */
+enum { LOS_TAP_MS = 250, LOS_DOUBLE_TAP_MS = 350 };
+static struct { volatile int lock; int down, flipped; u32 down_at, tap_at; } g_los_tap;
+
+static int los_tap_track(void)
+{
+    if (!g_los_alt_double_tap || __sync_lock_test_and_set(&g_los_tap.lock,1)) return los_alt_held();
+    int held = los_alt_held();
+    u32 now = GetTickCount();
+    if (held && !g_los_tap.down) {
+        g_los_tap.down = 1; g_los_tap.down_at = now;
+        g_los_tap.flipped = g_los_tap.tap_at && now - g_los_tap.tap_at <= LOS_DOUBLE_TAP_MS;
+        if (g_los_tap.flipped) __sync_fetch_and_xor(&g_los_controls,LOS_CONTROL_LATCHED);
+        g_los_tap.tap_at = 0;
+    } else if (!held && g_los_tap.down) {
+        g_los_tap.down = 0;
+        /* 0 means "no tap"; a tap released exactly at tick 0 is simply not remembered. */
+        g_los_tap.tap_at = !g_los_tap.flipped && now - g_los_tap.down_at <= LOS_TAP_MS ? now : 0;
+    }
+    __sync_lock_release(&g_los_tap.lock);
+    return held;
+}
+
+/* The tool exists while Alt is held or latched. Pressing Alt starts a session with the
  * toggles the previous session ended with (mesh only the first time); the rail
- * buttons change it while Alt stays down; releasing Alt saves the toggles and hides
- * them, discarding any stray toggle made without Alt.
+ * buttons change it while the session lasts; releasing Alt (or unlatching once it is
+ * up) saves the toggles and hides them, discarding any stray toggle made without Alt.
  * Every thread that asks for the input state runs this, so whichever sees the
  * key change first applies it. Returns the session's toggles, 0 when released. */
 static u32 los_controls_sync(void)
 {
-    int held = los_alt_held();
+    int key = los_tap_track();
     for (;;) {
         u32 before = los_controls_raw(), after = before;
+        int held = key || (before & LOS_CONTROL_LATCHED);
         if (!held)
             after = before & LOS_CONTROL_HELD ?
                 (before & LOS_CONTROL_TOGGLES) << LOS_CONTROL_SAVED_SHIFT : before & LOS_CONTROL_SAVED;
         else if (!(before & LOS_CONTROL_HELD))
-            after = (before & LOS_CONTROL_SAVED) | LOS_CONTROL_HELD |
+            after = (before & (LOS_CONTROL_SAVED | LOS_CONTROL_LATCHED)) | LOS_CONTROL_HELD |
                 (before & LOS_CONTROL_SAVED) >> LOS_CONTROL_SAVED_SHIFT;
         if (after == before || __sync_bool_compare_and_swap(&g_los_controls,before,after))
             return held ? after & LOS_CONTROL_TOGGLES : 0;
@@ -66,7 +96,7 @@ static u32 los_input_mode(void)
     return LOS_MODE_NONE;
 }
 
-/* Alt held: the rail shows the LoS buttons even when every toggle is off. */
+/* Alt held or latched: the rail shows the LoS buttons even when every toggle is off. */
 static int los_input_active(void)
 { los_controls_sync(); return (los_controls_state() & LOS_CONTROL_HELD) != 0; }
 
@@ -258,7 +288,7 @@ static void install_los(void)
     if (!orig_cursor_input) { g_los_overlay = 0; return; }
     install_los_render_task();
     if (g_los_overlay) {
-        log_s("wgmod: LOS enabled; hold left Alt (rail SLT/OPT/WPN/FA/MESH); cursor or selected unit\n");
+        log_s("wgmod: LOS enabled; hold left Alt or double-tap it to latch (rail SLT/OPT/WPN/FA/MESH); cursor or selected unit\n");
         log_s("wgmod: LOS reads left Alt from the game's key table (no Windows key polling)\n");
         log_s("wgmod: LOS contour renderer; white grid = hidden, white line = visibility boundary\n");
         log_s("wgmod: LOS runtime diagnostics v1 (each milestone/reason logged once)\n");

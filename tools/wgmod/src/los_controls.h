@@ -2,13 +2,14 @@
  * Stealth = selected unit's exposure; optics = selected unit's spotting.
  * One atomic word makes their mutual exclusion visible to every thread.
  * LOS_CONTROL_HELD marks an Alt session: los_controls_sync() (los.h) starts one
- * when left Alt goes down and hides every toggle on release. The released session's
+ * when left Alt goes down and hides every toggle on release, unless LOS_CONTROL_LATCHED
+ * (a double tap of left Alt) keeps the session open without the key. The released session's
  * toggles are kept in the SAVED bits of the same word (mesh before the first
  * session), so the next press restores them without a separate, racy variable. */
 enum {
     LOS_CONTROL_STEALTH = 1, LOS_CONTROL_OPTICS = 2,
     LOS_CONTROL_WEAPONS = 4, LOS_CONTROL_ARMOR = 8,
-    LOS_CONTROL_MESH = 32, LOS_CONTROL_TOGGLES = 47, LOS_CONTROL_HELD = 16,
+    LOS_CONTROL_MESH = 32, LOS_CONTROL_TOGGLES = 47, LOS_CONTROL_HELD = 16, LOS_CONTROL_LATCHED = 64,
     /* Tracking is session-local; it is neither a rail toggle nor a saved choice. */
     LOS_CONTROL_FOLLOW_MOUSE = 128,
     LOS_CONTROL_SAVED_SHIFT = 8, LOS_CONTROL_SAVED = LOS_CONTROL_TOGGLES << LOS_CONTROL_SAVED_SHIFT
