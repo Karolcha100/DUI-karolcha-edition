@@ -226,10 +226,21 @@ static u32 los_extras_update_candidate(los_extras_header candidate, long long st
     int changed = !los_extras_equal(&candidate,&frame->header);
     int identity = candidate.id != frame->header.id || candidate.flags != frame->header.flags ||
         candidate.supply != frame->header.supply;
-    /* Freeze short moving previews so repeated movement cannot discard every
-     * unfinished point. Armor is always first, independently of LOS progress. */
+    /* A finished frame of this unit and toggle set stays on screen while its
+     * replacement fills, like the detection rings' completed-sweep swap.
+     * Publishing each restart's zeroed points made moving rings blink out and
+     * refill. Only the producer writes the published copy, so reading it here
+     * needs no lock. */
+    const los_extras_header *shown = &g_los_extras_published.header;
+    int retained = !identity && shown->total && shown->next == shown->total &&
+        shown->id == candidate.id && shown->flags == candidate.flags && shown->supply == candidate.supply &&
+        tick-shown->tick <= 250;
+    /* Without a retained frame, freeze short moving previews so repeated
+     * movement cannot discard every unfinished point. With one, finish the
+     * replacement first: restarting it would only delay the swap. Armor is
+     * always first, independently of LOS progress. */
     if (identity || (changed && (frame->header.next == frame->header.total ||
-        (tick-frame->header.started >= 100 && frame->header.next >= 4))) ||
+        (!retained && tick-frame->header.started >= 100 && frame->header.next >= 4))) ||
         (!changed && tick-frame->header.started >= 2000 && frame->header.next == frame->header.total)) {
         frame->header = candidate; frame->header.started = tick;
         memset(frame->points,0,frame->header.total*sizeof frame->points[0]);
@@ -244,9 +255,13 @@ static u32 los_extras_update_candidate(los_extras_header candidate, long long st
     }
     frame->header.tick = GetTickCount();
     if (__sync_bool_compare_and_swap(&g_los_extras_exchange,0,1)) {
-        los_overlay_copy(&g_los_extras_published.header,&frame->header,sizeof frame->header);
-        los_overlay_copy(g_los_extras_published.points,frame->points,
-            frame->header.next*sizeof frame->points[0]);
+        if (retained && frame->header.next < frame->header.total) {
+            g_los_extras_published.header.tick = frame->header.tick;
+        } else {
+            los_overlay_copy(&g_los_extras_published.header,&frame->header,sizeof frame->header);
+            los_overlay_copy(g_los_extras_published.points,frame->points,
+                frame->header.next*sizeof frame->points[0]);
+        }
         __sync_lock_release(&g_los_extras_exchange);
     }
     return frame->header.next-before;

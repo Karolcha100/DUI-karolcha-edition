@@ -1651,6 +1651,30 @@ static void check_extra_features(void)
     CHECK(f->header.next == f->header.total && f->header.armor);
     CHECK(!g_los_overlay_work.header.active && ground_queries == queries && snapshot_calls == snapshots);
     emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60*3+30);
+    /* Moving keeps the finished rings on screen until their replacement is
+     * complete, instead of publishing each restart's empty points. */
+    {
+        float *x = (float *)(shooter_spatial+0x30), old = g_los_extras_published.header.origin[0];
+        height_cost = 400; *x += 5000;
+        for (u32 i = 0; i < 3; i++) {
+            tick += 10; los_update(cursor,0);
+            CHECK(f->header.next < f->header.total && f->header.origin[0] == *x);
+            CHECK(g_los_extras_published.header.origin[0] == old);
+            emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60*3+30);
+        }
+        height_cost = 4;
+        for (u32 i = 0; i < 10 && f->header.next < f->header.total; i++) { tick += 10; los_update(cursor,0); }
+        CHECK(f->header.next == f->header.total && g_los_extras_published.header.origin[0] == *x);
+        emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60*3+30);
+        /* The stationary refresh swaps the same way. */
+        for (u32 i = 0; i < 20; i++) { tick += 100; los_update(cursor,0); }
+        height_cost = 400; tick += 100; los_update(cursor,0);
+        CHECK(f->header.next < f->header.total);
+        emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60*3+30);
+        height_cost = 4; *x -= 5000;
+        for (u32 i = 0; i < 20; i++) { tick += 10; los_update(cursor,0); }
+        CHECK(f->header.next == f->header.total && g_los_extras_published.header.origin[0] == old);
+    }
     los_toggle_weapons(); emitted = 0; los_render_extras(batch); CHECK(!emitted);
     tick += 10; los_update(cursor,0);
     CHECK(f->header.armor && !f->header.count && f->header.next == LOS_ARMOR_POINTS);
