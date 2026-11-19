@@ -23,6 +23,31 @@ typedef struct {
     u32 event_count, navigable;
 } rh_layout;
 
+/* The native gain text mixes the number with markup, e.g. "[+0]#conquest", where "#conquest" is an inline icon in
+ * vanilla. Keeps only the signed number ("+0"), skipping "#tag" words (which may contain digits); empty if none. */
+static void rh_gain_number(char *s)
+{
+    const char *p = s;
+    char sign = '+';
+    while (*p) {
+        if (*p == '#') {
+            p++;
+            while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '_') p++;
+            continue;
+        }
+        if ((*p == '+' || *p == '-') && p[1] >= '0' && p[1] <= '9') { sign = *p++; break; }
+        if (*p >= '0' && *p <= '9') break;
+        p++;
+    }
+    if (!*p) { s[0] = 0; return; }
+    char out[24];
+    int n = 0;
+    out[n++] = sign;
+    while (*p >= '0' && *p <= '9' && n < (int)sizeof out - 1) out[n++] = *p++;
+    out[n] = 0;
+    memcpy(s,out,n+1);
+}
+
 /* The match rules object keeps one float of seconds (rules+8) that the base tick counts down (timer mode 1) or up
  * (mode 2), plus the (minutes, seconds) of the half- and quarter-time announcements. Those are only armed for
  * countdown matches, where the clock reads time left when they fire, so the match length is twice the first and four

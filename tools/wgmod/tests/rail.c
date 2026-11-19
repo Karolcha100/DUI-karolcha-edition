@@ -309,6 +309,13 @@ int main(void)
     m.score[0] = 18420; m.score[1] = 12960;
     m.target[0] = m.target[1] = 25000;
     m.speeds = 6; m.speed = 3; m.markers = 1; m.marker = -1;
+    static const char *const gains[][2] = {
+        {"[+0]#conquest","+0"}, {"#conquest[+10]","+10"}, {"[-3] #conquest","-3"}, {"#reco2 [+7]","+7"},
+        {"12","+12"}, {"#conquest",""}, {"",""},
+    };
+    for (unsigned i = 0; i < sizeof gains/sizeof *gains; i++) {
+        char g[24]; strcpy(g,gains[i][0]); rh_gain_number(g); CHECK(!strcmp(g,gains[i][1]));
+    }
     strcpy(m.gain[0],"+12");
     static const char *const names[] = {"Vex","Marlow","Kit","Oduya","Rune","Sable","Tamsin","Ilo","Brandt","Quill"};
     m.count[0] = m.count[1] = 10;

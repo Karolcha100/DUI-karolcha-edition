@@ -172,7 +172,7 @@ static int rh_collect(rh_model *m)
         if (rh_widget(title,0x19FC2E0,0x764)) {
             u8 *bar = *(u8 **)(title+0x454);
             if (readable(bar,0x84)) m->target[t] = *(int *)(bar+0x80);
-            if (title[0x763]) rh_resolve(title+0x460,m->gain[t],sizeof m->gain[t]);
+            if (title[0x763]) { rh_resolve(title+0x460,m->gain[t],sizeof m->gain[t]); rh_gain_number(m->gain[t]); }
         }
         u8 *list = *(u8 **)(team+0xC0);
         if (!rh_widget(list,0x19FC364,0xCC)) continue;
