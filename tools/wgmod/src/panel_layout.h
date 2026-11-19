@@ -213,7 +213,7 @@ static float pl_text_w(const pf_size *f, const char *s)
 static float pl_text_fit(pdraw *d, const pf_size *f, float x, float y, const char *s, float max_w, u32 rgba)
 {
     if (pl_text_w(f, s) <= max_w) return pd_text(d, f, x, y, s, rgba);
-    char b[64];
+    char b[256];
     float dots = pl_text_w(f, "..."), w = 0;
     u32 n = 0;
     for (; s[n] && n < sizeof b - 4; n++) {

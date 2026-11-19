@@ -150,27 +150,32 @@ static void events_snapshot(eq_queue *out)
     events_unlock();
 }
 /* Native popup arguments / unit names are refcounted narrow strings, node+0xC std::string.
+ * Beacon author names (flare +0x20) are the wide variant: same node, std::wstring at +0xC
+ * (inline below capacity 8, len counts UTF-16 units; see 0x522a60).
  * Copy before the caller destroys its temporary; never retain the node in history. */
-static void events_string(const u32 *ref, char *out, u32 cap)
+static void events_string_as(const u32 *ref, char *out, u32 cap, int wide)
 {
     out[0] = 0;
     if (!readable(ref,4)) return;
     u8 *node = (u8 *)*ref;
     if (!readable(node,0x24)) return;
-    u32 len = *(u32 *)(node+0x1C), capacity = *(u32 *)(node+0x20);
+    u32 len = *(u32 *)(node+0x1C), capacity = *(u32 *)(node+0x20), unit = wide ? 2 : 1;
     if (len > 4096 || capacity < len) return;
-    const char *s = capacity >= 16 ? *(const char **)(node+0xC) : (const char *)(node+0xC);
-    if (!readable(s,len)) return;
+    const u8 *s = capacity >= 16/unit ? *(const u8 **)(node+0xC) : node+0xC;
+    if (!readable(s,len*unit)) return;
     u32 n = 0;
     for (u32 i = 0; i < len && n+1 < cap; i++) {
-        u8 c = (u8)s[i];
+        u32 c = wide ? ((const unsigned short *)s)[i] : s[i];
         if (c >= 32 && c < 127) out[n++] = (char)c;
-        else if (c >= 0xC0) out[n++] = '?'; /* one fallback glyph per UTF-8 sequence */
         else if (c == '\n' || c == '\r' || c == '\t') out[n++] = ' ';
+        /* one fallback glyph per UTF-8 sequence / UTF-16 code point (low surrogates skipped) */
+        else if (wide ? c >= 0x80 && !(c >= 0xDC00 && c < 0xE000) : c >= 0xC0) out[n++] = '?';
     }
     while (n && out[n-1] == ' ') n--;
     out[n] = 0;
 }
+static void events_string(const u32 *ref, char *out, u32 cap) { events_string_as(ref,out,cap,0); }
+static void events_wstring(const u32 *ref, char *out, u32 cap) { events_string_as(ref,out,cap,1); }
 static void events_message_subject(u32 kind, const char *detail, const float *position, u32 subject)
 {
     const eo_override *o = eo_find(kind,detail);
@@ -346,7 +351,7 @@ static void THISCALL events_flare(void *item, int notify)
     int fresh = readable(f,0x28) && !*(u32 *)(f+0x24);
     events_flare_original(item,notify);
     if (fresh && notify && readable(f,0x28) && *(u32 *)(f+0x24)) {
-        char detail[128]; events_string((u32 *)(f+0x20),detail,sizeof detail);
+        char detail[128]; events_wstring((u32 *)(f+0x20),detail,sizeof detail);
         events_message(EQ_BEACON,detail,(float *)(f+0xC));
     }
 }

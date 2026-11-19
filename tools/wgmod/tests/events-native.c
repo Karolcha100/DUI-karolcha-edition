@@ -139,6 +139,17 @@ static void string_ref(u8 *node, const char *s)
     *(u32 *)(node+0x20) = len < 16 ? 15 : len;
     if (len < 16) memcpy(node+0xC,s,len+1); else *(const char **)(node+0xC) = s;
 }
+/* Wide variant: UTF-16 units, inline below capacity 8. */
+static unsigned short beacon_heap[32];
+static void wstring_ref(u8 *node, const unsigned short *s)
+{
+    memset(node,0,0x24);
+    u32 len = 0; while (s[len]) len++;
+    *(u32 *)(node+0x1C) = len;
+    *(u32 *)(node+0x20) = len < 8 ? 7 : len;
+    if (len < 8) memcpy(node+0xC,s,(len+1)*2);
+    else { memcpy(beacon_heap,s,(len+1)*2); *(unsigned short **)(node+0xC) = beacon_heap; }
+}
 static void map_function(u32 address, void *target)
 {
     *(u8 *)address = 0xE9;
@@ -216,7 +227,7 @@ static void fixture(void)
     *(u32 *)zone = 0x19ABE54; *(u32 *)(zones+4) = 2;
     *(float *)(zone+0x1C) = 1200; *(float *)(zone+0x20) = 1400;
     *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 1;
-    string_ref(name_node,"Leopard 2"); string_ref(zone_node,"ALPHA"); string_ref(beacon_node,"Help here");
+    string_ref(name_node,"Leopard 2"); string_ref(zone_node,"ALPHA"); { static const unsigned short n[] = {'I','v','a','n',0}; wstring_ref(beacon_node,n); }
     *(u32 *)(zone+0xDC) = (u32)zone_node;
     for (u32 i = 1; i < ES_WAV; i++) {
         static const char *const shipped_keys[] = {
@@ -674,10 +685,16 @@ int main(void)
     *(u32 *)(flare+0x20) = (u32)beacon_node;
     memcpy(flare+0xC,spatial+0x30,12);
     events_flare(flare,1); assert(g_events.row[0].kind == EQ_BEACON && g_events.row[0].located);
-    assert(strstr(g_events.row[0].text,"Help here")); seen |= 1u<<EQ_BEACON;
+    assert(!strcmp(g_events.row[0].text,"Beacon placed: Ivan")); seen |= 1u<<EQ_BEACON;
     serial = g_events.serial; events_flare(flare,1); assert(g_events.serial == serial);
     *(u32 *)(flare+0x24) = 0; events_flare(flare,0); assert(g_events.serial == serial);
     assert(flare_calls == 3);
+    { /* heap-stored wide name, with a Cyrillic letter and a surrogate pair */
+        static const unsigned short n[] = {'D','o','s','t','o','y','e','v','s','k','i','y',0x0416,0xD83D,0xDE00,0};
+        wstring_ref(beacon_node,n); *(u32 *)(flare+0x24) = 0; events_flare(flare,1);
+        assert(!strcmp(g_events.row[0].text,"Beacon placed: Dostoyevskiy??"));
+        wstring_ref(beacon_node,(const unsigned short []){'I','v','a','n',0});
+    }
     events_death(manager,event); seen |= 1u<<EQ_DESTROYED;
     next_damage = 2; increase = 0; events_batch(module,&increase,0); seen |= 1u<<EQ_DAMAGED;
     increase = 5; events_batch(module,&increase,0); seen |= 1u<<EQ_SUPPRESSED;
