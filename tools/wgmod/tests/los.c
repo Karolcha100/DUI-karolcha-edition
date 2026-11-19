@@ -1802,6 +1802,9 @@ static void check_alt_double_tap(void)
     g_los_controls = saved;
 }
 
+static u8 order_state[0x20];
+static u8 *const order_state_slot = order_state;
+
 static void check_follow_switching(float *position)
 {
     u32 selection_data = *(u32 *)(selection+0x2C);
@@ -1833,6 +1836,21 @@ static void check_follow_switching(float *position)
     los_follow_click(1,1); CHECK(!(los_controls_raw() & (LOS_CONTROL_FOLLOW_MOUSE | LOS_FOLLOW_CLICK)));
     input_cursor(position); CHECK(g_los_authorized_id == 7);
     los_follow_click(1,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
+    /* A press that places an armed order (order panel or hotkey) keeps the unit,
+     * also when the launch cleared the order just before the press was read. */
+    hover_count = 0; los_follow_click(1,0); input_cursor(position); /* back to unit */
+    hover_count = 1; los_follow_click(1,0); input_cursor(position); CHECK(g_los_authorized_id == 7);
+    hover_count = 0;
+    *(u32 *)(order_state+0x10) = 1; los_follow_click(0,0);
+    los_follow_click(1,0); CHECK(!(los_controls_raw() & (LOS_CONTROL_FOLLOW_MOUSE | LOS_FOLLOW_CLICK)));
+    input_cursor(position); CHECK(g_los_authorized_id == 7);
+    los_follow_click(0,0); *(u32 *)(order_state+0x10) = 0;
+    los_follow_click(1,0); input_cursor(position); CHECK(g_los_authorized_id == 7);
+    /* Once an event has seen the order gone, a ground press detaches again. */
+    los_follow_click(2,0);
+    los_follow_click(1,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
+    hover_count = 1; los_follow_click(1,0); input_cursor(position); CHECK(g_los_authorized_id == 7);
+    hover_count = 0; los_follow_click(1,0); input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
     /* Native selection changes (including keyboard selection) restore the unit
      * observer and all its identification checks. */
     *(u32 *)(shooter+0x20) = 8; optics_array[8] = (u32)optics;
@@ -1955,6 +1973,7 @@ static int los_test_main(void)
     g_los_overlay_minimum_range = &minimum_range;
     g_los_key_state = key_state; g_los_frequency = 1000000;
     g_los_terrain_manager = &manager;
+    g_los_order_state = &order_state_slot;
     *(u32 *)(world+0x64) = (u32)viewing_player;
     visibility_module[0x28] = 2;
     *(u32 *)(shooter+0xE4) = (u32)shooter_spatial;

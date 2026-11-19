@@ -5,11 +5,31 @@
 enum { LOS_FOLLOW_CLICK = 1u << 16 };
 static u32 g_los_follow_selected_id = 0xFFFFFFFFu, g_los_follow_selected_count = 0xFFFFFFFFu;
 
+/* An order picked from the order panel or by hotkey waits for its target in the
+ * TCubeOrderLocalPlayerState singleton (pointer stored at A7C3F9): +10 is the waiting
+ * TCubeOrderAction, set at A81E9B when the order needs a target. The battlefield press
+ * that gives the target queues TSynchronisationItemSendLaunchOrder (13017B0), which
+ * runs the order and clears +10 later (A7F210). Only the pointer value is read. */
+static u8 *const *g_los_order_state = (u8 *const *)0x020266D4;
+static int g_los_order_seen;
+
+static int los_order_armed(void)
+{
+    const u8 *state = *g_los_order_state;
+    return heap_ptr(state) && *(const u32 *)(state+0x10) != 0;
+}
+
 /* A press the HUD consumed (rail buttons, the selected-unit panel, native
- * widgets) is not a battlefield click: it leaves the tracking mode as it is. */
+ * widgets) is not a battlefield click: it leaves the tracking mode as it is.
+ * Neither is a press that places an armed order. Every root input event comes
+ * through here, so an order seen armed at the event before still counts, in case
+ * its launch ran before this press was read. */
 static void los_follow_click(int left, int over_ui)
 {
-    if (left != 1 || over_ui || !g_los_overlay || !los_input_active()) return;
+    int order = g_los_order_seen;
+    g_los_order_seen = los_order_armed();
+    order |= g_los_order_seen;
+    if (left != 1 || over_ui || order || !g_los_overlay || !los_input_active()) return;
     u32 before, after;
     do {
         before = los_controls_raw();

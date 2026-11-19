@@ -72,7 +72,11 @@ white contour replace that shading; native Windows validation is pending.
   Only that intent crosses threads. Shared cursor input refreshes its under-mouse IA list at +78
   (`BE006A..BE0073`), using data+2C/count+30 (`BE0010..BE001C`). The query worker consumes the click:
   a press with a unit under the mouse reattaches, otherwise it detaches. A consumed UI press is dropped
-  before it is published, so it neither detaches nor reuses a stale battlefield hover. Selection count/registered-ID changes clear the override;
+  before it is published, so it neither detaches nor reuses a stale battlefield hover. So is a press that
+  places an armed order: `[20266D4]` is TCubeOrderLocalPlayerState (stored at `A7C3F9`), whose +10 is the
+  TCubeOrderAction waiting for a target (`A81E9B`); the target press queues TSynchronisationItemSendLaunchOrder
+  (`13017B0`), which executes it and clears +10 (`A7F210`). An order seen at the previous root input event still
+  counts, in case the launch ran first. Selection count/registered-ID changes clear the override;
   render-side control synchronization drops it when the session closes. No selection or order is changed.
 - Windows traces confirmed query and render threads differ. Only copied coordinates, classifications,
   snapshots and metadata cross chunks or threads. No live IA pointer survives its callback.
