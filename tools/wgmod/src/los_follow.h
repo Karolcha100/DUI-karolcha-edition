@@ -1,8 +1,11 @@
 /* UI input publishes only click intent. The query worker resolves the fresh
  * under-mouse list and selection; no engine pointer crosses threads. */
 /* Unused high control bits are session-local, so closing LoS atomically drops
- * both a mouse override and any unprocessed click. */
-enum { LOS_FOLLOW_CLICK = 1u << 16 };
+ * both a mouse override and any unprocessed click. LOS_FOLLOW_ALT marks a click
+ * made with left Alt physically down: only such a click on open ground switches
+ * to the cursor observer. A latched session's plain click can still return to the
+ * unit (a click on units) but never detaches. */
+enum { LOS_FOLLOW_CLICK = 1u << 16, LOS_FOLLOW_ALT = 1u << 17 };
 static u32 g_los_follow_selected_id = 0xFFFFFFFFu, g_los_follow_selected_count = 0xFFFFFFFFu;
 
 /* An order picked from the order panel or by hotkey waits for its target in the
@@ -30,11 +33,12 @@ static void los_follow_click(int left, int over_ui)
     g_los_order_seen = los_order_armed();
     order |= g_los_order_seen;
     if (left != 1 || over_ui || order || !g_los_overlay || !los_input_active()) return;
+    u32 alt = los_alt_held() ? LOS_CONTROL_FOLLOW_MOUSE | LOS_FOLLOW_ALT : 0;
     u32 before, after;
     do {
         before = los_controls_raw();
         if (!(before & LOS_CONTROL_HELD)) return;
-        after = before | LOS_CONTROL_FOLLOW_MOUSE | LOS_FOLLOW_CLICK;
+        after = (before & ~LOS_FOLLOW_ALT) | LOS_FOLLOW_CLICK | alt;
     } while (!__sync_bool_compare_and_swap(&g_los_controls,before,after));
 }
 
@@ -51,14 +55,14 @@ static int los_follow_detached(const u8 *cursor, const u8 *selected)
     u32 before, after;
     do {
         before = los_controls_raw();
-        after = before & ~LOS_FOLLOW_CLICK;
+        after = before & ~(LOS_FOLLOW_CLICK | LOS_FOLLOW_ALT);
         if (changed) after &= ~LOS_CONTROL_FOLLOW_MOUSE;
         /* Only battlefield presses get here, after native input refreshed the hover list. */
         if (before & LOS_FOLLOW_CLICK) {
             const u8 *under_mouse = (const u8 *)*(const u32 *)(cursor+0x78);
             if (heap_ptr(under_mouse) && *(const u32 *)(under_mouse+0x30))
                 after &= ~LOS_CONTROL_FOLLOW_MOUSE;
-            else after |= LOS_CONTROL_FOLLOW_MOUSE;
+            else if (before & LOS_FOLLOW_ALT) after |= LOS_CONTROL_FOLLOW_MOUSE;
         }
     } while (!__sync_bool_compare_and_swap(&g_los_controls,before,after));
     /* No selection or a stack: the cursor observer. */
