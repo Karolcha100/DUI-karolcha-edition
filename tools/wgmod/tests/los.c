@@ -1203,6 +1203,7 @@ static void check_identification(void)
          * a complete, otherwise drawable cached frame. */
         visibility_module[0x28] = 1; g_los_overlay_exchange = 1; update_cursor();
         CHECK(g_los_overlay_published.header.active && g_los_authorized_id == 0xFFFFFFFFu);
+        emitted = 0; los_render_overlay(batch); CHECK(!emitted && g_los_overlay_exchange == 1);
         g_los_overlay_exchange = 0; emitted = 0; los_render_overlay(batch); CHECK(!emitted);
         const u8 denied[] = {0,1,3,255};
         for (u32 i = 0; i < sizeof denied; i++) {
@@ -2134,9 +2135,13 @@ static int los_test_main(void)
     for (short_indices=0;short_indices<2;short_indices++) {
         emitted=0; los_render_overlay(batch); CHECK(emitted >= LOS_OVERLAY_RING);
     }
-    u32 prior_allocations=allocations;
-    g_los_overlay_exchange=1; los_render_overlay(batch); CHECK(allocations==prior_allocations);
+    /* A busy exchange (the producer mid-copy) draws this thread's previous copy
+     * instead of nothing, and never releases the producer's lock. */
+    u32 drawn=emitted;
+    g_los_overlay_exchange=1; emitted=0; los_render_overlay(batch);
+    CHECK(emitted==drawn && g_los_overlay_exchange==1);
     g_los_overlay_exchange=0;
+    u32 prior_allocations=allocations;
     missing_vertices=1; los_render_overlay(batch); CHECK(allocations==prior_allocations+1);
     missing_vertices=0; excessive_base=1; los_render_overlay(batch); CHECK(allocations==prior_allocations+2);
     excessive_base=0;

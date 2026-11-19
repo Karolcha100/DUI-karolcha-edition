@@ -214,27 +214,29 @@ static int los_overlay_draw_marker(void *batch, const los_overlay_frame *frame, 
 static void los_render_overlay(void *batch)
 {
     if (!__sync_bool_compare_and_swap(&g_los_overlay_render_busy, 0, 1)) return;
-    /* Never wait on simulation work or hold the exchange lock while submitting meshes. */
-    if (!__sync_bool_compare_and_swap(&g_los_overlay_exchange, 0, 1)) {
-        __sync_lock_release(&g_los_overlay_render_busy); return;
+    /* Never wait on simulation work or hold the exchange lock while submitting meshes.
+     * A busy exchange (the producer copying a new sweep in, several MB at 512
+     * cells, about ten times a second while moving) keeps this thread's own
+     * previous copy: skipping the draw instead blinked the rings off. Stale or
+     * foreign copies are still rejected below by observer, mode and age. */
+    if (__sync_bool_compare_and_swap(&g_los_overlay_exchange, 0, 1)) {
+        long long copy_start = los_profile_begin();
+        if (g_los_overlay_render.header.sequence != g_los_overlay_published.header.sequence) {
+            los_overlay_copy(&g_los_overlay_render.header, &g_los_overlay_published.header, sizeof(los_overlay_header));
+            if (g_los_overlay_render.header.active) {
+                los_overlay_copy(g_los_overlay_render.points, g_los_overlay_published.points,
+                       los_overlay_point_count(&g_los_overlay_render) * sizeof(los_overlay_point));
+                los_overlay_copy(g_los_overlay_render.ring, g_los_overlay_published.ring, sizeof g_los_overlay_render.ring);
+                los_overlay_copy(g_los_overlay_render.labels, g_los_overlay_published.labels, sizeof g_los_overlay_render.labels);
+                los_overlay_copy(g_los_overlay_render.edges, g_los_overlay_published.edges,
+                                 g_los_overlay_render.header.edge_count * sizeof(los_contour_edge));
+                los_overlay_copy(g_los_overlay_render.edge_hash, g_los_overlay_published.edge_hash,
+                                 sizeof g_los_overlay_render.edge_hash);
+            }
+        } else g_los_overlay_render.header.tick = g_los_overlay_published.header.tick;
+        __sync_lock_release(&g_los_overlay_exchange);
+        los_profile_end(copy_start,&g_los_profile_render.copy_us,0);
     }
-    long long copy_start = los_profile_begin();
-    int changed = g_los_overlay_render.header.sequence != g_los_overlay_published.header.sequence;
-    if (changed) {
-        los_overlay_copy(&g_los_overlay_render.header, &g_los_overlay_published.header, sizeof(los_overlay_header));
-        if (g_los_overlay_render.header.active) {
-            los_overlay_copy(g_los_overlay_render.points, g_los_overlay_published.points,
-                   los_overlay_point_count(&g_los_overlay_render) * sizeof(los_overlay_point));
-            los_overlay_copy(g_los_overlay_render.ring, g_los_overlay_published.ring, sizeof g_los_overlay_render.ring);
-            los_overlay_copy(g_los_overlay_render.labels, g_los_overlay_published.labels, sizeof g_los_overlay_render.labels);
-            los_overlay_copy(g_los_overlay_render.edges, g_los_overlay_published.edges,
-                             g_los_overlay_render.header.edge_count * sizeof(los_contour_edge));
-            los_overlay_copy(g_los_overlay_render.edge_hash, g_los_overlay_published.edge_hash,
-                             sizeof g_los_overlay_render.edge_hash);
-        }
-    } else g_los_overlay_render.header.tick = g_los_overlay_published.header.tick;
-    __sync_lock_release(&g_los_overlay_exchange);
-    los_profile_end(copy_start,&g_los_profile_render.copy_us,0);
     const los_overlay_frame *frame = &g_los_overlay_render;
     u32 mode = los_input_mode();
     /* The cursor observer always sweeps in spotting mode (mesh only). */

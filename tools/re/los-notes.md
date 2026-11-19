@@ -82,6 +82,9 @@ white contour replace that shading; native Windows validation is pending.
   snapshots and metadata cross chunks or threads. No live IA pointer survives its callback.
 - Work/published/render frames use nonblocking CAS guards. Exchange copies are aligned words;
   cache building and batch submission happen after releasing the exchange lock. Results expire after2s.
+  When the renderer finds the exchange busy (the producer copying a ~4.7MB 512-cell sweep in, about
+  ten times a second while moving), it draws its own previous copy instead of skipping the frame;
+  skipping made the OPT/SLT rings blink while the unit moved. Observer, mode and age checks still apply.
 
 ## Sight and geometry
 
