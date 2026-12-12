@@ -536,7 +536,10 @@ static void executable_checks(void)
     assert(*(u32 *)(RH_MAIN_VT+8) == (u32)rh_draw_main);
     assert(*(u32 *)(MM_VT+8) == (u32)mm_draw_minimap);
     for (u32 i = 0; i < 3; i++)
-        assert(g_income_calls[i]+5+*(u32 *)(g_income_calls[i]+1) == (u32)income_format);
+        assert(g_income_calls[i]+5+*(u32 *)(g_income_calls[i]+1) ==
+               (i == 2 ? (u32)income_format_shared : (u32)income_format));
+    assert(INCOME_SPLIT_CALL+5+*(u32 *)(INCOME_SPLIT_CALL+1) == (u32)income_split_hook);
+    assert(INCOME_MODULE_CALL+5+*(u32 *)(INCOME_MODULE_CALL+1) == (u32)income_module_hook);
     assert(*(u8 *)0xC95040 == 0xE9 && *(u8 *)0x120BA40 == 0xE9);
     /* LoS: SC_KEYMENU routed to the return-0 case; the rest of the table untouched. */
     assert(*(u8 *)0x7D1DC8 == 2 && *(u32 *)(0x7D1DB8+2*4) == 0x7D1CDA);
@@ -548,7 +551,10 @@ static void income_unchanged(void)
 {
     for (u32 i = 0; i < 3; i++)
         assert(!memcmp((void *)g_income_calls[i], executable_image()+g_income_calls[i]-WG_IMAGE_BASE, 5));
+    assert(!memcmp((void *)INCOME_SPLIT_CALL, executable_image()+INCOME_SPLIT_CALL-WG_IMAGE_BASE, 5));
+    assert(!memcmp((void *)INCOME_MODULE_CALL, executable_image()+INCOME_MODULE_CALL-WG_IMAGE_BASE, 5));
 }
+
 
 static u32 income_allocations, income_frees, income_string_frees, income_fallbacks;
 static int income_oom;
@@ -680,6 +686,72 @@ static void panel_damage_snapshot_checks(void)
     puts("panel suppression: copied values, stock states, enemy filtering, bridge rotation, reuse and eviction pass");
 }
 
+static u32 income_publishes;
+static void THISCALL income_publish_mock(void *module) { (void)module; income_publishes++; }
+static u32 income_vtable[0x60/4];
+static u8 income_ui[3][0x60], income_bridge[0x24], income_mod[0x50];
+
+/* Runs the native 0xC1D9F0 division through the redirect, then formats the shared income. */
+static const char *income_shared_text(u32 total, int players, u32 shown_extra, const void *ui)
+{
+    static char text[16];
+    *(u32 *)(income_mod+0x48) = total;
+    income_split_hook(income_mod, players);
+    u32 share = *(u32 *)(income_mod+0x4C);
+    for (u32 i = 0; i < 3; i++) *(u32 *)(income_ui[i]+0x5C) = share;
+    g_income_ui = ui;
+    u32 format_refs = 1, format[4] = {2,0,(u32)&format_refs,0}, out[4];
+    int value = (int)(share + shown_extra);
+    assert(income_format_shared(out, format, &value) == out);
+    u32 *obj = (u32 *)out[3];
+    memcpy(text, (char *)obj[8]+4, slen((char *)obj[8]+4)+1);
+    TextDtor(out);
+    return text;
+}
+
+static void *THISCALL income_module_mock(void *proxy, u32 key)
+{ (void)proxy; return key == 1 ? income_ui[0] : 0; }
+
+static void income_split_checks(void)
+{
+    memset(g_income_split, 0, sizeof g_income_split); g_income_split_gen = 0;
+    for (u32 i = 0; i < sizeof income_vtable/4; i++) income_vtable[i] = (u32)income_publish_mock;
+    memset(income_mod, 0, sizeof income_mod);
+    *(u32 **)income_mod = income_vtable;
+    *(void **)(income_mod+0xC) = income_bridge;
+    for (u32 i = 0; i < 3; i++) *(void **)(income_bridge+0x18+4*i) = income_ui[i];
+    assert(!__builtin_strcmp(income_shared_text(7,2,0,income_ui[0]),"3.5"));
+    assert(*(u32 *)(income_mod+0x4C) == 3 && *(u32 *)(income_mod+0x48) == 3 && income_publishes == 1);
+    assert(!__builtin_strcmp(income_shared_text(7,2,0,income_ui[2]),"3.5"));   /* any of the bridge's buffers */
+    assert(!__builtin_strcmp(income_shared_text(7,2,2,income_ui[1]),"5.5"));   /* stock mode-2 addition kept */
+    assert(!__builtin_strcmp(income_shared_text(7,3,0,income_ui[0]),"2.3"));
+    assert(!__builtin_strcmp(income_shared_text(8,3,0,income_ui[0]),"2.7"));
+    assert(!__builtin_strcmp(income_shared_text(14,2,0,income_ui[0]),"7.0"));
+    assert(!__builtin_strcmp(income_shared_text(1,2,0,income_ui[0]),"0.5"));
+    assert(!__builtin_strcmp(income_shared_text(199,20,0,income_ui[0]),"10.0")); /* 9.95 rounds up with carry */
+    assert(!__builtin_strcmp(income_shared_text(0,0,0,income_ui[0]),"0.0"));   /* no players: native zero */
+    assert(!__builtin_strcmp(income_shared_text(7,2,0,income_ui[0]+4),"3.0"));  /* unknown module */
+    assert(!__builtin_strcmp(income_shared_text(7,2,0,0),"3.0"));
+    /* A UI copy that is behind the sim (different share) keeps the whole number it shows. */
+    *(u32 *)(income_mod+0x48) = 9; income_split_hook(income_mod, 2);
+    *(u32 *)(income_ui[0]+0x5C) = 3; g_income_ui = income_ui[0];
+    { u32 refs = 1, format[4] = {2,0,(u32)&refs,0}, out[4]; int value = 3;
+      income_format_shared(out, format, &value);
+      assert(!__builtin_strcmp((char *)((u32 *)out[3])[8]+4,"3.0")); TextDtor(out); }
+    /* During buffer rotation the last complete set is kept. */
+    *(void **)(income_bridge+0x1C) = 0;
+    assert(!__builtin_strcmp(income_shared_text(5,2,0,income_ui[1]),"2.5"));
+    *(void **)(income_bridge+0x1C) = income_ui[1];
+    /* The module lookup redirect remembers what ProdMenu::Update read. */
+    g_income_ui = 0;
+    patch_begin("income module mock");
+    income_mock_at(0x131B2E0, income_module_mock);
+    assert(patch_commit());
+    assert(income_module_hook((void *)1, 1) == income_ui[0] && g_income_ui == income_ui[0]);
+    assert(!income_module_hook((void *)1, 2) && !g_income_ui);
+    puts("income: exact shared income captured from the native division, rounded, matched and rejected as expected");
+}
+
 static void income_checks(void)
 {
     fixture(); g_income_decimals = 0;
@@ -696,7 +768,7 @@ static void income_checks(void)
         assert(!g_patch_count && patch_commit());
         income_unchanged();
     }
-    fixture(); fail_protect = 1; /* all three calls share one page */
+    fixture(); fail_protect = 1; /* every redirect must install, or none */
     patch_begin("income protection failure"); install_income();
     assert(!patch_commit()); income_unchanged();
     fixture(); fail_flush = 1;
@@ -704,7 +776,22 @@ static void income_checks(void)
     assert(!patch_commit()); income_unchanged();
 
     fixture();
-    patch_begin("income"); install_income(); assert(g_patch_count == 3 && patch_commit());
+    for (u32 i = 0; i < sizeof g_income_split_guards/sizeof g_income_split_guards[0]; i++) {
+        fixture();
+        u32 at = g_income_split_guards[i].at, page = at&~4095u;
+        assert(!mprotect((void *)page,4096,PROT_READ|PROT_WRITE));
+        *(u8 *)at ^= 1;
+        assert(!mprotect((void *)page,4096,PROT_READ|PROT_EXEC));
+        patch_begin("income without split"); install_income();
+        assert(g_patch_count == 3 && patch_commit());
+        for (u32 j = 0; j < 3; j++)
+            assert(g_income_calls[j]+5+*(u32 *)(g_income_calls[j]+1) == (u32)income_format);
+        assert(!memcmp((void *)INCOME_SPLIT_CALL, executable_image()+INCOME_SPLIT_CALL-WG_IMAGE_BASE, 5));
+        assert(!memcmp((void *)INCOME_MODULE_CALL, executable_image()+INCOME_MODULE_CALL-WG_IMAGE_BASE, 5));
+    }
+    fixture();
+    patch_begin("income"); install_income(); assert(g_patch_count == 5 && patch_commit());
+    g_income_ui = 0;
     patch_begin("income engine mocks");
     income_mock_at(0x528A20, income_alloc_mock);
     income_mock_at(0x4E6B00, income_string_mock);
@@ -717,7 +804,7 @@ static void income_checks(void)
     static const char *expected[] = {"0.0","7.0","79.0","10000.0","-7.0","2147483647.0","-2147483648.0"};
     for (u32 site = 0; site < 3; site++) for (u32 i = 0; i < sizeof values/sizeof values[0]; i++) {
         income_fn_format fn = (income_fn_format)(g_income_calls[site]+5+*(u32 *)(g_income_calls[site]+1));
-        assert(fn == income_format);
+        assert(fn == (site == 2 ? income_format_shared : income_format));
         u32 format_string_refs = 1;
         u32 format[4] = {2,0,(u32)&format_string_refs,0}, out[4], held[4];
         int value = values[i];
@@ -745,6 +832,7 @@ static void income_checks(void)
     assert(income_format(out,format,&value) == out && out[0] == 0x1234);
     assert(income_fallbacks == 1 && income_frees == 21);
     income_oom = 0;
+    income_split_checks();
     fixture();
     puts("income: all three calls, signed values, retained text ownership, dependency rejection and rollback pass");
 }

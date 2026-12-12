@@ -62,8 +62,8 @@ row 2 but does not prove it.
 `tools/wgmod/src/income.h` redirects only the calls to the integer-format factory `1184CB0` at
 `11DFE58` (available points), `11DFF7F` (mode 3 income), and `11DFFD4` (other income).
 `[income] decimals=1` is the default; `0` keeps the original counters after restart.
-One decimal place is displayed (`79.0`, `+7.0`). These UI inputs are signed integers, so this
-is a presentation change with a zero fractional digit; it does not recover fractional simulation values.
+One decimal place is displayed (`79.0`, `+7.0`). Points and the mode-3 income are whole numbers in the
+sim, so their digit is zero. The other income (`HUD_PROCOM`) is a truncated share; see below.
 
 The hook retains the original localised format and replaces its integer argument with an owning string.
 It builds the native 0x44-byte `TParametricLocalisedText<lstring, char[2], ...>` layout:
@@ -85,3 +85,30 @@ each redirected call with zero, positive and negative values including both sign
 allocation fallback and patch rollback, and retains/destroys output text through the real native
 copy/refcount/destructor paths with mocked allocation and string storage. Native Windows validation
 of text appearance, button width and live mode changes remains pending.
+
+## Shared command-zone income (exact share)
+
+The non-mode-3 income (UI `+0x5C`) is a per-player share of the team's zone income, truncated:
+
+| Step | Address | What |
+| --- | --- | --- |
+| Reset | `BC59B5` -> `C19C50` | every player's `TWargameTacticalBattleTeamDescriptionModule` M: `M+0x48 = 0` |
+| Accumulate | `BC9772` -> `C14790` | for each held zone (`BC94D0` second half), its income (`C173D0(..)+0x24`) is added to `M+0x48` of the holder and every allied player |
+| Divide | `BC5E8C` -> `C1D9F0(M, n)` | `n = A64D30(team)` (team player count); `M+0x48 = M+0x48 / n` (unsigned `div`, `n == 0` gives 0); `M+0x4C` = the same, publish via vtable `+0x54` on change |
+| Publish | `C1DCC0` (M vtable `19AF23C` slot 21) | bridge `M+0xC` (`TWargameTacticalBattleTeamDescriptionIATo3D`, vtable `1A136A0`): `+0x98/+0xA0/+0xA8` <- `M+0x40/+0x44/+0x4C` |
+| Bridge | `1352360` (slot 6), `1353050` (slot 10) | pending `+0xA8` -> current `+0xA4` (dirty bit 30) -> UI buffer `[bridge+0x18]` `+0x5C` |
+
+The money itself is paid per zone (`BC9667` -> `B77DD0`, whole points to the zone's player on its own
+timer), so the shown figure is the game's own team-average definition; wgmod only removes the truncation.
+The mode-3 value (`M+0x44`, `C17EA5`) is a per-player integer (`A64B50(..)+0x38`) and is not split.
+`C18E80` (Conquest rules) splits *victory score* between players with float shares and a rotating
+remainder; that is not money.
+
+wgmod redirects `BC5E8C` to record `(M+0x48 before the call, n, M+0x4C after)` with the bridge's three
+buffer pointers (seqlocked slot per bridge, as in the panel suppression capture), and `11DFEC5`
+(the ProdMenu income-module lookup) to remember the UI module. The `11DFFD4` formatter then shows
+`value + round10(total % n / n)` when the record names that module, `total / n` equals the recorded
+share and the module's `+0x5C`. Otherwise (no record, stale copy, n out of range) it shows `.0`.
+The button text is rebuilt only when the `[0x2026170]+0xC0` module's revision changes (`11DFDCB`).
+A fraction-only change (same truncated share, so nothing republished) therefore appears at the next
+such refresh. Untested in game: how often that revision moves.

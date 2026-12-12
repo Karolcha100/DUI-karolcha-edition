@@ -17,7 +17,10 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   Enabled by default; `[minimap] compass=0` restores the stock minimap after restarting. Works with either HUD.
   Native Windows appearance/alignment validation is pending.
 - **Decimal points and income**: the purchase button shows one decimal place on available points and income per tick,
-  for example `79.0  +7.0`. The game supplies whole-number UI values, so the fractional digit is always zero.
+  for example `79.0  +3.5`. Shared command-zone income is the team's zone income divided by its player count;
+  the game truncates that share, and wgmod shows it exactly, rounded to a tenth (7 split between two players
+  shows `+3.5`, not `+3`). Points and per-player income are whole numbers, so their digit stays zero.
+  If the sim-side capture's dependencies do not match, the income shows the game's whole share with `.0`.
   Enabled by default; `[income] decimals=0` restores integer counters after restarting.
   Native Windows appearance validation is pending.
 
@@ -223,6 +226,8 @@ Produces `build/version.dll` (32-bit, no CRT).
 `sh tests/run-startup.sh` tests image rejection, allocation/protection failures,
 cache-flush rollback, complete hook groups, and label-cache collisions and reuse.
 It also checks all three points/income formatting calls, signed number boundaries,
+the exact shared income (captured through the native division routine, rounding, carry, buffer
+matching and stale-copy rejection),
 allocation-failure fallback, dependency rejection and patch rollback. The text-ownership
 check executes the native copy, reference-count and deleting-destructor paths with mocked
 allocation/string storage, retaining the result beyond the caller's lifetime.

@@ -28,4 +28,21 @@ assert pe.u32(0x19FC978) == 0x1174410  # formatter: +8 format, +1C first argumen
 assert pe.u32(0x197EB2C + 12) == 0x928F00  # retained lstring format
 assert pe.u32(0x19FC95C + 12) == 0xBC9BC0  # retained narrow string parameter
 
+# Exact shared income: the redirected calls still target the native division and module lookup.
+def call_target(at):
+    rel = int.from_bytes(pe.d[pe.va2off(at) + 1:pe.va2off(at) + 5], 'little', signed=True)
+    assert pe.d[pe.va2off(at)] == 0xE8
+    return (at + 5 + rel) & 0xffffffff
+assert call_target(0xBC5E8C) == 0xC1D9F0   # M+0x48 / team players
+assert call_target(0xBC59B5) == 0xC19C50   # M+0x48 = 0 each update
+assert call_target(0xBC9772) == 0xC14790   # M+0x48 += held zone income
+assert call_target(0x11DFEC5) == 0x131B2E0 # ProdMenu income module lookup
+assert [at for at, kind in call_refs(pe, [0xC1D9F0])[0xC1D9F0]] == [0xBC5E8C]
+assert re.search(r'INCOME_SPLIT_CALL +0x00BC5E8Cu', source) and re.search(r'INCOME_MODULE_CALL 0x011DFEC5u', source)
+team_vt = 0x19AF23C   # TWargameTacticalBattleTeamDescriptionModule: slot 21 publishes into M+0xC
+assert pe.u32(team_vt + 21 * 4) == 0xC1DCC0
+bridge_vt = 0x1A136A0 # TWargameTacticalBattleTeamDescriptionIATo3D (the bridge at M+0xC)
+assert pe.u32(bridge_vt + 6 * 4) == 0x1352360   # +0xA8 -> +0xA4
+assert pe.u32(bridge_vt + 10 * 4) == 0x1353050  # +0xA4 -> buffer (+0x18) +0x5C
+
 print(f'income: {len(guards)} fingerprints, three formatting calls and owning text ABI match')
