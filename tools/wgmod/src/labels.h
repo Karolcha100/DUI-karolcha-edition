@@ -1125,7 +1125,7 @@ static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 *col)
 /* One line centred above the plate r, words joined by dots, with a 1 px dark shadow. */
 static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MAX][24], u32 n, u32 col)
 {
-    const pf_size *f = pf_pick(11 * u);
+    const pf_size *f = pf_num(pf_pick(11 * u));   /* tabular digits: a ticking "12s" keeps the line still */
     float dot = lr_px(2 * u), sp = lr_px(3 * u), total = 0;
     for (u32 i = 0; i < n; i++) total += lr_text_w(f, text[i]) + (i ? 2 * sp + dot : 0);
     float left = snap((r[0] + r[2]) / 2 - total / 2), base = snap(r[1] - 3 * u - f->descent);

@@ -259,6 +259,38 @@ static const pf_glyph *pf_glyph_for(const pf_size *f, char ch)
     return &f->g[c - PF_FIRST];
 }
 
+/* Tabular figures: f with every digit as wide as its widest digit, each glyph centred in that width. Bombardier's
+ * digits are proportional (a '1' is under half a '0'), so a live number drawn in f changes width as it counts and
+ * jitters when centred or right-aligned; drawn in pf_num(f) its width depends on its digit count alone. Words are
+ * unchanged, so names with digits (M1A1) stay in f. Built per size on first use, and again when the font in use
+ * changes (the TTF bake swaps the tables). */
+#define PF_NUM_SIZES (PF_MAX_PX - PF_MIN_PX + 1)
+static pf_size g_pf_num[PF_NUM_SIZES];
+static pf_glyph g_pf_num_g[PF_NUM_SIZES][PF_LAST - PF_FIRST + 1];
+static const pf_glyph *g_pf_num_src[PF_NUM_SIZES];
+
+static const pf_size *pf_num(const pf_size *f)
+{
+    if (f >= g_pf_num && f < g_pf_num + PF_NUM_SIZES) return f;
+    int k = f->px - PF_MIN_PX;
+    if (k < 0 || k >= PF_NUM_SIZES) return f;
+    if (g_pf_num_src[k] != f->g) {
+        pf_glyph *g = g_pf_num_g[k];
+        unsigned short max = 0;
+        for (int c = PF_FIRST; c <= PF_LAST; c++) g[c - PF_FIRST] = f->g[c - PF_FIRST];
+        for (int c = '0'; c <= '9'; c++) if (g[c - PF_FIRST].adv16 > max) max = g[c - PF_FIRST].adv16;
+        for (int c = '0'; c <= '9'; c++) {
+            pf_glyph *o = &g[c - PF_FIRST];
+            o->x = (signed char)(o->x + (max - o->adv16 + 16) / 32);   /* half the slack, to a whole pixel */
+            o->adv16 = max;
+        }
+        g_pf_num[k] = *f;
+        g_pf_num[k].g = g;
+        g_pf_num_src[k] = f->g;
+    }
+    return &g_pf_num[k];
+}
+
 /* Draws s with its baseline at y; returns the pen position after the last glyph. */
 static float pd_text(pdraw *d, const pf_size *f, float x, float y, const char *s, u32 rgba)
 {

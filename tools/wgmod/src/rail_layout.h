@@ -209,14 +209,21 @@ static int rh_click(int *pressed, int hit, int left, int blocked)
     return action;
 }
 
-static void rh_text(pdraw *d, float x, float y, float width, float px, const char *text, u32 color, int align)
+static void rh_text_in(pdraw *d, const pf_size *f, float x, float y, float width, const char *text, u32 color,
+                       int align)
 {
-    const pf_size *f = pf_pick(px*d->s);
     float w = pl_text_w(f,text);
     if (align == 1 && w < width) x += (width-w)/2;
     if (align == 2 && w < width) x += width-w;
     pl_text_fit(d,f,x,y,text,width,color);
 }
+
+static void rh_text(pdraw *d, float x, float y, float width, float px, const char *text, u32 color, int align)
+{ rh_text_in(d,pf_pick(px*d->s),x,y,width,text,color,align); }
+
+/* A live number: tabular digits (pf_num), so it keeps its width as it changes. */
+static void rh_num(pdraw *d, float x, float y, float width, float px, const char *text, u32 color, int align)
+{ rh_text_in(d,pf_num(pf_pick(px*d->s)),x,y,width,text,color,align); }
 
 /* Match the bottom panel's pixel-aligned geometry in both renderer paths. */
 static void rh_rect(pdraw *d, float x0, float y0, float x1, float y1, u32 color)
@@ -269,7 +276,7 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         sbuf c = {{0},0}; rh_clock_text(&c,spent ? m->timer_spent : m->timer_left);
         rh_rect(d,t[0],t[1],t[2],t[3],PL_HEAD);
         rh_frame(d,t[0],t[1],t[2],t[3],s,PL_LINE);
-        rh_text(d,t[0],t[1]+15*s,t[2]-t[0],11,c.b,PL_TEXT,1);
+        rh_num(d,t[0],t[1]+15*s,t[2]-t[0],11,c.b,PL_TEXT,1);
         if (hover == RH_TIMER && m->has_left && m->has_spent) rh_hover(d,t,s);
         rh_rect(d,x+7*s,top+29*s,right-7*s,top+30*s,PL_LINE);
     }
@@ -289,8 +296,8 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
     }
     const u32 team[2] = {GP_TEXT_9,GP_TEXT_6};
     sbuf b = {{0},0}; sb_i(&b,m->score[0]);
-    rh_text(d,x+2*s,y+10*s,40*s,10,b.b,team[0],1);
-    rh_text(d,x+2*s,y+24*s,40*s,9,m->gain[0],team[0],1);
+    rh_num(d,x+2*s,y+10*s,40*s,10,b.b,team[0],1);
+    rh_num(d,x+2*s,y+24*s,40*s,9,m->gain[0],team[0],1);
     float bar = y+30*s;
     for (int i = 0; i < 2; i++) {
         float bx = x+(9+i*16)*s;
@@ -301,14 +308,14 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         rh_rect(d,bx+s,bar+(103-102*fraction)*s,bx+9*s,bar+103*s,team[i]);
         rh_frame(d,bx,bar,bx+10*s,bar+104*s,s,PL_LINE);
     }
-    rh_text(d,x+2*s,bar+117*s,40*s,9,m->gain[1],team[1],1);
+    rh_num(d,x+2*s,bar+117*s,40*s,9,m->gain[1],team[1],1);
     b.n = 0; b.b[0] = 0; sb_i(&b,m->score[1]);
-    rh_text(d,x+2*s,bar+131*s,40*s,10,b.b,team[1],1);
+    rh_num(d,x+2*s,bar+131*s,40*s,10,b.b,team[1],1);
     b.n = 0; b.b[0] = 0;
     if (m->target[0] > 0 && m->target[0] == m->target[1]) { sb_s(&b,"/"); sb_i(&b,m->target[0]); }
     else if (m->target[0] > 0 || m->target[1] > 0) sb_s(&b,"/ VAR");
     else sb_s(&b,"/ --");
-    rh_text(d,x+s,bar+147*s,42*s,9,b.b,PL_MUTE,1);
+    rh_num(d,x+s,bar+147*s,42*s,9,b.b,PL_MUTE,1);
     y = ty+(m->speeds ? 250 : 194)*s;
     rh_rect(d,x+7*s,y-8*s,right-7*s,y-7*s,PL_LINE);
     static const char *const los[] = {"SLT","OPT","WPN","FA"};
@@ -333,7 +340,7 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         sb_s(&b,m->open ? "> " : "< ");
         if (m->open == 2) sb_s(&b,"LOG"); else sb_i(&b,m->count[0]+m->count[1]);
     }
-    rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,m->los && !mesh_on ? PL_OFF_T : PL_TEXT,1);
+    rh_num(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,m->los && !mesh_on ? PL_OFF_T : PL_TEXT,1);
     if (hover == (m->los ? RH_MESH : RH_PLAYERS_TOGGLE) || (!m->los && m->open)) rh_hover(d,r,s);
     if (m->open == 1) {
         float px = l->players[0], pr = l->players[2], py = top+6*s;
@@ -351,9 +358,9 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
                 u32 ink = p->gone ? RH_GONE_INK : PL_TEXT;
                 rh_text(d,px+10*s,py+12*s,122*s,11,p->name,ink,0);
                 b.n = 0; b.b[0] = 0; if (p->score >= 0) sb_i(&b,p->score); else sb_s(&b,"--");
-                rh_text(d,pr-70*s,py+12*s,36*s,10,b.b,ink,2);
+                rh_num(d,pr-70*s,py+12*s,36*s,10,b.b,ink,2);
                 b.n = 0; b.b[0] = 0; if (p->ping >= 0) sb_i(&b,p->ping); else sb_s(&b,"--");
-                rh_text(d,pr-30*s,py+12*s,20*s,9,b.b,
+                rh_num(d,pr-30*s,py+12*s,20*s,9,b.b,
                         p->gone ? RH_GONE_INK : p->ping >= RH_PING_HIGH ? RH_PING_HIGH_INK : PL_MUTE,2);
             }
             py += 4*s;
@@ -367,7 +374,7 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         rh_text(d,px+10*s,top+17*s,170*s,11,"BATTLEFIELD LOG",PL_TEXT,0);
         b.n = 0; b.b[0] = 0;
         sb_i(&b,(int)l->event_count); sb_s(&b," / 20");
-        rh_text(d,pr-70*s,top+17*s,60*s,9,b.b,PL_MUTE,2);
+        rh_num(d,pr-70*s,top+17*s,60*s,9,b.b,PL_MUTE,2);
         rh_rect(d,px+6*s,top+24*s,pr-6*s,top+25*s,PL_LINE);
         if (!l->event_count) rh_text(d,px+10*s,py+12*s,320*s,10,"No events yet",PL_MUTE,0);
         for (u32 i = 0; i < l->event_count; i++,py+=17*s) {
@@ -376,7 +383,7 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
             u32 seconds = e->time_ms/1000;
             b.n = 0; b.b[0] = 0; sb_i(&b,(int)(seconds/60));
             sb_s(&b,seconds%60 < 10 ? ":0" : ":"); sb_i(&b,(int)(seconds%60));
-            rh_text(d,px+7*s,py+12*s,36*s,9,b.b,PL_MUTE,0);
+            rh_num(d,px+7*s,py+12*s,36*s,9,b.b,PL_MUTE,0);
             rh_text(d,px+44*s,py+12*s,8*s,10,e->located ? ">" : "",PL_MUTE,0);
             u32 color = e->kind == EQ_DESTROYED || e->kind == EQ_FOB_LOST || e->kind == EQ_SUPPLY_LOST ||
                         e->kind == EQ_BOAT_LOST ? PL_BAD : PL_TEXT;
@@ -384,7 +391,7 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
             if (e->count > 1) {
                 b.n = 0; b.b[0] = 0; sb_s(&b,"x"); sb_i(&b,e->count > 9999 ? 9999 : (int)e->count);
                 if (e->count > 9999) sb_s(&b,"+");
-                rh_text(d,pr-48*s,py+12*s,40*s,9,b.b,PL_MUTE,2);
+                rh_num(d,pr-48*s,py+12*s,40*s,9,b.b,PL_MUTE,2);
             }
         }
     }

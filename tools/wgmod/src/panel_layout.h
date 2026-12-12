@@ -799,14 +799,15 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
     c.t = snap(s) < 1 ? 1 : snap(s);
     c.name = pf_pick(14 * s);
     c.wname = pf_pick(11 * s);
-    c.ammo = pf_pick(13 * s);
-    c.small = pf_pick(10 * s);
-    c.hp = pf_pick(11 * s);
-    c.num = pf_pick(10 * s);
-    c.idx = pf_pick(10 * s);
+    /* the fonts that carry live numbers have tabular digits (pf_num), so counts and timers keep their width */
+    c.ammo = pf_num(pf_pick(13 * s));
+    c.small = pf_num(pf_pick(10 * s));
+    c.hp = pf_num(pf_pick(11 * s));
+    c.num = pf_num(pf_pick(10 * s));
+    c.idx = pf_num(pf_pick(10 * s));
     c.vet = pf_pick(9 * s);
-    c.acc = pf_pick(11 * s);
-    c.val = pf_pick(10 * s);
+    c.acc = pf_num(pf_pick(11 * s));
+    c.val = pf_num(pf_pick(10 * s));
     c.tiny = pf_pick(9 * s);
     float g = pl_px1(&c, PL_GAP);
     float x0 = snap(cx - pl_px(&c, PL_W) / 2), x1 = x0 + pl_px(&c, PL_W), y1 = snap(bottom);

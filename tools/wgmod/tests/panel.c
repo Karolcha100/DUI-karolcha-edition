@@ -691,6 +691,29 @@ int main(void)
         }
     }
 
+    /* tabular digits: a proportional font (a narrow '1' as Bombardier's) gives every digit the widest advance with
+     * the glyph centred in it, leaves words alone, follows a font swap, and pf_num of its own result is itself */
+    {
+        static pf_glyph g[PF_LAST - PF_FIRST + 1];
+        const pf_size *src = &pf_sizes[14 - PF_MIN_PX];
+        for (int c = PF_FIRST; c <= PF_LAST; c++) g[c - PF_FIRST] = src->g[c - PF_FIRST];
+        g['0' - PF_FIRST].adv16 = 7 * 16; g['1' - PF_FIRST].adv16 = 3 * 16 + 6; g['7' - PF_FIRST].adv16 = 6 * 16;
+        for (int c = '2'; c <= '9'; c++) if (c != '7') g[c - PF_FIRST].adv16 = 7 * 16;
+        pf_size f = *src;
+        f.g = g;
+        const pf_size *n = pf_num(&f);
+        if (pl_text_w(n, "11:11") != pl_text_w(n, "00:00") || pl_text_w(n, "1") != 7 ||
+            pf_glyph_for(n, '1')->x != g['1' - PF_FIRST].x + 2 || pf_glyph_for(n, '0')->x != g['0' - PF_FIRST].x ||
+            pl_text_w(n, "EMPTY") != pl_text_w(&f, "EMPTY") || pf_num(n) != n) {
+            printf("FAIL: tabular digits\n"); fails++;
+        }
+        static pf_glyph g2[PF_LAST - PF_FIRST + 1];
+        for (int c = PF_FIRST; c <= PF_LAST; c++) g2[c - PF_FIRST] = g[c - PF_FIRST];
+        g2['0' - PF_FIRST].adv16 = 9 * 16;
+        f.g = g2;
+        if (pl_text_w(pf_num(&f), "1") != 9) { printf("FAIL: tabular digits after a font swap\n"); fails++; }
+    }
+
     check_indicators();
     check_sim_table();
     samples();
