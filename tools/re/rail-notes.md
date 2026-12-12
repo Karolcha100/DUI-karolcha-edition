@@ -52,6 +52,14 @@ game modes or guessing a score cap:
 | Player list `19FC364` | `+C4` item pointers, `+C8` count (`118ACD0`) |
 | Player item `19FC294` | `+DC` name text (`118BD20`), `+EC` score (`118BE40`), `+F0` ping (`118BD50`) |
 
+Ping (`118BD50`) is written by `11DD090`: for each player id it looks the slot up in the network performance table
+(16-byte entries, slot then ping) and writes -1 when the slot is missing; the local player also gets -1 when its
+`+1D` flag is set. A disconnect drops the player from that table. The tactical disconnect listener (`19AF360`,
+`C18CB0`) routes a disconnected player through the world's `PlayerSurrender` slot (`+28`, `BB4120`); the scripted
+`TTeam.HasSurrender` is team-level (`team+13C == 3`), with no separate per-player surrender state found. So the rail
+marks a player gone once its ping has read and then stays -1 for 3 s (`rh_roster_update`); AI and the host never read
+and are never marked. Gone rows sink to the bottom of their team in grey.
+
 Texts resolve through `73D470`, existing `pm_wstr` ASCII conversion and `504300`
 handle release, as in the bottom HUD. Hidden/removed rows and missing pointers are
 excluded. Gains use the native formatted label (`118BAF0`), including which team

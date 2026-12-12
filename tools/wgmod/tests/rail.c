@@ -324,6 +324,33 @@ int main(void)
         strcpy(p->name,names[(i+t*3)%10]); p->score = 14820/(i+1); p->ping = i ? i*19 : -1;
     }
     strcpy(m.player[1][3].name,"A very long player name that must be ellipsized");
+    {   /* Gone = ping read before and silent RH_GONE_MS; such rows sink in order, and come back if it reads again. */
+        static rh_roster r;
+        static rh_model g;
+        g = m;
+        rh_roster_update(&r,&g,1000);
+        for (int t = 0; t < 2; t++) for (int i = 0; i < 10; i++) CHECK(!g.player[t][i].gone);
+        g = m; g.player[0][2].ping = g.player[0][5].ping = -1;
+        rh_roster_update(&r,&g,2000);
+        CHECK(!g.player[0][2].gone && !g.player[0][5].gone);
+        g = m; g.player[0][2].ping = g.player[0][5].ping = -1;
+        rh_roster_update(&r,&g,2000+RH_GONE_MS);
+        CHECK(!strcmp(g.player[0][0].name,m.player[0][0].name) && !g.player[0][0].gone);   /* never heard: stays */
+        CHECK(!strcmp(g.player[0][2].name,m.player[0][3].name));
+        CHECK(!strcmp(g.player[0][8].name,m.player[0][2].name) && g.player[0][8].gone);
+        CHECK(!strcmp(g.player[0][9].name,m.player[0][5].name) && g.player[0][9].gone);
+        CHECK(!g.player[0][7].gone && !g.player[1][9].gone);
+        g = m; g.player[0][5].ping = -1;
+        rh_roster_update(&r,&g,9000);
+        CHECK(!g.player[0][2].gone && g.player[0][9].gone && !strcmp(g.player[0][9].name,m.player[0][5].name));
+        g = m; g.player[0][5].ping = 260; g.player[1][4].ping = 250; g.player[1][6].ping = 249;
+        rh_roster_update(&r,&g,9100);
+        CHECK(!g.player[0][9].gone);
+        g = m; g.player[0][2].ping = g.player[0][5].ping = -1; g.player[1][4].ping = 312; g.player[1][6].ping = 249;
+        rh_roster_update(&r,&g,9200);
+        rh_roster_update(&r,&g,9200+RH_GONE_MS);
+        g.open = 1; render_rail(&g,1.5f,"roster-gone-s150");
+    }
     render_rail(&m,1,"collapsed-s100");
     render_rail_h(&m,1,"hover-speed",RH_FASTER);
     render_rail_h(&m,1,"hover-players",RH_PLAYERS_TOGGLE);

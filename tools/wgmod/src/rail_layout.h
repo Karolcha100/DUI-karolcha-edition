@@ -2,9 +2,12 @@
  * Pure layout and hit testing; no engine objects or input polling here. */
 #include "event_queue.h"
 #define RH_PLAYERS 20
+#define RH_PING_HIGH 250              /* ms; from here the roster's ping turns red */
+#define RH_PING_HIGH_INK GP_BLOCK_18  /* dull red #8C5151: close to the muted ping, just warmer */
+#define RH_GONE_INK GP_TEXT_21        /* grey #878787, the panel's "off" text (PX_DIM) */
 enum { RH_NONE, RH_FASTER, RH_SLOWER, RH_MARK0, RH_MARK1, RH_MARK2, RH_MARK3,
        RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_MESH, RH_TIMER, RH_EVENT0 };
-typedef struct { char name[64]; int score, ping; } rh_player;
+typedef struct { char name[64]; int score, ping, gone; } rh_player;
 typedef struct {
     int score[2], target[2], count[2];
     char gain[2][24];
@@ -22,6 +25,43 @@ typedef struct {
     int los, open;
     u32 event_count, navigable;
 } rh_layout;
+
+/* Who has left the match. The native ping updater (0x11DD090) writes -1 for a player missing from the network
+ * performance table, which is what a disconnect (or a quit, which the game handles as one) does; AI players and the
+ * host never have a ping. So a player whose ping was reading and then stopped for RH_GONE_MS is gone, and comes back
+ * if it reads again. Rows are matched by team and name (zero-padded, compared whole) across frames; gone rows keep
+ * their order at the bottom. */
+#define RH_GONE_MS 3000u
+typedef struct { char name[64]; u32 silent_since; int heard, silent; } rh_seen;
+typedef struct { rh_seen p[2][RH_PLAYERS]; int n[2]; } rh_roster;
+
+static void rh_roster_update(rh_roster *r, rh_model *m, u32 now)
+{
+    for (int t = 0; t < 2; t++) {
+        rh_player sorted[RH_PLAYERS];
+        int n = m->count[t] < RH_PLAYERS ? m->count[t] : RH_PLAYERS, live = 0;
+        for (int i = 0; i < n; i++) {
+            rh_player *p = &m->player[t][i];
+            rh_seen *e = 0;
+            for (int k = 0; k < r->n[t] && !e; k++) if (!memcmp(r->p[t][k].name,p->name,sizeof p->name)) e = &r->p[t][k];
+            if (!e && r->n[t] < RH_PLAYERS) {
+                e = &r->p[t][r->n[t]++];
+                memset(e,0,sizeof *e);
+                memcpy(e->name,p->name,sizeof e->name);
+            }
+            p->gone = 0;
+            if (!e) { live++; continue; }
+            if (p->ping >= 0) { e->heard = 1; e->silent = 0; }
+            else if (e->heard) {
+                if (!e->silent) { e->silent = 1; e->silent_since = now; }
+                p->gone = now-e->silent_since >= RH_GONE_MS;
+            }
+            live += !p->gone;
+        }
+        for (int i = 0, a = 0, b = live; i < n; i++) sorted[m->player[t][i].gone ? b++ : a++] = m->player[t][i];
+        memcpy(m->player[t],sorted,n*sizeof *sorted);
+    }
+}
 
 /* The native gain text mixes the number with markup, e.g. "[+0]#conquest", where "#conquest" is an inline icon in
  * vanilla. Keeps only the signed number ("+0"), skipping "#tag" words (which may contain digits); empty if none. */
@@ -300,11 +340,13 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
             for (int i = 0; i < m->count[t] && i < RH_PLAYERS; i++,py+=17*s) {
                 if (py+17*s > l->players[3]-s) break;
                 const rh_player *p = &m->player[t][i];
-                rh_text(d,px+10*s,py+12*s,122*s,11,p->name,PL_TEXT,0);
+                u32 ink = p->gone ? RH_GONE_INK : PL_TEXT;
+                rh_text(d,px+10*s,py+12*s,122*s,11,p->name,ink,0);
                 b.n = 0; b.b[0] = 0; if (p->score >= 0) sb_i(&b,p->score); else sb_s(&b,"--");
-                rh_text(d,pr-70*s,py+12*s,36*s,10,b.b,PL_TEXT,2);
+                rh_text(d,pr-70*s,py+12*s,36*s,10,b.b,ink,2);
                 b.n = 0; b.b[0] = 0; if (p->ping >= 0) sb_i(&b,p->ping); else sb_s(&b,"--");
-                rh_text(d,pr-30*s,py+12*s,20*s,9,b.b,p->ping > 120 ? PL_BAD : PL_MUTE,2);
+                rh_text(d,pr-30*s,py+12*s,20*s,9,b.b,
+                        p->gone ? RH_GONE_INK : p->ping >= RH_PING_HIGH ? RH_PING_HIGH_INK : PL_MUTE,2);
             }
             py += 4*s;
         }

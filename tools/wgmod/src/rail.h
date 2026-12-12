@@ -30,6 +30,7 @@ static eq_queue g_rh_events;
 static u32 g_rh_event_press;
 static rh_model g_rh_model;
 static rh_layout g_rh_layout;
+static rh_roster g_rh_roster;   /* who has left; per main container, i.e. per match */
 
 static int rh_widget(u8 *w, u32 vt, u32 size)
 { return readable(w,size) && *(u32 *)w == vt; }
@@ -187,6 +188,7 @@ static int rh_collect(rh_model *m)
             p->score = *(int *)(item+0xEC); p->ping = *(int *)(item+0xF0);
         }
     }
+    rh_roster_update(&g_rh_roster,m,GetTickCount());
     m->open = g_rh_open;
     rh_clock_read(m);
     m->events_enabled = g_events_active;
@@ -269,6 +271,7 @@ static void rh_reset(void)
     g_rh_event_press = 0;
     g_rh_visible = g_rh_replacing = g_rh_open = g_rh_pressed = g_rh_hover = g_rh_custom_placing = 0;
     g_rh_timer_view = 0;   /* a new match starts on the countdown */
+    memset(&g_rh_roster,0,sizeof g_rh_roster);
     g_rh_root = g_rh_score = g_rh_flare = g_rh_speed = g_rh_minimap = g_rh_orders = 0;
     __sync_fetch_and_and(&g_los_controls,LOS_CONTROL_SAVED); /* end any session, keep the choice */
 }
