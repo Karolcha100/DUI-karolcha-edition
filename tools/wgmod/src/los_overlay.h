@@ -296,19 +296,29 @@ static float los_overlay_label_width(const char *text)
     return width;
 }
 
-static void los_overlay_label_corner(const los_overlay_frame *frame, u32 ring, u32 corner, float *out)
+/* One corner of a ground caption inside a ring of radius range, offset from the
+ * ring's centre. angle is a los_overlay_ring_direction index. The whole label
+ * stays inside its ring; a small ring shrinks its label. */
+static void los_label_offset(float units_per_metre, float range, u32 angle, const char *text,
+                             u32 corner, float *out)
 {
-    float width = los_overlay_label_width(los_detection_label(frame->header.detection.mode,ring));
-    float height = LOS_OVERLAY_LABEL_HEIGHT, pixel = frame->header.units_per_metre*4;
-    float range = frame->header.detection.ranges[ring];
+    float width = los_overlay_label_width(text);
+    float height = LOS_OVERLAY_LABEL_HEIGHT, pixel = units_per_metre*4;
     if (pixel > range/128) pixel = range/128;
     float x, y;
-    /* Different angular positions keep labels distinct when capped rings overlap.
-     * The whole label stays inside its ring, including the outermost sight cap. */
-    los_overlay_ring_direction(30+ring*60,&x,&y);
+    los_overlay_ring_direction(angle,&x,&y);
     float inset = (width+height)*pixel/2;
-    out[0] = frame->header.origin[0]+x*(range-inset)+(corner >= 2 ? .5f : -.5f)*width*pixel;
-    out[1] = frame->header.origin[1]+y*(range-inset)+(corner & 1 ? .5f : -.5f)*height*pixel;
+    out[0] = x*(range-inset)+(corner >= 2 ? .5f : -.5f)*width*pixel;
+    out[1] = y*(range-inset)+(corner & 1 ? .5f : -.5f)*height*pixel;
+}
+
+static void los_overlay_label_corner(const los_overlay_frame *frame, u32 ring, u32 corner, float *out)
+{
+    /* Different angular positions keep labels distinct when capped rings overlap. */
+    los_label_offset(frame->header.units_per_metre,frame->header.detection.ranges[ring],30+ring*60,
+                     los_detection_label(frame->header.detection.mode,ring),corner,out);
+    out[0] += frame->header.origin[0];
+    out[1] += frame->header.origin[1];
 }
 
 static void los_contour_track(los_overlay_frame *frame, u32 index);

@@ -173,7 +173,9 @@ static void THISCALL overlay_commit(void *b, u32 handle)
     for (u32 i = 0; i < allocated_quads*4; i++) {
         const los_mesh_vertex *v = &vertices.v[i];
         u32 rgb = v->colour & 0xFFFFFF;
-        int caption = rgb == 0xFF5454 || rgb == 0xFFA845 || rgb == 0x7FFF75 || rgb == 0x75FFFF;
+        int weapon = rgb == 0xFFFFFF || rgb == 0xBABABA || rgb == 0x878787 || rgb == 0xD6D6D6 || rgb == 0xCDD700;
+        int caption = rgb == 0xFF5454 || rgb == 0xFFA845 || rgb == 0x7FFF75 || rgb == 0x75FFFF ||
+                      (weapon && rgb != 0xCDD700);
         float height = terrain_z(v->position[0],v->position[1]);
         int grid = v->colour == 0xA0FFFFFF || v->colour == 0x50FFFFFF;
         CHECK(los_close(v->position[2],height+26,.02f) ||
@@ -183,10 +185,9 @@ static void THISCALL overlay_commit(void *b, u32 handle)
               /* Cursor observer marker: white dot and dark rim, lifted like the captions. */
               ((v->colour == 0xFFFAFFFF || v->colour == 0xB3222426) && los_close(v->position[2],height+52,.02f)));
         CHECK(v->u == 13000 && v->v == 0.5f && !v->extrude[0] && !v->extrude[1]);
-        int weapon = rgb == 0xCDD700 || rgb == 0xFAFFFF || rgb == 0x75FFFF;
-        CHECK((weapon && ((v->colour >> 24) == 255 || (v->colour >> 24) == 150)) ||
+        CHECK((weapon && (v->colour >> 24) == 255) ||
               (caption && (v->colour >> 24)%17 == 0) || v->colour == 0xB3222426 ||
-              v->colour == 0xFFFFFFFF || grid || v->colour == 0x30FFFFFF || v->colour == 0x18FFFFFF);
+              v->colour == 0xFFFFFFFF || v->colour == 0xFFFAFFFF || grid || v->colour == 0x30FFFFFF || v->colour == 0x18FFFFFF);
     }
     if (capture_contours) for (u32 i = 0; i < allocated_quads; i++) {
         const los_mesh_vertex *v = &vertices.v[i*4];
@@ -1404,6 +1405,20 @@ static void check_detection_modes(void)
 
 static u8 extra_manager[0x28], extra_turret[0x28], extra_weapons[6*0x70];
 static u8 extra_mounted[0x10], extra_ammo[0x84], column_mounted[4][0x10], column_ammo[4][0x84];
+/* Weapon name handles (W+0x38): wide text inline below 8 characters of capacity, else a pointer. */
+static u8 name_nodes[2][0x24];
+static unsigned short name_heap[2][32];
+static void set_weapon_name(u32 weapon, const unsigned short *text)
+{
+    u8 *node = name_nodes[weapon];
+    u32 n = 0;
+    while (text && text[n]) n++;
+    memset(node,0,sizeof name_nodes[weapon]);
+    if (n < 8) memcpy(node+0xC,text,n*2);
+    else { memcpy(name_heap[weapon],text,n*2); *(u32 *)(node+0xC) = (u32)name_heap[weapon]; }
+    *(u32 *)(node+0x1C) = n; *(u32 *)(node+0x20) = n < 8 ? 7 : 31;
+    *(u32 *)(extra_weapons+weapon*0x70+0x38) = text ? (u32)node : 0;
+}
 static u32 extra_turrets[1], extra_table[1], extra_vtable[16], extra_modules[32];
 /* Sim damage module -> descriptor -> common damage -> blindage -> front armor. */
 static u32 damage_table[1], damage_vtable[16], damage_modules[32];
@@ -1555,13 +1570,15 @@ static void check_extra_features(void)
     *(float *)(extra_ammo+0x7C) = 50000;
     los_extras_header h;
     CHECK(los_extras_prepare(&h,shooter,los_controls_state()));
-    CHECK(h.armor && h.count == 4 && !h.overflow); /* duplicate mounted ammo deduped */
+    /* One envelope per weapon: ground max and min only, not the TBA/HA ranges.
+     * The second weapon (same, unnamed, same ammo) adds nothing. */
+    CHECK(h.armor && h.count == 2 && h.weapons == 1 && !h.overflow);
     CHECK(los_front_armor(7) == 2);
     /* Front armor below 2 (raw BaseBlindage below 6), unreadable armor or a
      * foreign module: no cone, even with FA on. Weapon rings are unaffected. */
     los_extras_header thin;
     *(u32 *)(damage_front+0x18) = 5;
-    CHECK(los_front_armor(7) == 1 && los_extras_prepare(&thin,shooter,los_controls_state()) && !thin.armor && thin.count == 4);
+    CHECK(los_front_armor(7) == 1 && los_extras_prepare(&thin,shooter,los_controls_state()) && !thin.armor && thin.count == 2);
     *(u32 *)(damage_front+0x18) = 2; /* infantry */
     CHECK(los_extras_prepare(&thin,shooter,LOS_CONTROL_ARMOR) && !thin.armor && !thin.total);
     *(u32 *)(damage_front+0x18) = 26;
@@ -1572,10 +1589,9 @@ static void check_extra_features(void)
     *(u32 *)(damage_blindage+0xC) = 0;
     CHECK(los_front_armor(7) == -1);
     *(u32 *)(damage_blindage+0xC) = (u32)damage_front; *(u32 *)(damage_front+0x18) = 6;
-    CHECK(h.rings[0].radius == 30000 && !h.rings[0].minimum);
-    CHECK(h.rings[1].radius == 1000 && h.rings[1].minimum);
-    CHECK(h.rings[2].category == 1 && h.rings[3].category == 2);
-    CHECK(h.total == LOS_ARMOR_POINTS+4*122 && h.forward[0] == 1 && h.forward[1] == 0);
+    CHECK(h.rings[0].radius == 30000 && !h.rings[0].minimum && !h.rings[0].weapon);
+    CHECK(h.rings[1].radius == 1000 && h.rings[1].minimum && !h.rings[1].weapon);
+    CHECK(h.total == LOS_ARMOR_POINTS+2*122+2*4 && h.forward[0] == 1 && h.forward[1] == 0);
     /* Read invalid/missing modules conservatively; never use the optics table. */
     *(u32 *)(extra_manager+0x24) = 17;
     los_extras_header invalid;
@@ -1584,13 +1600,21 @@ static void check_extra_features(void)
     *(u32 *)(module_descriptor+0x208) = 256;
     CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && !invalid.count);
     *(u32 *)(module_descriptor+0x208) = 1;
+    /* No usable ground range (anti-air): the longer air range, HA here. */
     *(float *)(extra_ammo+0x70) = 30001;
-    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 2);
-    *(float *)(extra_ammo+0x70) = 1000;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 1 &&
+          invalid.rings[0].radius == 50000 && !invalid.rings[0].minimum);
+    *(float *)(extra_ammo+0x70) = 1000; *(float *)(extra_ammo+0x6C) = 0;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 1 &&
+          invalid.rings[0].radius == 50000);
+    *(float *)(extra_ammo+0x7C) = 0;
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 1 &&
+          invalid.rings[0].radius == 40000);
+    *(float *)(extra_ammo+0x6C) = 30000; *(float *)(extra_ammo+0x7C) = 50000;
     /* Weapons switched off on the panel (W+0 = 1, or 2 while guiding) draw
      * nothing; the other weapon on the same ammo still does. */
     *(u32 *)extra_weapons = 1;
-    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 4);
+    CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 2);
     *(u32 *)(extra_weapons+0x70) = 2;
     CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && !invalid.count);
     *(u32 *)extra_weapons = *(u32 *)(extra_weapons+0x70) = 0;
@@ -1606,7 +1630,10 @@ static void check_extra_features(void)
             *(float *)(column_ammo[i]+0x6C) = 20000+1000*i;
         }
         *(u32 *)(extra_turret+0x24) = 6;
-        CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 6);
+        CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 4 && invalid.weapons == 3);
+        /* Panel column order: group 0, then 1 (23000), then 3 (21000). */
+        CHECK(invalid.rings[2].radius == 23000 && invalid.rings[2].weapon == 1 &&
+              invalid.rings[3].radius == 21000 && invalid.rings[3].weapon == 2);
         int shown21000 = 0, shown23000 = 0;
         for (u32 i = 0; i < invalid.count; i++) {
             CHECK(invalid.rings[i].radius != 20000 && invalid.rings[i].radius != 22000);
@@ -1615,13 +1642,37 @@ static void check_extra_features(void)
         }
         CHECK(shown21000 && shown23000);
         *(u32 *)(extra_weapons+5*0x70) = 1; /* group 1 switched off still holds its column */
-        CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 5);
+        CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 3);
         *(u32 *)(extra_weapons+5*0x70) = 0;
         *(u32 *)(extra_turret+0x24) = 2;
+    }
+    /* Names come from the weapon's panel entry. Same name and range: one
+     * weapon; another name: its own envelope, name and shade. */
+    {
+        static const unsigned short gun[] = {'G','u','n',0};
+        static const unsigned short coax[] = {'C','o','a','x',' ',0};
+        static const unsigned short long_name[] = {'M','i','s','t','r','a','l',' ',0xC9,'t','e',0x2013,'2',0};
+        set_weapon_name(0,gun); set_weapon_name(1,gun);
+        CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 2 &&
+              invalid.weapons == 1 && los_same_text(invalid.names[0],"Gun"));
+        set_weapon_name(1,coax);
+        CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 4 &&
+              invalid.weapons == 2 && los_same_text(invalid.names[1],"Coax") &&
+              invalid.rings[2].weapon == 1 && invalid.rings[3].weapon == 1 && invalid.rings[3].minimum);
+        CHECK(los_weapon_ring_colour(&invalid.rings[0]) == 0xFFFFFFFF &&
+              los_weapon_ring_colour(&invalid.rings[1]) == 0xFFFFFFFF &&
+              los_weapon_ring_colour(&invalid.rings[2]) == 0xFFBABABA);
+        set_weapon_name(1,long_name);
+        CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) &&
+              los_same_text(invalid.names[1],"Mistral Ete-2"));
+        set_weapon_name(0,0); set_weapon_name(1,0);
     }
     memset(&invalid,0,sizeof invalid);
     for (u32 i = 0; i < LOS_WEAPON_MAX_RINGS+10; i++) los_weapon_add_ring(&invalid,(float)i+1,0,0);
     CHECK(invalid.count == LOS_WEAPON_MAX_RINGS && invalid.overflow);
+    memset(&invalid,0,sizeof invalid);
+    for (u32 i = 0; i < LOS_WEAPON_MAX+2; i++) los_weapon_add(&invalid,"W",(float)i+100,(float)i+1);
+    CHECK(invalid.weapons == LOS_WEAPON_MAX && invalid.count == LOS_WEAPON_MAX_RINGS && invalid.overflow);
 
     los_extras_frame *f = &g_los_extras_work;
     f->header = h;
@@ -1634,6 +1685,19 @@ static void check_extra_features(void)
                     f->points[48].position[1]-h.origin[1],.01f));
     /* The weapon ring is not capped by the existing 13,000-unit optics limit. */
     CHECK(los_close(f->points[LOS_ARMOR_POINTS].position[0]-h.origin[0],30000-h.units*2,.1f));
+    /* Caption corners sit inside their ring, each ring at its own angle. */
+    for (u32 ring = 0; ring < h.count; ring++) {
+        float centre[2] = {0,0};
+        for (u32 corner = 0; corner < 4; corner++) {
+            const los_overlay_point *p = &f->points[los_extras_label_base(&h)+ring*4+corner];
+            float dx = p->position[0]-h.origin[0], dy = p->position[1]-h.origin[1];
+            CHECK(p->state == 1 && dx*dx+dy*dy < h.rings[ring].radius*h.rings[ring].radius);
+            centre[0] += dx/4; centre[1] += dy/4;
+        }
+        float ax, ay;
+        los_overlay_ring_direction(los_extras_label_angle(ring),&ax,&ay);
+        CHECK(centre[0]*ax+centre[1]*ay > .5f*h.rings[ring].radius);
+    }
     /* Check a full turn with valid rotations, including oblique headings.
      * The centre of the arc must stay in front of the hull in every quadrant. */
     static const float headings[][2] = {
@@ -1683,7 +1747,19 @@ static void check_extra_features(void)
     for (u32 i = 0; i < 10; i++) { tick += 10; los_update(cursor,0); }
     CHECK(f->header.next == f->header.total && f->header.armor);
     CHECK(!g_los_overlay_work.header.active && ground_queries == queries && snapshot_calls == snapshots);
-    emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60*3+30);
+    emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60+30);
+    /* Named weapons add a caption per ring: plate and glyph runs in the ring's
+     * gray (checked per vertex in batch_commit). */
+    {
+        static const unsigned short gun[] = {'G','u','n',0};
+        set_weapon_name(0,gun);
+        for (u32 i = 0; i < 20; i++) { tick += 10; los_update(cursor,0); }
+        CHECK(f->header.next == f->header.total && los_same_text(f->header.names[0],"Gun"));
+        emitted = 0; los_render_extras(batch); CHECK(emitted > 40+60+30+2*3);
+        set_weapon_name(0,0);
+        for (u32 i = 0; i < 20; i++) { tick += 10; los_update(cursor,0); }
+        CHECK(f->header.next == f->header.total && !f->header.names[0][0]);
+    }
     /* Moving keeps the finished rings on screen until their replacement is
      * complete, instead of publishing each restart's empty points. */
     {
@@ -1693,17 +1769,17 @@ static void check_extra_features(void)
             tick += 10; los_update(cursor,0);
             CHECK(f->header.next < f->header.total && f->header.origin[0] == *x);
             CHECK(g_los_extras_published.header.origin[0] == old);
-            emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60*3+30);
+            emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60+30);
         }
         height_cost = 4;
         for (u32 i = 0; i < 10 && f->header.next < f->header.total; i++) { tick += 10; los_update(cursor,0); }
         CHECK(f->header.next == f->header.total && g_los_extras_published.header.origin[0] == *x);
-        emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60*3+30);
+        emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60+30);
         /* The stationary refresh swaps the same way. */
         for (u32 i = 0; i < 20; i++) { tick += 100; los_update(cursor,0); }
         height_cost = 400; tick += 100; los_update(cursor,0);
         CHECK(f->header.next < f->header.total);
-        emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60*3+30);
+        emitted = 0; los_render_extras(batch); CHECK(emitted == 40+60+30);
         height_cost = 4; *x -= 5000;
         for (u32 i = 0; i < 20; i++) { tick += 10; los_update(cursor,0); }
         CHECK(f->header.next == f->header.total && g_los_extras_published.header.origin[0] == old);

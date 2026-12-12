@@ -1,15 +1,21 @@
 /* Query-side supply radius, weapon envelopes and hull sector. Independent of optics/LOS sweeps.
  * Only copied values cross to the render thread; no retained module pointers. */
-#define LOS_WEAPON_MAX_RINGS 96
+#include "text_ascii.h"
+#define LOS_WEAPON_MAX 8          /* distinct weapons; each draws a maximum and maybe a minimum */
+#define LOS_WEAPON_NAME 32
+#define LOS_WEAPON_MAX_RINGS (LOS_WEAPON_MAX*2)
 #define LOS_EXTRA_SEGMENTS 60
+#define LOS_EXTRA_RING_POINTS ((LOS_EXTRA_SEGMENTS+1)*2)
 #define LOS_ARMOR_POINTS 86 /* 25 arc pairs, two sides of nine pairs each */
 #define LOS_ARMOR_LENGTH 337.5f /* tactical metres; display choice, not an armor rule */
-#define LOS_EXTRA_MAX_POINTS (LOS_ARMOR_POINTS + LOS_WEAPON_MAX_RINGS*(LOS_EXTRA_SEGMENTS+1)*2)
-typedef struct { float radius; u32 category, minimum; } los_weapon_ring;
+/* Armor first, then every ring's strip, then four caption corners per weapon ring. */
+#define LOS_EXTRA_MAX_POINTS (LOS_ARMOR_POINTS + LOS_WEAPON_MAX_RINGS*(LOS_EXTRA_RING_POINTS+4))
+typedef struct { float radius; u32 weapon, minimum; } los_weapon_ring;
 typedef struct {
-    u32 flags, id, tick, started, next, total, count, overflow, armor, supply;
+    u32 flags, id, tick, started, next, total, count, overflow, armor, supply, weapons;
     float origin[3], forward[2], threshold, units;
     los_weapon_ring rings[LOS_WEAPON_MAX_RINGS];
+    char names[LOS_WEAPON_MAX][LOS_WEAPON_NAME]; /* per weapon; supply has none */
 } los_extras_header;
 typedef struct {
     los_extras_header header;
@@ -75,15 +81,70 @@ static int los_front_armor(u32 id)
     return raw > 1000 ? -1 : (int)raw-LOS_ARMOR_DISPLAY_OFFSET;
 }
 
-static void los_weapon_add_ring(los_extras_header *out, float radius, u32 category, u32 minimum)
+static u32 los_extras_ring_base(const los_extras_header *h)
+{ return h->armor ? LOS_ARMOR_POINTS : 0; }
+static u32 los_extras_label_base(const los_extras_header *h)
+{ return los_extras_ring_base(h)+h->count*LOS_EXTRA_RING_POINTS; }
+/* Weapon rings carry captions; the supply radius does not. */
+static u32 los_extras_total(const los_extras_header *h)
+{ return los_extras_label_base(h)+(h->supply ? 0 : h->count*4); }
+/* Caption angle of ring i (los_overlay_ring_direction index): six places 60
+ * degrees apart, as the detection captions, then the same set turned 30. */
+static u32 los_extras_label_angle(u32 i)
+{ return (30+i*60+(i/6)*30)%LOS_OVERLAY_RING; }
+
+static void los_weapon_add_ring(los_extras_header *out, float radius, u32 weapon, u32 minimum)
 {
     if (!los_finite(radius) || radius <= 0) return;
     for (u32 i = 0; i < out->count; i++)
-        if (out->rings[i].radius == radius && out->rings[i].category == category &&
+        if (out->rings[i].radius == radius && out->rings[i].weapon == weapon &&
             out->rings[i].minimum == minimum) return;
     if (out->count == LOS_WEAPON_MAX_RINGS) { out->overflow = 1; return; }
     los_weapon_ring *ring = &out->rings[out->count++];
-    ring->radius = radius; ring->category = category; ring->minimum = minimum;
+    ring->radius = radius; ring->weapon = weapon; ring->minimum = minimum;
+}
+
+/* The weapon's own panel entry starts at W+34 (6368C0: lea eax,[ecx+34]) and
+ * D86840 copies its +4 string handle, the name the weapon panel shows, into
+ * the UI turret. Node: +C wide inline buffer (capacity < 8) or pointer, +1C
+ * length, +20 capacity (see panel_model.h). */
+static void los_weapon_name(const u8 *weapon, char *out)
+{
+    u32 n = 0;
+    const u8 *node = (const u8 *)*(const u32 *)(weapon+0x38);
+    if (heap_ptr(node)) {
+        u32 length = *(const u32 *)(node+0x1C), capacity = *(const u32 *)(node+0x20);
+        const unsigned short *text = capacity >= 8 ?
+            (const unsigned short *)*(const u32 *)(node+0xC) : (const unsigned short *)(node+0xC);
+        if (length <= 200 && heap_ptr(text))
+            for (u32 i = 0; i < length && n+1 < LOS_WEAPON_NAME; i++) out[n++] = wg_ascii(text[i]);
+    }
+    while (n && out[n-1] == ' ') n--;
+    out[n] = 0;
+}
+
+static int los_same_text(const char *a, const char *b)
+{
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+/* One weapon: its maximum and, when it has one, its minimum. A second weapon
+ * with the same name and maximum (twin mounts, a shared stock) adds nothing. */
+static void los_weapon_add(los_extras_header *out, const char *name, float max, float min)
+{
+    for (u32 w = 0; w < out->weapons; w++) {
+        if (!los_same_text(out->names[w],name)) continue;
+        for (u32 i = 0; i < out->count; i++)
+            if (out->rings[i].weapon == w && !out->rings[i].minimum && out->rings[i].radius == max) return;
+    }
+    if (out->weapons == LOS_WEAPON_MAX) { out->overflow = 1; return; }
+    u32 w = out->weapons++;
+    u32 n = 0;
+    for (; name[n] && n+1 < LOS_WEAPON_NAME; n++) out->names[w][n] = name[n];
+    out->names[w][n] = 0;
+    los_weapon_add_ring(out,max,w,0);
+    if (min > 0 && min < max) los_weapon_add_ring(out,min,w,1);
 }
 
 /* Each sim weapon keeps its own weapon-panel entry at W+34 (D8A5FA copies
@@ -123,6 +184,8 @@ static void los_weapon_ranges(los_extras_header *out, const u8 *manager)
     if (count > 16 || (count && !heap_ptr(turrets))) return;
     int columns[LOS_WEAPON_COLUMNS];
     u32 shown = los_weapon_columns(turrets,count,columns);
+    /* Column order, so each weapon's shade follows its place on the panel. */
+    for (u32 c = 0; c < shown; c++)
     for (u32 t = 0; t < count; t++) {
         const u8 *turret = (const u8 *)turrets[t];
         if (!heap_ptr(turret)) continue;
@@ -131,30 +194,33 @@ static void los_weapon_ranges(los_extras_header *out, const u8 *manager)
         if (n > 16 || (n && !heap_ptr(weapons))) continue;
         for (u32 w = 0; w < n; w++) {
             const u8 *weapon = weapons+w*0x70;
+            if (*(const int *)(weapon+0x50) != columns[c]) continue;
             /* Weapons the player switched off on the weapon panel draw no ring.
              * The toggle reaches turret 0xD8FB90 -> 0xCE1360, which sets W+0 to
              * 1 (2 while it still guides a missile) and back to 0; the panel's
              * enabled byte is W+0x5C = (W+0 == 0) (0xCE1753). */
             if (*(const u32 *)weapon) continue;
-            int group = *(const int *)(weapon+0x50);
-            u32 c = 0;
-            while (c < shown && columns[c] != group) c++;
-            if (c == shown) continue;
             const u8 *mounted = (const u8 *)*(const u32 *)(weapon+0x14);
             if (!heap_ptr(mounted)) continue;
             const u8 *ammo = (const u8 *)*(const u32 *)(mounted+0xC);
             if (!heap_ptr(ammo)) continue;
             /* C2F81D..896: PorteeMaximale/Minimale at +6C/+70,
              * TBA at +74/+78, HA at +7C/+80. Native distance, not metres.
-             * Switched-on weapons show their envelopes even if crit-disabled
-             * (W+0x69), empty or reloading. */
+             * One envelope per weapon: the ground range, or for a weapon with
+             * none (anti-air) its longer air range. Switched-on weapons show
+             * even if crit-disabled (W+0x69), empty or reloading. */
+            float max = 0, min = 0;
             for (u32 category = 0; category < 3; category++) {
-                float max = *(const float *)(ammo+0x6C+category*8);
-                float min = *(const float *)(ammo+0x70+category*8);
-                if (!los_finite(max) || max <= 0 || !los_finite(min) || min < 0 || min > max) continue;
-                los_weapon_add_ring(out,max,category,0);
-                if (min > 0 && min < max) los_weapon_add_ring(out,min,category,1);
+                float hi = *(const float *)(ammo+0x6C+category*8);
+                float lo = *(const float *)(ammo+0x70+category*8);
+                if (!los_finite(hi) || hi <= 0 || !los_finite(lo) || lo < 0 || lo > hi) continue;
+                if (hi > max) { max = hi; min = lo; }
+                if (category == 0) break;
             }
+            if (max <= 0) continue;
+            char name[LOS_WEAPON_NAME];
+            los_weapon_name(weapon,name);
+            los_weapon_add(out,name,max,min);
         }
     }
 }
@@ -178,7 +244,7 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
      * has the same geometric reach; this does not promise an active transfer. */
     if (supply) {
         los_weapon_add_ring(out,*(const float *)(supply+0x24),0,0);
-        out->total = out->count*(LOS_EXTRA_SEGMENTS+1)*2;
+        out->total = los_extras_total(out);
         return 1;
     }
     if (out->flags & LOS_CONTROL_WEAPONS)
@@ -202,20 +268,21 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
             out->threshold = threshold; out->armor = 1;
         }
     }
-    out->total = (out->armor ? LOS_ARMOR_POINTS : 0) + out->count*(LOS_EXTRA_SEGMENTS+1)*2;
+    out->total = los_extras_total(out);
     return 1;
 }
 
 static int los_extras_equal(const los_extras_header *a, const los_extras_header *b)
 {
-    if (a->flags != b->flags || a->id != b->id || a->count != b->count ||
+    if (a->flags != b->flags || a->id != b->id || a->count != b->count || a->weapons != b->weapons ||
         a->armor != b->armor || a->supply != b->supply ||
         a->units != b->units || a->threshold != b->threshold) return 0;
     for (u32 i = 0; i < 3; i++) if (!los_close(a->origin[i],b->origin[i],a->units)) return 0;
     for (u32 i = 0; i < 2; i++) if (!los_close(a->forward[i],b->forward[i],.002f)) return 0;
     for (u32 i = 0; i < a->count; i++)
-        if (a->rings[i].radius != b->rings[i].radius || a->rings[i].category != b->rings[i].category ||
+        if (a->rings[i].radius != b->rings[i].radius || a->rings[i].weapon != b->rings[i].weapon ||
             a->rings[i].minimum != b->rings[i].minimum) return 0;
+    for (u32 i = 0; i < a->weapons; i++) if (!los_same_text(a->names[i],b->names[i])) return 0;
     return 1;
 }
 
@@ -248,10 +315,17 @@ static void los_extras_sample(los_extras_frame *frame, u32 index)
 rotate:;
         float world_x = x*h->forward[0]-y*h->forward[1];
         y = x*h->forward[1]+y*h->forward[0]; x = world_x;
+    } else if (index >= los_extras_label_base(h)) {
+        u32 label = (index-los_extras_label_base(h))/4;
+        const los_weapon_ring *ring = &h->rings[label];
+        float offset[2];
+        los_label_offset(h->units,ring->radius,los_extras_label_angle(label),h->names[ring->weapon],
+                         (index-los_extras_label_base(h))%4,offset);
+        x = offset[0]; y = offset[1];
     } else {
-        u32 slot = index-(h->armor ? LOS_ARMOR_POINTS : 0);
-        const los_weapon_ring *ring = &h->rings[slot/((LOS_EXTRA_SEGMENTS+1)*2)];
-        u32 pair = slot%((LOS_EXTRA_SEGMENTS+1)*2);
+        u32 slot = index-los_extras_ring_base(h);
+        const los_weapon_ring *ring = &h->rings[slot/LOS_EXTRA_RING_POINTS];
+        u32 pair = slot%LOS_EXTRA_RING_POINTS;
         los_overlay_ring_direction((pair/2%LOS_EXTRA_SEGMENTS)*(LOS_OVERLAY_RING/LOS_EXTRA_SEGMENTS),&x,&y);
         float r = ring->radius+(pair & 1 ? width : -width);
         if (r < 0) r = 0;

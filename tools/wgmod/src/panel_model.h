@@ -133,23 +133,7 @@ static float sim_now(void)
 
 /* ---- text ---- */
 
-/* Wide string handle -> printable ASCII for the panel font (accents dropped, typographic quotes and dashes
- * simplified, anything else '?'). */
-static char pm_ascii(u32 c)
-{
-    static const char latin[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
-    if (c >= 32 && c < 127) return (char)c;
-    if (c >= 0xC0 && c <= 0xFF) return latin[c - 0xC0];
-    if (c == 0x2018 || c == 0x2019 || c == 0xB4) return '\'';
-    if (c == 0x201C || c == 0x201D) return '"';
-    if (c == 0x2013 || c == 0x2014 || c == 0x2212) return '-';
-    if (c == 0xA0) return ' ';
-    if (c == 0xD7) return 'x';
-    if (c >= 0x100 && c < 0x180)     /* Latin Extended-A: the base letter */
-        return "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiJjJjKkkLlLlLlL"
-               "lLlNnNnNnnNnOoOoOoEeRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs"[c - 0x100];
-    return '?';
-}
+#include "text_ascii.h"
 
 static void pm_wstr(u32 handle, char *out, u32 cap)
 {
@@ -161,7 +145,7 @@ static void pm_wstr(u32 handle, char *out, u32 cap)
                                             : (const unsigned short *)(node + 0xC);
         if (len > 200) len = 200;
         if (readable(s, 2 * len))
-            for (u32 i = 0; i < len && n + 1 < cap; i++) out[n++] = pm_ascii(s[i]);
+            for (u32 i = 0; i < len && n + 1 < cap; i++) out[n++] = wg_ascii(s[i]);
     }
     while (n && out[n - 1] == ' ') n--;
     out[n] = 0;

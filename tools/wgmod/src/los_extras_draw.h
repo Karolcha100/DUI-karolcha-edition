@@ -1,12 +1,13 @@
 /* Uses the same mesh submission and render lock as the LOS consumer. */
 static los_extras_frame g_los_extras_render;
 
+/* One gray per weapon, in panel column order: the palette's white, Text[4],
+ * Text[21] and Text[8]; a fifth weapon starts over. A minimum is the same gray,
+ * dashed. Darker palette grays vanish on terrain. */
 static u32 los_weapon_ring_colour(const los_weapon_ring *ring)
 {
-    /* ground (and supply) yellow, helicopters cyan, planes white (the olive palette has no purple); a minimum range at the
-     * palette's 150 alpha */
-    static const u32 rgb[3] = {GP_BLOCK_30 >> 8,GP_TEXT_9 >> 8,GP_TEXT_15 >> 8};
-    return (ring->minimum ? 0x96000000u : 0xFF000000u) | rgb[ring->category];
+    static const u32 rgb[4] = {GP_LINE_1 >> 8,GP_TEXT_4 >> 8,GP_TEXT_21 >> 8,GP_TEXT_8 >> 8};
+    return 0xFF000000u | rgb[ring->weapon%4];
 }
 
 static int los_extras_draw_strip(void *batch, const los_extras_frame *frame,
@@ -43,10 +44,18 @@ static void los_render_extras(void *batch)
             !los_extras_draw_strip(batch,frame,68,9,0xFFFFFFFFu,0,&quads)) goto done;
     }
     for (u32 i = 0; i < h->count; i++) {
-        u32 start = (h->armor ? LOS_ARMOR_POINTS : 0)+i*(LOS_EXTRA_SEGMENTS+1)*2;
+        u32 start = los_extras_ring_base(h)+i*LOS_EXTRA_RING_POINTS;
         if (!los_extras_draw_strip(batch,frame,start,LOS_EXTRA_SEGMENTS+1,
                 h->supply ? 0xFF000000u | (GP_BLOCK_30 >> 8) : los_weapon_ring_colour(&h->rings[i]),
                 h->rings[i].minimum,&quads)) goto done;
+    }
+    /* Each weapon ring's name, as the detection rings' captions. */
+    if (!h->supply) for (u32 i = 0; i < h->count; i++) {
+        u32 start = los_extras_label_base(h)+i*4;
+        const char *name = h->names[h->rings[i].weapon];
+        if (!*name || start+4 > h->next) continue;
+        if (!los_overlay_draw_label(batch,&frame->points[start],name,
+                los_weapon_ring_colour(&h->rings[i]),&quads)) goto done;
     }
     if (quads) los_overlay_flush(batch,quads);
 done:

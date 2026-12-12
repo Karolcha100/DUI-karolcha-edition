@@ -127,11 +127,14 @@ session the saved toggles are `LOS_CONTROL_MESH`. `LOS_CONTROL_LATCHED`, flipped
 sees neither Alt nor the latch.
 Only one ring set (SLT, OPT or WPN) shows at a time; the cone and the mesh coexist with any of them or work alone.
 
-Weapon rings show ground (yellow), helicopter (cyan), and aircraft (white) maximum ranges; dim dashed
-rings mark positive minimum ranges. Identical envelopes of the same category are merged. These are
+Weapon rings show one envelope per switched-on weapon of the weapon panel's columns: its ground maximum
+range, plus a dashed ring at its minimum range when it has one. A weapon with no ground range (anti-air)
+shows its longer air range instead. Each weapon has its own gray from the palette (white, Text[4], Text[21],
+Text[8], in panel column order) and every ring carries a ground caption with the weapon's panel name, like
+the SLT/OPT captions. Weapons with the same name and range merge. These are
 mounted ammunition limits, including disabled, empty, and reloading weapons; they do not promise a
 valid shot or account for target armor, obstruction or turret traverse. Ranges remain independent of the
-optics disk. The bounded renderer supports 96 distinct category/radius/minimum entries (excess entries
+optics disk. The bounded renderer supports 8 distinct weapons (excess weapons
 are omitted), using 60 segments per ring. Terrain heights are sampled progressively.
 
 The white armor outline extends 337.5 tactical metres as a visual cue. Its opening reads the live armor

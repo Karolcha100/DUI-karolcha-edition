@@ -474,9 +474,12 @@ crit-disabled (+69), empty or reloading. Only the weapon panel's columns draw: e
 its panel entry at +34 (`D8A5FA` copies it to the UI turret in weapon order), so +50 is the entry's
 +1C interface group, copied at `CE179E` from mounted `SalvoStockIndex_ForInterface` (+18, `CE4FA2`).
 As in the panel (`11E1110`), groups below 0 are hidden and the lowest three groups are the columns,
-chosen regardless of on/off. Equal
-category/radius/minimum entries merge, bounded at96 entries with an overflow
-flag. Ground is yellow, TBA cyan, HA white; minima are dim dashed circles.
+chosen regardless of on/off. One envelope per weapon, in column order: ground
+max and min, or for a weapon without a ground range its longer TBA/HA range. Weapons with the
+same name and maximum merge, bounded at 8 weapons with an overflow flag. Each weapon
+gets a palette gray (Line[1], Text[4], Text[21], Text[8]); minima are dashed. The name is the
+weapon's panel entry (+34, `6368C0`) string handle at entry+4 = weapon+38, the handle `D86840`
+copies into the UI turret; every ring has a caption with it, sampled after the strips.
 They are geometric envelopes, independent of detection caps and shot eligibility.
 
 `los_extras.h` samples a separate, value-only frame (armor first, then weapon
