@@ -52,13 +52,31 @@ game modes or guessing a score cap:
 | Player list `19FC364` | `+C4` item pointers, `+C8` count (`118ACD0`) |
 | Player item `19FC294` | `+DC` name text (`118BD20`), `+EC` score (`118BE40`), `+F0` ping (`118BD50`) |
 
-Ping (`118BD50`) is written by `11DD090`: for each player id it looks the slot up in the network performance table
-(16-byte entries, slot then ping) and writes -1 when the slot is missing; the local player also gets -1 when its
-`+1D` flag is set. A disconnect drops the player from that table. The tactical disconnect listener (`19AF360`,
-`C18CB0`) routes a disconnected player through the world's `PlayerSurrender` slot (`+28`, `BB4120`); the scripted
-`TTeam.HasSurrender` is team-level (`team+13C == 3`), with no separate per-player surrender state found. So the rail
-marks a player gone once its ping has read and then stays -1 for 3 s (`rh_roster_update`); AI and the host never read
-and are never marked. Gone rows sink to the bottom of their team in grey.
+### Who has left
+
+Surrender and disconnect are scripted: `TWorld.PlayerSurrender(camp, is_by_disconnect)` in `eugen/game/world`
+(`pc\python\final\eugen.ipk` in `ZZ_Win.dat`, patch 48574; `XYZ0` header + zlib + Python 2.5 marshal). Native code
+reaches it through the IA world's (`[201D31C]`) vtable slot `+28`: the surrender network action (`B2C8F0`, flag 0) and
+the tactical disconnect listener (`C18E3E` -> `B333F0`, flag 1). In a started match it shows the notification
+`Hud().GetHudLDHintManager().LDLocalizedHintSet(token, GetEliminationWarningsDuration(), name, True)` with the token
+`SURRENDER` (voluntary) or `LEFT_GAME` (disconnect, or already defeated), then calls `camp.ApplySurrender(flag)`
+(`B785D0`): if `TTeam+13C` is `0xA` (playing, set by the ctor at `B76092`) it becomes `3 + 4*flag`, i.e. 3 surrendered
+or 7 left (`B7F1D0`). `TTeam.HasSurrender` tests `== 3`. A "camp"/`TTeam` is one player; an alliance is a side.
+`NET_DISC` is only the local player's own disconnect (`OnJoueurDisconnected`).
+
+The rail links each roster row to its team:
+
+| Step | Source |
+| --- | --- |
+| Row -> id | `score+D0`: count in the low 27 bits, `+D4` dense `(id, row)` pairs (`11D20F0`, filled in `11E2020`). The ping listener `11DD090` is the score's interface at `+B0` (vtable `1A00DBC`, thunk `sub ecx,B0`) |
+| Id -> player record | `131B290(&id, [[score+B4]+2C])`, cdecl; null for the sentinel id (`512150`) |
+| Record -> player index | `record+20`, 0..19 (`90FDC0` maps it to a network slot; `record+24` is the side) |
+| Index -> team | IA world `+40` team pointers, `+44` count; `team+5C` is the team number (`B7A7A0`, `TTeam.InitWithTeamNumAndAllianceNum`), matched against the same index by the disconnect listener (`C18E1E`). Vtable `19A5C04` (`TTeam`) or `1993D9C` (`sipTTeam`, as created from Python) |
+
+States 3 and 7 sink the row in grey. When a row cannot be linked, the fallback is the ping: `11DD090` writes -1 for a
+player missing from the network performance table (16-byte entries, slot then ping), as after a disconnect, and the
+rail marks a player gone once its ping has read and then stays -1 for 3 s; AI and the host never read. Each state
+change is logged (`wgmod: roster: NAME, team N surrendered`), and an unlinked row once per match.
 
 Texts resolve through `73D470`, existing `pm_wstr` ASCII conversion and `504300`
 handle release, as in the bottom HUD. Hidden/removed rows and missing pointers are

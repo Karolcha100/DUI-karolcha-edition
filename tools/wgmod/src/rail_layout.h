@@ -7,7 +7,8 @@
 #define RH_GONE_INK GP_TEXT_21        /* grey #878787, the panel's "off" text (PX_DIM) */
 enum { RH_NONE, RH_FASTER, RH_SLOWER, RH_MARK0, RH_MARK1, RH_MARK2, RH_MARK3,
        RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_MESH, RH_TIMER, RH_EVENT0 };
-typedef struct { char name[64]; int score, ping, gone; } rh_player;
+/* state: the player's TTeam+0x13C (RH_TEAM_*), or -1 when the rail could not link the row to its team. */
+typedef struct { char name[64]; int score, ping, state, gone; } rh_player;
 typedef struct {
     int score[2], target[2], count[2];
     char gain[2][24];
@@ -26,11 +27,16 @@ typedef struct {
     u32 event_count, navigable;
 } rh_layout;
 
-/* Who has left the match. The native ping updater (0x11DD090) writes -1 for a player missing from the network
- * performance table, which is what a disconnect (or a quit, which the game handles as one) does; AI players and the
- * host never have a ping. So a player whose ping was reading and then stopped for RH_GONE_MS is gone, and comes back
- * if it reads again. Rows are matched by team and name (zero-padded, compared whole) across frames; gone rows keep
- * their order at the bottom. */
+/* Who has left the match. The game's own record is the player's TTeam state (rail.h reads it): the scripted
+ * TWorld.PlayerSurrender calls TTeam.ApplySurrender, which turns "playing" into "surrendered", or "left" when it came
+ * from a disconnect. That is exact and immediate. Without it (row not linked to a team) the fallback is the ping: the
+ * native updater (0x11DD090) writes -1 for a player missing from the network table, as after a disconnect; AI players
+ * and the host never have a ping. So a player whose ping was reading and then stopped for RH_GONE_MS is gone, and
+ * comes back if it reads again. Rows are matched by team and name (zero-padded, compared whole) across frames; gone
+ * rows keep their order at the bottom. */
+#define RH_TEAM_PLAYING     0xA
+#define RH_TEAM_SURRENDERED 3
+#define RH_TEAM_LEFT        7
 #define RH_GONE_MS 3000u
 typedef struct { char name[64]; u32 silent_since; int heard, silent; } rh_seen;
 typedef struct { rh_seen p[2][RH_PLAYERS]; int n[2]; } rh_roster;
@@ -50,12 +56,14 @@ static void rh_roster_update(rh_roster *r, rh_model *m, u32 now)
                 memcpy(e->name,p->name,sizeof e->name);
             }
             p->gone = 0;
-            if (!e) { live++; continue; }
-            if (p->ping >= 0) { e->heard = 1; e->silent = 0; }
-            else if (e->heard) {
-                if (!e->silent) { e->silent = 1; e->silent_since = now; }
-                p->gone = now-e->silent_since >= RH_GONE_MS;
+            if (e) {
+                if (p->ping >= 0) { e->heard = 1; e->silent = 0; }
+                else if (e->heard) {
+                    if (!e->silent) { e->silent = 1; e->silent_since = now; }
+                    p->gone = now-e->silent_since >= RH_GONE_MS;
+                }
             }
+            if (p->state >= 0) p->gone = p->state == RH_TEAM_SURRENDERED || p->state == RH_TEAM_LEFT;
             live += !p->gone;
         }
         for (int i = 0, a = 0, b = live; i < n; i++) sorted[m->player[t][i].gone ? b++ : a++] = m->player[t][i];

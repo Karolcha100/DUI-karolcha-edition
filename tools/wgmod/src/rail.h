@@ -153,6 +153,71 @@ static void rh_resolve(void *text, char *out, u32 cap)
     if (handle) { pm_wstr(handle,out,cap); StrRelease(&handle); }
 }
 
+/* A roster row's TTeam state (+0x13C), or -1. The chain, all read on this UI callback:
+ *  - score+0xD0: the native id -> row map (count in the low 27 bits, +0xD4 a dense array of (id, row) pairs; filled by
+ *    0x11E2020, read by the ping listener 0x11DD090, which is the score's interface at +0xB0);
+ *  - 0x131B290(&id, [[score+0xB4]+0x2C]), cdecl: the player record the row was built from; +0x20 is the player index
+ *    (0..19) that the ping code hands to 0x90FDC0;
+ *  - the IA world [0x201D31C] keeps the teams (one per player) at +0x40, count +0x44; a team's +0x5C is its number
+ *    (TTeam.InitWithTeamNumAndAllianceNum, 0xB7A7A0), the same index the disconnect listener matches (0xC18E1E).
+ * States: 0xA playing (ctor 0xB76092), 3 surrendered / 7 left (TTeam.ApplySurrender 0xB785D0 -> 0xB7F1D0). */
+#define RH_IA_WORLD    ((u8 *const *)0x0201D31Cu)
+#define RH_TEAM_VT     0x019A5C04u
+#define RH_SIP_TEAM_VT 0x01993D9Cu   /* the teams are created from Python, as the sip subclass */
+typedef void *(*rh_record_fn)(const u32 *, void *);
+#define RH_PLAYER_RECORD ((rh_record_fn)0x0131B290)
+static int g_rh_team_seen[20];   /* last state logged per team number; -2 = none yet */
+
+static int rh_team_state(u8 *score, const u8 *item, int *number)
+{
+    *number = -1;
+    u32 n = *(u32 *)(score+0xD0) & 0x7FFFFFF;
+    const u32 *pair = *(const u32 *const *)(score+0xD4);
+    u8 *data = *(u8 **)(score+0xB4);
+    if (!n || n > 64 || !readable(pair,n*8) || !readable(data,0x30)) return -1;
+    void *ctx = *(void **)(data+0x2C);
+    if (!readable(ctx,8)) return -1;
+    u32 i = 0;
+    while (i < n && pair[2*i+1] != (u32)item) i++;
+    if (i == n) return -1;
+    u32 id = pair[2*i];
+    u8 *record = RH_PLAYER_RECORD(&id,ctx);
+    if (!readable(record,0x24)) return -1;
+    int index = *(int *)(record+0x20);
+    u8 *world = *RH_IA_WORLD;
+    if (index < 0 || index >= 20 || !readable(world,0x48)) return -1;
+    u8 *const *team = *(u8 *const *const *)(world+0x40);
+    u32 nt = *(u32 *)(world+0x44);
+    if (nt > 64 || !readable(team,nt*4)) return -1;
+    for (u32 k = 0; k < nt; k++) {
+        u8 *t = team[k];
+        if (!readable(t,0x140)) continue;
+        u32 vt = *(u32 *)t;
+        if ((vt == RH_TEAM_VT || vt == RH_SIP_TEAM_VT) && *(int *)(t+0x5C) == index) {
+            *number = index;
+            return *(int *)(t+0x13C);
+        }
+    }
+    return -1;
+}
+
+/* One line whenever a team's state changes, and once per match for a row that cannot be linked: for testing. */
+static int g_rh_team_unlinked;
+static void rh_team_log(const rh_player *p, int number)
+{
+    if (number < 0 ? g_rh_team_unlinked : g_rh_team_seen[number] == p->state) return;
+    sbuf b;
+    b.n = 0; b.b[0] = 0;
+    sb_s(&b,"wgmod: roster: "); sb_s(&b,p->name[0] ? p->name : "?");
+    if (number < 0) { g_rh_team_unlinked = 1; sb_s(&b," not linked to a team, using its ping\n"); log_s(b.b); return; }
+    g_rh_team_seen[number] = p->state;
+    sb_s(&b,", team "); sb_i(&b,number);
+    sb_s(&b,p->state == RH_TEAM_PLAYING ? " playing" : p->state == RH_TEAM_SURRENDERED ? " surrendered" :
+            p->state == RH_TEAM_LEFT ? " left" : " state ");
+    if (p->state != RH_TEAM_PLAYING && p->state != RH_TEAM_SURRENDERED && p->state != RH_TEAM_LEFT) sb_i(&b,p->state);
+    sb_s(&b,"\n"); log_s(b.b);
+}
+
 /* Values the native score panel just refreshed, including its own score/target bar.
  * Resolve the native gain text instead of interpreting game-mode-specific simulation fields. */
 static int rh_collect(rh_model *m)
@@ -186,6 +251,9 @@ static int rh_collect(rh_model *m)
             rh_player *p = &m->player[t][m->count[t]++];
             rh_resolve(item+0xDC,p->name,sizeof p->name);
             p->score = *(int *)(item+0xEC); p->ping = *(int *)(item+0xF0);
+            int number;
+            p->state = rh_team_state(g_rh_score,item,&number);
+            rh_team_log(p,number);
         }
     }
     rh_roster_update(&g_rh_roster,m,GetTickCount());
@@ -272,6 +340,8 @@ static void rh_reset(void)
     g_rh_visible = g_rh_replacing = g_rh_open = g_rh_pressed = g_rh_hover = g_rh_custom_placing = 0;
     g_rh_timer_view = 0;   /* a new match starts on the countdown */
     memset(&g_rh_roster,0,sizeof g_rh_roster);
+    for (int i = 0; i < 20; i++) g_rh_team_seen[i] = -2;
+    g_rh_team_unlinked = 0;
     g_rh_root = g_rh_score = g_rh_flare = g_rh_speed = g_rh_minimap = g_rh_orders = 0;
     __sync_fetch_and_and(&g_los_controls,LOS_CONTROL_SAVED); /* end any session, keep the choice */
 }
@@ -543,6 +613,23 @@ static void install_rail(void)
         {0xC1D240,0x214,0xE5A6026Fu},
         {0xAB4BC0,0x3B,0xD0C58D9Bu},
         {0xC13100,0xBC,0x233F710Bu},
+        /* Roster player state: id -> row map and player record (ping listener, record lookup, index -> slot),
+         * team number setter, surrender/left states, team ctor and vtables, disconnect listener's team match. */
+        {0x131B290,0x44,0xCB4FCF8Cu},
+        {0x131B2E0,0x65,0xF351C128u},
+        {0x131B350,0x60,0x776BA7F4u},
+        {0x512150,0x6,0x3D9B2457u},
+        {0x11DD090,0x177,0xD72F4585u},
+        {0x90FDC0,0x1D,0xF554FEFBu},
+        {0xB7A7A0,0xA,0xF2300CA2u},
+        {0xB785D0,0x30,0x8ACCFA65u},
+        {0xB7F1D0,0x3B,0xAD75BEDFu},
+        {0xB75F87,0x1F,0x4F9CA653u},
+        {0xB76092,0xA,0x9A8DEFDEu},
+        {0xC18E02,0x47,0x6D9AC1D0u},
+        {0x19A5C04,0x10,0x1271B279u},
+        {0x1993D9C,0x10,0xB934D086u},
+        {0x1A00DBC,0xC,0x33209152u},
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {

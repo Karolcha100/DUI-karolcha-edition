@@ -321,7 +321,7 @@ int main(void)
     m.count[0] = m.count[1] = 10;
     for (int t = 0; t < 2; t++) for (int i = 0; i < 10; i++) {
         rh_player *p = &m.player[t][i];
-        strcpy(p->name,names[(i+t*3)%10]); p->score = 14820/(i+1); p->ping = i ? i*19 : -1;
+        strcpy(p->name,names[(i+t*3)%10]); p->score = 14820/(i+1); p->ping = i ? i*19 : -1; p->state = -1;
     }
     strcpy(m.player[1][3].name,"A very long player name that must be ellipsized");
     {   /* Gone = ping read before and silent RH_GONE_MS; such rows sink in order, and come back if it reads again. */
@@ -350,6 +350,24 @@ int main(void)
         rh_roster_update(&r,&g,9200);
         rh_roster_update(&r,&g,9200+RH_GONE_MS);
         g.open = 1; render_rail(&g,1.5f,"roster-gone-s150");
+        /* The team state, when linked, wins over the ping at once: surrendered with a live ping, left, playing with
+         * no ping (host/AI or a slow update), and an unknown state falls back to the ping. */
+        static rh_roster r2;
+        g = m;
+        for (int i = 0; i < 10; i++) g.player[1][i].state = RH_TEAM_PLAYING;
+        g.player[1][1].state = RH_TEAM_SURRENDERED; g.player[1][4].state = RH_TEAM_LEFT; g.player[1][4].ping = -1;
+        g.player[1][6].ping = -1;
+        rh_roster_update(&r2,&g,100);
+        CHECK(g.player[1][8].gone && !strcmp(g.player[1][8].name,m.player[1][1].name));
+        CHECK(g.player[1][9].gone && !strcmp(g.player[1][9].name,m.player[1][4].name));
+        for (int i = 0; i < 8; i++) CHECK(!g.player[1][i].gone);
+        CHECK(!strcmp(g.player[1][4].name,m.player[1][6].name));   /* no ping, but playing */
+        g = m; g.player[0][3].ping = -1;
+        rh_roster_update(&r2,&g,200); rh_roster_update(&r2,&g,200+RH_GONE_MS);
+        CHECK(g.player[0][9].gone && !strcmp(g.player[0][9].name,m.player[0][3].name));
+        g.player[0][9].state = RH_TEAM_PLAYING;
+        rh_roster_update(&r2,&g,300+RH_GONE_MS);
+        CHECK(!g.player[0][9].gone);
     }
     render_rail(&m,1,"collapsed-s100");
     render_rail_h(&m,1,"hover-speed",RH_FASTER);
