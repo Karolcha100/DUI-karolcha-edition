@@ -405,6 +405,38 @@ static int orders_test_main(void)
     refresh();
     CHECK(published()->h.strips == 2);
     *(u32 *)(state[0]+0x18) = (u32)move_params;
+
+    /* A queued unload (in place) after the move: the move's line ends in a green circle instead of its arrowhead, at
+     * the queued order's alpha, and the ribbon stops at the circle. */
+    *(u32 *)(state[0]+0x10) = tokens[0x18/4];
+    *(u32 *)(group1+0x88) = tokens[0x3C/4];
+    *(u32 *)(group1+0x90) = 0;
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 2 && f->strip[1].pairs == OD_RING_SEGMENTS+1 && f->strip[0].colour == move);
+    CHECK(f->strip[1].colour == (OD_ALPHA_QUEUED << 24 | 0x7FFF75) && los_close(ring_radius(f,&f->strip[1],400,100),OD_RING_M,.01f));
+    CHECK(los_close(od_length(centre(f,&f->strip[0],f->strip[0].pairs-1,0)-400,centre(f,&f->strip[0],f->strip[0].pairs-1,1)-100),
+                    OD_RING_M,.05f));
+    /* A queued evacuate does the same in gold, at WARNO's larger radius (4000 against 2000). */
+    *(u32 *)(group1+0x88) = tokens[0x84/4];
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 2 && f->strip[1].colour == (OD_ALPHA_QUEUED << 24 | 0xFEA901));
+    CHECK(los_close(ring_radius(f,&f->strip[1],400,100),OD_RING_M*2,.01f));
+    /* After a line without an arrowhead (an attack), an evacuate shows nothing, and an unload keeps its own circle where
+     * the unit will stand. */
+    *(u32 *)(state[0]+0x10) = tokens[0x24/4];
+    *(u32 *)(state[0]+0x18) = (u32)attack_params;
+    refresh();
+    CHECK(published()->h.strips == 2);
+    *(u32 *)(group1+0x88) = tokens[0x3C/4];
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 3 && los_close(ring_radius(f,&f->strip[2],100,100),OD_RING_M,.01f));
+    *(u32 *)(state[0]+0x10) = tokens[0x18/4];
+    *(u32 *)(state[0]+0x18) = (u32)move_params;
+    *(u32 *)(group1+0x88) = tokens[0x24/4];
+    *(u32 *)(group1+0x90) = (u32)attack_params;
     /* Stop/StandBy draw nothing; the queued attack then starts from the unit. */
     *(u32 *)(state[0]+0x10) = tokens[0x20/4];
     refresh();

@@ -227,11 +227,14 @@ only when an order starts; each becomes the real route once the unit begins it. 
 | hunt (attack-move) | orange, hatched (45 m dashes, 30 m gaps) | arrowhead |
 | attack, fire position | red, straight | circle on the target, no arrowhead |
 | unload | none in place; green if it has somewhere to go | green circle |
+| evacuate (aircraft) | none | gold circle, only when queued |
 | load | pale green | circles at both ends |
 | land, climb, descend | cyan | larger circle |
 | other orders | gray | arrowhead |
 
-Each line fades in from the unit (WARNO's start alpha 50 of 160) over its first 177 m. A target is followed only
+An unload in place or an evacuate queued after a movement line puts its circle (green, or a larger gold one) at
+that line's end in place of its arrowhead; an unload with no line before it keeps its circle where the unit stands,
+and an evacuate with none shows nothing (the game gives it no destination). Each line fades in from the unit (WARNO's start alpha 50 of 160) over its first 177 m. A target is followed only
 while your team sees it. A deselected unit keeps its lines for one second, then they fade over two (WARNO's
 timings). Enemy and allied units never show orders: every client holds them (lockstep), so drawing them would leak
 them. Fast move is a move whose road policy is "may use roads" (inferred from the game's road enum; to confirm in

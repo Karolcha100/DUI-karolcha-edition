@@ -119,7 +119,7 @@ static u32 g_od_queries;
 
 /* One line per milestone, as los_log_once. */
 enum { OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROUTE, OD_DIAG_QUEUE,
-       OD_DIAG_QUEUE_MISSING, OD_DIAG_TARGET, OD_DIAG_FULL };
+       OD_DIAG_QUEUE_MISSING, OD_DIAG_TARGET, OD_DIAG_FULL, OD_DIAG_MARKER };
 static volatile u32 g_od_diagnostics;
 static void od_log_once(u32 stage, const char *message)
 {
@@ -366,18 +366,19 @@ static void od_emit_ring(od_frame *f, float x, float y, float radius_m, u32 colo
 
 /* A ground-draped ribbon along path[0..n-1] in look's style: its alpha rises from look->start_alpha at the start to the
  * colour's own over OD_GRADIENT_M (WARNO's ColorLineStart -> ColorLineEnd), hatched lines leave gaps, and the end has
- * an arrowhead (or a reversed one). Samples are anchored at each segment's far end, so a unit driving along a segment
- * leaves its samples (and their cached heights) where they are; dashes are counted from the end for the same reason. */
-static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32 colour, const od_look *look)
+ * an arrowhead (1, or 2 reversed), or stops trim_m short of it (where a circle takes the arrowhead's place). Samples
+ * are anchored at each segment's far end, so a unit driving along a segment leaves its samples (and their cached
+ * heights) where they are; dashes are counted from the end for the same reason. */
+static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32 colour, const od_look *look,
+                         int arrow, float trim_m)
 {
     static float c[OD_MAX_SAMPLES][3], along[OD_MAX_SAMPLES];
     static u8 known[OD_MAX_SAMPLES];
     float units = g_od_units, step = units*OD_SAMPLE_M, w = units*OD_HALF_WIDTH_M;
     float tip[2] = {path[n-1][0],path[n-1][1]}, dir[2] = {0,0};
-    int arrow = look->arrow;
-    if (arrow) {
+    if (arrow || trim_m > 0) {
         float dx = path[n-1][0]-path[n-2][0], dy = path[n-1][1]-path[n-2][1], l = od_length(dx,dy);
-        float al = units*OD_ARROW_LENGTH_M;
+        float al = units*(arrow ? OD_ARROW_LENGTH_M : trim_m);
         if (l > al) {
             dir[0] = dx/l; dir[1] = dy/l;
             path[n-1][0] = tip[0]-dir[0]*al; path[n-1][1] = tip[1]-dir[1]*al;
@@ -473,20 +474,38 @@ static u32 od_route(u32 id, const float start[2], const float goal[2], float (*p
     return k;
 }
 
-/* One order of unit id, from end (where the previous one leaves the unit), which it advances; alpha is the line's
- * full alpha (WARNO's 160). */
-static void od_leg(od_frame *f, u32 id, u32 token, const u8 *params, float end[2], float base_z, int current,
-                   u32 alpha, u32 team)
+/* An order that only marks a place, queued after a movement line: an unload where the unit will stand, or an aircraft's
+ * evacuate (no destination in either). Its circle replaces that line's arrowhead; returns its style, else 0. */
+static u32 od_end_marker(u32 token, const u8 *params)
 {
-    static float path[OD_MAX_PATH][2];
     u32 offset;
     const char *name;
     u32 style = od_style(token,&offset,&name);
-    if (style == OD_NONE) return;
+    if (style != OD_UNLOAD && style != OD_EVACUATE) return 0;
     od_params p;
     od_read_params(params,&p);
+    return p.has_dest || p.target != 0xFFFFFFFFu ? 0 : style;
+}
+
+typedef struct { u32 token, alpha; const u8 *params; int current; } od_order;
+
+/* One order of unit id, from end (where the previous one leaves the unit), which it advances; alpha is the line's
+ * full alpha (WARNO's 160). cap is the next order's marker style (od_end_marker) and cap_alpha its alpha: a line with
+ * an arrowhead ends in that order's circle instead, and 1 is returned. marked: this order is such a circle, already
+ * drawn by the previous one. */
+static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float base_z, u32 team, u32 cap, u32 cap_alpha,
+                  int marked)
+{
+    static float path[OD_MAX_PATH][2];
+    u32 offset, alpha = o->alpha;
+    const char *name;
+    u32 style = od_style(o->token,&offset,&name);
+    if (style == OD_NONE) return 0;
+    od_params p;
+    od_read_params(o->params,&p);
     if (offset == OD_TOKEN_MOVE && p.road == OD_ROAD_FAST) style = OD_QUICK_MOVE;
-    od_log_order(token,name,params,p.road,style);
+    od_log_order(o->token,name,o->params,p.road,style);
+    if (marked) return 0;
     const od_look *look = &g_od_looks[style];
     float target[3], goal[2];
     int in_place = 0;
@@ -494,11 +513,12 @@ static void od_leg(od_frame *f, u32 id, u32 token, const u8 *params, float end[2
         goal[0] = target[0]; goal[1] = target[1];
         od_log_once(OD_DIAG_TARGET,"wgmod: orders: drawing an order to a visible target\n");
     } else if (p.has_dest) { goal[0] = p.dest[0]; goal[1] = p.dest[1]; }
-    else if (style == OD_UNLOAD) { goal[0] = end[0]; goal[1] = end[1]; in_place = 1; }   /* where it stands */
-    else return;
+    /* Unload where it stands. An evacuate shows only as the circle ending the line before it (cap). */
+    else if (style == OD_UNLOAD) { goal[0] = end[0]; goal[1] = end[1]; in_place = 1; }
+    else return 0;
     u32 colour = alpha << 24 | look->rgb, n = 0;
     /* The land handler keeps the last move's route after it ends: an order in place has none of its own. */
-    if (look->line && current && look->route && !in_place) n = od_route(id,end,goal,path);
+    if (look->line && o->current && look->route && !in_place) n = od_route(id,end,goal,path);
     if (!n) {
         path[0][0] = end[0]; path[0][1] = end[1];
         path[1][0] = goal[0]; path[1][1] = goal[1];
@@ -506,9 +526,18 @@ static void od_leg(od_frame *f, u32 id, u32 token, const u8 *params, float end[2
     }
     float last[2] = {path[n-1][0],path[n-1][1]};
     int away = od_length(last[0]-end[0],last[1]-end[1]) > g_od_units*3 || n > 2;
+    int capped = 0;
     if (look->line && away) {
-        od_emit_path(f,path,n,base_z,colour,look);
+        const od_look *marker = &g_od_looks[cap];
+        float cap_radius = OD_RING_M*(float)marker->radius/2;
+        capped = cap && look->arrow;
+        od_emit_path(f,path,n,base_z,colour,look,capped ? 0 : look->arrow,capped ? cap_radius : 0);
         od_log_once(OD_DIAG_DRAWN,"wgmod: orders: order line drawn\n");
+        if (capped) {
+            u32 a = cap_alpha*marker->circle_alpha/OD_WARNO_ALPHA;
+            od_emit_ring(f,last[0],last[1],cap_radius,(a > 255 ? 255 : a) << 24 | marker->rgb);
+            od_log_once(OD_DIAG_MARKER,"wgmod: orders: a queued unload/evacuate ends the line before it\n");
+        }
     }
     if (look->circle_alpha) {
         /* An unload with somewhere to go is WARNO's UnloadAtPosition, whose circle is stronger (225). */
@@ -521,6 +550,7 @@ static void od_leg(od_frame *f, u32 id, u32 token, const u8 *params, float end[2
     }
     /* An attack leaves the unit where it is (it closes in only as far as it must). */
     if (style != OD_ATTACK) { end[0] = last[0]; end[1] = last[1]; }
+    return capped;
 }
 
 static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
@@ -528,20 +558,28 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
     float position[3];
     if (!od_unit_position(unit,id,position)) return;
     float end[2] = {position[0],position[1]};
+    od_order orders[OD_MAX_QUEUED+1];
+    u32 n = 0;
     const u8 *se = od_module(0,0xC8,id,OD_VT_STATE_ENGINE);
-    if (se) od_leg(f,id,*(const u32 *)(se+0x10),(const u8 *)*(const u32 *)(se+0x18),end,position[2],1,
-                   alpha*OD_ALPHA_CURRENT/255,team);
+    if (se) {
+        orders[n].token = *(const u32 *)(se+0x10); orders[n].params = (const u8 *)*(const u32 *)(se+0x18);
+        orders[n].current = 1; orders[n++].alpha = alpha*OD_ALPHA_CURRENT/255;
+    }
     const u8 *queue = od_module(0,0x80,id,OD_VT_GROUPABLE);
-    if (!queue) return;
-    const u32 *group = (const u32 *)*(const u32 *)(queue+0x1C);
-    u32 count = *(const u32 *)(queue+0x20);
-    if (count < 2 || count > 256 || !heap_ptr(group)) return;
-    for (u32 i = 1; i < count && i <= OD_MAX_QUEUED; i++) {
-        const u8 *g = od_module(1,0x88,group[i],OD_VT_GROUP);
-        if (!g) { od_log_once(OD_DIAG_QUEUE_MISSING,"wgmod: orders: a queued order's group was not found\n"); continue; }
-        od_log_once(OD_DIAG_QUEUE,"wgmod: orders: drawing queued (Shift) orders\n");
-        od_leg(f,id,*(const u32 *)(g+0x88),(const u8 *)*(const u32 *)(g+0x90),end,position[2],0,
-               alpha*OD_ALPHA_QUEUED/255,team);
+    const u32 *group = queue ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
+    u32 count = queue ? *(const u32 *)(queue+0x20) : 0;
+    if (count >= 2 && count <= 256 && heap_ptr(group))
+        for (u32 i = 1; i < count && i <= OD_MAX_QUEUED; i++) {
+            const u8 *g = od_module(1,0x88,group[i],OD_VT_GROUP);
+            if (!g) { od_log_once(OD_DIAG_QUEUE_MISSING,"wgmod: orders: a queued order's group was not found\n"); continue; }
+            od_log_once(OD_DIAG_QUEUE,"wgmod: orders: drawing queued (Shift) orders\n");
+            orders[n].token = *(const u32 *)(g+0x88); orders[n].params = (const u8 *)*(const u32 *)(g+0x90);
+            orders[n].current = 0; orders[n++].alpha = alpha*OD_ALPHA_QUEUED/255;
+        }
+    int marked = 0;
+    for (u32 i = 0; i < n; i++) {
+        u32 cap = i+1 < n ? od_end_marker(orders[i+1].token,orders[i+1].params) : 0;
+        marked = od_leg(f,id,&orders[i],end,position[2],team,cap,cap ? orders[i+1].alpha : 0,marked);
     }
 }
 

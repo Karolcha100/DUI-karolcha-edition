@@ -284,7 +284,10 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
   or 225 with a destination, load 225 plus one at the start, land/altitude 220 at 1.5x radius, evacuate 2x), all
   alphas scaled from WARNO's 160 line end to wgmod's line alpha. Every line fades in from WARNO's start alpha 50
   over 177 m (its 500 GRU) through per-vertex alpha (point state bits 8-15). WARNO's colours map to the nearest
-  `game_palette.h` entries; its purple for unmapped orders, absent from the palette, is gray. Supply orders (SupplyUnit,
+  `game_palette.h` entries; its purple for unmapped orders, absent from the palette, is gray. Queued end markers (user's design, 2026-12-12):
+  an unload in place or an evacuate (no destination in either) queued after a line with an arrowhead replaces that
+  arrowhead with its own circle, the ribbon stopping at it; otherwise an unload keeps its circle at the unit's spot
+  and an evacuate shows nothing. Supply orders (SupplyUnit,
   AskForSupply, GoGetSupply) keep WARNO's move look but take the game's supply yellow `GP_BLOCK_30`, as the LoS
   supply ring and the refilling icons (user's choice, 2026-12-12). Circles are 14 m
   (WARNO 2000) with a stroke half the line's width, as WARNO's 1000 against 2000.
