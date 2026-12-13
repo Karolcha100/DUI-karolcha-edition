@@ -195,9 +195,10 @@ static const u8 *ar_owner(u32 id)
     return link ? od_object(*(const u32 *)(link+0x10)) : 0;
 }
 
-/* Game objects are read from the render thread while the simulation may free or swap them, so a pointer in
- * the heap range is not enough: a dump (2026-12-13) died on [vis+0x10] = 0x84CE15EE, an unmapped address that passed
- * heap_ptr. The links of the chains below are checked as mapped before they are followed. */
+/* The IA thread does not own every object it reads: the simulation can free or swap some (the visibility
+ * component, 2026-12-13) while it follows them, so a pointer in the heap range is not enough. A dump died on
+ * [vis+0x10] = 0x84CE15EE, an unmapped address that passed heap_ptr. The links of the chains below are checked as
+ * mapped before they are followed (a freed block that is still mapped reads stale values; this cannot catch that). */
 IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
 static int ar_mapped(const void *p, u32 n) { return heap_ptr(p) && !IsBadReadPtr(p,n); }
 /* Team a's relation to team b as 0xA635E0 reads it: 0 neutral, 1 allied (0xA635C0), 2 enemy (0xA635E0); AR_NO_RELATION
