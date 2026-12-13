@@ -319,6 +319,14 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
 - what the state engine holds once a move is finished (expected StandBy/None: no line);
 - whether the cursor hooks keep running while the mouse is over the HUD (lines vanish after 1 s otherwise);
 - frame cost with large selections (128 tracked units at most).
+- **solid lines broke into dashes when zoomed out** (user, 2026-12-12). Cause taken to be depth, not hatching: the
+  ribbons sit only 26 engine units (about 0.35 m) above the ground sampled every 15 m, and the farther camera's
+  coarser terrain (and coarser depth precision) rises above that in stretches. Fix: the renderer pulls every vertex
+  1% of its camera distance toward the eye (`OD_PULL`), which keeps it on the same pixel. The eye is solved from the
+  camera's world-to-clip matrix (camera +0x10, the events.h chain: clip x, y and w are 0 at the eye), read on the
+  UI thread from the rail, panel and minimap Draw hooks and stored as values (view.h). Confirm that lines stay whole
+  at full zoom-out, and `orders: lines pulled toward the camera eye` in `wgmod.log`; `no camera eye yet` means none
+  of those hooks ran or the chain failed. If gaps remain, raise `OD_PULL`; if lines draw over hills in front, lower it.
 
 Not portable: anything relying on WARNO's NDF-driven configuration. The routes of queued (not yet
 started) orders do not exist until each order starts, so those legs are straight.

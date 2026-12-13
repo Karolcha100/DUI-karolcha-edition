@@ -39,4 +39,51 @@ static void view_axes(float *axes)
 /* Turned by more than about half a degree: worth re-laying the captions. */
 static int view_axes_moved(const float *a, const float *b)
 { return a[0]*b[0]+a[1]*b[1] < .99996f; }
+
+/* The camera's eye in world coordinates, for ground ribbons that pull toward it (orders.h). The UI thread
+ * writes it from the camera's world-to-clip matrix (events_follow_camera); the render thread reads it. Three
+ * words written apart: a torn read mixes two nearby frames' eyes, which only moves a ribbon by its pull's share
+ * of the camera's step. */
+static volatile float g_view_eye[3];
+static volatile u32 g_view_eye_tick, g_view_eye_set;
+static int g_view_camera_ok;   /* install_orders: the camera chain's layouts match this build */
+
+/* m is row-vector world-to-clip (clip = (p,1)*m, as ep_on_screen). A perspective eye is the one point whose clip
+ * x, y and w are all 0: three planes, solved by Cramer's rule. 0 for a singular (orthographic) matrix. */
+static int view_eye_from_matrix(const float *m, float *eye)
+{
+    static const u32 col[3] = {0,1,3};
+    float a[3][3], b[3];
+    for (u32 r = 0; r < 3; r++) {
+        for (u32 i = 0; i < 3; i++) a[r][i] = m[i*4+col[r]];
+        b[r] = -m[12+col[r]];
+    }
+    float det = a[0][0]*(a[1][1]*a[2][2]-a[1][2]*a[2][1])-a[0][1]*(a[1][0]*a[2][2]-a[1][2]*a[2][0])+
+                a[0][2]*(a[1][0]*a[2][1]-a[1][1]*a[2][0]);
+    if (!(det > 1e-20f || det < -1e-20f)) return 0;
+    for (u32 k = 0; k < 3; k++) {
+        float c[3][3];
+        for (u32 r = 0; r < 3; r++) for (u32 i = 0; i < 3; i++) c[r][i] = i == k ? b[r] : a[r][i];
+        eye[k] = (c[0][0]*(c[1][1]*c[2][2]-c[1][2]*c[2][1])-c[0][1]*(c[1][0]*c[2][2]-c[1][2]*c[2][0])+
+                  c[0][2]*(c[1][0]*c[2][1]-c[1][1]*c[2][0]))/det;
+        if (!(eye[k] > -1e9f && eye[k] < 1e9f)) return 0;
+    }
+    return 1;
+}
+
+static void view_set_camera(const float *m, u32 tick)
+{
+    float eye[3];
+    if (!view_eye_from_matrix(m,eye)) return;
+    for (u32 i = 0; i < 3; i++) g_view_eye[i] = eye[i];
+    g_view_eye_tick = tick; g_view_eye_set = 1;
+}
+
+/* The newest eye if one was written within the last second. */
+static int view_eye(float *eye, u32 now)
+{
+    if (!g_view_eye_set || now-g_view_eye_tick > 1000) return 0;
+    for (u32 i = 0; i < 3; i++) eye[i] = g_view_eye[i];
+    return 1;
+}
 #endif

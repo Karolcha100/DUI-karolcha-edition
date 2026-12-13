@@ -63,6 +63,10 @@
 #define OD_ALPHA_CURRENT  0xC0u   /* a line's full alpha, WARNO's ColorLineEnd 160 */
 #define OD_ALPHA_QUEUED   0x8Cu
 #define OD_WARNO_ALPHA    160u    /* the WARNO alpha OD_ALPHA_* stand for; its other alphas scale by it */
+/* Share of its camera distance each drawn vertex moves toward the eye (view.h). Along the eye's ray it stays on the
+ * same pixel, only nearer in depth: zoomed out, the game draws coarser terrain that rises above the true ground by
+ * more than the fixed 26-unit lift, and covered stretches of a ribbon looked like dashes. */
+#define OD_PULL           0.01f
 /* TMoveOrderParameters +14 is the road policy, enum at 0x1D85038: MustUseRoad 0, CannotUseRoad 1, MayUseRoad 2.
  * A player's plain move was seen with 1 and another with 2; fast move is the one that may take roads (inferred). */
 #define OD_ROAD_FAST      2
@@ -119,7 +123,7 @@ static u32 g_od_queries;
 
 /* One line per milestone, as los_log_once. */
 enum { OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROUTE, OD_DIAG_QUEUE,
-       OD_DIAG_QUEUE_MISSING, OD_DIAG_TARGET, OD_DIAG_FULL, OD_DIAG_MARKER };
+       OD_DIAG_QUEUE_MISSING, OD_DIAG_TARGET, OD_DIAG_FULL, OD_DIAG_MARKER, OD_DIAG_PULL, OD_DIAG_NO_PULL };
 static volatile u32 g_od_diagnostics;
 static void od_log_once(u32 stage, const char *message)
 {
@@ -717,12 +721,19 @@ static void od_update(void *cursor)
     od_publish(tick);
 }
 
-/* One quad with its own vertex colours, otherwise as los_overlay_add_quad (same buffer, lift and flush). */
+/* Render thread: the eye od_render took for this frame's quads; g_od_pull 0 draws without the pull. */
+static float g_od_eye[3];
+static int g_od_pull;
+
+/* One quad with its own vertex colours, otherwise as los_overlay_add_quad (same buffer, lift and flush), pulled
+ * toward the eye by OD_PULL. */
 static int od_add_quad(void *batch, const los_overlay_point *p, const u32 *colour, u32 *quads)
 {
-    for (u32 i = 0; i < 4; i++)
-        los_mesh_point(&g_los_overlay_vertices[*quads*4+i],p[i].position[0],p[i].position[1],p[i].position[2]+26,
-                       colour[i]);
+    for (u32 i = 0; i < 4; i++) {
+        float v[3] = {p[i].position[0],p[i].position[1],p[i].position[2]+26};
+        if (g_od_pull) for (u32 k = 0; k < 3; k++) v[k] += (g_od_eye[k]-v[k])*OD_PULL;
+        los_mesh_point(&g_los_overlay_vertices[*quads*4+i],v[0],v[1],v[2],colour[i]);
+    }
     (*quads)++;
     if (*quads < 64) return 1;
     *quads = 0;
@@ -763,6 +774,10 @@ static void od_render(void *batch)
     }
     if ((f->h.strips || f->h.texts) && GetTickCount()-f->h.tick <= OD_EXPIRY_MS) {
         od_log_once(OD_DIAG_RENDER,"wgmod: orders: render received order lines\n");
+        g_od_pull = view_eye(g_od_eye,GetTickCount());
+        od_log_once(g_od_pull ? OD_DIAG_PULL : OD_DIAG_NO_PULL,g_od_pull ?
+            "wgmod: orders: lines pulled toward the camera eye\n" :
+            "wgmod: orders: no camera eye yet, lines drawn without the pull\n");
         u32 quads = 0;
         for (u32 i = f->h.strips; i-- > 0;)
             if (!od_draw_strip(batch,f,&f->strip[i],&quads)) { quads = 0; break; }
@@ -803,6 +818,15 @@ static void install_orders(void)
         log_s("wgmod: artillery markers disabled (ammunition/projectile layout fingerprint mismatch)\n");
         g_artillery = 0;
     }
+    /* Camera chain for the ribbons' pull toward the eye (events_read_camera): HUD getter, Space descriptor, camera
+     * layouts and the world-to-clip matrix at camera +10. Without them lines keep the fixed lift only. */
+    static const wg_fingerprint camera[] = {
+        {0xBB7F70,0x30,0x8EA9FF17u}, {0x19873E8,0x2C,0x80C2781Au}, {0x19444EC,0x40,0xA5958296u},
+        {0x195A6F0,0x40,0x4B20B20Eu}, {0x5A4030,0x185,0x03BE612Bu}
+    };
+    g_view_camera_ok = 1;
+    for (u32 i = 0; i < sizeof camera/sizeof camera[0]; i++) if (!image_matches(&camera[i])) g_view_camera_ok = 0;
+    if (!g_view_camera_ok) log_s("wgmod: orders: camera layout fingerprint mismatch, lines not pulled toward the eye\n");
     if (g_artillery) log_s("wgmod: artillery: own and allied stacks' salvo markers on\n");
     if (!g_orders) return;
     log_s("wgmod: orders: own units' current and queued orders shown while selected\n");

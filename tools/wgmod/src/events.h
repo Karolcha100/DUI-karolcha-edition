@@ -4,6 +4,7 @@
 #include "event_policy.h"
 #include "event_sound.h"
 #include "event_objective.h"
+#include "view.h"
 static int g_events_enabled = 1, g_events_active, g_events_offscreen = 1;
 static u32 g_events_merge_ms = 15000, g_events_sound_ms = 1500;
 static u32 g_events_damage_min = 2, g_events_suppression_min = 200, g_events_hit_ms = 6000;
@@ -118,9 +119,8 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
 /* UI thread only. Camera chain is the native Space descriptor's 9AABD0 path.
  * 5A4030 builds camera+10 from view/projection and its frustum from that same matrix.
  * Gameplay threads use this copied snapshot, never the live camera. */
-static void events_update_view(void)
+static int events_read_camera(float *matrix)
 {
-    if (!g_events_active) return;
     u8 *hud = ((fn_ptr)0xBB7F70)(0);
     u8 *history = readable(hud,0x48) ? *(u8 **)(hud+0x44) : 0;
     u8 *descriptor = readable(history,0x10) ? *(u8 **)(history+0xC) : 0;
@@ -128,11 +128,24 @@ static void events_update_view(void)
     u8 *scene = readable(controller,0x64) ? *(u8 **)(controller+0x60) : 0;
     u8 *camera = readable(scene,0x74) ? *(u8 **)(scene+0x70) : 0;
     int valid = readable(camera,0x50) && (*(u32 *)camera == 0x19444EC || *(u32 *)camera == 0x195A6F0);
-    float matrix[16];
     if (valid) for (u32 i = 0; i < 16; i++) {
         matrix[i] = ((float *)(camera+0x10))[i];
         if (!(matrix[i] >= -1e30f && matrix[i] <= 1e30f)) valid = 0;
     }
+    return valid;
+}
+/* UI thread, from every HUD Draw hook that runs in a match (rail, panel, minimap): the eye ground ribbons pull
+ * toward (view.h). Off unless install_orders found the chain's layouts. */
+static void events_follow_camera(void)
+{
+    float matrix[16];
+    if (g_view_camera_ok && events_read_camera(matrix)) view_set_camera(matrix,GetTickCount());
+}
+static void events_update_view(void)
+{
+    if (!g_events_active) return;
+    float matrix[16];
+    int valid = events_read_camera(matrix);
     u32 viewer = (u32)events_local(), tick = GetTickCount();
     events_lock();
     events_sync_locked(events_now(),*(u32 *)0x201D318,viewer);

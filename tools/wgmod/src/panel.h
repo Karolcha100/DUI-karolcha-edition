@@ -412,10 +412,12 @@ static float pd_center_x(const float *rect)
     return (rect[0] + rect[2]) / 2;
 }
 
+static void events_follow_camera(void); /* events.h */
 static void THISCALL hk_panel_draw(void *panel, void *ctx)
 {
     u8 *p = panel;
     PanelUpdateFn(panel);
+    events_follow_camera();
     if (!p[P_SHOWN] || !ctx) return;
     pf_load_once();
     u8 *style = *(u8 **)(p + P_STYLE);

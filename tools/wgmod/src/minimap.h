@@ -23,6 +23,7 @@ static void THISCALL mm_draw_minimap(void *widget, void *ctx)
     mm_native_draw(widget,ctx);
     u8 *w = widget;
     view_follow_minimap(w);
+    events_follow_camera();
     if (!ctx || !readable(w,0xD4) || !(w[0x26]&1) || (w[0x27]&1) || !w[0x98]) return;
     float size = *(float *)(w+0xC4);
     if (!(size > 0 && size <= 8)) return;  /* native minimap size option 0 hides it */

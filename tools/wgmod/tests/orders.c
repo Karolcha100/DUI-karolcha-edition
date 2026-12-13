@@ -465,6 +465,41 @@ static int orders_test_main(void)
     set_selection(1,(u32)units[0],0);
     refresh();
     render(); CHECK(quads_submitted);
+    /* With a camera eye every vertex moves OD_PULL of the way toward it (same pixel, nearer depth); an eye older than
+     * a second, or a singular matrix, draws without the pull. */
+    {
+        static los_mesh_vertex plain[4096];
+        u32 count = submitted_vertices;
+        CHECK(count > 0);
+        memcpy(plain,submitted,count*sizeof plain[0]);
+        const float eye[3] = {-3000,8000,90000};
+        /* clip = (p-eye)*A: A's columns 0, 1 and 3 independent, as a perspective camera's. */
+        static const float a[3][4] = {{1,0,0,0},{0,.6f,.2f,.8f},{0,.8f,-.1f,-.6f}};
+        float m[16] = {0};
+        for (u32 r = 0; r < 3; r++) for (u32 j = 0; j < 4; j++) m[r*4+j] = a[r][j];
+        for (u32 j = 0; j < 4; j++) m[12+j] = -(eye[0]*a[0][j]+eye[1]*a[1][j]+eye[2]*a[2][j]);
+        float solved[3];
+        CHECK(view_eye_from_matrix(m,solved));
+        for (u32 k = 0; k < 3; k++) CHECK(los_close(solved[k],eye[k],.5f));
+        view_set_camera(m,tick);
+        render();
+        CHECK(submitted_vertices == count);
+        for (u32 i = 0; i < count; i++)
+            for (u32 k = 0; k < 3; k++)
+                CHECK(los_close(submitted[i].position[k],plain[i].position[k]+(eye[k]-plain[i].position[k])*OD_PULL,
+                                .05f));
+        CHECK(!los_close(submitted[0].position[2],plain[0].position[2],1));
+        float flat[16] = {0};
+        flat[0] = flat[5] = flat[10] = flat[15] = 1;   /* orthographic: no eye */
+        CHECK(!view_eye_from_matrix(flat,solved));
+        tick += 1001;
+        set_selection(1,(u32)units[0],0);
+        refresh(); render();
+        CHECK(submitted_vertices == count);
+        for (u32 i = 0; i < count; i++)
+            for (u32 k = 0; k < 3; k++) CHECK(los_close(submitted[i].position[k],plain[i].position[k],.05f));
+        g_view_eye_set = 0;
+    }
     tick += OD_EXPIRY_MS+1;
     render(); CHECK(!quads_submitted);
 

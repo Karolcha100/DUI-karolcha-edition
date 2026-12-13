@@ -352,6 +352,7 @@ static void view_follow_minimap(u8 *w); /* minimap.h */
 static void THISCALL rh_draw_main(void *root, void *ctx)
 {
     if (g_rh_root != root) { rh_reset(); g_rh_root = root; }
+    events_follow_camera();
     g_rh_visible = 0; g_rh_nodes = 0;
     g_rh_score = g_rh_flare = g_rh_speed = g_rh_minimap = g_rh_orders = 0;
     rh_find(root,0,1);
