@@ -38,9 +38,9 @@
 #define AR_SEGMENT_DEG   3.0f
 #define AR_LIFT          3.0f      /* native units between layers, so they never fight for depth */
 #define AR_MAX_TAG       4
-/* The shot planner's hit-roll factor (shell-flight-notes.md, Scatter radius): measured in game 2026-12-12 as 0.80 of
- * the base radius for two ammunitions (DispersionAtMin/Max 7800/7800 and 10400/20800, corrected x G) at default
- * experience; impacts sit up to that radius, many right at it. Rounds landing wider widen the ring. */
+/* The shot planner's hit-roll factor and the unit's own multipliers (shell-flight-notes.md, Scatter radius): measured
+ * in game 2026-12-12 as 0.80 of 0xC961B0's corrected radius (DispersionAtMin/Max 7800/7800, no corrected multiplier)
+ * at default experience; impacts sit up to that radius, many right at it. Rounds landing wider widen the ring. */
 #define AR_HIT_ROLL      0.8f
 
 #define AR_VT_COMPANY_UNIT   0x019B2350u
@@ -190,15 +190,43 @@ static const u8 *ar_owner(u32 id)
     return link ? od_object(*(const u32 *)(link+0x10)) : 0;
 }
 
-/* Team numbers a and b are allies: 0xA635C0. */
-static int ar_allied(u32 a, u32 b)
+/* Team a's relation to team b: 1 allied (0xA635C0), 2 enemy (0xA635E0); 0 when unknown. */
+static u32 ar_relation(u32 a, u32 b)
 {
     const u8 *relations = *AR_ALLIANCE;
     if (a >= 20 || b >= 20 || !heap_ptr(relations)) return 0;
     const u8 *table = (const u8 *)*(const u32 *)(relations+0x24);
     if (!heap_ptr(table)) return 0;
     const u32 *row = (const u32 *)*(const u32 *)(table+a*20+0xC);
-    return heap_ptr(row) && row[b] == 1;
+    return heap_ptr(row) ? row[b] : 0;
+}
+static int ar_allied(u32 a, u32 b) { return ar_relation(a,b) == 1; }
+
+/* Whether the shots of team's guns at target are corrected, as 0xA737B0 decides for each shot: yes unless the
+ * target's owner is team's enemy, or else while team sees it (its visibility +28+16*team >= 1; own and allied
+ * owners of the visibility count as seen, 0xBA5850). -1 when the target cannot be read. Only own and allied
+ * teams are asked, so this is what their side sees. */
+typedef struct { int corrected; u32 owner_team, relation, sight; } ar_correction;
+static ar_correction ar_corrected(u32 target, u32 team)
+{
+    ar_correction c = {-1,0xFFFFFFFFu,0,0xFFFFFFFFu};
+    const u8 *t = od_object(target);
+    if (!t || *(const u32 *)(t+0x20) != target || team >= 20) return c;
+    const u8 *owner = od_object(*(const u32 *)(t+0x24));
+    if (!owner) return c;
+    c.owner_team = *(const u32 *)(owner+0x5C);
+    c.relation = ar_relation(c.owner_team,team);
+    if (c.relation != 2) { c.corrected = 1; return c; }
+    const u8 *vis = (const u8 *)*(const u32 *)(t+0x140);
+    if (!heap_ptr(vis)) { c.corrected = 0; return c; }
+    const u8 *side = (const u8 *)*(const u32 *)(vis+0x10);
+    if (heap_ptr(side)) {
+        u32 seer = *(const u32 *)(side+0x3C);
+        if (seer == team || ar_allied(team,seer)) { c.sight = 2; c.corrected = 1; return c; }
+    }
+    c.sight = vis[0x28+team*16];
+    c.corrected = c.sight >= 1;
+    return c;
 }
 
 static u32 ar_token(u32 offset)
@@ -264,9 +292,10 @@ static u32 ar_salvo_rounds(const ar_weapon *w)
     return n < 0 ? 0 : n > AR_MAX_ROUNDS ? AR_MAX_ROUNDS : (u32)n;
 }
 
-/* The scatter radius before the first shot (shell-flight-notes.md, Scatter radius), without the unit's own
- * multipliers (experience, morale) and the shot planner's hit-roll factor, which are not pinned down yet. */
-static float ar_predicted_radius(const u8 *ammo, float distance)
+/* The scatter radius 0xC961B0 gives (shell-flight-notes.md, Scatter radius): corrected shots x
+ * CorrectedShotDispersionMultiplier x G (x 1 without one), uncorrected x G. Without the unit's own multipliers and
+ * the shot planner's hit roll, which AR_HIT_ROLL stands for. */
+static float ar_predicted_radius(const u8 *ammo, float distance, int correct)
 {
     float hi = *(const float *)(ammo+0x6C), lo = *(const float *)(ammo+0x70);
     float dmin = *(const float *)(ammo+0x9C), dmax = *(const float *)(ammo+0xA0), tan = *(const float *)(ammo+0x98);
@@ -277,7 +306,8 @@ static float ar_predicted_radius(const u8 *ammo, float distance)
     if (f > 1) f = 1;
     float r = dmin+(dmax-dmin)*f+tan*distance;
     if (!(g > 0 && g < 100)) g = 1;
-    if (corrected > 0 && corrected < 100) r *= corrected*g;
+    if (!correct) r *= g;
+    else if (corrected > 0 && corrected < 100) r *= corrected*g;
     return r > 0 && los_finite(r) ? r : 0;
 }
 
@@ -301,6 +331,7 @@ typedef struct {
 typedef struct {
     u32 used, company, target, token, mine, team, guns, he, smoke, unit_target;
     u32 created_ms, changed_ms, logged, last_remaining;
+    int corrected;                        /* the target's shots now: 1 corrected, 0 not, -1 not known yet */
     float aim[3];
     char tag[AR_MAX_TAG+1];
     ar_gun gun[AR_MAX_PIECES];
@@ -399,8 +430,11 @@ static const wg_fingerprint g_ar_guards[] = {
     {0xD8E020,0x31,0xD9FBB8AFu},
     /* Projectile manager append: the sim clock +D0, serial +40 and the record it fills. */
     {0xCF801D,0xE3,0xF2887DDEu},
-    /* Alliance table. */
-    {0xA635C0,0x1F,0x099EC715u},
+    /* Alliance table: allied (1) and enemy (2). */
+    {0xA635C0,0x1F,0x099EC715u}, {0xA635E0,0x1F,0x1AB79FE8u},
+    /* Scatter radius: corrected x CorrectedShotDispersionMultiplier x G (or x 1), uncorrected x G; the corrected
+     * test (enemy owner, else the shooter's side sees the target) and its visibility read. */
+    {0xC96356,0xC9,0x11C83355u}, {0xA737B0,0x3C,0xFB6313A7u}, {0xBA5850,0x38,0xA65BABF0u},
     /* Shot planner: the hit-roll factor (1 - min(1, p)) x 10 that AR_HIT_ROLL stands for. */
     {0xC9FE4E,0x2B,0xED60137Bu}
 };
@@ -411,6 +445,20 @@ static int ar_guards_ok(void)
     return 1;
 }
 
+/* A marker's target turning corrected or not (the first answer included). */
+static u32 g_ar_logged_corrections;
+static void ar_log_correction(const ar_marker *m, const ar_correction *c)
+{
+    if (g_ar_logged_corrections >= 24) return;
+    g_ar_logged_corrections++;
+    ar_buf b = {{0},0};
+    ar_s(&b,"wgmod: artillery: stack "); ar_x(&b,m->company); ar_s(&b,", target "); ar_x(&b,m->target);
+    ar_s(&b,c->corrected ? ": shots corrected" : ": shots NOT corrected (x G)");
+    ar_s(&b,"; target owner team "); ar_x(&b,c->owner_team); ar_s(&b,", relation to the shooter "); ar_u(&b,c->relation);
+    ar_s(&b,", sight "); ar_x(&b,c->sight); ar_s(&b,", G "); ar_f(&b,*AR_SCATTER_G);
+    ar_end(&b);
+}
+
 /* A finished salvo: its widest impact against the planner's radius, per gun, to check AR_HIT_ROLL. */
 static void ar_log_salvo(const ar_marker *m)
 {
@@ -419,6 +467,7 @@ static void ar_log_salvo(const ar_marker *m)
     ar_buf b = {{0},0};
     ar_s(&b,"wgmod: artillery: salvo landed, stack "); ar_x(&b,m->company);
     ar_s(&b,m->unit_target ? ", unit target" : ", ground");
+    ar_s(&b,m->corrected == 1 ? ", corrected" : m->corrected == 0 ? ", not corrected" : ", correction unknown");
     for (u32 i = 0; i < m->guns; i++) {
         const ar_gun *g = &m->gun[i];
         ar_s(&b,"; gun "); ar_x(&b,g->id); ar_s(&b," "); ar_u(&b,g->fired); ar_s(&b,"/"); ar_u(&b,g->total);
@@ -495,6 +544,7 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
                 m->smoke = *(const u32 *)(w.ammo+0x10C) != 0;
                 if (!mine) ar_team_name_get(owner_team,m->tag);
                 m->created_ms = m->changed_ms = ms;
+                m->corrected = -1;
                 if (ar_once(AR_DIAG_ORDER)) log_s("wgmod: artillery: a stack's indirect-fire order found\n");
             }
             /* Arcs in unit id order, so they keep their places. */
@@ -515,6 +565,11 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
 /* Every refresh: each gun's aim, rounds and order. */
 static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 ms)
 {
+    ar_correction c = ar_corrected(m->target,m->team);
+    if (c.corrected >= 0 && c.corrected != m->corrected) {
+        m->corrected = c.corrected;
+        ar_log_correction(m,&c);
+    }
     for (u32 i = 0; i < m->guns; i++) {
         ar_gun *g = &m->gun[i];
         ar_weapon w;
@@ -527,7 +582,7 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
         }
         od_unit_position(unit,g->id,g->position);
         float dx = m->aim[0]-g->position[0], dy = m->aim[1]-g->position[1], dz = m->aim[2]-g->position[2];
-        g->radius_predicted = ar_predicted_radius(w.ammo,ar_sqrt(dx*dx+dy*dy+dz*dz));
+        g->radius_predicted = ar_predicted_radius(w.ammo,ar_sqrt(dx*dx+dy*dy+dz*dz),m->corrected == 1);
         if (!g->cut) {
             u32 token;
             if (ar_order_target(g->id,&token) != m->target) g->cut = 1;

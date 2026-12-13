@@ -210,16 +210,29 @@ fired at the ground.
 2. **Scatter.**
    - Turret `+0x74` read 0 throughout, so it is not the last shot's radius. The shot context `0xC9FDE0` fills is
      a local of the caller (`0xD881AF` passes frame addresses).
-   - The impacts' largest distance from the aim point is 0.80 x the formula's base radius for both
-     ammunitions. For 7800/7800 that is the planner radius 7976 against an impact at 6377; for 10400/20800
-     with corrected x G it is ≤ 0.77 over 4 rounds. The 0.80 is the hit-roll factor `(1 − min(1, p)) x 10`
-     at default experience, or the experience record's `+0x44`.
+   - Logged rounds (the first 48, all corrected): the largest distance from the aim point is 0.80 x the
+     corrected radius. For 7800/7800 with no corrected multiplier (x 1), the base is 7976 and the widest
+     impact 6377. For 10400/20800 (corrected multiplier 1, so x G either way) it is ≤ 0.77 over 4 rounds.
+     The 0.80 is the hit-roll factor `(1 − min(1, p)) x 10`, the experience record's `+0x44`, or both, at
+     default experience.
    - Many impacts sit right at 0.8R, so the offset is not a uniform disc.
-   - The corrected multiplier applies to a ground target, with `G` ≈ 2.0: the 10400/20800 gun had a planner
-     radius of 23205 against a base of 11613.
-3. **Fire-at-position order.** A ground click sends **Shoot** (+0x30). The target is a `TUniteFakeTarget`
+   - `G` ≈ 2.0 at run time: the 10400/20800 gun had a planner radius of 23205 against a base of 11613.
+   - The user saw corrected shots land inside the ring of 94c0202, and uncorrected ones outside it. That
+     build always assumed the corrected path, but uncorrected shots get x G.
+3. **Corrected or not** (`0xA737B0`, called from `0xC963EA` on the target with the shooter's team object):
+   - corrected when the target's owner (`target+0x24` → team `+0x5C`) is not the shooter team's enemy
+     (`0xA635E0`, relation 2);
+   - otherwise, corrected while the shooter's team sees the target. `0xBA5850` on `target+0x140` gives 2 when
+     the visibility's side (`[+0x10]+0x3C`) is that team or an ally, else byte `+0x28 + 16 x team`; ≥ 1
+     counts as seen;
+   - no visibility component means uncorrected.
+
+   The marker makes the same test each frame (`ar_corrected`) and logs every change with the target owner's
+   team, the relation and the sight value. That log will show whether a ground fake target's owner is
+   enemy or neutral.
+4. **Fire-at-position order.** A ground click sends **Shoot** (+0x30). The target is a `TUniteFakeTarget`
    (vtable `0x19A94E4`). Repeated orders alternated between ids 4 and 5, apparently a new object per order.
-4. **HE value.** The marker shows PhysicalDamages rounded (3 and 15). Not yet checked against a weapon card.
+5. **HE value.** The marker shows PhysicalDamages rounded (3 and 15). Not yet checked against a weapon card.
 
 Still open:
 

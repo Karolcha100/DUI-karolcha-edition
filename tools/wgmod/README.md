@@ -238,8 +238,10 @@ on the same order get none.
 
 Own rings are cyan, allies' amber. Enemy fire is never shown (lockstep), and a unit target is followed only while
 your team sees it. Rounds come from the game's projectile queue, matched to their gun. The radius is the game's
-scatter formula times 0.8, the hit-roll factor measured in game for default experience. A round landing wider
-widens the ring. `wgmod.log` logs each finished salvo's widest impact against the formula, to check that factor.
+scatter formula for the shot as fired now: corrected while your side sees the target (or the target is not an
+enemy's), uncorrected (x 2) otherwise. That is times 0.8, the hit-roll factor measured in game for default
+experience. A round landing wider widens the ring. `wgmod.log` logs each change between corrected and
+uncorrected, and each finished salvo's widest impact against the formula, to check that factor.
 
 The earlier Fire Pos. overlay was tested successfully on native Windows. Alt-only activation and
 moving-unit updates, ring labels, identification gating and the new contour renderer have local
