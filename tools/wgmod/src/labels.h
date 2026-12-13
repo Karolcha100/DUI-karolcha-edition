@@ -52,8 +52,8 @@
 
 static void lr_plate(u8 *k, void *ctx, const float *r);
 #define LR_LINE_MAX 9   /* ROUT / STUNROUT, then up to 8 crit words */
-static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 *col);
-static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MAX][24], u32 n, u32 col);
+static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 col[LR_LINE_MAX]);
+static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MAX][24], u32 n, const u32 col[LR_LINE_MAX]);
 static void lr_icon(u8 *icon, void *ctx);
 static void lr_aim_forget(u8 *l);
 static void lr_scan(u8 *k);
@@ -200,11 +200,13 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  *    reload is not shown). Shots come from the sim: hooks on 0xBFDF20 / 0xC017C0 (the label's per-tick ammo / aim
  *    record) read the turret the label shows (its target, aim clock and the rounds in its weapons' stocks); a drop in
  *    L's ammo fractions (L+0xF8) also counts as a shot.
- *  - Crit list (TMinorCritsList, draw replaced by nothing): one red line of short words above the plate, drawn from
+ *  - Crit list (TMinorCritsList, draw replaced by nothing): one line of short words above the plate, drawn from
  *    the plate wrapper while the full label ([K+0xB8], which holds the crit list) is visible, so it shows even with
  *    no crits (vanilla may hide an empty list). Words come from L's crit list (L+0x1A4, {key, text handle, time,
  *    timed}). The key is the crit effect's [+0x20] (0xC59B96); the sim-side hook on 0xC59AB0 records key -> effect
- *    class from the active effects, and each class has one word. Without stun stripes, a routed label leads with
+ *    class from the active effects, and each class has one word (two named crits get another class's word, by
+ *    their Token). Words for crits that only hamper the unit (SLOW, -STAB, -ID, -FUEL, LEAK, -AMMO, -HANDL) are
+ *    orange, the rest red. Without stun stripes, a routed label leads with
  *    ROUT (STUNROUT when also stunned). A plane being evacuated (L+0x1B4 = 1..4) shows only its reason in white instead: BINGO, WINCHESTER,
  *    CRIT, EVAC.
  *  - Status slot ([K+0xDC], a TTextElement shared by STUNNED / ROUT / STUNROUT, kind 0xC, and the evacuation
@@ -672,13 +674,27 @@ static const char *const lr_crit_word[17] = {
     "-FUEL",     /* IncreaseFuelConsumption */
     "LEAK",      /* LoseFuel */
     "-AMMO",     /* RemoveAmmo */
-    "COMMS",     /* ReduceIdentification */
+    "-ID",       /* ReduceIdentification */
     "-HANDL",    /* ReduceHelicoManiability */
     "DSBLD",     /* Disrupt */
     "+DMG",      /* AddDamages */
     0,           /* EvacuateAirplane: the evacuation text already says it */
     "DEAD",      /* DieDieDie */
     "IMMOB",     /* ReduceSpeed with Multiplier 0 */
+};
+/* Orange for the crits that only hamper the unit, red for the rest (and for CRIT / ROUT / STUNROUT). */
+static const u32 lr_crit_col[17] = {
+    GP_TEXT_6, GP_TEXT_3, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_3, GP_TEXT_3, GP_TEXT_3,
+    GP_TEXT_3, GP_TEXT_3, GP_TEXT_3, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6,
+};
+/* Named crits that read as another class's word, by the effect's Token (+0x18: the NDF LocalisationHash, its 8 file
+ * bytes, 0 for an unnamed effect, which 0xC59B7C leaves off the list). Both are a tracked, wheeled and all-terrain
+ * crit paired with an unnamed effect that therefore never shows: Optical failure (ReduceIdentification + LimitVision)
+ * reads BLIND, Track / transaxial hit (ReduceSpeed x0.5 + ReduceRotation) reads TURRET. The helicopter's
+ * "Transaxial hit" has its own token and stays SLOW. */
+static const struct { u32 lo, hi, kind; } lr_crit_token[2] = {
+    {0x13793342u, 0xD7u, 3},   /* 0x42337913D7000000 Optical failure */
+    {0x13793346u, 0xD7u, 2},   /* 0x46337913D7000000 Track / transaxial hit */
 };
 #define LR_CRIT_KEYS 1024
 static volatile u8 g_lr_crit_kind[LR_CRIT_KEYS];
@@ -697,6 +713,9 @@ static void THISCALL lr_crit_build(void *mod, void *out)
         if (key >= LR_CRIT_KEYS) continue;
         for (u32 j = 1; j < 16; j++) if (lr_crit_vt[j] == vt) { kind = j; break; }
         if (kind == 1 && *(float *)(e + 0x2C) == 0) kind = LR_CRIT_IMMOB;
+        for (u32 j = 0; kind && j < 2; j++)
+            if (*(u32 *)(e + 0x18) == lr_crit_token[j].lo && *(u32 *)(e + 0x1C) == lr_crit_token[j].hi)
+                kind = lr_crit_token[j].kind;
         if (!kind || g_lr_crit_kind[key] == kind) continue;
         g_lr_crit_kind[key] = (u8)kind;
     }
@@ -758,8 +777,8 @@ static void lr_plate(u8 *k, void *ctx, const float *r)
     /* The crit line belongs to the full label; merged labels hide [K+0xB8] (0x11BE757) and show no crits. */
     u8 *full = *(u8 **)(k + LR_K_FULL);
     char text[LR_LINE_MAX][24];
-    u32 col = 0, words = g_label_crit_line && readable(full, LR_VISIBLE + 1) && (full[LR_VISIBLE] & 1)
-                             ? lr_line_text(l, text, &col) : 0;
+    u32 col[LR_LINE_MAX], words = g_label_crit_line && readable(full, LR_VISIBLE + 1) && (full[LR_VISIBLE] & 1)
+                             ? lr_line_text(l, text, col) : 0;
     if (!stunned && !ring && !words) return;
     if (stunned) g_lr_n[LR_STUN]++;
     if (ring) g_lr_n[LR_RING]++;
@@ -1074,56 +1093,58 @@ static float lr_text_w(const pf_size *f, const char *s)
 
 static const char *const lr_evac_word[5] = {0, "BINGO", "WINCHESTER", "CRIT", "EVAC"};
 
-/* The crit line's words for L, and their colour. An evacuating plane shows only its reason, in white. Otherwise red:
- * ROUT or STUNROUT first when there are no stun stripes to show it, then the crit words. Crit entries are {key, text handle, seconds left (float), timed byte};
+/* The crit line's words for L, and their colours. An evacuating plane shows only its reason, in white. Otherwise
+ * ROUT or STUNROUT first in red when there are no stun stripes to show it, then the crit words, each in its kind's
+ * colour (lr_crit_col). Crit entries are {key, text handle, seconds left (float), timed byte};
  * the sim rebuilds them each tick as expiry - now (0xC59AB0) and the commit copies them to L unconditionally
  * (0x9B59A9). Timed crits get "WORD 23s", rounded up so the last second doesn't read 0; a word shared by several crits
  * shows the longest timer. */
-static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 *col)
+static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 col[LR_LINE_MAX])
 {
     u32 evac = *(const u32 *)(l + LR_L_EVAC), nw = 0;
     if (evac >= 1 && evac <= 4) {
-        *col = GP_TEXT_15;
+        col[0] = GP_TEXT_15;
         memcpy(text[0], lr_evac_word[evac], slen(lr_evac_word[evac]) + 1);
         return 1;
     }
-    *col = GP_TEXT_6;
     if (l[LR_L_ROUTED] && !g_label_stun_stripes) {   /* with stripes, rout is red stripes on the plate */
         const char *w = l[LR_L_STUNNED] ? "STUNROUT" : "ROUT";
+        col[nw] = GP_TEXT_6;
         memcpy(text[nw++], w, slen(w) + 1);
     }
     u32 n = *(const u32 *)(l + LP_L_CRITS) & 0x7FFFFFF;
     const u32 *e = *(const u32 *const *)(l + LP_L_CRITS + 4);
     if (!n || n > 32 || !readable(e, 16 * n)) return nw;
-    const char *word[LR_LINE_MAX - 1];
+    u32 kinds[LR_LINE_MAX - 1];
     float secs[LR_LINE_MAX - 1];
     u32 nc = 0;
     for (u32 i = 0; i < n; i++, e += 4) {
-        const char *w = lr_crit_word[e[0] < LR_CRIT_KEYS ? g_lr_crit_kind[e[0]] : 0];
-        if (!w) continue;
+        u32 k = e[0] < LR_CRIT_KEYS ? g_lr_crit_kind[e[0]] : 0;
+        if (k > LR_CRIT_IMMOB || !lr_crit_word[k]) continue;
         float t = -1;   /* untimed */
         if (*(const u8 *)(e + 3) && *(const float *)(e + 2) >= 0) t = *(const float *)(e + 2);
         u32 j = 0;
-        while (j < nc && word[j] != w) j++;
-        if (j == nc) { if (nc == LR_LINE_MAX - 1) continue; word[nc] = w; secs[nc++] = t; }
+        while (j < nc && kinds[j] != k) j++;
+        if (j == nc) { if (nc == LR_LINE_MAX - 1) continue; kinds[nc] = k; secs[nc++] = t; }
         else if (t > secs[j]) secs[j] = t;
     }
     for (u32 i = 0; i < nc; i++) {
         sbuf b = {{0}, 0};
-        sb_s(&b, word[i]);
+        sb_s(&b, lr_crit_word[kinds[i]]);
         if (secs[i] >= 0) {
             int t = (int)secs[i];
             if (t < secs[i] || t == 0) t++;
             if (t > 9999) t = 9999;
             sb_s(&b, " "); sb_i(&b, t); sb_s(&b, "s");
         }
+        col[nw] = lr_crit_col[kinds[i]];
         memcpy(text[nw++], b.b, b.n + 1);   /* at most "-HANDL 9999s" */
     }
     return nw;
 }
 
 /* One line centred above the plate r, words joined by dots, with a 1 px dark shadow. */
-static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MAX][24], u32 n, u32 col)
+static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MAX][24], u32 n, const u32 col[LR_LINE_MAX])
 {
     const pf_size *f = pf_num(pf_pick(11 * u));   /* tabular digits: a ticking "12s" keeps the line still */
     float dot = lr_px(2 * u), sp = lr_px(3 * u), total = 0;
@@ -1132,10 +1153,9 @@ static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MA
     float dy = snap(base - f->ascent * 0.35f - dot / 2);
     for (int pass = 0; pass < 2; pass++) {   /* shadow, then the text */
         float o = pass ? 0 : 1, x = left + o;
-        u32 c = pass ? col : GP_BLOCK_29;
-        for (u32 i = 0; i < n; i++) {
-            if (i) { pd_rect(d, x + sp, dy + o, x + sp + dot, dy + o + dot, c); x += 2 * sp + dot; }
-            x = pd_text(d, f, x, base + o, text[i], c);
+        for (u32 i = 0; i < n; i++) {   /* a dot takes the colour of the word before it */
+            if (i) { pd_rect(d, x + sp, dy + o, x + sp + dot, dy + o + dot, pass ? col[i - 1] : GP_BLOCK_29); x += 2 * sp + dot; }
+            x = pd_text(d, f, x, base + o, text[i], pass ? col[i] : GP_BLOCK_29);
         }
     }
 }

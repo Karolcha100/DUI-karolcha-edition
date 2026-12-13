@@ -222,7 +222,15 @@ The square is drawn by TFeedbackIcons like the others (index 7 takes `F+0x120` b
   effect's `Token` (`+0x18`). Effect classes (vtables `0x19B2618..0x19B29C0`) map to the label words:
   ReduceSpeed SLOW, ReduceRotation TURRET, LimitVision BLIND, LimitPrecision -ACC, DisableShoot JAM,
   DisableShootInMotion -STAB, IncreaseFuelConsumption -FUEL, LoseFuel LEAK, RemoveAmmo -AMMO,
-  ReduceIdentification COMMS, ReduceHelicoManiability -HANDL, Disrupt DSBLD, AddDamages +DMG, DieDieDie DEAD.
+  ReduceIdentification -ID (COMMS until 2026-12-12), ReduceHelicoManiability -HANDL, Disrupt DSBLD, AddDamages +DMG,
+  DieDieDie DEAD. The sim leaves an effect with a zero Token off the list (`0xC59B7C` tests `+0x18 | +0x1C`), so the
+  unnamed effects paired with a named one on the same roll (LimitVision with Optical failure, ReduceRotation with
+  Track / transaxial hit, the extra AddDamages / RemoveAmmo) never show. Two named crits are therefore keyed by
+  Token, the 8 NDF bytes at `+0x18`, instead of class (user decision 2026-12-12): Optical failure
+  (`0x42337913D7000000`) reads BLIND, Track / transaxial hit (`0x46337913D7000000`) reads TURRET. The helicopter's
+  "Transaxial hit" (`0x87D04CDEC4350000`) stays SLOW. Colours (2026-12-12): SLOW, -STAB, -ID, -FUEL, LEAK, -AMMO and
+  -HANDL orange `#FFA845` (`GP_TEXT_3`, vanilla's crit text slot); TURRET, BLIND, -ACC, JAM, DSBLD, +DMG, DEAD, IMMOB,
+  CRIT and ROUT / STUNROUT red `#FF5454` (`GP_TEXT_6`). A separator dot takes the colour of the word before it.
   A ReduceSpeed whose `Multiplier` (`+0x2C`, float) is 0 reads IMMOB instead: the NDF leaves it unset on the
   crits that stop the vehicle (Stuck in the mud, Detracked, Lost track / transaxial broke, Engine stall), and
   the constructor (`0xC53F90`) zeroes it. The others are 0.1–0.9 (Mud, Track in the mud, Gearbox hit, ...).
@@ -440,9 +448,10 @@ All fields below are on the damage module.
   identification state: setter `0x11CD5F0`, event 5 -> `0x11B97A0` copies it
   to the unit icon's `+0xD0`, and `0x11BC7D0` shows the real icon only when it
   is 2 (otherwise the unidentified texture).
-- **Crits:** vanilla's crit list, drawn as one red line of short words joined
-  with " · ". Each effect class gets one word: SLOW, TURRET, BLIND, -ACC,
-  JAM, -STAB, -FUEL, LEAK, -AMMO, COMMS, -HANDL, DSBLD, +DMG, DEAD, and
+- **Crits:** vanilla's crit list, drawn as one line of short words joined
+  with " · ", orange for crits that only hamper the unit and red for the rest
+  (2026-12-12; see "Crit entries" above). Each effect class gets one word: SLOW, TURRET, BLIND, -ACC,
+  JAM, -STAB, -FUEL, LEAK, -AMMO, -ID, -HANDL, DSBLD, +DMG, DEAD, and
   IMMOB for a speed crit that stops the vehicle outright (added 2026-11-16
   after a tester saw "Stuck in the mud" shown as SLOW). Timed crits show
   their seconds left after the word, e.g. "SLOW 41s · IMMOB 23s"

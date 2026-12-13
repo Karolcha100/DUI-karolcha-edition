@@ -867,13 +867,49 @@ static void label_option_checks(void)
     fixture();
 }
 
-/* The crit line's words: evacuation alone in white, else ROUT / STUNROUT first, then crit words in red. */
+static void THISCALL crit_build_stub(void *mod, void *out) { (void)mod; (void)out; }
+
+/* The sim hook's effect class -> word kind, with the Token overrides for Optical failure and Track / transaxial hit. */
+static void label_crit_kind_checks(void)
+{
+    static const struct { u32 vt, lo, hi; float mult; u32 kind; } c[] = {
+        {0x019B2660, 0, 0, 0, 3},                           /* LimitVision: BLIND */
+        {0x019B26A8, 0x13793342u, 0xD7u, 0, 3},             /* Optical failure: BLIND, not -ID */
+        {0x019B26A8, 0xDE4CD0CAu, 0x35C4u, 0, 10},          /* another ReduceIdentification (Radar malfunctioning): -ID */
+        {0x019B25D0, 0x13793346u, 0xD7u, 0.5f, 2},          /* Track / transaxial hit: TURRET, not SLOW */
+        {0x019B25D0, 0xDE4CD087u, 0x35C4u, 0.5f, 1},        /* helicopter Transaxial hit: SLOW */
+        {0x019B25D0, 0x13793348u, 0xD7u, 0, LR_CRIT_IMMOB}, /* Lost track / transaxial broke: IMMOB */
+    };
+    enum { N = sizeof c / sizeof c[0] };
+    u8 *mod = calloc(1, 0x100), *eff = calloc(N, 0x40);
+    u32 *list = calloc(N, 8);
+    assert(mod && eff && list && heap_ptr(mod) && heap_ptr(eff) && heap_ptr(list));
+    for (u32 i = 0; i < N; i++) {
+        u8 *e = eff + 0x40 * i;
+        *(u32 *)e = c[i].vt; *(u32 *)(e + 0x18) = c[i].lo; *(u32 *)(e + 0x1C) = c[i].hi;
+        *(u32 *)(e + 0x20) = 100 + i; memcpy(e + 0x2C, &c[i].mult, 4);
+        list[2 * i + 1] = (u32)e;
+    }
+    *(u32 **)(mod + 0x7C) = list; *(u32 *)(mod + 0x80) = N;
+    lr_fn_2 saved = orig_crit_build;
+    orig_crit_build = crit_build_stub;
+    memset((void *)g_lr_crit_kind, 0, sizeof g_lr_crit_kind);
+    lr_crit_build(mod, 0);
+    for (u32 i = 0; i < N; i++) assert(g_lr_crit_kind[100 + i] == c[i].kind);
+    assert(!__builtin_strcmp(lr_crit_word[10], "-ID"));
+    orig_crit_build = saved;
+    memset((void *)g_lr_crit_kind, 0, sizeof g_lr_crit_kind);
+    free(mod); free(eff); free(list);
+}
+
+/* The crit line's words: evacuation alone in white, else ROUT / STUNROUT first in red, then crit words in red, or
+ * orange for those that only hamper the unit. */
 static void label_line_checks(void)
 {
     static u8 l[0x200];
     static u32 crits[4 * 3];
     char text[LR_LINE_MAX][24];
-    u32 col;
+    u32 col[LR_LINE_MAX];
     memset(l, 0, sizeof l); memset((void *)g_lr_crit_kind, 0, sizeof g_lr_crit_kind);
     g_lr_crit_kind[5] = 1; g_lr_crit_kind[6] = LR_CRIT_IMMOB; g_lr_crit_kind[7] = 1;
     u32 e[3][4] = {{5, 0, 0, 0}, {6, 0, 0, 0}, {7, 0, 0, 0}};
@@ -883,21 +919,22 @@ static void label_line_checks(void)
 
     int stripes = g_label_stun_stripes;
     g_label_stun_stripes = 0;   /* without stripes, ROUT / STUNROUT go on the line */
-    assert(lr_line_text(l, text, &col) == 2 && col == GP_TEXT_6);
+    assert(lr_line_text(l, text, col) == 2 && col[0] == GP_TEXT_3 && col[1] == GP_TEXT_6);   /* SLOW orange, IMMOB red */
     assert(!__builtin_strcmp(text[0], "SLOW 23s") && !__builtin_strcmp(text[1], "IMMOB"));   /* the second SLOW folds into the first */
     l[LR_L_ROUTED] = 1;
-    assert(lr_line_text(l, text, &col) == 3 && !__builtin_strcmp(text[0], "ROUT") && !__builtin_strcmp(text[1], "SLOW 23s"));
+    assert(lr_line_text(l, text, col) == 3 && !__builtin_strcmp(text[0], "ROUT") && !__builtin_strcmp(text[1], "SLOW 23s"));
+    assert(col[0] == GP_TEXT_6 && col[1] == GP_TEXT_3 && col[2] == GP_TEXT_6);
     l[LR_L_STUNNED] = 1;
-    assert(lr_line_text(l, text, &col) == 3 && !__builtin_strcmp(text[0], "STUNROUT"));
+    assert(lr_line_text(l, text, col) == 3 && !__builtin_strcmp(text[0], "STUNROUT"));
     *(u32 *)(l + LP_L_CRITS) = 0;
-    assert(lr_line_text(l, text, &col) == 1 && !__builtin_strcmp(text[0], "STUNROUT"));   /* routed with no crits */
+    assert(lr_line_text(l, text, col) == 1 && !__builtin_strcmp(text[0], "STUNROUT"));   /* routed with no crits */
     g_label_stun_stripes = 1;   /* with stripes, rout is on the plate instead */
-    assert(lr_line_text(l, text, &col) == 0);
+    assert(lr_line_text(l, text, col) == 0);
     *(u32 *)(l + LP_L_CRITS) = 3 | 0x08000000;
-    assert(lr_line_text(l, text, &col) == 2 && !__builtin_strcmp(text[0], "SLOW 23s"));
+    assert(lr_line_text(l, text, col) == 2 && !__builtin_strcmp(text[0], "SLOW 23s"));
     *(u32 *)(l + LP_L_CRITS) = 0;
     l[LR_L_ROUTED] = l[LR_L_STUNNED] = 0;
-    assert(lr_line_text(l, text, &col) == 0);
+    assert(lr_line_text(l, text, col) == 0);
 
     /* Stripes: stunned white with the timer; ROUT and STUNROUT red at full width. */
     float f; u32 sc;
@@ -917,10 +954,10 @@ static void label_line_checks(void)
     *(u32 *)(l + LP_L_CRITS) = 3 | 0x08000000; l[LR_L_ROUTED] = 1;
     for (u32 r = 1; r <= 4; r++) {
         *(u32 *)(l + LR_L_EVAC) = r;
-        assert(lr_line_text(l, text, &col) == 1 && col == GP_TEXT_15 && !__builtin_strcmp(text[0], evac[r]));
+        assert(lr_line_text(l, text, col) == 1 && col[0] == GP_TEXT_15 && !__builtin_strcmp(text[0], evac[r]));
     }
     *(u32 *)(l + LR_L_EVAC) = 5;   /* 5 or more: no evacuation */
-    assert(lr_line_text(l, text, &col) == 3 && col == GP_TEXT_6);
+    assert(lr_line_text(l, text, col) == 3 && col[0] == GP_TEXT_6 && col[1] == GP_TEXT_3);
 
     /* The status slot with the crit line: evacuation and ROUT always hidden; STUNNED only without stripes. */
     for (g_label_stun_stripes = 0; g_label_stun_stripes < 2; g_label_stun_stripes++) {
@@ -1002,7 +1039,7 @@ int main(void)
     assert(mmap((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
-    panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_line_checks();
+    panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
     panel_texture_dependency_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
