@@ -98,8 +98,17 @@ The non-mode-3 income (UI `+0x5C`) is a per-player share of the team's zone inco
 | Publish | `C1DCC0` (M vtable `19AF23C` slot 21) | bridge `M+0xC` (`TWargameTacticalBattleTeamDescriptionIATo3D`, vtable `1A136A0`): `+0x98/+0xA0/+0xA8` <- `M+0x40/+0x44/+0x4C` |
 | Bridge | `1352360` (slot 6), `1353050` (slot 10) | pending `+0xA8` -> current `+0xA4` (dirty bit 30) -> UI buffer `[bridge+0x18]` `+0x5C` |
 
-The money itself is paid per zone (`BC9667` -> `B77DD0`, whole points to the zone's player on its own
-timer), so the shown figure is the game's own team-average definition; wgmod only removes the truncation.
+The money is paid per zone on the zone's own timer (`BC9667` -> `B77DD0(currency, amount, split=1, stat=1)`
+on the holder), and `B77DD0` splits it across the team when the holder's `+0x76` flag is set
+(which setting drives that flag is not traced):
+`BB1B60` lists the holder's allies (`B7ABA0`, `+0x5C` alliance test) whose `+0x13C` state is `0xA`
+(`B7ABE0`), and the holder is appended (`9295C0`). Each of the `k` players gets `amount / k` (`B43E40`). The remainder
+goes to `B43F40(rem, k)` on each player's account, which adds it to `+0x50` and pays one extra point each time
+that reaches `k`. So over time every player is paid exactly `amount / k`, fractions carried.
+With the flag clear, or no player behind the holder, the whole amount goes to the holder.
+The shown figure (`total / A64D30(team)`) is therefore the real per-player income while the counts agree;
+wgmod only removes its truncation. The divisors differ: `A64D30` versus allies in state `0xA`, which may
+leave out departed players (untested).
 The mode-3 value (`M+0x44`, `C17EA5`) is a per-player integer (`A64B50(..)+0x38`) and is not split.
 `C18E80` (Conquest rules) splits *victory score* between players with float shares and a rotating
 remainder; that is not money.
