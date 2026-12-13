@@ -45,6 +45,17 @@ int main(void)
         }
         CHECK(colour && white);
     }
+    /* Seconds left keep their fraction: 1.3 s of a 4 s flight leaves 0.325 of the unit white, no whole-second step. */
+    p[0].round[1].left = 1.3f;
+    ar_layout_ring(p,4,1,&l);
+    {
+        float slice = 85.0f/5;
+        int white = 0;
+        for (u32 i = 0; i < l.arcs; i++)
+            if (l.arc[i].kind == AR_ARC_WHITE && l.arc[i].a1 < 90)
+                white = near(l.arc[i].a0,2.5f+(2-1.3f/4)*slice) && near(l.arc[i].a1,2.5f+2*slice);
+        CHECK(white && l.in_air == 1);
+    }
 
     /* Four guns of 6 (24 rounds: progress mode): one white band from landed to fired, no per-round arcs. */
     memset(p,0,sizeof p);

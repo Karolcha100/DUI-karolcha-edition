@@ -4,8 +4,8 @@
  * The user's design, canvas "Artillery order marker", board "Marker (hairline arc)" (project/Marker.dc.html):
  *  - one ring per stack order, split into one arc per gun (up to four), 5 degrees between arcs;
  *  - a gun still aiming: its arc is cut into one unit per second of aim, filled in the owner's colour as it goes;
- *  - a gun firing: one unit per round. Owner colour = not fired, white = in the air (a white unit drains once a
- *    second over that round's own flight time), track only = landed, dark gray = will never be fired (the order
+ *  - a gun firing: one unit per round. Owner colour = not fired, white = in the air (a white unit drains smoothly
+ *    over that round's own flight time), track only = landed, dark gray = will never be fired (the order
  *    was cancelled or the gun was lost; those rounds leave the total). The kinds' names are the design's; the
  *    colours drawn are ar_emit's (artillery.h): track = label colour, "owner" = its lighter shade, "white" = teal;
  *  - more than 20 rounds in the whole group: plain progress bands, the same colours, no per-round timers. That
@@ -48,8 +48,9 @@ static float ar_stroke_scale(float r, float u) { return r/AR_STROKE_DIV/ar_ring_
 
 enum { AR_ARC_COLOUR, AR_ARC_WHITE, AR_ARC_DARK };
 
-/* One round a gun fired: whole seconds of its flight time, whole seconds left (0 = landed). */
-typedef struct { unsigned char travel, left; } ar_round_view;
+/* One round a gun fired: seconds of its flight time, seconds left (0 = landed). Fractions are kept, so the white
+ * unit drains with every refresh instead of a step a second. */
+typedef struct { float travel, left; } ar_round_view;
 
 typedef struct {
     u32 total;          /* rounds the gun's salvo had when the order started (its ammo allowing) */
@@ -121,17 +122,17 @@ static void ar_layout_ring(const ar_piece *piece, u32 k, float room, ar_layout *
             continue;
         }
         u32 planned = p->cut ? fired : n, landed = 0;
-        for (u32 r = 0; r < fired; r++) if (!p->round[r].left) landed++;
+        for (u32 r = 0; r < fired; r++) if (!(p->round[r].left > 0)) landed++;
         l->total += planned; l->remaining += planned-landed; l->in_air += fired-landed;
         if (landed < planned) l->done = 0;
         float slice = span/(float)n;
         if (fired < n) ar_add_arc(l,a+(float)fired*slice,b,p->cut ? AR_ARC_DARK : AR_ARC_COLOUR);
         if (unit_mode) {
             for (u32 r = 0; r < fired; r++) {
-                u32 travel = p->round[r].travel ? p->round[r].travel : 1, left = p->round[r].left;
-                if (!left) continue;
+                float travel = p->round[r].travel > 0 ? p->round[r].travel : 1, left = p->round[r].left;
+                if (!(left > 0)) continue;
                 if (left > travel) left = travel;
-                ar_add_arc(l,a+((float)(r+1)-(float)left/(float)travel)*slice,a+(float)(r+1)*slice,AR_ARC_WHITE);
+                ar_add_arc(l,a+((float)(r+1)-left/travel)*slice,a+(float)(r+1)*slice,AR_ARC_WHITE);
             }
             for (u32 j = 0; j < n+edge; j++) ar_add_notch(l,a+(float)j*slice,n <= 10 || j%5 == 0);
         } else {

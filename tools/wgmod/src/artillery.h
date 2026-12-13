@@ -32,6 +32,7 @@
 #include "view.h"
 
 #define AR_MAX_MARKERS   16
+#define AR_TICK_S        0.2f      /* seconds per sim tick (clock +D0) */
 #define AR_SCAN_MS       200       /* looking for new orders; markers already up refresh with every frame */
 #define AR_FINISHED      64        /* guns whose finished salvo's order is still up */
 #define AR_FINISHED_MS   5000      /* a finished order not seen this long is forgotten */
@@ -322,7 +323,7 @@ static float ar_now(int *ticks)
 {
     const u8 *c = *AR_SIM_CLOCK;
     *ticks = heap_ptr(c) ? *(const int *)(c+0xD0) : -1;
-    return (float)*ticks*0.2f;
+    return (float)*ticks*AR_TICK_S;
 }
 
 /* ---- markers ---- */
@@ -744,8 +745,20 @@ static void ar_check_unmatched(const ar_gun *g, u32 ms)
     ar_end(&b);
 }
 
-/* The ring's per-gun state from a marker. */
-static void ar_pieces(const ar_marker *m, int ticks, ar_piece *p)
+/* The sim clock in ticks with a fraction: the sim steps every 0.2 s, the ring is redrawn every 33 ms, so between two
+ * steps the wall clock carries it on. It never runs more than one tick past the last step seen (a pause or a slow
+ * sim holds it there), and a step that comes early is taken as it comes. */
+static int g_ar_tick_seen = -1;
+static u32 g_ar_tick_ms;
+static float ar_smooth_ticks(int ticks, u32 ms)
+{
+    if (ticks != g_ar_tick_seen) { g_ar_tick_seen = ticks; g_ar_tick_ms = ms; return (float)ticks; }
+    float part = (float)(ms-g_ar_tick_ms)/(AR_TICK_S*1000);
+    return (float)ticks+(part < .999f ? part : .999f);
+}
+
+/* The ring's per-gun state from a marker; ticks: the sim clock, at: ar_smooth_ticks of it. */
+static void ar_pieces(const ar_marker *m, int ticks, float at, ar_piece *p)
 {
     for (u32 i = 0; i < m->guns; i++) {
         const ar_gun *g = &m->gun[i];
@@ -753,12 +766,10 @@ static void ar_pieces(const ar_marker *m, int ticks, ar_piece *p)
         p[i].aim_units = g->aim_units; p[i].aim_done = g->aim_done;
         for (u32 r = 0; r < g->fired; r++) {
             const ar_round *n = &g->round[r];
-            float flight = n->flight > 0 && n->flight < 250 ? n->flight : 1;
-            u32 travel = (u32)flight;
-            if ((float)travel < flight) travel++;
-            int to_go = n->present ? n->impact-ticks : 0;
-            p[i].round[r].travel = (unsigned char)(travel ? travel : 1);
-            p[i].round[r].left = (unsigned char)(to_go <= 0 ? 0 : (u32)(to_go+4)/5 > 255 ? 255 : (u32)(to_go+4)/5);
+            /* Landed is the sim's word (its tick reached the impact): the smoothed clock only shapes the drain. */
+            float left = ((float)n->impact-at)*AR_TICK_S;
+            p[i].round[r].travel = n->flight > 0 && n->flight < 250 ? n->flight : 1;
+            p[i].round[r].left = !n->present || n->impact-ticks <= 0 ? 0 : left > .001f ? left : .001f;
         }
     }
 }
@@ -998,6 +1009,7 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         ar_scan(player,team,ms);
     }
     ar_read_rounds(ticks);
+    float smooth = ar_smooth_ticks(ticks,ms);
     static ar_piece pieces[AR_MAX_PIECES];
     static ar_layout layout;
     for (u32 i = 0; i < AR_MAX_MARKERS; i++) {
@@ -1021,7 +1033,7 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
             if (r > radius) radius = r;
         }
         memset(pieces,0,sizeof pieces);
-        ar_pieces(m,ticks,pieces);
+        ar_pieces(m,ticks,smooth,pieces);
         ar_layout_ring(pieces,m->guns,ar_ring_room(radius > g_od_units*15 ? radius : g_od_units*15,g_od_units),&layout);
         if (layout.remaining != m->last_remaining || layout.aiming) { m->last_remaining = layout.remaining; m->changed_ms = ms; }
         m->radius = radius;
