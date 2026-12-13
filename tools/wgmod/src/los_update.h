@@ -92,7 +92,7 @@ static void los_update(void *cursor, const float *position)
         los_log_once(LOS_DIAG_INACTIVE,"wgmod: LOS waiting: cursor active flag is zero while Alt held\n");
         los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
     }
-    if (!heap_ptr(selected)) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
+    if (!mapped_ptr(selected,0x34)) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
     u32 selected_count = *(u32 *)(selected+0x30);
     int detached = los_follow_detached(c,selected);
     void *shooter = 0;
@@ -107,12 +107,12 @@ static void los_update(void *cursor, const float *position)
         }
         los_log_once(LOS_DIAG_CURSOR_OBSERVER,"wgmod: LOS cursor observer accepted\n");
     } else {
-        if (selected_count != 1 || !heap_ptr((void *)*(u32 *)(selected+0x2C))) {
+        if (selected_count != 1 || !mapped_ptr((void *)*(u32 *)(selected+0x2C),4)) {
             los_log_once(LOS_DIAG_SELECTION,"wgmod: LOS waiting: single selection has no unit list\n");
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }
         shooter = (void *)*(u32 *)*(u32 *)(selected+0x2C);
-        if (!heap_ptr(shooter)) { los_overlay_clear(); return; }
+        if (!mapped_ptr(shooter,0x144)) { los_overlay_clear(); return; }
         if (!los_selection_identified(shooter)) {
             los_log_once(LOS_DIAG_IDENTIFICATION,"wgmod: LOS unavailable: selected unit is not identified by the viewing team\n");
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;

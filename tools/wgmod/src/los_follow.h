@@ -19,7 +19,7 @@ static int g_los_order_seen;
 static int los_order_armed(void)
 {
     const u8 *state = *g_los_order_state;
-    return heap_ptr(state) && *(const u32 *)(state+0x10) != 0;
+    return mapped_ptr(state,0x14) && *(const u32 *)(state+0x10) != 0;
 }
 
 /* A press the HUD consumed (rail buttons, the selected-unit panel, native
@@ -46,9 +46,9 @@ static int los_follow_detached(const u8 *cursor, const u8 *selected)
 {
     u32 count = *(const u32 *)(selected+0x30), id = 0xFFFFFFFFu;
     const u32 *data = (const u32 *)*(const u32 *)(selected+0x2C);
-    if (count == 1 && heap_ptr(data)) {
+    if (count == 1 && mapped_ptr(data,4)) {
         const u8 *unit = (const u8 *)*data;
-        if (heap_ptr(unit)) id = *(const u32 *)(unit+0x20);
+        if (mapped_ptr(unit,0x24)) id = *(const u32 *)(unit+0x20);
     }
     int changed = count != g_los_follow_selected_count || id != g_los_follow_selected_id;
     g_los_follow_selected_count = count; g_los_follow_selected_id = id;
@@ -60,7 +60,7 @@ static int los_follow_detached(const u8 *cursor, const u8 *selected)
         /* Only battlefield presses get here, after native input refreshed the hover list. */
         if (before & LOS_FOLLOW_CLICK) {
             const u8 *under_mouse = (const u8 *)*(const u32 *)(cursor+0x78);
-            if (heap_ptr(under_mouse) && *(const u32 *)(under_mouse+0x30))
+            if (mapped_ptr(under_mouse,0x34) && *(const u32 *)(under_mouse+0x30))
                 after &= ~LOS_CONTROL_FOLLOW_MOUSE;
             else if (before & LOS_FOLLOW_ALT) after |= LOS_CONTROL_FOLLOW_MOUSE;
         }

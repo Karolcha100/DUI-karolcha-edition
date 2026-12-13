@@ -45,6 +45,13 @@ static int heap_ptr(const void *p)
     return (u32)p >= 0x10000u && ((u32)p < IMAGE_LO || (u32)p >= IMAGE_HI);
 }
 
+/* Whether n bytes at p can be read. heap_ptr is only an address-range test: objects the simulation frees or swaps
+ * under a reader (2026-12-13: a visibility component, [vis+0x10] = 0x84CE15EE) hold garbage that passes it, so every
+ * hop of a chain into sim objects that another thread owns is checked with this before it is followed. It catches
+ * unmapped memory only; a freed block that is still mapped reads stale values. */
+IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
+static int mapped_ptr(const void *p, u32 n) { return heap_ptr(p) && !IsBadReadPtr(p,n); }
+
 static void *unit_map(void)
 {
     u8 *h = *(u8 **)SEL_HANDLER;

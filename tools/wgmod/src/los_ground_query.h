@@ -56,17 +56,17 @@ static const float g_los_reference_ground_sight = 260000.0f;
 /* The registered unit's live scanner configuration (BB1CB0's lookup), or 0. */
 static u8 *los_ground_optics(u32 id)
 {
-    if (!heap_ptr(*g_los_module_descriptor)) return 0;
+    if (!mapped_ptr(*g_los_module_descriptor,0xB8)) return 0;
     u32 module_index = *(u32 *)((u8 *)*g_los_module_descriptor + 0xB4);
     if (module_index >= 4096) return 0;
     void *table = (void *)g_los_module_tables[module_index];
-    if (!heap_ptr(table)) return 0;
+    if (!mapped_ptr(table,4)) return 0;
     u32 view[2] = {0,0};
     ((fn_los_table)((u32 *)*(u32 *)table)[0x3C/4])(table, view, 0);
     u32 index = id & 0xFFFF;
-    if (index >= view[1] || !view[0]) return 0;
+    if (index >= view[1] || !mapped_ptr((u32 *)view[0]+index,4)) return 0;
     u8 *optics = (u8 *)((u32 *)view[0])[index];
-    return heap_ptr(optics) ? optics : 0;
+    return mapped_ptr(optics,0x40) ? optics : 0;
 }
 
 /* Scanner configuration's live ground OpticalStrength, the value CAAAD0 uses

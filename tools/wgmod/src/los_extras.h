@@ -35,17 +35,17 @@ static const float *g_los_front_threshold = (const float *)0x1DA7C50;
  * the selected unit's manager, without depending on the custom panel's hook. */
 static const u8 *los_extra_module(u32 id, u32 offset)
 {
-    if (!heap_ptr(*g_los_module_descriptor)) return 0;
+    if (!mapped_ptr(*g_los_module_descriptor,offset+4)) return 0;
     u32 key = *(const u32 *)((const u8 *)*g_los_module_descriptor+offset);
     if (key >= 256) return 0;
     void *table = (void *)g_los_module_tables[key];
-    if (!heap_ptr(table)) return 0;
+    if (!mapped_ptr(table,4)) return 0;
     u32 view[2] = {0,0};
     ((fn_los_table)((u32 *)*(u32 *)table)[0x3C/4])(table,view,0);
     u32 index = id & 0xFFFF;
-    if (!heap_ptr((void *)view[0]) || index >= view[1]) return 0;
+    if (index >= view[1] || !mapped_ptr((const u32 *)view[0]+index,4)) return 0;
     const u8 *module = (const u8 *)((const u32 *)view[0])[index];
-    return heap_ptr(module) ? module : 0;
+    return mapped_ptr(module,0x28) ? module : 0;
 }
 
 /* A80408 registers ModernWarfareSupplyControllerName at +1B0. The instance
@@ -74,13 +74,13 @@ static int los_front_armor(u32 id)
     const u8 *module = los_extra_module(id,0x38);
     if (!module || *(const u32 *)module != LOS_DAMAGE_MODULE_VT) return -1;
     const u8 *descriptor = (const u8 *)*(const u32 *)(module+4);
-    if (!heap_ptr(descriptor)) return -1;
+    if (!mapped_ptr(descriptor,0x1C)) return -1;
     const u8 *common = (const u8 *)*(const u32 *)(descriptor+0x18);
-    if (!heap_ptr(common)) return -1;
+    if (!mapped_ptr(common,0x70)) return -1;
     const u8 *blindage = (const u8 *)*(const u32 *)(common+0x6C);
-    if (!heap_ptr(blindage)) return -1;
+    if (!mapped_ptr(blindage,0x10)) return -1;
     const u8 *front = (const u8 *)*(const u32 *)(blindage+0xC);
-    if (!heap_ptr(front)) return -1;
+    if (!mapped_ptr(front,0x1C)) return -1;
     u32 raw = *(const u32 *)(front+0x18);
     return raw > 1000 ? -1 : (int)raw-LOS_ARMOR_DISPLAY_OFFSET;
 }
@@ -116,11 +116,11 @@ static void los_weapon_name(const u8 *weapon, char *out)
 {
     u32 n = 0;
     const u8 *node = (const u8 *)*(const u32 *)(weapon+0x38);
-    if (heap_ptr(node)) {
+    if (mapped_ptr(node,0x24)) {
         u32 length = *(const u32 *)(node+0x1C), capacity = *(const u32 *)(node+0x20);
         const unsigned short *text = capacity >= 8 ?
             (const unsigned short *)*(const u32 *)(node+0xC) : (const unsigned short *)(node+0xC);
-        if (length <= 200 && heap_ptr(text))
+        if (length <= 200 && mapped_ptr(text,length*2))
             for (u32 i = 0; i < length && n+1 < LOS_WEAPON_NAME; i++) out[n++] = wg_ascii(text[i]);
     }
     while (n && out[n-1] == ' ') n--;
@@ -162,10 +162,10 @@ static u32 los_weapon_columns(const u32 *turrets, u32 count, int columns[LOS_WEA
     u32 n = 0;
     for (u32 t = 0; t < count; t++) {
         const u8 *turret = (const u8 *)turrets[t];
-        if (!heap_ptr(turret)) continue;
+        if (!mapped_ptr(turret,0x28)) continue;
         const u8 *weapons = (const u8 *)*(const u32 *)(turret+0x20);
         u32 nw = *(const u32 *)(turret+0x24);
-        if (nw > 16 || (nw && !heap_ptr(weapons))) continue;
+        if (nw > 16 || (nw && !mapped_ptr(weapons,nw*0x70))) continue;
         for (u32 w = 0; w < nw; w++) {
             int group = *(const int *)(weapons+w*0x70+0x50);
             if (group < 0) continue;
@@ -182,20 +182,20 @@ static u32 los_weapon_columns(const u32 *turrets, u32 count, int columns[LOS_WEA
 
 static void los_weapon_ranges(los_extras_header *out, const u8 *manager)
 {
-    if (!heap_ptr(manager) || *(const u32 *)manager != 0x19BF3A8) return;
+    if (!mapped_ptr(manager,0x28) || *(const u32 *)manager != 0x19BF3A8) return;
     const u32 *turrets = (const u32 *)*(const u32 *)(manager+0x20);
     u32 count = *(const u32 *)(manager+0x24);
-    if (count > 16 || (count && !heap_ptr(turrets))) return;
+    if (count > 16 || (count && !mapped_ptr(turrets,count*4))) return;
     int columns[LOS_WEAPON_COLUMNS];
     u32 shown = los_weapon_columns(turrets,count,columns);
     /* Column order, so each weapon's shade follows its place on the panel. */
     for (u32 c = 0; c < shown; c++)
     for (u32 t = 0; t < count; t++) {
         const u8 *turret = (const u8 *)turrets[t];
-        if (!heap_ptr(turret)) continue;
+        if (!mapped_ptr(turret,0x28)) continue;
         const u8 *weapons = (const u8 *)*(const u32 *)(turret+0x20);
         u32 n = *(const u32 *)(turret+0x24);
-        if (n > 16 || (n && !heap_ptr(weapons))) continue;
+        if (n > 16 || (n && !mapped_ptr(weapons,n*0x70))) continue;
         for (u32 w = 0; w < n; w++) {
             const u8 *weapon = weapons+w*0x70;
             if (*(const int *)(weapon+0x50) != columns[c]) continue;
@@ -205,9 +205,9 @@ static void los_weapon_ranges(los_extras_header *out, const u8 *manager)
              * enabled byte is W+0x5C = (W+0 == 0) (0xCE1753). */
             if (*(const u32 *)weapon) continue;
             const u8 *mounted = (const u8 *)*(const u32 *)(weapon+0x14);
-            if (!heap_ptr(mounted)) continue;
+            if (!mapped_ptr(mounted,0x10)) continue;
             const u8 *ammo = (const u8 *)*(const u32 *)(mounted+0xC);
-            if (!heap_ptr(ammo)) continue;
+            if (!mapped_ptr(ammo,0x88)) continue;
             /* C2F81D..896: PorteeMaximale/Minimale at +6C/+70,
              * TBA at +74/+78, HA at +7C/+80. Native distance, not metres.
              * One envelope per weapon: the ground range, or for a weapon with
@@ -247,7 +247,7 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
      * promise an active transfer. A bad radius draws nothing. */
     if (out->flags & LOS_CONTROL_WEAPONS) {
         const u8 *supply = los_supply_module(unit.id);
-        if (supply) {
+        if (supply) {   /* los_extra_module checked it maps 0x28 bytes, the radius at +0x24 included */
             los_weapon_add_ring(out,*(const float *)(supply+0x24),LOS_SUPPLY_RING,0);
             out->supply = out->count;
         }

@@ -171,11 +171,11 @@ static void ar_sincos(float degrees, float *s, float *c)
 static const u8 *ar_module(u32 key_offset, u32 id, u32 vtable)
 {
     const u8 *keys = (const u8 *)*g_los_module_descriptor;
-    if (!heap_ptr(keys) || id == 0xFFFFFFFFu) return 0;
+    if (!mapped_ptr(keys,0x1A8) || id == 0xFFFFFFFFu) return 0;
     u32 key = *(const u32 *)(keys+key_offset);
     if (key >= 256) return 0;
     void *collection = (void *)g_los_module_tables[key];
-    if (!heap_ptr(collection)) return 0;
+    if (!mapped_ptr(collection,4)) return 0;
     u32 vt = *(const u32 *)collection;
     if (!od_code_ptr(vt) || !od_code_ptr(((const u32 *)vt)[0x40/4])) return 0;
     od_span spans[2] = {{0,0},{0,0}};
@@ -183,24 +183,18 @@ static const u8 *ar_module(u32 key_offset, u32 id, u32 vtable)
     u32 index = id & 0xFFFF;
     const u8 *m = 0;
     for (u32 i = 0; i < 2 && !m; i++)
-        if (index < spans[i].n && spans[i].n <= 65536 && heap_ptr((const void *)spans[i].p))
+        if (index < spans[i].n && spans[i].n <= 65536 && mapped_ptr((const u32 *)spans[i].p+index,4))
             m = (const u8 *)((const u32 *)spans[i].p)[index];
-    return heap_ptr(m) && *(const u32 *)m == vtable ? m : 0;
+    return mapped_ptr(m,0x28) && *(const u32 *)m == vtable ? m : 0;
 }
 
 /* The owning player's team object of unit id, or 0. */
 static const u8 *ar_owner(u32 id)
 {
     const u8 *link = od_module(0,0x98,id,OD_VT_LINK_TEAM);
-    return link ? od_object(*(const u32 *)(link+0x10)) : 0;
+    return mapped_ptr(link,0x14) ? od_object(*(const u32 *)(link+0x10)) : 0;
 }
 
-/* The IA thread does not own every object it reads: the simulation can free or swap some (the visibility
- * component, 2026-12-13) while it follows them, so a pointer in the heap range is not enough. A dump died on
- * [vis+0x10] = 0x84CE15EE, an unmapped address that passed heap_ptr. The links of the chains below are checked as
- * mapped before they are followed (a freed block that is still mapped reads stale values; this cannot catch that). */
-IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
-static int ar_mapped(const void *p, u32 n) { return heap_ptr(p) && !IsBadReadPtr(p,n); }
 /* Team a's relation to team b as 0xA635E0 reads it: 0 neutral, 1 allied (0xA635C0), 2 enemy (0xA635E0); AR_NO_RELATION
  * when it cannot be read. The table ([+0x24], [+0x28] rows of 20 bytes, sized as 0xA64F30 copies it) has a row per team
  * the game knows, and more than 20: a ground target's owner is team 0x17. Each row is [+0xC], [+0x10] entries. */
@@ -208,14 +202,14 @@ static int ar_mapped(const void *p, u32 n) { return heap_ptr(p) && !IsBadReadPtr
 static u32 ar_relation(u32 a, u32 b)
 {
     const u8 *relations = *AR_ALLIANCE;
-    if (!ar_mapped(relations,0x2C)) return AR_NO_RELATION;
+    if (!mapped_ptr(relations,0x2C)) return AR_NO_RELATION;
     const u8 *table = (const u8 *)*(const u32 *)(relations+0x24);
     u32 rows = *(const u32 *)(relations+0x28);
-    if (!heap_ptr(table) || a >= rows || rows > 256 || !ar_mapped(table+a*20,20)) return AR_NO_RELATION;
+    if (!heap_ptr(table) || a >= rows || rows > 256 || !mapped_ptr(table+a*20,20)) return AR_NO_RELATION;
     const u8 *entry = table+a*20;
     const u32 *row = (const u32 *)*(const u32 *)(entry+0xC);
     u32 n = *(const u32 *)(entry+0x10);
-    return heap_ptr(row) && b < n && n <= 256 && ar_mapped(row+b,4) ? row[b] : AR_NO_RELATION;
+    return heap_ptr(row) && b < n && n <= 256 && mapped_ptr(row+b,4) ? row[b] : AR_NO_RELATION;
 }
 static int ar_allied(u32 a, u32 b) { return ar_relation(a,b) == 1; }
 
@@ -228,18 +222,18 @@ static ar_correction ar_corrected(u32 target, u32 team)
 {
     ar_correction c = {-1,0xFFFFFFFFu,0,0xFFFFFFFFu};
     const u8 *t = od_object(target);
-    if (!t || *(const u32 *)(t+0x20) != target || team >= 20) return c;
+    if (!mapped_ptr(t,0x144) || *(const u32 *)(t+0x20) != target || team >= 20) return c;
     const u8 *owner = od_object(*(const u32 *)(t+0x24));
-    if (!owner) return c;
+    if (!mapped_ptr(owner,0x60)) return c;
     c.owner_team = *(const u32 *)(owner+0x5C);
     c.relation = ar_relation(c.owner_team,team);
     if (c.relation == AR_NO_RELATION) return c;   /* not known: the ring keeps the wider, uncorrected radius */
     if (c.relation != 2) { c.corrected = 1; return c; }
     const u8 *vis = (const u8 *)*(const u32 *)(t+0x140);
     if (!heap_ptr(vis)) { c.corrected = 0; return c; }
-    if (!ar_mapped(vis,0x28+20*16)) return c;   /* being torn down: unknown, the marker keeps what it had */
+    if (!mapped_ptr(vis,0x28+20*16)) return c;   /* being torn down: unknown, the marker keeps what it had */
     const u8 *side = (const u8 *)*(const u32 *)(vis+0x10);
-    if (ar_mapped(side,0x40)) {
+    if (mapped_ptr(side,0x40)) {
         u32 seer = *(const u32 *)(side+0x3C);
         if (seer == team || ar_allied(team,seer)) { c.sight = 2; c.corrected = 1; return c; }
     }
@@ -251,14 +245,14 @@ static ar_correction ar_corrected(u32 target, u32 team)
 static u32 ar_token(u32 offset)
 {
     const u8 *tokens = (const u8 *)*g_od_tokens;
-    return heap_ptr(tokens) ? *(const u32 *)(tokens+offset) : 0xFFFFFFFFu;
+    return mapped_ptr(tokens,0x8C) ? *(const u32 *)(tokens+offset) : 0xFFFFFFFFu;
 }
 
 /* Unit id's current order if it is an attack (Attack, Attack2, Shoot): its target id, and the token's offset. */
 static u32 ar_order_target(u32 id, u32 *token_offset)
 {
     const u8 *se = od_module(0,0xC8,id,OD_VT_STATE_ENGINE);
-    if (!se) return 0xFFFFFFFFu;
+    if (!mapped_ptr(se,0x1C)) return 0xFFFFFFFFu;
     u32 token = *(const u32 *)(se+0x10);
     static const u32 attack[3] = {0x24,0x28,0x30};
     u32 i = 0;
@@ -279,17 +273,19 @@ static int ar_weapon_of(u32 id, ar_weapon *out)
     if (!m) return 0;
     const u32 *turrets = (const u32 *)*(const u32 *)(m+0x20);
     u32 count = *(const u32 *)(m+0x24);
-    if (count > 16 || (count && !heap_ptr(turrets))) return 0;
+    if (count > 16 || (count && !mapped_ptr(turrets,count*4))) return 0;
     for (u32 t = 0; t < count; t++) {
         const u8 *T = (const u8 *)turrets[t];
-        if (!heap_ptr(T)) continue;
+        if (!mapped_ptr(T,0x88)) continue;
         const u8 *W = (const u8 *)*(const u32 *)(T+0x80);
-        if (!heap_ptr(W)) continue;
+        if (!mapped_ptr(W,0x70)) continue;
         const u8 *mounted = (const u8 *)*(const u32 *)(W+0x14);
-        if (!heap_ptr(mounted)) continue;
+        if (!mapped_ptr(mounted,0x10)) continue;
         const u8 *ammo = (const u8 *)*(const u32 *)(mounted+0xC);
-        if (!heap_ptr(ammo) || !ammo[0xF1]) continue;
-        out->T = T; out->W = W; out->ammo = ammo; out->S = (const u8 *)*(const u32 *)(W+0x6C);
+        if (!mapped_ptr(ammo,0xF2) || !ammo[0xF1]) continue;
+        const u8 *S = (const u8 *)*(const u32 *)(W+0x6C);
+        if (!mapped_ptr(S,0x18)) continue;   /* every later read of the weapon is inside what was checked here */
+        out->T = T; out->W = W; out->ammo = ammo; out->S = S;
         return 1;
     }
     return 0;
@@ -333,7 +329,7 @@ static float ar_predicted_radius(const u8 *ammo, float distance, int correct)
 static float ar_now(int *ticks)
 {
     const u8 *c = *AR_SIM_CLOCK;
-    *ticks = heap_ptr(c) ? *(const int *)(c+0xD0) : -1;
+    *ticks = mapped_ptr(c,0xD4) ? *(const int *)(c+0xD0) : -1;
     return (float)*ticks*AR_TICK_S;
 }
 
@@ -535,23 +531,23 @@ static void ar_log_salvo(const ar_marker *m)
 static void ar_scan(const u8 *player, u32 team, u32 ms)
 {
     const u8 *keys = (const u8 *)*g_los_module_descriptor;
-    if (!heap_ptr(keys)) return;
+    if (!mapped_ptr(keys,AR_KEY_COMPANY_UNIT+4)) return;
     u32 key = *(const u32 *)(keys+AR_KEY_COMPANY_UNIT);
     if (key >= 256) return;
     void *collection = (void *)g_los_module_tables[key];
-    if (!heap_ptr(collection)) return;
+    if (!mapped_ptr(collection,4)) return;
     u32 vt = *(const u32 *)collection;
     if (!od_code_ptr(vt) || !od_code_ptr(((const u32 *)vt)[0x40/4])) return;
     od_span spans[2] = {{0,0},{0,0}};
     ((fn_od_spans)((const u32 *)vt)[0x40/4])(collection,&spans[0],&spans[1]);
     const u8 *projectiles = *AR_PROJECTILES;
-    u32 serial = heap_ptr(projectiles) ? *(const u32 *)(projectiles+0x40) : 0;
+    u32 serial = mapped_ptr(projectiles,0x44) ? *(const u32 *)(projectiles+0x40) : 0;
     for (u32 s = 0; s < 2; s++) {
-        if (spans[s].n > 65536 || !heap_ptr((const void *)spans[s].p)) continue;
+        if (spans[s].n > 65536 || !mapped_ptr((const void *)spans[s].p,spans[s].n*4)) continue;
         const u32 *list = (const u32 *)spans[s].p;
         for (u32 i = 0; i < spans[s].n; i++) {
             const u8 *cm = (const u8 *)list[i];
-            if (!heap_ptr(cm) || *(const u32 *)cm != AR_VT_COMPANY_UNIT) continue;
+            if (!mapped_ptr(cm,0x14) || *(const u32 *)cm != AR_VT_COMPANY_UNIT) continue;
             u32 id = *(const u32 *)(cm+8), company = *(const u32 *)(cm+0x10);
             if (company == 0xFFFFFFFFu) continue;
             u32 token = 0, target = ar_order_target(id,&token);
@@ -560,7 +556,7 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
                 continue;
             }
             const u8 *owner = ar_owner(id);
-            if (!owner) continue;
+            if (!mapped_ptr(owner,0x60)) continue;
             u32 owner_team = *(const u32 *)(owner+0x5C);
             int mine = owner == player;
             if (!mine && !ar_allied(team,owner_team)) continue;
@@ -695,10 +691,10 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
 static void ar_read_rounds(int ticks)
 {
     const u8 *pm = *AR_PROJECTILES;
-    if (!heap_ptr(pm)) { if (ar_once(AR_DIAG_NO_QUEUE)) log_s("wgmod: artillery: projectile manager not found\n"); return; }
+    if (!mapped_ptr(pm,0x34)) { if (ar_once(AR_DIAG_NO_QUEUE)) log_s("wgmod: artillery: projectile manager not found\n"); return; }
     const u8 *data = (const u8 *)*(const u32 *)(pm+0x2C);
     u32 count = *(const u32 *)(pm+0x30);
-    if (count > AR_MAX_RECORDS || (count && !heap_ptr(data))) return;
+    if (count > AR_MAX_RECORDS || (count && !mapped_ptr(data,count*0x68))) return;
     for (u32 mi = 0; mi < AR_MAX_MARKERS; mi++) {
         ar_marker *m = &g_ar_markers[mi];
         if (!m->used) continue;
@@ -741,12 +737,12 @@ static void ar_check_unmatched(const ar_gun *g, u32 ms)
     const u8 *pm = *AR_PROJECTILES;
     ar_buf b = {{0},0};
     ar_s(&b,"wgmod: artillery: gun "); ar_x(&b,g->id); ar_s(&b," fired (stock) but no queue record has it at +08");
-    if (heap_ptr(pm)) {
+    if (mapped_ptr(pm,0x34)) {
         const u8 *data = (const u8 *)*(const u32 *)(pm+0x2C);
         u32 count = *(const u32 *)(pm+0x30);
         float best = 1e30f;
         const u8 *near = 0;
-        for (u32 i = 0; count <= AR_MAX_RECORDS && heap_ptr(data) && i < count; i++) {
+        for (u32 i = 0; count <= AR_MAX_RECORDS && mapped_ptr(data,count*0x68) && i < count; i++) {
             const float *l = (const float *)(data+i*0x68+0x14);
             float dx = l[0]-g->position[0], dy = l[1]-g->position[1], d = dx*dx+dy*dy;
             if (d < best) { best = d; near = data+i*0x68; }

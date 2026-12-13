@@ -137,17 +137,17 @@ static int los_close(float a, float b, float tolerance)
 static void los_capture_unit(los_unit *out, u8 *unit, const float *position_override)
 {
     memset(out, 0, sizeof *out);
-    if (!unit) return;
+    if (!mapped_ptr(unit,0xE8)) return;
     out->id = *(u32 *)(unit + 0x20);
     u8 *spatial = (u8 *)(*(u32 *)(unit + 0xE4) & ~3u);
     out->spatial = (u32)spatial;
-    if (!heap_ptr(spatial)) return;
+    if (!mapped_ptr(spatial,0xE8)) return;
     out->spatial_kind = *(u32 *)(spatial + 0xE4);
     memcpy(out->position, spatial + 0x30, sizeof out->position);
     memcpy(out->eye, position_override ? (const void *)position_override : spatial + 0x30,
            sizeof out->eye);
     u8 *descriptor = (u8 *)(*(u32 *)(spatial + 4));
-    if (!heap_ptr(descriptor)) return;
+    if (!mapped_ptr(descriptor,0x40)) return;
     /* Exactly B54390/B50790: base position + descriptor's sight-point offset. */
     for (int i = 0; i < 3; i++) out->eye[i] += ((float *)(descriptor + 0x34))[i];
     out->has_position = 1;
@@ -192,8 +192,8 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
     u8 *c = cursor, *selected = (u8 *)*(u32 *)(c+0x3C);
     /* Calls nested in shared input only forward: that hook owns the worker.
      * A stack or a mouse override uses the cursor observer, so sample the mouse. */
-    u32 count = heap_ptr(selected) ? *(u32 *)(selected+0x30) : 0;
-    if (!heap_ptr(selected) || count)
+    u32 count = mapped_ptr(selected,0x34) ? *(u32 *)(selected+0x30) : 0;
+    if (!mapped_ptr(selected,0x34) || count)
         los_update(cursor,count != 1 || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
     od_update(cursor);
     __sync_lock_release(&g_los_overlay_worker);

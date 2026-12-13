@@ -140,11 +140,11 @@ typedef void (THISCALL *fn_od_spans)(void *, od_span *, od_span *);
 static const u8 *od_module(u32 bank, u32 key_offset, u32 id, u32 vtable)
 {
     const u8 *keys = (const u8 *)*g_los_module_descriptor;
-    if (!heap_ptr(keys) || id == 0xFFFFFFFFu) return 0;
+    if (!mapped_ptr(keys,0x1A8) || id == 0xFFFFFFFFu) return 0;
     u32 key = *(const u32 *)(keys+key_offset);
     if (key >= 256) return 0;
     void *collection = (void *)g_los_module_tables[bank*0x101+key];
-    if (!heap_ptr(collection)) return 0;
+    if (!mapped_ptr(collection,4)) return 0;
     u32 vt = *(const u32 *)collection;
     if (!od_code_ptr(vt) || !od_code_ptr(((const u32 *)vt)[0x40/4])) return 0;
     od_span spans[2] = {{0,0},{0,0}};
@@ -152,9 +152,9 @@ static const u8 *od_module(u32 bank, u32 key_offset, u32 id, u32 vtable)
     u32 index = id & 0xFFFF;
     const u8 *m = 0;
     for (u32 i = 0; i < 2 && !m; i++)
-        if (index < spans[i].n && spans[i].n <= 65536 && heap_ptr((const void *)spans[i].p))
+        if (index < spans[i].n && spans[i].n <= 65536 && mapped_ptr((const u32 *)spans[i].p+index,4))
             m = (const u8 *)((const u32 *)spans[i].p)[index];
-    if (!heap_ptr(m) || *(const u32 *)m != vtable || *(const u32 *)(m+8) != id) return 0;
+    if (!mapped_ptr(m,12) || *(const u32 *)m != vtable || *(const u32 *)(m+8) != id) return 0;
     return m;
 }
 
@@ -165,16 +165,16 @@ static const u8 *od_object(u32 id)
     if (id == 0xFFFFFFFFu || bank >= 15 || bank >= *g_od_object_banks) return 0;
     const u8 *entry = g_od_objects+bank*0x50;
     const u32 *data = (const u32 *)*(const u32 *)(entry+4);
-    if (index >= *(const u32 *)(entry+8) || !heap_ptr(data)) return 0;
+    if (index >= *(const u32 *)(entry+8) || !mapped_ptr(data+index,4)) return 0;
     const u8 *object = (const u8 *)data[index];
-    return heap_ptr(object) ? object : 0;
+    return mapped_ptr(object,0x24) ? object : 0;
 }
 
 static int od_unit_position(const u8 *unit, u32 id, float out[3])
 {
-    if (!heap_ptr(unit) || *(const u32 *)(unit+0x20) != id) return 0;
+    if (!mapped_ptr(unit,0xE8) || *(const u32 *)(unit+0x20) != id) return 0;
     const u8 *spatial = (const u8 *)(*(const u32 *)(unit+0xE4) & ~3u);
-    if (!heap_ptr(spatial)) return 0;
+    if (!mapped_ptr(spatial,0x3C)) return 0;
     memcpy(out,spatial+0x30,12);
     return los_finite(out[0]) && los_finite(out[1]) && los_finite(out[2]);
 }
@@ -183,16 +183,16 @@ static int od_unit_position(const u8 *unit, u32 id, float out[3])
 static int od_owned(u32 id, const u8 *player)
 {
     const u8 *link = od_module(0,0x98,id,OD_VT_LINK_TEAM);
-    return link && od_object(*(const u32 *)(link+0x10)) == player;
+    return mapped_ptr(link,0x14) && od_object(*(const u32 *)(link+0x10)) == player;
 }
 
 /* A target's position while the local team sees it. */
 static int od_target_position(u32 id, u32 team, float out[3])
 {
     const u8 *unit = od_object(id);
-    if (!unit || team >= 25 || !od_unit_position(unit,id,out)) return 0;
+    if (!unit || team >= 25 || !od_unit_position(unit,id,out) || !mapped_ptr(unit,0x144)) return 0;
     const u8 *visibility = (const u8 *)(*(const u32 *)(unit+0x140) & ~3u);
-    if (!heap_ptr(visibility)) return 0;
+    if (!mapped_ptr(visibility,0x28+25*16)) return 0;
     u8 state = visibility[0x28+team*16];
     return state == 1 || state == 2;
 }
@@ -248,7 +248,7 @@ static u32 od_style(u32 token, u32 *offset, const char **name)
 {
     *offset = 0; *name = "an unmapped";
     const u8 *tokens = (const u8 *)*g_od_tokens;
-    if (!heap_ptr(tokens)) return OD_NONE;
+    if (!mapped_ptr(tokens,0x8C)) return OD_NONE;
     for (u32 i = 0; i < sizeof g_od_tokens_map/sizeof g_od_tokens_map[0]; i++)
         if (*(const u32 *)(tokens+g_od_tokens_map[i].offset) == token) {
             *offset = g_od_tokens_map[i].offset; *name = g_od_tokens_map[i].name;
@@ -263,7 +263,7 @@ static void od_read_params(const u8 *p, od_params *out)
     memset(out,0,sizeof *out);
     out->target = 0xFFFFFFFFu;
     out->road = -1;
-    if (!heap_ptr(p)) return;
+    if (!mapped_ptr(p,0x18)) return;
     u32 dest = 0, target = 0;
     switch (*(const u32 *)p) {
     case OD_VT_MOVE: out->road = *(const int *)(p+0x14); dest = 4; break;
@@ -293,7 +293,7 @@ static void od_cat_hex(char *b, u32 *n, u32 v)
 }
 static void od_log_order(u32 token, const char *name, const u8 *params, int road, u32 style)
 {
-    u32 vt = heap_ptr(params) ? *(const u32 *)params : 0;
+    u32 vt = mapped_ptr(params,4) ? *(const u32 *)params : 0;
     if (g_od_seen_count == 32) return;
     for (u32 i = 0; i < g_od_seen_count; i++)
         if (g_od_seen[i].token == token && g_od_seen[i].vt == vt && g_od_seen[i].road == road) return;
@@ -458,11 +458,12 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
 static u32 od_route(u32 id, const float start[2], const float goal[2], float (*path)[2])
 {
     const u8 *h = od_module(0,0xA8,id,OD_VT_LAND_HANDLER);
-    if (!h) return 0;
+    if (!mapped_ptr(h,0x268)) return 0;
     const u8 *wp = (const u8 *)*(const u32 *)(h+0x25C);
     u32 n = *(const u32 *)(h+0x260);
     int cur = *(const int *)(h+0x264);
-    if (!heap_ptr(wp) || !n || n > 65536 || cur < 0 || (u32)cur >= n) return 0;
+    /* A route is some tens of waypoints; a stale count must not walk megabytes past a valid pointer. */
+    if (!n || n > 4096 || cur < 0 || (u32)cur >= n || !mapped_ptr(wp,n*0x34)) return 0;
     const float *end = (const float *)(wp+(n-1)*0x34+4);
     float slack = g_od_units*OD_ROUTE_SLACK_M;
     if (!los_finite(end[0]) || !los_finite(end[1]) ||
@@ -574,17 +575,17 @@ static void od_queue_why(const char *what, u32 id)
     static u32 logged;
     if (logged >= 2) return;
     const u8 *keys = (const u8 *)*g_los_module_descriptor;
-    u32 key = heap_ptr(keys) ? *(const u32 *)(keys+0x80) : 0xFFFFFFFFu;
+    u32 key = mapped_ptr(keys,0x84) ? *(const u32 *)(keys+0x80) : 0xFFFFFFFFu;
     void *collection = key < 256 ? (void *)g_los_module_tables[key] : 0;
     od_span spans[2] = {{0,0},{0,0}};
     const u8 *m = 0;
-    if (heap_ptr(collection)) {
+    if (mapped_ptr(collection,4)) {
         u32 vt = *(const u32 *)collection;
         if (od_code_ptr(vt) && od_code_ptr(((const u32 *)vt)[0x40/4]))
             ((fn_od_spans)((const u32 *)vt)[0x40/4])(collection,&spans[0],&spans[1]);
         u32 index = id & 0xFFFF;
         for (u32 i = 0; i < 2 && !m; i++)
-            if (index < spans[i].n && spans[i].n <= 65536 && heap_ptr((const void *)spans[i].p))
+            if (index < spans[i].n && spans[i].n <= 65536 && mapped_ptr((const u32 *)spans[i].p+index,4))
                 m = (const u8 *)((const u32 *)spans[i].p)[index];
     }
     logged++;
@@ -594,7 +595,7 @@ static void od_queue_why(const char *what, u32 id)
     od_cat(b,&n,": key "); od_cat_hex(b,&n,key);
     od_cat(b,&n,", spans "); od_cat_hex(b,&n,spans[0].n); od_cat(b,&n,"/"); od_cat_hex(b,&n,spans[1].n);
     od_cat(b,&n,", module "); od_cat_hex(b,&n,(u32)m);
-    if (heap_ptr(m)) {
+    if (mapped_ptr(m,12)) {
         od_cat(b,&n," vtable "); od_cat_hex(b,&n,*(const u32 *)m);
         od_cat(b,&n," owner "); od_cat_hex(b,&n,*(const u32 *)(m+8));
     }
@@ -619,7 +620,7 @@ static void od_queue_log(u32 id, const u8 *queue, u32 current)
     b[0] = 0;
     od_cat(b,&n,"wgmod: orders: unit "); od_cat_hex(b,&n,id); od_cat(b,&n," state "); od_cat_hex(b,&n,current);
     od_cat(b,&n,", queue "); od_cat_hex(b,&n,count); od_cat(b,&n,":");
-    for (u32 k = 0; k < count && k < 4 && heap_ptr(group); k++) {
+    for (u32 k = 0; k < count && k < 4 && mapped_ptr(group+k,4); k++) {
         const u8 *g = od_module(1,0x88,group[k],OD_VT_GROUP);
         od_cat(b,&n," "); od_cat_hex(b,&n,group[k]);
         od_cat(b,&n,g ? "=" : "=missing"); if (g) od_cat_hex(b,&n,*(const u32 *)(g+0x88));
@@ -638,7 +639,7 @@ static const u8 *od_queue(u32 id)
     const u8 *queue = od_module(0,0x80,id,OD_VT_GROUPABLE);
     if (queue) { od_log_once(OD_DIAG_QUEUE_UNIT,"wgmod: orders: the order queue is the unit's own\n"); return queue; }
     const u8 *company = od_module(0,OD_KEY_COMPANY_UNIT,id,OD_VT_COMPANY_UNIT);
-    u32 stack = company ? *(const u32 *)(company+0x10) : 0xFFFFFFFFu;
+    u32 stack = mapped_ptr(company,0x14) ? *(const u32 *)(company+0x10) : 0xFFFFFFFFu;
     queue = stack != 0xFFFFFFFFu ? od_module(0,0x80,stack,OD_VT_GROUPABLE) : 0;
     if (queue) { od_log_once(OD_DIAG_QUEUE_STACK,"wgmod: orders: the order queue is the unit's stack's\n"); return queue; }
     od_queue_why("unit",id);
@@ -655,18 +656,20 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
     od_order orders[OD_MAX_QUEUED+1];
     u32 n = 0;
     const u8 *se = od_module(0,0xC8,id,OD_VT_STATE_ENGINE);
+    if (!mapped_ptr(se,0x1C)) se = 0;
     if (se) {
         orders[n].token = *(const u32 *)(se+0x10); orders[n].params = (const u8 *)*(const u32 *)(se+0x18);
         orders[n].current = 1; orders[n].has_place = 0; orders[n++].alpha = alpha*OD_ALPHA_CURRENT/255;
     }
     const u8 *queue = od_queue(id);
+    if (!mapped_ptr(queue,0x24)) queue = 0;
     const u32 *group = queue ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
     u32 count = queue ? *(const u32 *)(queue+0x20) : 0;
     if (queue) od_queue_log(*(const u32 *)(queue+8),queue,se ? *(const u32 *)(se+0x10) : 0xFFFFFFFFu);
-    if (count >= 2 && count <= 256 && heap_ptr(group))
+    if (count >= 2 && count <= 256 && mapped_ptr(group,count*4))
         for (u32 i = 1; i < count && i <= OD_MAX_QUEUED; i++) {
             const u8 *g = od_module(1,0x88,group[i],OD_VT_GROUP);
-            if (!g) { od_log_once(OD_DIAG_QUEUE_MISSING,"wgmod: orders: a queued order's group was not found\n"); continue; }
+            if (!mapped_ptr(g,0xC8)) { od_log_once(OD_DIAG_QUEUE_MISSING,"wgmod: orders: a queued order's group was not found\n"); continue; }
             od_log_once(OD_DIAG_QUEUE,"wgmod: orders: drawing queued (Shift) orders\n");
             orders[n].token = *(const u32 *)(g+0x88); orders[n].params = (const u8 *)*(const u32 *)(g+0x90);
             memcpy(orders[n].place,g+0xBC,12);
@@ -682,7 +685,7 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
 
 static void od_track_unit(const u8 *unit, u32 tick, const u8 *player)
 {
-    if (!heap_ptr(unit)) return;
+    if (!mapped_ptr(unit,0x24)) return;
     u32 id = *(const u32 *)(unit+0x20);
     for (u32 i = 0; i < g_od_tracked; i++)
         if (g_od_track[i].id == id) { g_od_track[i].seen = tick; g_od_track[i].unit = unit; return; }
@@ -719,8 +722,8 @@ static void od_update(void *cursor)
     f->h.strips = f->h.next = f->h.texts = 0;
     const u8 *world = (const u8 *)*g_los_terrain_manager;
     float units = los_units_per_metre();
-    const u8 *player = heap_ptr(world) ? (const u8 *)*(const u32 *)(world+0x64) : 0;
-    if (!heap_ptr(player) || !(units > 0)) { g_od_tracked = 0; od_publish(tick); return; }
+    const u8 *player = mapped_ptr(world,0x68) ? (const u8 *)*(const u32 *)(world+0x64) : 0;
+    if (!mapped_ptr(player,0x60) || !(units > 0)) { g_od_tracked = 0; od_publish(tick); return; }
     if (world != g_od_world || units != g_od_units) {
         /* A new match (or distance scale): heights and tracked ids belong to the old one. */
         memset(g_od_heights,0,sizeof g_od_heights);
@@ -729,10 +732,10 @@ static void od_update(void *cursor)
     u32 team = *(const u32 *)(player+0x5C);
     for (u32 i = 0; i < g_od_tracked; i++) g_od_track[i].unit = 0;
     const u8 *selected = (const u8 *)*(const u32 *)((const u8 *)cursor+0x3C);
-    if (heap_ptr(selected)) {
+    if (mapped_ptr(selected,0x34)) {
         const u32 *list = (const u32 *)*(const u32 *)(selected+0x2C);
         u32 count = *(const u32 *)(selected+0x30);
-        if (count <= 4096 && heap_ptr(list))
+        if (count <= 4096 && mapped_ptr(list,count*4))
             for (u32 i = 0; i < count; i++) od_track_unit((const u8 *)list[i],tick,player);
     }
     g_od_queries = 0;

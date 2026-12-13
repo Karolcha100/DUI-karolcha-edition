@@ -8,7 +8,7 @@ static int los_garrison_prepare(los_garrison *out, u32 id)
 {
     memset(out,0,sizeof *out);
     out->district = 0xFFFFFFFFu;
-    if (!heap_ptr(*g_los_module_descriptor)) return 1;
+    if (!mapped_ptr(*g_los_module_descriptor,0x1A8)) return 1;
     /* LinkToDistrict module key: B3A148; +10 == -1 means outside a district. */
     u32 key = *(u32 *)((u8 *)*g_los_module_descriptor+0x1A4);
     if (key >= 4096) return 1;
@@ -17,11 +17,11 @@ static int los_garrison_prepare(los_garrison *out, u32 id)
     u32 view[2] = {0,0};
     ((fn_los_table)((u32 *)*(u32 *)table)[0x3C/4])(table,view,0);
     u32 index = id & 0xFFFF;
-    if (!view[0] || index >= view[1]) return 1;
+    if (!view[0] || index >= view[1] || !mapped_ptr((const u32 *)view[0]+index,4)) return 1;
     const u8 *link = (const u8 *)((const u32 *)view[0])[index];
-    if (!heap_ptr(link) || *(const u32 *)(link+0x10) == 0xFFFFFFFFu) return 1;
+    if (!mapped_ptr(link,0x14) || *(const u32 *)(link+0x10) == 0xFFFFFFFFu) return 1;
     const u8 *descriptor = (const u8 *)*(const u32 *)(link+4);
-    if (!heap_ptr(descriptor)) return 0;
+    if (!mapped_ptr(descriptor,0x24)) return 0;
     out->district = *(const u32 *)(link+0x10);
     /* C824B0 filters unavailable/destroyed positions. Its vector has 20-byte
      * entries: XYZ, flags, gfxID. B3A2ED adds the link descriptor's +18 offset. */

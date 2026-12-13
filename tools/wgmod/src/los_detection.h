@@ -33,8 +33,8 @@ static int los_detection_prepare(los_detection_profile *out, u32 mode, const u8 
     if (mode == LOS_MODE_EXPOSURE) {
         /* Unit+140 is the visibility module, also used at BB0DCE. No write or
          * recomputation: read the simulation's current cover/noise result. */
-        const u8 *module = unit ? (const u8 *)(*(u32 *)(unit+0x140) & ~3u) : 0;
-        if (unit && !heap_ptr(module)) return 0;
+        const u8 *module = unit && mapped_ptr(unit,0x144) ? (const u8 *)(*(u32 *)(unit+0x140) & ~3u) : 0;
+        if (unit && !mapped_ptr(module,0x28)) return 0;
         visibility = unit ? *(const float *)(module+0x24) : scale; /* Poor stealth = 1. */
         if (!los_finite(visibility) || visibility <= 0) return 0;
         ground->range = g_los_reference_ground_sight;
