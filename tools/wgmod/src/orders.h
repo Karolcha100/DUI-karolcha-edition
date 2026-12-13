@@ -34,8 +34,9 @@
 #define OD_MAX_QUEUED     8       /* Shift orders drawn after the current one */
 #define OD_MAX_PATH       130     /* route points per leg: the unit, then waypoints */
 #define OD_MAX_SAMPLES    1024    /* ground samples per leg */
-#define OD_MAX_STRIPS     2048
-#define OD_MAX_POINTS     32768
+#define OD_MAX_STRIPS     4096
+#define OD_MAX_POINTS     65536
+#define OD_MAX_TEXTS      64      /* artillery marker captions (artillery.h) */
 #define OD_HOLD_MS        1000
 #define OD_FADE_MS        2000
 #define OD_PERIOD_MS      33      /* producer refresh */
@@ -75,11 +76,13 @@ static u32 *g_od_object_banks = (u32 *)0x020381F8;
 enum { OD_NONE, OD_MOVE, OD_REVERSE, OD_HUNT, OD_ATTACK, OD_LOAD, OD_SUPPLY, OD_OTHER };
 
 typedef struct { u32 start, pairs, colour, dashed; } od_strip;
-typedef struct { u32 tick, strips, next, sequence; } od_header;
+typedef struct { u32 tick, strips, next, sequence, texts; } od_header;
+typedef struct { los_overlay_point c[4]; u32 plate, rgb[3]; char s[24]; u8 colour[24]; } od_text;
 typedef struct {
     od_header h;
     od_strip strip[OD_MAX_STRIPS];
     los_overlay_point p[OD_MAX_POINTS];    /* each strip: left/right pairs, state 1 = drawable */
+    od_text text[OD_MAX_TEXTS];
 } od_frame;
 static od_frame g_od_work, g_od_published, g_od_render;
 static volatile u32 g_od_exchange;
@@ -452,6 +455,8 @@ static void od_track_unit(const u8 *unit, u32 tick, const u8 *player)
     t->id = id; t->seen = tick; t->unit = unit;
 }
 
+#include "artillery.h"
+
 static void od_publish(u32 tick)
 {
     od_frame *f = &g_od_work;
@@ -461,19 +466,20 @@ static void od_publish(u32 tick)
     los_overlay_copy(&g_od_published.h,&f->h,sizeof f->h);
     los_overlay_copy(g_od_published.strip,f->strip,f->h.strips*sizeof f->strip[0]);
     los_overlay_copy(g_od_published.p,f->p,f->h.next*sizeof f->p[0]);
+    los_overlay_copy(g_od_published.text,f->text,f->h.texts*sizeof f->text[0]);
     __sync_lock_release(&g_od_exchange);
 }
 
 /* IA thread, inside the LoS cursor hooks: rebuild the order lines of the tracked units. */
 static void od_update(void *cursor)
 {
-    if (!g_orders) return;
+    if (!g_orders && !g_artillery) return;
     u32 tick = GetTickCount();
     if (tick-g_od_last < OD_PERIOD_MS) return;
     g_od_last = tick;
     od_log_once(OD_DIAG_PRODUCER,"wgmod: orders: producer reached\n");
     od_frame *f = &g_od_work;
-    f->h.strips = f->h.next = 0;
+    f->h.strips = f->h.next = f->h.texts = 0;
     const u8 *world = (const u8 *)*g_los_terrain_manager;
     float units = los_units_per_metre();
     const u8 *player = heap_ptr(world) ? (const u8 *)*(const u32 *)(world+0x64) : 0;
@@ -493,6 +499,7 @@ static void od_update(void *cursor)
             for (u32 i = 0; i < count; i++) od_track_unit((const u8 *)list[i],tick,player);
     }
     g_od_queries = 0;
+    if (!g_orders) g_od_tracked = 0;
     for (u32 i = 0; i < g_od_tracked;) {
         od_track *t = &g_od_track[i];
         u32 age = tick-t->seen;
@@ -502,6 +509,7 @@ static void od_update(void *cursor)
         od_unit(f,unit,t->id,alpha,team);
         i++;
     }
+    ar_update(f,world,player,team,tick);
     od_publish(tick);
 }
 
@@ -519,7 +527,7 @@ static int od_draw_strip(void *batch, const od_frame *f, const od_strip *s, u32 
 /* Render thread, in the LoS render task: draw the newest published lines, queued legs under current ones. */
 static void od_render(void *batch)
 {
-    if (!g_orders || !__sync_bool_compare_and_swap(&g_los_overlay_render_busy,0,1)) return;
+    if ((!g_orders && !g_artillery) || !__sync_bool_compare_and_swap(&g_los_overlay_render_busy,0,1)) return;
     od_frame *f = &g_od_render;
     /* A busy exchange keeps this thread's previous copy, as los_render_overlay. */
     if (__sync_bool_compare_and_swap(&g_od_exchange,0,1)) {
@@ -527,14 +535,17 @@ static void od_render(void *batch)
             los_overlay_copy(&f->h,&g_od_published.h,sizeof f->h);
             los_overlay_copy(f->strip,g_od_published.strip,f->h.strips*sizeof f->strip[0]);
             los_overlay_copy(f->p,g_od_published.p,f->h.next*sizeof f->p[0]);
+            los_overlay_copy(f->text,g_od_published.text,f->h.texts*sizeof f->text[0]);
         }
         __sync_lock_release(&g_od_exchange);
     }
-    if (f->h.strips && GetTickCount()-f->h.tick <= OD_EXPIRY_MS) {
+    if ((f->h.strips || f->h.texts) && GetTickCount()-f->h.tick <= OD_EXPIRY_MS) {
         od_log_once(OD_DIAG_RENDER,"wgmod: orders: render received order lines\n");
         u32 quads = 0;
         for (u32 i = f->h.strips; i-- > 0;)
             if (!od_draw_strip(batch,f,&f->strip[i],&quads)) { quads = 0; break; }
+        for (u32 i = 0; i < f->h.texts; i++)
+            if (!ar_draw_text(batch,&f->text[i],&quads)) { quads = 0; break; }
         if (quads) los_overlay_flush(batch,quads);
     }
     __sync_lock_release(&g_los_overlay_render_busy);
@@ -543,8 +554,8 @@ static void od_render(void *batch)
 /* Called from install_los once its hooks and render task are in: the orders reuse both. */
 static void install_orders(void)
 {
-    if (!g_orders) { log_s("wgmod: orders off in wgmod.ini\n"); return; }
-    if (!g_los_overlay) { g_orders = 0; log_s("wgmod: orders off (they need the LoS hooks: [los] enabled=1)\n"); return; }
+    if (!g_orders && !g_artillery) { log_s("wgmod: orders and artillery markers off in wgmod.ini\n"); return; }
+    if (!g_los_overlay) { g_orders = g_artillery = 0; log_s("wgmod: orders off (they need the LoS hooks: [los] enabled=1)\n"); return; }
     static const wg_fingerprint guards[] = {
         /* Token singleton constructor: names and field offsets. */
         {0xB66DF7,0x2A9,0x6DDC817Cu},
@@ -564,7 +575,9 @@ static void install_orders(void)
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
             log_s("wgmod: orders disabled (order/route layout fingerprint mismatch)\n");
-            g_orders = 0; return;
+            g_orders = g_artillery = 0; return;
         }
+    if (g_artillery) log_s("wgmod: artillery: own and allied stacks' salvo markers on (needs in-game confirmation)\n");
+    if (!g_orders) return;
     log_s("wgmod: orders: own units' current and queued orders shown while selected\n");
 }

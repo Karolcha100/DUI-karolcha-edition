@@ -31,6 +31,7 @@ static int image_matches(const wg_fingerprint *guard) { (void)guard; return 1; }
 static int g_los_overlay = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_profile, g_los_alt_double_tap;
+static int g_artillery;
 static int g_orders = 1;
 #include "../src/los.h"
 extern int puts(const char *);

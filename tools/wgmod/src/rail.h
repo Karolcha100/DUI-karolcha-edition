@@ -253,6 +253,7 @@ static int rh_collect(rh_model *m)
             p->score = *(int *)(item+0xEC); p->ping = *(int *)(item+0xF0);
             int number;
             p->state = rh_team_state(g_rh_score,item,&number);
+            ar_team_name_put(number,p->name);
             rh_team_log(p,number);
         }
     }
