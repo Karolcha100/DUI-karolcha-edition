@@ -195,6 +195,11 @@ static const u8 *ar_owner(u32 id)
     return link ? od_object(*(const u32 *)(link+0x10)) : 0;
 }
 
+/* Game objects are read from the render thread while the simulation may free or swap them, so a pointer in
+ * the heap range is not enough: a dump (2026-12-13) died on [vis+0x10] = 0x84CE15EE, an unmapped address that passed
+ * heap_ptr. The links of the chains below are checked as mapped before they are followed. */
+IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
+static int ar_mapped(const void *p, u32 n) { return heap_ptr(p) && !IsBadReadPtr(p,n); }
 /* Team a's relation to team b as 0xA635E0 reads it: 0 neutral, 1 allied (0xA635C0), 2 enemy (0xA635E0); AR_NO_RELATION
  * when it cannot be read. The table ([+0x24], [+0x28] rows of 20 bytes, sized as 0xA64F30 copies it) has a row per team
  * the game knows, and more than 20: a ground target's owner is team 0x17. Each row is [+0xC], [+0x10] entries. */
@@ -202,14 +207,14 @@ static const u8 *ar_owner(u32 id)
 static u32 ar_relation(u32 a, u32 b)
 {
     const u8 *relations = *AR_ALLIANCE;
-    if (!heap_ptr(relations)) return AR_NO_RELATION;
+    if (!ar_mapped(relations,0x2C)) return AR_NO_RELATION;
     const u8 *table = (const u8 *)*(const u32 *)(relations+0x24);
     u32 rows = *(const u32 *)(relations+0x28);
-    if (!heap_ptr(table) || a >= rows || rows > 256) return AR_NO_RELATION;
+    if (!heap_ptr(table) || a >= rows || rows > 256 || !ar_mapped(table+a*20,20)) return AR_NO_RELATION;
     const u8 *entry = table+a*20;
     const u32 *row = (const u32 *)*(const u32 *)(entry+0xC);
     u32 n = *(const u32 *)(entry+0x10);
-    return heap_ptr(row) && b < n && n <= 256 ? row[b] : AR_NO_RELATION;
+    return heap_ptr(row) && b < n && n <= 256 && ar_mapped(row+b,4) ? row[b] : AR_NO_RELATION;
 }
 static int ar_allied(u32 a, u32 b) { return ar_relation(a,b) == 1; }
 
@@ -231,8 +236,9 @@ static ar_correction ar_corrected(u32 target, u32 team)
     if (c.relation != 2) { c.corrected = 1; return c; }
     const u8 *vis = (const u8 *)*(const u32 *)(t+0x140);
     if (!heap_ptr(vis)) { c.corrected = 0; return c; }
+    if (!ar_mapped(vis,0x28+20*16)) return c;   /* being torn down: unknown, the marker keeps what it had */
     const u8 *side = (const u8 *)*(const u32 *)(vis+0x10);
-    if (heap_ptr(side)) {
+    if (ar_mapped(side,0x40)) {
         u32 seer = *(const u32 *)(side+0x3C);
         if (seer == team || ar_allied(team,seer)) { c.sight = 2; c.corrected = 1; return c; }
     }

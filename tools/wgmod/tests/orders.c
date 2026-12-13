@@ -9,6 +9,7 @@ typedef unsigned int u32;
 typedef unsigned char u8;
 typedef int BOOL;
 typedef void *HANDLE;
+#define IMPORT
 #define WINAPI __attribute__((stdcall))
 #define THISCALL __attribute__((thiscall))
 static int failed;
@@ -19,6 +20,7 @@ static void *memcpy(void *d,const void *s,u32 n) { u8 *p=d; const u8 *q=s; while
 static void log_s(const char *s) { (void)s; }
 static void log_hex(const char *s,u32 v) { (void)s; (void)v; }
 static int heap_ptr(const void *p) { return (u32)p >= 0x10000; }
+BOOL WINAPI IsBadReadPtr(const void *p, u32 n) { (void)n; return (u32)p < 0x10000; }
 static u32 WINAPI GetTickCount(void) { return tick; }
 static BOOL WINAPI QueryPerformanceCounter(long long *out) { *out=counter++; return 1; }
 static BOOL WINAPI QueryPerformanceFrequency(long long *out) { *out=1000000; return 1; }
