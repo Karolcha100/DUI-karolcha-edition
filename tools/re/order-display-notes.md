@@ -312,6 +312,12 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
   wgmod now logs `no queue module for unit ...` (key, span sizes, module, vtable, owner) once when the groupable
   lookup fails, and `unit ... state <token>, queue <count>: <group>=<token> ...` on each change of a unit's queue
   (40 lines at most), to settle it in one test;
+- result of that test (2026-12-12, 22:14 log): `no queue module for unit 0x2: key 0x1A, spans 8/8, module 0`: the
+  groupable collection exists but has no module for the selected unit. A unit runs FollowFormation while its stack
+  holds the order, so wgmod now also looks for the queue on the unit's stack (TCompanyUnitModule, key +0x148, vtable
+  `0x19B2350`, company id +0x10, as artillery.h) and logs which one held it (`the order queue is the unit's own` /
+  `... the unit's stack's`), or `no queue module for its stack ...`. Inferred, not traced: that `0xB2CC30` turns the
+  selected units into stack ids before `0xB36D10`;
 - whether `waypoints[+0x264]` is the waypoint being driven to (the line would briefly point back otherwise);
 - infantry: whether their +0xA8 module is the land handler (route) or the soldiers handler (straight line);
 - the `orders: <type> order (token ..., parameters ..., road policy N, drawn as ...)` lines: which road policy a

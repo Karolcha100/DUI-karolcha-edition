@@ -123,7 +123,8 @@ static u32 g_od_queries;
 
 /* One line per milestone, as los_log_once. */
 enum { OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROUTE, OD_DIAG_QUEUE,
-       OD_DIAG_QUEUE_MISSING, OD_DIAG_TARGET, OD_DIAG_FULL, OD_DIAG_MARKER, OD_DIAG_PULL, OD_DIAG_NO_PULL };
+       OD_DIAG_QUEUE_MISSING, OD_DIAG_TARGET, OD_DIAG_FULL, OD_DIAG_MARKER, OD_DIAG_PULL, OD_DIAG_NO_PULL,
+       OD_DIAG_QUEUE_UNIT, OD_DIAG_QUEUE_STACK, OD_DIAG_QUEUE_NO_STACK };
 static volatile u32 g_od_diagnostics;
 static void od_log_once(u32 stage, const char *message)
 {
@@ -560,10 +561,10 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
 /* Queue diagnostics (queued orders were not drawn in a test and nothing said why): why a unit's groupable module was
  * not found, once, with the values that failed; and each change of a unit's queue, capped, with every group's id and
  * order token, so one test shows what the game keeps there. */
-static void od_queue_why(u32 id)
+static void od_queue_why(const char *what, u32 id)
 {
     static u32 logged;
-    if (logged) return;
+    if (logged >= 2) return;
     const u8 *keys = (const u8 *)*g_los_module_descriptor;
     u32 key = heap_ptr(keys) ? *(const u32 *)(keys+0x80) : 0xFFFFFFFFu;
     void *collection = key < 256 ? (void *)g_los_module_tables[key] : 0;
@@ -578,10 +579,10 @@ static void od_queue_why(u32 id)
             if (index < spans[i].n && spans[i].n <= 65536 && heap_ptr((const void *)spans[i].p))
                 m = (const u8 *)((const u32 *)spans[i].p)[index];
     }
-    logged = 1;
+    logged++;
     char b[160]; u32 n = 0;
     b[0] = 0;
-    od_cat(b,&n,"wgmod: orders: no queue module for unit "); od_cat_hex(b,&n,id);
+    od_cat(b,&n,"wgmod: orders: no queue module for "); od_cat(b,&n,what); od_cat(b,&n," "); od_cat_hex(b,&n,id);
     od_cat(b,&n,": key "); od_cat_hex(b,&n,key);
     od_cat(b,&n,", spans "); od_cat_hex(b,&n,spans[0].n); od_cat(b,&n,"/"); od_cat_hex(b,&n,spans[1].n);
     od_cat(b,&n,", module "); od_cat_hex(b,&n,(u32)m);
@@ -619,6 +620,25 @@ static void od_queue_log(u32 id, const u8 *queue, u32 current)
     log_s(b);
 }
 
+/* The order queue a unit's Shift orders go to. The 2026-12-12 test found no groupable module on a selected unit (its
+ * slot empty in a collection that has one): a unit follows its stack's orders (its state engine runs FollowFormation),
+ * so the queue is looked for on the stack too, the company id at TCompanyUnitModule +10 (artillery.h). */
+#define OD_VT_COMPANY_UNIT  0x019B2350u
+#define OD_KEY_COMPANY_UNIT 0x148
+static const u8 *od_queue(u32 id)
+{
+    const u8 *queue = od_module(0,0x80,id,OD_VT_GROUPABLE);
+    if (queue) { od_log_once(OD_DIAG_QUEUE_UNIT,"wgmod: orders: the order queue is the unit's own\n"); return queue; }
+    const u8 *company = od_module(0,OD_KEY_COMPANY_UNIT,id,OD_VT_COMPANY_UNIT);
+    u32 stack = company ? *(const u32 *)(company+0x10) : 0xFFFFFFFFu;
+    queue = stack != 0xFFFFFFFFu ? od_module(0,0x80,stack,OD_VT_GROUPABLE) : 0;
+    if (queue) { od_log_once(OD_DIAG_QUEUE_STACK,"wgmod: orders: the order queue is the unit's stack's\n"); return queue; }
+    od_queue_why("unit",id);
+    if (stack != 0xFFFFFFFFu) od_queue_why("its stack",stack);
+    else od_log_once(OD_DIAG_QUEUE_NO_STACK,"wgmod: orders: a unit without a queue has no stack either\n");
+    return 0;
+}
+
 static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
 {
     float position[3];
@@ -631,11 +651,10 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
         orders[n].token = *(const u32 *)(se+0x10); orders[n].params = (const u8 *)*(const u32 *)(se+0x18);
         orders[n].current = 1; orders[n++].alpha = alpha*OD_ALPHA_CURRENT/255;
     }
-    const u8 *queue = od_module(0,0x80,id,OD_VT_GROUPABLE);
+    const u8 *queue = od_queue(id);
     const u32 *group = queue ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
     u32 count = queue ? *(const u32 *)(queue+0x20) : 0;
-    if (!queue) od_queue_why(id);
-    else od_queue_log(id,queue,se ? *(const u32 *)(se+0x10) : 0xFFFFFFFFu);
+    if (queue) od_queue_log(*(const u32 *)(queue+8),queue,se ? *(const u32 *)(se+0x10) : 0xFFFFFFFFu);
     if (count >= 2 && count <= 256 && heap_ptr(group))
         for (u32 i = 1; i < count && i <= OD_MAX_QUEUED; i++) {
             const u8 *g = od_module(1,0x88,group[i],OD_VT_GROUP);
