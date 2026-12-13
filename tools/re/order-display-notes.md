@@ -318,6 +318,16 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
   `0x19B2350`, company id +0x10, as artillery.h) and logs which one held it (`the order queue is the unit's own` /
   `... the unit's stack's`), or `no queue module for its stack ...`. Inferred, not traced: that `0xB2CC30` turns the
   selected units into stack ids before `0xB36D10`;
+- result of the next test (2026-12-12, 23:11 log): the stack holds the queue (`the order queue is the unit's
+  stack's`, `drawing queued (Shift) orders`), but a queued Move's group has no parameters (+0x90 null, logged as
+  `parameters 0x00000000`), so it had no destination and was not drawn. A group is created from a property list
+  (`0xABC5B0`, 0xB4-byte entries {id, type, value}) and its init (`0xAC1A70`, group vtable +0x2C) copies them:
+  0x47 → +0x88 token, 0x48 → +0x8C (then +0x88 is rebuilt from it by `0xB3C190`), 0x49 → +0x94, `0xAB7700` → +0xA8,
+  `0xAB7800` (property 0x4B, XYZ) → +0xBC, `0xAB7910` → +0xC8, `0xAB7A10` → +0xD0 (options), `0xAB7B20` → +0x90
+  parameters, `0xAB7C20` → +0x78. The executor puts the order's click position (its `[ebp-0x1C]`) in 0x4B, so a
+  queued movement without parameters is drawn to group +0xBC (`a queued order goes to its group's click point`).
+  Not known: whether a queued fast move can be told from a plain one (its road policy is in the parameters it does
+  not have yet); queued moves are drawn as plain moves;
 - whether `waypoints[+0x264]` is the waypoint being driven to (the line would briefly point back otherwise);
 - infantry: whether their +0xA8 module is the land handler (route) or the soldiers handler (straight line);
 - the `orders: <type> order (token ..., parameters ..., road policy N, drawn as ...)` lines: which road policy a

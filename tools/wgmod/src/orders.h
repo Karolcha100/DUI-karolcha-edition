@@ -124,7 +124,7 @@ static u32 g_od_queries;
 /* One line per milestone, as los_log_once. */
 enum { OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROUTE, OD_DIAG_QUEUE,
        OD_DIAG_QUEUE_MISSING, OD_DIAG_TARGET, OD_DIAG_FULL, OD_DIAG_MARKER, OD_DIAG_PULL, OD_DIAG_NO_PULL,
-       OD_DIAG_QUEUE_UNIT, OD_DIAG_QUEUE_STACK, OD_DIAG_QUEUE_NO_STACK };
+       OD_DIAG_QUEUE_UNIT, OD_DIAG_QUEUE_STACK, OD_DIAG_QUEUE_NO_STACK, OD_DIAG_PLACE };
 static volatile u32 g_od_diagnostics;
 static void od_log_once(u32 stage, const char *message)
 {
@@ -492,7 +492,10 @@ static u32 od_end_marker(u32 token, const u8 *params)
     return p.has_dest || p.target != 0xFFFFFFFFu ? 0 : style;
 }
 
-typedef struct { u32 token, alpha; const u8 *params; int current; } od_order;
+/* place: a queued group's position (TGroupModule +BC, XYZ, filled from its creation property 0x4B, the order's click
+ * point, by the group's init 0xAC1A70 through 0xAB7800). A queued Move has no parameters (+90 null) until it starts,
+ * so this is its destination; has_place 0 for the current order and when it is unset (+inf). */
+typedef struct { u32 token, alpha; const u8 *params; int current, has_place; float place[3]; } od_order;
 
 /* One order of unit id, from end (where the previous one leaves the unit), which it advances; alpha is the line's
  * full alpha (WARNO's 160). cap is the next order's marker style (od_end_marker) and cap_alpha its alpha: a line with
@@ -520,6 +523,11 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
     } else if (p.has_dest) { goal[0] = p.dest[0]; goal[1] = p.dest[1]; }
     /* Unload where it stands. An evacuate shows only as the circle ending the line before it (cap). */
     else if (style == OD_UNLOAD) { goal[0] = end[0]; goal[1] = end[1]; in_place = 1; }
+    /* A queued movement without parameters goes to its group's click point. */
+    else if (o->has_place && style != OD_ATTACK && style != OD_LOAD && style != OD_EVACUATE) {
+        goal[0] = o->place[0]; goal[1] = o->place[1];
+        od_log_once(OD_DIAG_PLACE,"wgmod: orders: a queued order goes to its group's click point\n");
+    }
     else return 0;
     u32 colour = alpha << 24 | look->rgb, n = 0;
     /* The land handler keeps the last move's route after it ends: an order in place has none of its own. */
@@ -649,7 +657,7 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
     const u8 *se = od_module(0,0xC8,id,OD_VT_STATE_ENGINE);
     if (se) {
         orders[n].token = *(const u32 *)(se+0x10); orders[n].params = (const u8 *)*(const u32 *)(se+0x18);
-        orders[n].current = 1; orders[n++].alpha = alpha*OD_ALPHA_CURRENT/255;
+        orders[n].current = 1; orders[n].has_place = 0; orders[n++].alpha = alpha*OD_ALPHA_CURRENT/255;
     }
     const u8 *queue = od_queue(id);
     const u32 *group = queue ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
@@ -661,6 +669,8 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
             if (!g) { od_log_once(OD_DIAG_QUEUE_MISSING,"wgmod: orders: a queued order's group was not found\n"); continue; }
             od_log_once(OD_DIAG_QUEUE,"wgmod: orders: drawing queued (Shift) orders\n");
             orders[n].token = *(const u32 *)(g+0x88); orders[n].params = (const u8 *)*(const u32 *)(g+0x90);
+            memcpy(orders[n].place,g+0xBC,12);
+            orders[n].has_place = los_finite(orders[n].place[0]) && los_finite(orders[n].place[1]);
             orders[n].current = 0; orders[n++].alpha = alpha*OD_ALPHA_QUEUED/255;
         }
     int marked = 0;

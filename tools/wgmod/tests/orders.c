@@ -444,6 +444,32 @@ static int orders_test_main(void)
     CHECK(f->h.strips == 2 && los_close(centre(f,&f->strip[0],0,0),100,.01f));
     *(u32 *)(state[0]+0x10) = tokens[0x18/4];
 
+    /* A queued Move has no parameters until it starts (the game's own groups, 2026-12-12 test): it goes from the
+     * current move's end (400,100) to its group's click point at +BC. */
+    *(u32 *)(group1+0x88) = tokens[0x18/4];
+    *(u32 *)(group1+0x90) = 0;
+    { float place[3] = {600,300,0}; memcpy(group1+0xBC,place,12); }
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 4 && f->strip[2].colour == (OD_ALPHA_QUEUED << 24 | 0x75FFFF));   /* current line, arrow; queued line, arrow */
+    {
+        float nearest = 1e9f, start = 1e9f;
+        for (u32 s = 2; s < f->h.strips; s++)
+            for (u32 i = 0; i < f->strip[s].pairs; i++) {
+                float d = od_length(centre(f,&f->strip[s],i,0)-600,centre(f,&f->strip[s],i,1)-300);
+                float e = od_length(centre(f,&f->strip[s],i,0)-400,centre(f,&f->strip[s],i,1)-100);
+                if (d < nearest) nearest = d;
+                if (e < start) start = e;
+            }
+        CHECK(nearest < 1.0f && start < 1.0f);
+    }
+    /* Unset (+inf, as the group constructor leaves +C8) draws nothing for it. */
+    { u32 inf = 0x7F800000u; memcpy(group1+0xBC,&inf,4); memcpy(group1+0xC0,&inf,4); }
+    refresh();
+    CHECK(published()->h.strips == 2);
+    *(u32 *)(group1+0x88) = tokens[0x24/4];
+    *(u32 *)(group1+0x90) = (u32)attack_params;
+
     /* An enemy in the selection shows nothing (orders are lockstep state every client has). */
     set_selection(1,(u32)units[1],0);
     g_od_tracked = 0;
