@@ -2,7 +2,10 @@
  * Only copied coordinates/classifications and live render-owned resources are used. */
 static los_overlay_frame g_los_overlay_render;
 static los_mesh_vertex g_los_overlay_vertices[64 * 4];
+/* Held while this thread draws; the value is the owner's thread id (a registered lock word, fault_guard.h): a
+ * guarded render block that faults releases the hold it took, and no other thread's. */
 static volatile u32 g_los_overlay_render_busy;
+static int los_render_enter(void) { return __sync_bool_compare_and_swap(&g_los_overlay_render_busy,0,GetCurrentThreadId()); }
 typedef struct { u32 a,b,c,d; } los_overlay_quad;
 static los_overlay_quad g_los_overlay_quads[LOS_OVERLAY_MAX_CELLS * LOS_OVERLAY_MAX_CELLS + LOS_OVERLAY_MAX_RINGS * LOS_OVERLAY_RING];
 static u32 g_los_overlay_quad_count;
@@ -213,7 +216,7 @@ static int los_overlay_draw_marker(void *batch, const los_overlay_frame *frame, 
 
 static void los_render_overlay(void *batch)
 {
-    if (!__sync_bool_compare_and_swap(&g_los_overlay_render_busy, 0, 1)) return;
+    if (!los_render_enter()) return;
     /* Never wait on simulation work or hold the exchange lock while submitting meshes.
      * A busy exchange (the producer copying a new sweep in, several MB at 512
      * cells, about ten times a second while moving) keeps this thread's own

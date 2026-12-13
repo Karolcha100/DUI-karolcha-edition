@@ -34,10 +34,14 @@ static void THISCALL los_overlay_task_render(void *task)
     u8 *resource = resources ? (u8 *)*(u32 *)(resources+0x10) : 0;
     void *batch = resource ? (void *)*(u32 *)(resource+0x2C) : 0;
     /* Order lines show without Alt; they share the batch and the render lock. */
-    if (batch) od_render(batch);
+    if (batch) od_render(batch);   /* guards its own steps */
     if (!los_input_active()) return;
     los_log_once(LOS_DIAG_RENDER_ALT,"wgmod: LOS Alt detected on render thread\n");
-    if (batch) { los_render_overlay(batch); los_render_extras(batch); }
+    /* Each draw takes the render-busy flag inside (a registered lock word: a fault releases it). */
+    if (batch) {
+        WG_GUARD(WF_LOS) { los_render_overlay(batch); }
+        WG_GUARD(WF_LOS) { los_render_extras(batch); }
+    }
     else los_log_once(LOS_DIAG_BATCH,"wgmod: LOS waiting: render resource has no mesh batch\n");
 }
 

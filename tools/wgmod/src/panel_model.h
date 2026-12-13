@@ -287,9 +287,8 @@ static void pm_fire_status(pm_wpn *o, const pm_sim_wpn *W, int moving, int unit_
 #include "panel_status.h"
 
 static fn_void orig_wpn_publish;
-static void THISCALL hk_wpn_publish(void *mod)   /* sim thread: every weapon manager Update, and unit init */
+static void pm_wpn_capture(const void *mod)
 {
-    orig_wpn_publish(mod);
     const u8 *m = mod;
     if (!readable(m, 0xD0) || *(const u32 *)m != VT_SIM_WEAPONS) return;
     const u8 *b = *(const u8 *const *)(m + 0xC);
@@ -297,6 +296,11 @@ static void THISCALL hk_wpn_publish(void *mod)   /* sim thread: every weapon man
     pm_sim_unit snap;            /* on this thread's stack: about 0.9 KB */
     pm_sim_capture(m, b, &snap);
     pm_sim_store(b, &snap);
+}
+static void THISCALL hk_wpn_publish(void *mod)   /* sim thread: every weapon manager Update, and unit init */
+{
+    orig_wpn_publish(mod);
+    WG_GUARD(WF_PANEL) { pm_wpn_capture(mod); }
 }
 
 /* UI thread: the selection slot's copy of its unit's snapshot. A store in progress on every retry keeps the last

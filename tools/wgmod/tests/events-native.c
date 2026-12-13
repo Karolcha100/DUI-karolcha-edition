@@ -13,6 +13,8 @@ typedef unsigned char u8;
 #define WINAPI __attribute__((stdcall))
 typedef void *(THISCALL *fn_ptr)(void *);
 typedef void (THISCALL *fn_void)(void *);
+#define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
+#include "../src/fault_guard.h"
 #include "../src/event_queue.h"
 static int readable(const void *p, u32 n) { (void)n; return (u32)p >= 0x10000; }
 static int vt_ptr(const void *p) { return p != 0; }

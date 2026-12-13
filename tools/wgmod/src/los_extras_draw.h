@@ -25,7 +25,7 @@ static int los_extras_draw_strip(void *batch, const los_extras_frame *frame,
 static void los_render_extras(void *batch)
 {
     if (!los_input_active()) return;
-    if (!__sync_bool_compare_and_swap(&g_los_overlay_render_busy,0,1)) return;
+    if (!los_render_enter()) return;
     if (!__sync_bool_compare_and_swap(&g_los_extras_exchange,0,1)) goto done;
     los_extras_frame *frame = &g_los_extras_render;
     los_overlay_copy(&frame->header,&g_los_extras_published.header,sizeof frame->header);

@@ -349,7 +349,7 @@ static void rh_reset(void)
 
 static void view_follow_minimap(u8 *w); /* minimap.h */
 
-static void THISCALL rh_draw_main(void *root, void *ctx)
+static void rh_draw_ours(void *root, void *ctx)
 {
     if (g_rh_root != root) { rh_reset(); g_rh_root = root; }
     events_follow_camera();
@@ -431,6 +431,15 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
     g_rh_replacing = 0; g_rh_visible = 1; g_rh_tick = GetTickCount();
 }
 
+/* The rail replaces the game's right HUD while it is up. Switched off, or a frame in which it faulted: the game's
+ * own draw (it may then show twice for that frame), and the click paths go back to the native widgets. */
+static void THISCALL rh_draw_main(void *root, void *ctx)
+{
+    WG_GUARD(WF_RAIL) { rh_draw_ours(root,ctx); return; }
+    g_rh_replacing = 0; g_rh_visible = 0; g_rh_pressed = 0;
+    rh_main_draw(root,ctx);
+}
+
 static void rh_action(int action)
 {
     if (action == RH_MESH) {
@@ -472,12 +481,8 @@ static void rh_action(int action)
 }
 
 static int g_rh_input_ok;   /* the root input hook is in: the bottom panel's weapon cells and hover depend on it */
-static void rh_input_dispatch(void *root, void *input, u8 *event)
+static void rh_input_ours(void *root, void *input, u8 *event)
 {
-    /* Give native modal windows and the message editor first refusal. The old
-     * score/speed/flare targets are suppressed below; consume our area before
-     * returning to the outer battlefield input layer. */
-    rh_main_input(root,input,event);
     wb_controls_input(root,input,event);
     if (readable(event,0x40)) {
         /* for hover highlights (the bottom panel too); a modal window blocks them */
@@ -512,14 +517,23 @@ static void rh_input_dispatch(void *root, void *input, u8 *event)
     } else { g_rh_pressed = g_rh_hover = 0; g_rh_event_press = 0; }
 }
 
-static void THISCALL rh_input_main(void *root, void *input, u8 *event)
+static void rh_follow_click(u8 *event)
 {
-    rh_input_dispatch(root,input,event);
-    /* Let native widgets, the panel and our rail act first: a press any of them
-     * consumed is passed as over_ui, which LoS tracking ignores. */
     if (readable(event,0x40))
         los_follow_click(*(int *)(event+0x38),event[0x2C] ||
             ((event[0x33] || *(u32 *)(event+0x34)) && *(u32 *)(event+0x34) != 2));
+}
+
+static void THISCALL rh_input_main(void *root, void *input, u8 *event)
+{
+    /* Give native modal windows and the message editor first refusal. The old
+     * score/speed/flare targets are suppressed below; consume our area before
+     * returning to the outer battlefield input layer. */
+    rh_main_input(root,input,event);
+    WG_GUARD(WF_RAIL) { rh_input_ours(root,input,event); }
+    /* Let native widgets, the panel and our rail act first: a press any of them
+     * consumed is passed as over_ui, which LoS tracking ignores. */
+    WG_GUARD(WF_LOS) { rh_follow_click(event); }
 }
 
 /* The invisible old widgets must not retain their old mouse targets. The native
@@ -545,7 +559,7 @@ static void THISCALL rh_input_flare(void *w, void *input, u8 *event)
 }
 static void *THISCALL rh_destroy_main(void *root, int flags)
 {
-    if (root == g_rh_root) rh_reset();
+    WG_GUARD(WF_RAIL) { if (root == g_rh_root) rh_reset(); }
     return rh_main_dtor(root,flags);
 }
 

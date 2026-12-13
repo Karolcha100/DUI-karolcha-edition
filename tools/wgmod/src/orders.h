@@ -710,26 +710,33 @@ static void od_publish(u32 tick)
     __sync_lock_release(&g_od_exchange);
 }
 
-/* IA thread, inside the LoS cursor hooks: rebuild the order lines of the tracked units. */
-static void od_update(void *cursor)
+/* What the producer found this round. The guarded steps below hand it on through memory: a block that faults is
+ * left from the middle, so it cannot assign locals the code after it reads (fault_guard.h). */
+static struct { const u8 *world, *player; u32 team; } g_od_round;
+
+/* The match's world, the local player and team; forgets tracked ids when the match or the distance scale changed.
+ * Leaves g_od_round.player 0 when there is nothing to show. */
+static void od_round_begin(void)
 {
-    if (!g_orders && !g_artillery) return;
-    u32 tick = GetTickCount();
-    if (tick-g_od_last < OD_PERIOD_MS) return;
-    g_od_last = tick;
-    od_log_once(OD_DIAG_PRODUCER,"wgmod: orders: producer reached\n");
-    od_frame *f = &g_od_work;
-    f->h.strips = f->h.next = f->h.texts = 0;
     const u8 *world = (const u8 *)*g_los_terrain_manager;
     float units = los_units_per_metre();
     const u8 *player = mapped_ptr(world,0x68) ? (const u8 *)*(const u32 *)(world+0x64) : 0;
-    if (!mapped_ptr(player,0x60) || !(units > 0)) { g_od_tracked = 0; od_publish(tick); return; }
+    if (!mapped_ptr(player,0x60) || !(units > 0)) return;
     if (world != g_od_world || units != g_od_units) {
         /* A new match (or distance scale): heights and tracked ids belong to the old one. */
         memset(g_od_heights,0,sizeof g_od_heights);
         g_od_world = world; g_od_units = units; g_od_tracked = 0;
     }
-    u32 team = *(const u32 *)(player+0x5C);
+    g_od_round.world = world;
+    g_od_round.team = *(const u32 *)(player+0x5C);
+    g_od_round.player = player;
+}
+
+/* The selected units join the tracked ones; every tracked unit's orders are emitted. */
+static void od_orders(void *cursor, od_frame *f, u32 tick)
+{
+    const u8 *player = g_od_round.player;
+    u32 team = g_od_round.team;
     for (u32 i = 0; i < g_od_tracked; i++) g_od_track[i].unit = 0;
     const u8 *selected = (const u8 *)*(const u32 *)((const u8 *)cursor+0x3C);
     if (mapped_ptr(selected,0x34)) {
@@ -739,7 +746,6 @@ static void od_update(void *cursor)
             for (u32 i = 0; i < count; i++) od_track_unit((const u8 *)list[i],tick,player);
     }
     g_od_queries = 0;
-    if (!g_orders) g_od_tracked = 0;
     for (u32 i = 0; i < g_od_tracked;) {
         od_track *t = &g_od_track[i];
         u32 age = tick-t->seen;
@@ -749,7 +755,28 @@ static void od_update(void *cursor)
         od_unit(f,unit,t->id,alpha,team);
         i++;
     }
-    ar_update(f,world,player,team,tick);
+}
+
+/* IA thread, inside the LoS cursor hooks: rebuild the order lines of the tracked units. Orders and artillery are
+ * guarded apart (a faulting one is skipped, or switched off, without the other), and publishing is not guarded:
+ * it only copies our own buffers under the exchange flag. */
+static void od_update(void *cursor)
+{
+    if (!g_orders && !g_artillery) return;
+    u32 tick = GetTickCount();
+    if (tick-g_od_last < OD_PERIOD_MS) return;
+    g_od_last = tick;
+    od_log_once(OD_DIAG_PRODUCER,"wgmod: orders: producer reached\n");
+    od_frame *f = &g_od_work;
+    f->h.strips = f->h.next = f->h.texts = 0;
+    g_od_round.player = 0;
+    WG_GUARD(g_orders ? WF_ORDERS : WF_ARTILLERY) { od_round_begin(); }
+    if (!g_od_round.player) { g_od_tracked = 0; od_publish(tick); return; }
+    if (g_orders) { WG_GUARD(WF_ORDERS) { od_orders(cursor,f,tick); } }
+    else g_od_tracked = 0;
+    if (g_artillery) {
+        WG_GUARD(WF_ARTILLERY) { ar_update(f,g_od_round.world,g_od_round.player,g_od_round.team,tick); }
+    }
     od_publish(tick);
 }
 
@@ -792,7 +819,7 @@ static int od_draw_strip(void *batch, const od_frame *f, const od_strip *s, u32 
 /* Render thread, in the LoS render task: draw the newest published lines, queued legs under current ones. */
 static void od_render(void *batch)
 {
-    if ((!g_orders && !g_artillery) || !__sync_bool_compare_and_swap(&g_los_overlay_render_busy,0,1)) return;
+    if ((!g_orders && !g_artillery) || !los_render_enter()) return;
     od_frame *f = &g_od_render;
     /* A busy exchange keeps this thread's previous copy, as los_render_overlay. */
     if (__sync_bool_compare_and_swap(&g_od_exchange,0,1)) {
@@ -810,12 +837,23 @@ static void od_render(void *batch)
         od_log_once(g_od_pull ? OD_DIAG_PULL : OD_DIAG_NO_PULL,g_od_pull ?
             "wgmod: orders: lines pulled toward the camera eye\n" :
             "wgmod: orders: no camera eye yet, lines drawn without the pull\n");
-        u32 quads = 0;
-        for (u32 i = f->h.strips; i-- > 0;)
-            if (!od_draw_strip(batch,f,&f->strip[i],&quads)) { quads = 0; break; }
-        for (u32 i = 0; i < f->h.texts; i++)
-            if (!ar_draw_text(batch,&f->text[i],&quads)) { quads = 0; break; }
-        if (quads) los_overlay_flush(batch,quads);
+        /* Orders' ribbons and artillery's captions are guarded apart; the busy flag is released below either way.
+         * The count lives in memory: a block that faults is left from the middle. */
+        static u32 quads;
+        quads = 0;
+        if (g_orders) {
+            WG_GUARD(WF_ORDERS) {
+                for (u32 i = f->h.strips; i-- > 0;)
+                    if (!od_draw_strip(batch,f,&f->strip[i],&quads)) { quads = 0; break; }
+            }
+        }
+        if (g_artillery) {
+            WG_GUARD(WF_ARTILLERY) {
+                for (u32 i = 0; i < f->h.texts; i++)
+                    if (!ar_draw_text(batch,&f->text[i],&quads)) { quads = 0; break; }
+            }
+        }
+        if (quads) { WG_GUARD(g_orders ? WF_ORDERS : WF_ARTILLERY) { los_overlay_flush(batch,quads); } }
     }
     __sync_lock_release(&g_los_overlay_render_busy);
 }

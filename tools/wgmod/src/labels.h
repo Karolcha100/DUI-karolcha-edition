@@ -105,7 +105,7 @@ static void THISCALL lp_plate_draw(void *k, void *ctx, const float *rect)
     ((fn_plate_draw)LP_PLATE_DRAW)(k, ctx, r);
     g_lp_plate_k = k;
     memcpy(g_lp_plate, r, sizeof g_lp_plate);
-    if (g_label_redesign && ctx) lr_plate(k, ctx, r);
+    if (g_label_redesign && ctx) { WG_GUARD(WF_LABELS) { lr_plate(k, ctx, r); } }
 }
 
 static void *lp_drawer(u8 *k, float *scale)
@@ -167,17 +167,21 @@ static void xmap_drop(void *x, void *lbl)
     }
 }
 
+static void lp_update_map(void *l)
+{
+    u8 *c = *(u8 **)((u8 *)l + LP_L_K);
+    if (heap_ptr(c) && *(void **)c) xmap_put(*(void **)c, l);
+}
 static void THISCALL lp_update(void *l)
 {
     ((fn_void)LP_LABEL_UPDATE)(l);
-    u8 *c = *(u8 **)((u8 *)l + LP_L_K);
-    if (heap_ptr(c) && *(void **)c) xmap_put(*(void **)c, l);
+    WG_GUARD(WF_LABELS) { lp_update_map(l); }
 }
 
 static void THISCALL lp_icon_draw(void *icon, void *ctx)
 {
     ((fn_panel_draw)LP_ICON_DRAW)(icon, ctx);
-    if (g_label_redesign && ctx) lr_icon(icon, ctx);
+    if (g_label_redesign && ctx) { WG_GUARD(WF_LABELS) { lr_icon(icon, ctx); } }
 }
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -357,11 +361,15 @@ static u8 *lr_label(u8 *k)
     return heap_ptr(c) && *(u8 **)c == k ? l : 0;
 }
 
-static void *THISCALL lr_label_dtor(void *l, int flags)
+static void lr_label_forget(void *l)
 {
     u8 *c = *(u8 **)((u8 *)l + LP_L_K);
     if (heap_ptr(c)) { xmap_drop(*(void **)c, l); lr_emap_forget(*(u8 **)c); }
     if (g_label_lock_tile) lr_aim_forget(l);
+}
+static void *THISCALL lr_label_dtor(void *l, int flags)
+{
+    WG_GUARD(WF_LABELS) { lr_label_forget(l); }
     return ((lr_fn_dtor)LR_LABEL_DTOR)(l, flags);
 }
 
@@ -499,9 +507,8 @@ static void THISCALL lr_stun_tick(void *mod, void *tick)
 static struct { void *rec; float now, start, dur, left; } g_lr_acc;
 typedef void(__attribute__((cdecl)) *lr_fn_unit)(void *, void *, void *, void *, void *);
 static lr_fn_unit orig_dmg_unit;
-static void __attribute__((cdecl)) lr_dmg_unit(void *units, void *id, void *rec, void *a, void *b)
+static void lr_dmg_unit_note(void *units, void *id, void *rec)
 {
-    orig_dmg_unit(units, id, rec, a, b);
     u32 *map = units;   /* the lookup at 0xBFE084 */
     if (!map || !map[0] || !id) return;
     u32 i = *(unsigned short *)id;
@@ -513,14 +520,23 @@ static void __attribute__((cdecl)) lr_dmg_unit(void *units, void *id, void *rec,
         g_lr_acc.rec = rec; g_lr_acc.now = g_lr_last_now; g_lr_acc.start = start; g_lr_acc.dur = dur; g_lr_acc.left = left;
     }
 }
-static lr_fn_2 orig_dmg_label;
-static void THISCALL lr_dmg_label(void *mod, void *rec)
+static void __attribute__((cdecl)) lr_dmg_unit(void *units, void *id, void *rec, void *a, void *b)
 {
-    orig_dmg_label(mod, rec);
+    orig_dmg_unit(units, id, rec, a, b);
+    WG_GUARD(WF_LABELS) { lr_dmg_unit_note(units, id, rec); }
+}
+static lr_fn_2 orig_dmg_label;
+static void lr_dmg_label_note(void *mod, void *rec)
+{
     if (g_lr_acc.rec != rec || g_lr_acc.now != g_lr_last_now) return;
     u8 *l = *(u8 **)((u8 *)mod + 0x10);
     if (heap_ptr(l)) lr_stun_put((u32)l, g_lr_acc.start, g_lr_acc.dur, g_lr_acc.now);
     g_lr_acc.rec = 0;
+}
+static void THISCALL lr_dmg_label(void *mod, void *rec)
+{
+    orig_dmg_label(mod, rec);
+    WG_GUARD(WF_LABELS) { lr_dmg_label_note(mod, rec); }
 }
 
 /* ---- lock-on tile: the label's turret (sim side writes, UI reads) ---- */
@@ -611,10 +627,8 @@ static void lr_wpn_turret(u8 *T, lr_wpn_data *d)
     }
     d->rounds = rounds;
 }
-static void __attribute__((cdecl)) lr_wpn_unit(void *units, void *id, void *rec, void *flag)
+static void lr_wpn_unit_note(void *units, void *id, void *rec, void *flag, u8 before)
 {
-    u8 before = flag ? *(u8 *)flag : 1;
-    orig_wpn_unit(units, id, rec, flag);
     if (before || !flag || !*(u8 *)flag) return;   /* this unit gave the label its turret */
     u32 *map = units;   /* the lookup at 0xBFDF24, as 0xBFE080's */
     if (!map || !map[0] || !id) return;
@@ -636,10 +650,15 @@ static void __attribute__((cdecl)) lr_wpn_unit(void *units, void *id, void *rec,
         return;
     }
 }
-static lr_fn_2 orig_wpn_label;
-static void THISCALL lr_wpn_label(void *mod, void *rec)
+static void __attribute__((cdecl)) lr_wpn_unit(void *units, void *id, void *rec, void *flag)
 {
-    orig_wpn_label(mod, rec);
+    u8 before = flag ? *(u8 *)flag : 1;
+    orig_wpn_unit(units, id, rec, flag);
+    WG_GUARD(WF_LABELS) { lr_wpn_unit_note(units, id, rec, flag, before); }
+}
+static lr_fn_2 orig_wpn_label;
+static void lr_wpn_label_note(void *mod, void *rec)
+{
     u8 *l = *(u8 **)((u8 *)mod + 0x10);
     float now = lr_sim_clock();
     if (!heap_ptr(l) || now < 0) { g_lr_wacc.rec = 0; return; }
@@ -650,6 +669,11 @@ static void THISCALL lr_wpn_label(void *mod, void *rec)
         lr_wpn_put((u32)l, &none, now);
     }
     g_lr_wacc.rec = 0;   /* rec is the writer's stack local, the same for every label */
+}
+static void THISCALL lr_wpn_label(void *mod, void *rec)
+{
+    orig_wpn_label(mod, rec);
+    WG_GUARD(WF_LABELS) { lr_wpn_label_note(mod, rec); }
 }
 
 /* ---- crit words ---- */
@@ -700,9 +724,8 @@ static const struct { u32 lo, hi, kind; } lr_crit_token[2] = {
 static volatile u8 g_lr_crit_kind[LR_CRIT_KEYS];
 
 static lr_fn_2 orig_crit_build;
-static void THISCALL lr_crit_build(void *mod, void *out)
+static void lr_crit_build_note(void *mod)
 {
-    orig_crit_build(mod, out);
     u8 *m = mod, *v = *(u8 **)(m + 0x7C);
     u32 n = *(u32 *)(m + 0x80);
     if (!n || n > 64 || !heap_ptr(v)) return;
@@ -719,6 +742,11 @@ static void THISCALL lr_crit_build(void *mod, void *out)
         if (!kind || g_lr_crit_kind[key] == kind) continue;
         g_lr_crit_kind[key] = (u8)kind;
     }
+}
+static void THISCALL lr_crit_build(void *mod, void *out)
+{
+    orig_crit_build(mod, out);
+    WG_GUARD(WF_LABELS) { lr_crit_build_note(mod); }
 }
 
 /* ---- plate: stun stripes and morale ring ---- */
@@ -943,9 +971,8 @@ static float lr_vanilla_squares(u8 *f, void *ctx, const float *plate, u32 keep)
     return x1;
 }
 
-static void THISCALL lr_feedback_draw(void *f, void *ctx)
+static void lr_feedback_redesigned(void *f, void *ctx)
 {
-    if (!g_label_redesign) { ((fn_panel_draw)LR_FEEDBACK_DRAW)(f, ctx); return; }
     u8 *k = lr_elem_k(f);
     if (!k) { g_lr_n[LR_TILE_MISS]++; lr_log_miss("tiles", f, 0); return; }
     int have[8] = {0}, refill[8] = {0};
@@ -973,6 +1000,12 @@ static void THISCALL lr_feedback_draw(void *f, void *ctx)
         }
     }
     lr_end(&d);
+}
+
+static void THISCALL lr_feedback_draw(void *f, void *ctx)
+{
+    if (g_label_redesign) { WG_GUARD(WF_LABELS) { lr_feedback_redesigned(f, ctx); return; } }
+    ((fn_panel_draw)LR_FEEDBACK_DRAW)(f, ctx);   /* off, or the redesign faulted: vanilla's squares this frame */
 }
 
 /* ---- lock-on tile (from the unit icon's draw) ---- */
@@ -1178,13 +1211,21 @@ static int lr_status_hidden(u32 kind, int slot, int routed, int stunned)
     return kind == LR_TEXT_STATUS && g_label_stun_stripes;
 }
 
+/* Whether the redesign hides this status text; *hidden stays 0 when it does not know. */
+static void lr_text_hide(void *t, u32 kind, int *hidden)
+{
+    u8 *k = lp_owner(t), *l = k ? lr_label(k) : 0;
+    int slot = g_label_crit_line && k && *(void **)(k + LR_K_STATUS) == t;
+    if (l && lr_status_hidden(kind, slot, l[LR_L_ROUTED], l[LR_L_STUNNED])) { g_lr_n[LR_STATUS_HIDDEN]++; *hidden = 1; }
+}
+
 static void THISCALL lr_text_draw(void *t, void *ctx)
 {
     u32 kind = *(u32 *)((u8 *)t + LR_TEXT_KIND);
     if (g_label_redesign && (kind == LR_TEXT_STATUS || kind == LR_TEXT_EVAC)) {
-        u8 *k = lp_owner(t), *l = k ? lr_label(k) : 0;
-        int slot = g_label_crit_line && k && *(void **)(k + LR_K_STATUS) == t;
-        if (l && lr_status_hidden(kind, slot, l[LR_L_ROUTED], l[LR_L_STUNNED])) { g_lr_n[LR_STATUS_HIDDEN]++; return; }
+        int hidden = 0;   /* in memory: the guarded call may be cut short, which leaves it 0 and the text drawn */
+        WG_GUARD(WF_LABELS) { lr_text_hide(t, kind, &hidden); }
+        if (hidden) return;
     }
     ((fn_panel_draw)LR_TEXT_DRAW)(t, ctx);
 }

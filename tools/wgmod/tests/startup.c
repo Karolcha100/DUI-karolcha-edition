@@ -58,6 +58,13 @@ u32 WINAPI GetTickCount(void) { return 1000; }
 BOOL WINAPI QueryPerformanceCounter(long long *t) { *t = 1000000; return 1; }
 BOOL WINAPI QueryPerformanceFrequency(long long *t) { *t = 1000000; return 1; }
 BOOL WINAPI IsBadReadPtr(const void *p, u32 n) { (void)n; return (u32)p < 0x10000; }
+static void *tls_value;
+u32 WINAPI TlsAlloc(void) { return 1; }
+void *WINAPI TlsGetValue(u32 i) { (void)i; return tls_value; }
+BOOL WINAPI TlsSetValue(u32 i, void *v) { (void)i; tls_value = v; return 1; }
+u32 WINAPI GetCurrentThreadId(void) { return 1; }
+BOOL WINAPI ReadFile(HANDLE h, void *b, u32 n, u32 *r, void *o) { (void)h; (void)b; (void)n; (void)o; *r = 0; return 0; }
+BOOL WINAPI DeleteFileA(const char *p) { (void)p; return 1; }
 
 static const u32 sites[] = {0xC95E00,0xCA04C0};
 static const u8 prefixes[2][5] = {{0x51,0x56,0x57,0x8B,0xF1}, {0x56,0xFF,0x74,0x24,0x08}};

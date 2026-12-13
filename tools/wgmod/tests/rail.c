@@ -55,6 +55,9 @@ static int g_panel_detail_always;
 /* A full queue mid-draw: the host stands in for the engine flush by rasterising what is queued (test_spill). */
 static int test_spill(void);
 #define PB_SPILL(d) test_spill()
+#define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
+#include "../src/fault_guard.h"
+static void events_follow_camera(void) {}
 #include "../src/panel.h"
 
 static int fails;

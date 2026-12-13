@@ -274,6 +274,21 @@ The ground target's sight offset uses the stock game data (0,0,520 engine units)
 that offset require a corresponding code change. The old probes, test shapes, tracing and compatibility
 modes have been removed.
 
+## Faults
+
+The mod reads game objects that other threads own, so a read can now and then land on memory the game just freed.
+Each place where a hook runs our code over such objects is guarded (`src/fault_guard.h`). If the code faults, the
+frame is cut short instead of the game crashing: a label tile, a panel frame or an order line is missing for a
+moment. `wgmod.log` gets a `wgmod: FAULT ...` line either way, naming the feature (labels, los, orders, artillery,
+panel, rail, events, minimap) and whether it was recovered; map its address against `build/version.map` of the same
+build.
+
+Three faults of one feature within five seconds switch that feature off for the rest of the session (the game's own
+panel, right HUD or labels come back where they were replaced) and add a line to `wgmod.fault` beside the exe. The
+next launch of the same build then starts with that feature off and says so in `wgmod.log`. Delete `wgmod.fault`
+to turn it back on; a new build ignores and removes a stale file. A fault the guards cannot resume (inside the
+game's own code, or with no guard around it) is still fatal, but a fault under a guard is recorded the same way.
+
 ## Build
 
 ```sh

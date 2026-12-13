@@ -44,8 +44,8 @@ static void events_config(const char *path)
     }
     eo_config(path);
 }
-static void events_lock(void)
-{ while (__sync_lock_test_and_set(&g_events_lock,1)) __asm__ volatile("pause"); }
+static void events_lock(void)   /* the word holds the owner's thread id, for the fault guards (fault_guard.h) */
+{ u32 tid = GetCurrentThreadId(); while (!__sync_bool_compare_and_swap(&g_events_lock,0,tid)) __asm__ volatile("pause"); }
 static void events_unlock(void) { __sync_lock_release(&g_events_lock); }
 static void events_clear_locked(void)
 {
@@ -138,8 +138,11 @@ static int events_read_camera(float *matrix)
  * toward (view.h). Off unless install_orders found the chain's layouts. */
 static void events_follow_camera(void)
 {
-    float matrix[16];
-    if (g_view_camera_ok && events_read_camera(matrix)) view_set_camera(matrix,GetTickCount());
+    if (!g_view_camera_ok) return;
+    WG_GUARD(WF_EVENTS) {
+        float matrix[16];
+        if (events_read_camera(matrix)) view_set_camera(matrix,GetTickCount());
+    }
 }
 static void events_update_view(void)
 {
@@ -247,39 +250,51 @@ static void events_target_message(void *manager, void *event, u32 kind)
 static void THISCALL events_damage(void *manager, void *event)
 { } /* Damage is collected once at application, together with suppression. */
 static void THISCALL events_death(void *manager, void *event)
-{ events_target_message(manager,event,EQ_DESTROYED); }
+{ WG_GUARD(WF_EVENTS) { events_target_message(manager,event,EQ_DESTROYED); } }
 
 /* This batch applies physical AND suppression damage, including zero-physical-damage impacts.
  * Count actual positive deltas, per unit, only while off screen; exclude lethal outcomes. */
 typedef void (THISCALL *events_batch_fn)(void *, void *, void *);
 static events_batch_fn events_batch_original;
-static void THISCALL events_batch(void *module, void *batch, void *effects)
+/* What the module held before the native batch ran. own is set last: a fault while reading leaves it 0. */
+typedef struct { int own, located; float before, before_damage, pos[3]; u32 id; char name[128]; } events_hit;
+static void events_batch_before(u8 *m, events_hit *h)
 {
-    u8 *m = module;
     u8 *unit = readable(m,0x1A0) ? ((fn_ptr)0xC52DE0)(m) : 0;
     int own = g_events_active && events_own_unit(unit);
-    float before = own ? *(float *)(m+0x190) : 0, before_damage = own ? *(float *)(m+0x19C) : 0;
-    u32 id = own ? *(u32 *)(unit+0x20) : 0;
-    char name[128]; float pos[3]; int located = 0;
-    if (own) events_unit(unit,name,sizeof name,pos,&located);
-    events_batch_original(module,batch,effects);
-    if (!own || !readable(m,0x1A0)) return;
-    float damage = *(float *)(m+0x19C)-before_damage, suppression = *(float *)(m+0x190)-before;
+    if (!own) return;
+    h->before = *(float *)(m+0x190); h->before_damage = *(float *)(m+0x19C);
+    h->id = *(u32 *)(unit+0x20);
+    events_unit(unit,h->name,sizeof h->name,h->pos,&h->located);
+    h->own = 1;
+}
+static void events_batch_after(u8 *m, const events_hit *h)
+{
+    if (!readable(m,0x1A0)) return;
+    float damage = *(float *)(m+0x19C)-h->before_damage, suppression = *(float *)(m+0x190)-h->before;
     int alive = *(float *)(m+0x19C) < *(float *)(m+0x194);
     u32 viewer = (u32)events_local(), tick = GetTickCount();
     events_lock();
     u32 now = events_now();
     events_sync_locked(now,*(u32 *)0x201D318,viewer);
-    int eligible = alive && events_position_eligible_locked(located ? pos : 0,tick);
-    u32 admitted = ep_add(&g_events_policy,id,now,g_events_hit_ms,damage,suppression,
+    int eligible = alive && events_position_eligible_locked(h->located ? h->pos : 0,tick);
+    u32 admitted = ep_add(&g_events_policy,h->id,now,g_events_hit_ms,damage,suppression,
                           (float)g_events_damage_min,(float)g_events_suppression_min,eligible);
     events_unlock();
-    if (admitted&1) events_message(EQ_DAMAGED,name,located ? pos : 0);
-    if (admitted&2) events_message(EQ_SUPPRESSED,name,located ? pos : 0);
+    if (admitted&1) events_message(EQ_DAMAGED,h->name,h->located ? h->pos : 0);
+    if (admitted&2) events_message(EQ_SUPPRESSED,h->name,h->located ? h->pos : 0);
+}
+static void THISCALL events_batch(void *module, void *batch, void *effects)
+{
+    events_hit hit;
+    hit.own = 0; hit.located = 0;
+    WG_GUARD(WF_EVENTS) { events_batch_before(module,&hit); }
+    events_batch_original(module,batch,effects);
+    if (hit.own) { WG_GUARD(WF_EVENTS) { events_batch_after(module,&hit); } }
 }
 /* Native popup ID is already the 0..16 MessageList index. Upstream callbacks retain their
  * own-player/team predicates; intercept before LockDuration and HUDSound. */
-static void THISCALL events_popup(void *manager, const u32 *type, const u32 *parameter)
+static void events_popup_run(void *manager, const u32 *type, const u32 *parameter)
 {
     if (!events_own_manager(manager) || !readable(type,4) || *type >= 17) return;
     u32 kind = *type;
@@ -288,6 +303,8 @@ static void THISCALL events_popup(void *manager, const u32 *type, const u32 *par
     char detail[128]; events_string(parameter,detail,sizeof detail);
     events_message(kind,detail,0);
 }
+static void THISCALL events_popup(void *manager, const u32 *type, const u32 *parameter)
+{ WG_GUARD(WF_EVENTS) { events_popup_run(manager,type,parameter); } }
 /* Objective ownership callback contains notification output only. Preserve its native relation/mode
  * predicates, and copy the zone's representative XY (constructor BBD9D0 from geometry 958970).
  * Camera navigation resolves terrain height; no live zone pointer reaches the UI. */
@@ -300,7 +317,7 @@ static const u8 *events_value(const u8 *event, u32 token)
         if (readable(v[i],12) && *(u32 *)(v[i]+4) == token) return v[i]+8;
     return 0;
 }
-static void THISCALL events_objective(void *manager, void *event)
+static void events_objective_run(void *manager, void *event)
 {
     if (!events_own_manager(manager)) return;
     const u8 *zone_id = events_value(event,0x203C020);
@@ -333,15 +350,19 @@ static void THISCALL events_objective(void *manager, void *event)
         if (((hostile_fn)0xA635E0)(ours,owner)) events_message_subject(EQ_OBJECTIVE_ENEMY,name,position,*(u32 *)zone_id+1);
     }
 }
+static void THISCALL events_objective(void *manager, void *event)
+{ WG_GUARD(WF_EVENTS) { events_objective_run(manager,event); } }
 
-static void __attribute__((cdecl,used,noinline,force_align_arg_pointer)) events_capture_unit(void *manager, const float *pos,
-                                    const u32 *type, const u32 *parameter, u8 *unit)
+static void events_capture_unit_run(void *manager, const float *pos, const u32 *type, const u32 *parameter, u8 *unit)
 {
     if (!events_own_manager(manager) || !readable(type,4) || *type >= 17) return;
     char detail[128]; events_string(parameter,detail,sizeof detail);
     if (!readable(unit,0x24)) return;
     events_message_subject(*type,detail,readable(pos,12) ? pos : 0,*(u32 *)(unit+0x20)+1);
 }
+static void __attribute__((cdecl,used,noinline,force_align_arg_pointer)) events_capture_unit(void *manager, const float *pos,
+                                    const u32 *type, const u32 *parameter, u8 *unit)
+{ WG_GUARD(WF_EVENTS) { events_capture_unit_run(manager,pos,type,parameter,unit); } }
 /* Both native capture call sites retain the transferred unit at [ebp+10]. Preserve thiscall
  * arguments/cleanup, adding that unit only to our cdecl copied-ID collector. */
 #ifdef _WIN32
@@ -358,15 +379,19 @@ static void __attribute__((naked,used)) events_capture(void)
  * notify=0 rebuilds existing markers on initialization; those are not fresh events. */
 typedef void (THISCALL *events_flare_fn)(void *, int);
 static events_flare_fn events_flare_original;
+static void events_flare_after(u8 *f, int fresh, int notify)
+{
+    if (fresh && notify && readable(f,0x28) && *(u32 *)(f+0x24)) {
+        char detail[128]; events_wstring((u32 *)(f+0x20),detail,sizeof detail);
+        events_message(EQ_BEACON,detail,(float *)(f+0xC));
+    }
+}
 static void THISCALL events_flare(void *item, int notify)
 {
     u8 *f = item;
     int fresh = readable(f,0x28) && !*(u32 *)(f+0x24);
     events_flare_original(item,notify);
-    if (fresh && notify && readable(f,0x28) && *(u32 *)(f+0x24)) {
-        char detail[128]; events_wstring((u32 *)(f+0x20),detail,sizeof detail);
-        events_message(EQ_BEACON,detail,(float *)(f+0xC));
-    }
+    WG_GUARD(WF_EVENTS) { events_flare_after(f,fresh,notify); }
 }
 static void THISCALL events_silent_key(void *manager, void *key) { }
 static int THISCALL events_silent_flare(void *manager, const char *key) { return 0; }
@@ -393,7 +418,7 @@ static int events_navigate(u32 revision)
     ((camera_fn)0x9AABD0)(descriptor,result,pos);
     return (result[0]&255) != 0;
 }
-static void THISCALL events_space(void *history)
+static void events_space_run(void)
 {
     u8 *input = *(u8 **)0x201C078;
     if (readable(input,0x46) && input[0x45]) return; /* native Trigg's input-mode guard */
@@ -405,6 +430,8 @@ static void THISCALL events_space(void *history)
     events_unlock();
     if (revision) events_navigate(revision);
 }
+static void THISCALL events_space(void *history)
+{ WG_GUARD(WF_EVENTS) { events_space_run(); } }
 /* Play the selected stock stream through its existing audio instance, bypassing BOTH legacy
  * gates. Never modify the shared sound descriptor or a simulation object. Runs on UI only. */
 static int events_stock_sound(u32 cue)

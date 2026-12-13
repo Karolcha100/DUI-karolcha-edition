@@ -28,6 +28,7 @@ IMPORT BOOL WINAPI DisableThreadLibraryCalls(HANDLE);
 IMPORT void WINAPI OutputDebugStringA(const char *);
 IMPORT HANDLE WINAPI GetModuleHandleA(const char *);
 IMPORT u32 WINAPI GetTickCount(void);
+IMPORT u32 WINAPI GetCurrentThreadId(void);
 IMPORT BOOL WINAPI QueryPerformanceCounter(long long *);
 IMPORT BOOL WINAPI QueryPerformanceFrequency(long long *);
 

@@ -59,6 +59,9 @@ static int g_panel_batch;
 static int g_panel_detail_always;
 static u32 g_panel_scale = 125;
 
+#define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
+#include "../src/fault_guard.h"
+static void events_follow_camera(void) {}
 #include "../src/panel.h"
 
 /* Exercise the real snapshot readers without the engine's unit/descriptor lookups. */

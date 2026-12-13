@@ -413,11 +413,9 @@ static float pd_center_x(const float *rect)
 }
 
 static void events_follow_camera(void); /* events.h */
-static void THISCALL hk_panel_draw(void *panel, void *ctx)
+static void pd_draw_frame(void *panel, void *ctx)
 {
     u8 *p = panel;
-    PanelUpdateFn(panel);
-    events_follow_camera();
     if (!p[P_SHOWN] || !ctx) return;
     pf_load_once();
     u8 *style = *(u8 **)(p + P_STYLE);
@@ -461,6 +459,16 @@ static void THISCALL hk_panel_draw(void *panel, void *ctx)
         log_s(b.b);
         g_pd_frames = g_pd_us_sum = g_pd_us_max = 0;
     }
+}
+
+/* The replacement draws nothing of the game's panel. If it has been switched off (fault_guard.h) the game's own
+ * draw takes over; a frame in which it faults is left empty. */
+static void THISCALL hk_panel_draw(void *panel, void *ctx)
+{
+    if (WG_FEATURE_OFF(WF_PANEL)) { orig_panel_draw(panel, ctx); return; }
+    PanelUpdateFn(panel);
+    events_follow_camera();
+    WG_GUARD(WF_PANEL) { pd_draw_frame(panel, ctx); }
 }
 
 static void install_panel_redraw(void)

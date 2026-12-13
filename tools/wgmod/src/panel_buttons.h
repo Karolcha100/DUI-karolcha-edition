@@ -308,14 +308,9 @@ static void wb_input(const wb_spot *s, void *in, u8 *event)
     WbAfterInput(w);
 }
 
-static void THISCALL hk_panel_input(void *panel, void *in, u8 *event)
+static void wb_panel_input_ours(void *panel, void *in, u8 *event)
 {
     u8 *p = panel;
-    if (p != g_wb_panel || !g_pl_hits.shown || !p[P_SHOWN] || GetTickCount() - g_wb_tick > 250 ||
-        !readable(event, 0x40)) {
-        WbChildrenInput(panel, in, event);
-        return;
-    }
     if (!(p[0x26] & 8)) WbLayout(p);
     p[0x50] |= 1;
     for (u32 i = 0; i < g_wb_nspot; i++) wb_input(&g_wb_spot[i], in, event);
@@ -327,6 +322,18 @@ static void THISCALL hk_panel_input(void *panel, void *in, u8 *event)
         event[0x33] = 1;
         *(u32 *)(event + 0x34) = 0;
     }
+}
+
+/* The game's own children take the input unless the replacement panel is up and the click is its (or the guard
+ * around it faulted, or it has been switched off). */
+static void THISCALL hk_panel_input(void *panel, void *in, u8 *event)
+{
+    u8 *p = panel;
+    if (p == g_wb_panel && g_pl_hits.shown && p[P_SHOWN] && GetTickCount() - g_wb_tick <= 250 &&
+        readable(event, 0x40)) {
+        WG_GUARD(WF_PANEL) { wb_panel_input_ours(panel, in, event); return; }
+    }
+    WbChildrenInput(panel, in, event);
 }
 
 static void install_panel_input(void)

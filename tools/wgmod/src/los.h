@@ -181,6 +181,18 @@ static int los_ground_height(float x, float y, float *height)
 #include "los_update.h"
 #include "los_mesh.h"
 
+/* The selected-feedback observer's update: a stack or a mouse override samples the mouse, one unit follows the
+ * feedback position. */
+static void los_feedback_update(void *cursor, void *position)
+{
+    u8 *c = cursor, *selected = (u8 *)*(u32 *)(c+0x3C);
+    /* Calls nested in shared input only forward: that hook owns the worker.
+     * A stack or a mouse override uses the cursor observer, so sample the mouse. */
+    u32 count = mapped_ptr(selected,0x34) ? *(u32 *)(selected+0x30) : 0;
+    if (!mapped_ptr(selected,0x34) || count)
+        los_update(cursor,count != 1 || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
+}
+
 static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, void *position, int flag)
 {
     if (g_los_overlay) los_log_once(LOS_DIAG_CURSOR,"wgmod: LOS cursor callback reached\n");
@@ -189,13 +201,8 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
         orig_cursor_feedback(cursor,event,order,position,flag); return;
     }
     orig_cursor_feedback(cursor,event,order,position,flag);
-    u8 *c = cursor, *selected = (u8 *)*(u32 *)(c+0x3C);
-    /* Calls nested in shared input only forward: that hook owns the worker.
-     * A stack or a mouse override uses the cursor observer, so sample the mouse. */
-    u32 count = mapped_ptr(selected,0x34) ? *(u32 *)(selected+0x30) : 0;
-    if (!mapped_ptr(selected,0x34) || count)
-        los_update(cursor,count != 1 || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
-    od_update(cursor);
+    WG_GUARD(WF_LOS) { los_feedback_update(cursor,position); }
+    od_update(cursor);   /* guards its own steps */
     __sync_lock_release(&g_los_overlay_worker);
 }
 
@@ -206,14 +213,13 @@ static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *u
     u32 result = orig_cursor_input(cursor,position,units,targets,flag,feedback);
     if (!worker) return result;
     los_log_once(LOS_DIAG_INPUT,"wgmod: LOS shared cursor input reached\n");
-    u8 *c = cursor;
     /* BE00B9..BE00D4 dispatches empty input through vtable+38 instead of
      * vtable+34, bypassing BE0130 and therefore BDE0D0. The shared input
      * has already copied/clamped the mouse's world XYZ into cursor+0C. */
     /* Produce once for either observer, after the under-mouse list is refreshed.
      * Selected feedback can carry a unit/order position instead of mouse XYZ. */
-    los_update(cursor,(const float *)(c+0x0C));
-    od_update(cursor);
+    WG_GUARD(WF_LOS) { los_update(cursor,(const float *)((u8 *)cursor+0x0C)); }
+    od_update(cursor);   /* guards its own steps */
     __sync_lock_release(&g_los_overlay_worker);
     return result;
 }

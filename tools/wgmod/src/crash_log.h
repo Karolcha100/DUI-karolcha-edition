@@ -1,10 +1,15 @@
-/* Fault logging. The game writes its own minidump on a crash, but wgmod.log said nothing about it; this vectored
+/* Fault handling. The game writes its own minidump on a crash, but wgmod.log said nothing about it; this vectored
  * handler adds one line per access violation (and other fatal codes) raised in this DLL or in WarGame3.exe: the code,
- * where, what was touched, the registers, and the stack words that point into this DLL (an approximate call chain).
- * It only logs: the exception goes on to the game's handlers unchanged. Faults elsewhere (IsBadReadPtr's own probes
- * run in kernelbase and are handled there) are ignored, so a handled probe never reaches the log. Map an address as
- * `address - base + 0x10000000` against build/version.map of the same build (the line carries the build's timestamp).
- * Requires runtime.h and game_api.h. */
+ * where, what was touched, the registers, the feature a guard names (fault_guard.h), and the stack words that point
+ * into this DLL (an approximate call chain).
+ *
+ * A fault in this DLL under a WG_GUARD is recovered: the context is rewritten to resume after the guarded block and
+ * the exception is handled (CONTINUE_EXECUTION). Everything else only logs, and the exception goes on to the game's
+ * handlers unchanged; a fault in the game's image under a guard, or in this DLL with none, also records the feature
+ * in wgmod.fault so the next launch of the same build starts without it. Faults elsewhere (IsBadReadPtr's own probes
+ * run in kernelbase and are handled there) are ignored, so a handled probe never reaches the log.
+ * Map an address as `address - base + 0x10000000` against build/version.map of the same build (the line carries the
+ * build's timestamp). Requires runtime.h, game_api.h and fault_guard.h. */
 #ifndef WGMOD_CRASH_LOG_H
 #define WGMOD_CRASH_LOG_H
 
@@ -24,6 +29,7 @@ typedef struct { fault_record *record; u8 *context; } fault_pointers;
 
 static u32 g_fault_self, g_fault_self_size, g_fault_self_stamp;
 static volatile u32 g_fault_ours, g_fault_game, g_fault_busy;
+static u32 g_strike_count[WF_COUNT], g_strike_first[WF_COUNT];
 
 static u32 fault_image_size(u32 base) { return base ? *(const u32 *)(base+*(const u32 *)(base+0x3C)+24+56) : 0; }
 
@@ -42,49 +48,114 @@ static int fault_fatal(u32 code)
            code == 0xC0000096u || code == 0xC0000025u;
 }
 
+/* What a guard can resume from: reads and writes of bad memory, and a division by zero. Not a blown stack, an
+ * illegal instruction or a breakpoint, which say the thread's state is not trustworthy. */
+static int fault_recoverable(u32 code) { return code == 0xC0000005u || code == 0xC0000094u; }
+
+/* The innermost guard of this thread that is still on its stack (above the faulting esp). A guard left behind by a
+ * block that was exited some other way would point at dead stack: those are dropped. */
+static wg_guard *fault_frame(u32 esp)
+{
+    if (g_guard_tls == WG_NO_TLS) return 0;
+    wg_guard *g = TlsGetValue(g_guard_tls);
+    while (g) {
+        if (((u32)g & 3) || (u32)g < esp || (u32)g-esp > 0x4000000u) { g = 0; break; }   /* not live stack: drop all */
+        if (g->active && g->esp >= esp) break;
+        g = g->prev;
+    }
+    TlsSetValue(g_guard_tls,g);
+    return g;
+}
+
+#ifdef _WIN32
+static void fault_set_seh(u32 chain) { __asm__ volatile("movl %0, %%fs:0" :: "r"(chain)); }
+#else
+static void fault_set_seh(u32 chain) { (void)chain; }   /* host tests: fs:0 is not an exception chain */
+#endif
+
 static long WINAPI fault_handler(void *pointers)
 {
     const fault_pointers *e = pointers;
     if (!e || !e->record || !e->context || !fault_fatal(e->record->code)) return 0;
-    u32 eip = *(const u32 *)(e->context+FAULT_CTX_EIP);
+    u8 *ctx = e->context;
+    u32 eip = *(const u32 *)(ctx+FAULT_CTX_EIP), esp = *(const u32 *)(ctx+FAULT_CTX_ESP);
     int ours = eip-g_fault_self < g_fault_self_size, game = !ours && eip-IMAGE_LO < IMAGE_HI-IMAGE_LO;
     if (!ours && !game) return 0;
-    if (ours ? g_fault_ours >= 16 : g_fault_game >= 4) return 0;
-    if (__sync_lock_test_and_set(&g_fault_busy,1)) return 0;
-    if (ours) g_fault_ours++; else g_fault_game++;
-    char line[640], *p = line;
-    fault_text(&p,"wgmod: FAULT ");
-    fault_hex(&p,e->record->code);
-    fault_text(&p,ours ? " in version.dll build " : " in WarGame3.exe, wgmod build ");
-    fault_hex(&p,g_fault_self_stamp);
-    fault_text(&p," at ");
-    fault_hex(&p,eip);
-    fault_text(&p,ours ? " (map address " : " (RVA ");
-    fault_hex(&p,ours ? eip-g_fault_self+0x10000000u : eip-IMAGE_LO);
-    fault_text(&p,")");
-    if (e->record->code == 0xC0000005u && e->record->parameters >= 2) {
-        fault_text(&p,e->record->information[0] == 0 ? ", read of " : e->record->information[0] == 1 ? ", write to " : ", execute of ");
-        fault_hex(&p,e->record->information[1]);
+    wg_guard *frame = fault_frame(esp);
+    u32 feature = frame ? frame->feature : WF_NONE;
+    int recover = ours && frame && fault_recoverable(e->record->code);
+    /* One thread logs at a time; a second one meeting it still recovers, just without a line or a strike. */
+    int owner = !__sync_lock_test_and_set(&g_fault_busy,1);
+    if (owner) {
+        int capped = ours ? g_fault_ours >= 16 : g_fault_game >= 4;
+        if (ours) g_fault_ours++; else g_fault_game++;
+        if (!capped) {
+            char line[704], *p = line;
+            fault_text(&p,"wgmod: FAULT ");
+            fault_hex(&p,e->record->code);
+            fault_text(&p,ours ? " in version.dll build " : " in WarGame3.exe, wgmod build ");
+            fault_hex(&p,g_fault_self_stamp);
+            fault_text(&p," at ");
+            fault_hex(&p,eip);
+            fault_text(&p,ours ? " (map address " : " (RVA ");
+            fault_hex(&p,ours ? eip-g_fault_self+0x10000000u : eip-IMAGE_LO);
+            fault_text(&p,")");
+            if (e->record->code == 0xC0000005u && e->record->parameters >= 2) {
+                fault_text(&p,e->record->information[0] == 0 ? ", read of " : e->record->information[0] == 1 ? ", write to " : ", execute of ");
+                fault_hex(&p,e->record->information[1]);
+            }
+            static const struct { u32 at; const char *name; } regs[] = {
+                {FAULT_CTX_EAX," eax "},{FAULT_CTX_ECX," ecx "},{FAULT_CTX_EDX," edx "},{FAULT_CTX_EBX," ebx "},
+                {FAULT_CTX_ESI," esi "},{FAULT_CTX_EDI," edi "},{FAULT_CTX_EBP," ebp "},{FAULT_CTX_ESP," esp "}};
+            for (u32 i = 0; i < sizeof regs/sizeof regs[0]; i++) {
+                fault_text(&p,regs[i].name);
+                fault_hex(&p,*(const u32 *)(ctx+regs[i].at));
+            }
+            fault_text(&p,"\n  feature ");
+            fault_text(&p,frame ? g_feature_name[feature] : "none (no guard)");
+            fault_text(&p,recover ? ": recovered" : frame ? ": not recoverable" : "");
+            /* Stack words inside this DLL: return addresses, nearest first. */
+            const u32 *stack = (const u32 *)esp;
+            u32 shown = 0;
+            if (mapped_ptr(stack,64*4)) {
+                fault_text(&p,"\n  callers:");
+                for (u32 i = 0; i < 64 && shown < 8; i++)
+                    if (stack[i]-g_fault_self < g_fault_self_size) { *p++ = ' '; fault_hex(&p,stack[i]-g_fault_self+0x10000000u); shown++; }
+            }
+            *p++ = '\n'; *p = 0;
+            log_s(line);
+        }
+        if (recover) {
+            u32 now = GetTickCount();
+            if (!g_strike_count[feature] || now-g_strike_first[feature] > WG_STRIKE_WINDOW) {
+                g_strike_count[feature] = 0; g_strike_first[feature] = now;
+            }
+            if (++g_strike_count[feature] >= WG_STRIKES && !g_feature_off[feature]) {
+                g_feature_off[feature] = 1;
+                feature_disable(feature);
+                log_s("wgmod: "); log_s(g_feature_name[feature]);
+                log_s(" off for this session after repeated faults; the next launch of this build starts without it\n");
+                marker_write(g_fault_self_stamp,feature);
+            }
+        } else if (frame) {
+            marker_write(g_fault_self_stamp,feature);
+        }
+        __sync_lock_release(&g_fault_busy);
     }
-    static const struct { u32 at; const char *name; } regs[] = {
-        {FAULT_CTX_EAX," eax "},{FAULT_CTX_ECX," ecx "},{FAULT_CTX_EDX," edx "},{FAULT_CTX_EBX," ebx "},
-        {FAULT_CTX_ESI," esi "},{FAULT_CTX_EDI," edi "},{FAULT_CTX_EBP," ebp "},{FAULT_CTX_ESP," esp "}};
-    for (u32 i = 0; i < sizeof regs/sizeof regs[0]; i++) {
-        fault_text(&p,regs[i].name);
-        fault_hex(&p,*(const u32 *)(e->context+regs[i].at));
-    }
-    /* Stack words inside this DLL: return addresses, nearest first. */
-    const u32 *stack = (const u32 *)*(const u32 *)(e->context+FAULT_CTX_ESP);
-    u32 shown = 0;
-    if (mapped_ptr(stack,64*4)) {
-        fault_text(&p,"\n  callers:");
-        for (u32 i = 0; i < 64 && shown < 8; i++)
-            if (stack[i]-g_fault_self < g_fault_self_size) { *p++ = ' '; fault_hex(&p,stack[i]-g_fault_self+0x10000000u); shown++; }
-    }
-    *p++ = '\n'; *p = 0;
-    log_s(line);
-    __sync_lock_release(&g_fault_busy);
-    return 0;   /* EXCEPTION_CONTINUE_SEARCH */
+    if (!recover) return 0;   /* EXCEPTION_CONTINUE_SEARCH */
+    /* Resume after the guarded block, in the state guard_enter saw, as if it had returned 1. */
+    TlsSetValue(g_guard_tls,frame->prev);
+    frame->active = 0;
+    guard_release_locks(frame);
+    *(u32 *)(ctx+FAULT_CTX_EBX) = frame->ebx;
+    *(u32 *)(ctx+FAULT_CTX_ESI) = frame->esi;
+    *(u32 *)(ctx+FAULT_CTX_EDI) = frame->edi;
+    *(u32 *)(ctx+FAULT_CTX_EBP) = frame->ebp;
+    *(u32 *)(ctx+FAULT_CTX_ESP) = frame->esp;
+    *(u32 *)(ctx+FAULT_CTX_EIP) = frame->eip;
+    *(u32 *)(ctx+FAULT_CTX_EAX) = 1;
+    fault_set_seh(frame->seh);
+    return -1;   /* EXCEPTION_CONTINUE_EXECUTION */
 }
 
 static void install_fault_log(HANDLE self)
@@ -92,6 +163,7 @@ static void install_fault_log(HANDLE self)
     g_fault_self = (u32)self;
     g_fault_self_size = fault_image_size(g_fault_self);
     g_fault_self_stamp = *(const u32 *)(g_fault_self+*(const u32 *)(g_fault_self+0x3C)+8);
+    g_guard_tls = TlsAlloc();   /* WG_NO_TLS when none is left: guards then run unprotected */
     if (!AddVectoredExceptionHandler(0,fault_handler)) log_s("wgmod: fault log unavailable\n");
 }
 

@@ -10,6 +10,7 @@ static void events_config(const char *path);
 #include "version_proxy.h"
 #include "patch.h"
 #include "game_api.h"
+#include "fault_guard.h"
 #include "crash_log.h"
 
 #include "income.h"
@@ -22,6 +23,23 @@ static void events_config(const char *path);
 #include "rail.h"
 #include "minimap.h"
 #include "labels.h"
+
+/* The settings that stop a feature's hooks acting, for the guards (fault_guard.h) and wgmod.fault. Before the
+ * installers that is a plain "off"; after them the hooks read these flags on every call and forward to the game. */
+static void feature_disable(u32 feature)
+{
+    switch (feature) {
+    case WF_LABELS: g_label_redesign = 0; break;
+    case WF_LOS: g_los_overlay = 0; g_orders = 0; g_artillery = 0; break;   /* orders and artillery ride on the LoS hooks */
+    case WF_ORDERS: g_orders = 0; break;
+    case WF_ARTILLERY: g_artillery = 0; break;
+    case WF_PANEL: g_panel_redraw = 0; break;
+    case WF_RAIL: g_rail_redraw = 0; g_events_active = 0; break;           /* the event log is drawn by the rail */
+    case WF_EVENTS: g_events_enabled = 0; g_events_active = 0; break;
+    case WF_MINIMAP: g_minimap_compass = 0; break;
+    default: break;
+    }
+}
 
 static void install_game_features(void)
 {
@@ -65,6 +83,9 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
             log_s("wgmod: unsupported executable image; proxy only, no game hooks\n");
             return 1;
         }
+        guard_register_lock(&g_events_lock);
+        guard_register_lock(&g_los_overlay_render_busy);
+        marker_apply(g_fault_self_stamp);
         install_game_features();
     }
     return 1;

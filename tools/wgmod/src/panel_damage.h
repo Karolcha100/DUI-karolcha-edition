@@ -89,13 +89,13 @@ static fn_void orig_pm_damage_update;
 static void THISCALL hk_pm_damage_update(void *mod)
 {
     orig_pm_damage_update(mod);
-    pm_damage_capture(mod);
+    WG_GUARD(WF_PANEL) { pm_damage_capture(mod); }
 }
 static fn_void_ptr orig_pm_damage_publish;
 static void THISCALL hk_pm_damage_publish(void *mod, void *arg)
 {
     orig_pm_damage_publish(mod, arg);
-    pm_damage_capture(mod);
+    WG_GUARD(WF_PANEL) { pm_damage_capture(mod); }
 }
 
 static const wg_fingerprint g_pm_damage_guards[] = {
