@@ -118,14 +118,15 @@ static void los_update(void *cursor, const float *position)
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }
         los_capture_unit(&unit,shooter,0);
-        int supply = los_supply_module(unit.id) != 0;
-        if (!supply && unit.spatial_kind <= 4 && !(los_ground_optical_strength(unit.id) > 0)) {
+        int blind = unit.spatial_kind <= 4 && !(los_ground_optical_strength(unit.id) > 0);
+        if (blind && !los_supply_module(unit.id)) {
             los_log_once(LOS_DIAG_NO_OPTICS,"wgmod: LOS unavailable: selected non-supply unit has no ground optics\n");
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }
         g_los_extras_authorized_id = unit.id;
-        /* Supply and planes keep their independent range overlays. */
-        if (supply || !mode) {
+        /* Suppliers with optics (trucks) get the normal tool. Blind ones (FOBs,
+         * supply helicopters) and planes keep only their range overlays. */
+        if (blind || !mode) {
             los_extras_update(shooter,start);
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }

@@ -33,8 +33,8 @@ static void los_render_extras(void *batch)
     __sync_lock_release(&g_los_extras_exchange);
     const los_extras_header *h = &frame->header;
     u32 controls = los_controls_state();
-    u32 flags = controls & (h->supply ? LOS_CONTROL_TOGGLES : (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR));
-    if (!(controls & LOS_CONTROL_HELD) || (!h->supply && !flags) ||
+    u32 flags = controls & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);
+    if (!(controls & LOS_CONTROL_HELD) || !flags ||
         h->flags != flags || h->id != g_los_extras_authorized_id ||
         GetTickCount()-h->tick > 250) goto done;
     u32 quads = 0;
@@ -46,12 +46,12 @@ static void los_render_extras(void *batch)
     for (u32 i = 0; i < h->count; i++) {
         u32 start = los_extras_ring_base(h)+i*LOS_EXTRA_RING_POINTS;
         if (!los_extras_draw_strip(batch,frame,start,LOS_EXTRA_SEGMENTS+1,
-                h->supply ? 0xFF000000u | (GP_BLOCK_30 >> 8) : los_weapon_ring_colour(&h->rings[i]),
+                i < h->supply ? 0xFF000000u | (GP_BLOCK_30 >> 8) : los_weapon_ring_colour(&h->rings[i]),
                 h->rings[i].minimum,&quads)) goto done;
     }
     /* Each weapon ring's name, as the detection rings' captions. */
-    if (!h->supply) for (u32 i = 0; i < h->count; i++) {
-        u32 start = los_extras_label_base(h)+i*4;
+    for (u32 i = h->supply; i < h->count; i++) {
+        u32 start = los_extras_label_base(h)+(i-h->supply)*4;
         const char *name = h->names[h->rings[i].weapon];
         if (!*name || start+4 > h->next) continue;
         if (!los_overlay_draw_label(batch,&frame->points[start],name,

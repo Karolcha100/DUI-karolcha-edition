@@ -11,6 +11,9 @@
 /* Armor first, then every ring's strip, then four caption corners per weapon ring. */
 #define LOS_EXTRA_MAX_POINTS (LOS_ARMOR_POINTS + LOS_WEAPON_MAX_RINGS*(LOS_EXTRA_RING_POINTS+4))
 typedef struct { float radius; u32 weapon, minimum; } los_weapon_ring;
+/* The supply radius is a WPN ring of its own: rings[0] when supply is 1,
+ * yellow, uncaptioned, and its weapon is this index past every name. */
+#define LOS_SUPPLY_RING LOS_WEAPON_MAX
 typedef struct {
     u32 flags, id, tick, started, next, total, count, overflow, armor, supply, weapons;
     float origin[3], forward[2], threshold, units;
@@ -86,9 +89,9 @@ static u32 los_extras_ring_base(const los_extras_header *h)
 { return h->armor ? LOS_ARMOR_POINTS : 0; }
 static u32 los_extras_label_base(const los_extras_header *h)
 { return los_extras_ring_base(h)+h->count*LOS_EXTRA_RING_POINTS; }
-/* Weapon rings carry captions; the supply radius does not. */
+/* Weapon rings carry captions; the supply radius (rings[0] if any) does not. */
 static u32 los_extras_total(const los_extras_header *h)
-{ return los_extras_label_base(h)+(h->supply ? 0 : h->count*4); }
+{ return los_extras_label_base(h)+(h->count-h->supply)*4; }
 /* Caption angle of ring i (los_overlay_ring_direction index): six places 60
  * degrees apart, as the detection captions, then the same set turned 30. */
 static u32 los_extras_label_angle(u32 i)
@@ -231,29 +234,31 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
     memset(out,0,sizeof *out);
     los_unit unit;
     los_capture_unit(&unit,(u8 *)shooter,0);
-    const u8 *supply = los_supply_module(unit.id);
-    out->supply = supply != 0;
-    out->flags = flags & (supply ? LOS_CONTROL_TOGGLES : (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR));
-    if (!supply && !out->flags) return 0;
+    out->flags = flags & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);
+    if (!out->flags) return 0;
     out->units = los_units_per_metre();
     view_axes(out->axes);
     if (!unit.has_position || !(out->units > 0)) return 0;
     for (u32 i = 0; i < 3; i++) if (!los_finite(unit.position[i])) return 0;
     out->id = unit.id;
     memcpy(out->origin,unit.position,sizeof out->origin);
-    /* Suppliers always get just their radius while Alt is held, independently
-     * of the saved detection/weapon/armor toggles. Empty/disabled supply still
-     * has the same geometric reach; this does not promise an active transfer. */
-    if (supply) {
-        los_weapon_add_ring(out,*(const float *)(supply+0x24),0,0);
-        out->total = los_extras_total(out);
-        return 1;
-    }
-    if (out->flags & LOS_CONTROL_WEAPONS)
+    /* WPN shows a supplier's radius first, then any weapons it carries.
+     * Empty/disabled supply still has the same geometric reach; this does not
+     * promise an active transfer. A bad radius draws nothing. */
+    if (out->flags & LOS_CONTROL_WEAPONS) {
+        const u8 *supply = los_supply_module(unit.id);
+        if (supply) {
+            los_weapon_add_ring(out,*(const float *)(supply+0x24),LOS_SUPPLY_RING,0);
+            out->supply = out->count;
+        }
         los_weapon_ranges(out,los_extra_module(unit.id,0x208));
+    }
     /* Below 2 front armor (unarmored, infantry, light vehicles) the facing
-     * hardly matters, so no cone; also none if the armor can't be read. */
-    if ((out->flags & LOS_CONTROL_ARMOR) && unit.spatial_kind < 4 && los_front_armor(unit.id) >= 2) {
+     * hardly matters, so no cone; also none if the armor can't be read. A
+     * supplier without ground optics (a FOB) gets none either: blind units
+     * reach this only as suppliers, for their radius. */
+    if ((out->flags & LOS_CONTROL_ARMOR) && unit.spatial_kind < 4 &&
+        los_ground_optical_strength(unit.id) > 0 && los_front_armor(unit.id) >= 2) {
         const u8 *spatial = (const u8 *)unit.spatial;
         /* B51F70 stores 540AE0's world-to-hull rotation at +A0/+B0/+C0;
          * B54BE3 copies it into the armor query. The first ROW is the hull's
@@ -319,7 +324,7 @@ rotate:;
         y = x*h->forward[1]+y*h->forward[0]; x = world_x;
     } else if (index >= los_extras_label_base(h)) {
         u32 label = (index-los_extras_label_base(h))/4;
-        const los_weapon_ring *ring = &h->rings[label];
+        const los_weapon_ring *ring = &h->rings[h->supply+label];
         float offset[2];
         los_label_offset(h->units,ring->radius,los_extras_label_angle(label),h->names[ring->weapon],
                          h->axes,(index-los_extras_label_base(h))%4,offset);
@@ -341,7 +346,6 @@ rotate:;
 static void los_extras_relabel(los_extras_frame *frame, const float *axes)
 {
     memcpy(frame->header.axes,axes,sizeof frame->header.axes);
-    if (frame->header.supply) return;
     for (u32 i = los_extras_label_base(&frame->header); i < frame->header.next; i++) los_extras_sample(frame,i);
 }
 
@@ -373,7 +377,7 @@ static u32 los_extras_update_candidate(los_extras_header candidate, long long st
     }
     /* Below the threshold the old axes stay, so a slow turn still adds up to a re-layout. */
     if (view_axes_moved(frame->header.axes,candidate.axes)) los_extras_relabel(frame,candidate.axes);
-    u32 budget = !candidate.supply && los_input_mode() ? g_los_overlay_budget/3 : g_los_overlay_budget;
+    u32 budget = los_input_mode() ? g_los_overlay_budget/3 : g_los_overlay_budget;
     u32 before = frame->header.next;
     for (u32 i = 0; i < 128 && frame->header.next < frame->header.total; i++) {
         long long now;
@@ -386,7 +390,7 @@ static u32 los_extras_update_candidate(los_extras_header candidate, long long st
      * captions turn too: lay them out in a copy, then swap them in below. */
     static los_extras_frame relabelled;
     int keep = retained && frame->header.next < frame->header.total;
-    int turn = keep && !shown->supply && view_axes_moved(shown->axes,candidate.axes);
+    int turn = keep && view_axes_moved(shown->axes,candidate.axes);
     u32 labels = los_extras_label_base(shown);
     if (turn) {
         relabelled.header = *shown;

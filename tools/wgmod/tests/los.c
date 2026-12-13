@@ -1473,34 +1473,49 @@ static void check_supply_radius(void)
     *(u32 *)supply_module = LOS_SUPPLY_MODULE_VT;
     const u32 kinds[] = {2,4,3,2}; /* truck, supply helicopter, supply ship, FOB */
     const float radii[] = {11000,18000,22000,30000};
-    u32 queries = ground_queries, snapshots = snapshot_calls;
+    /* Weapons are checked after the loop; the damage module still reads front armor 2. */
+    *(u32 *)(module_descriptor+0x208) = 256;
+    const u32 yellow = 0xFF000000u | (GP_BLOCK_30 >> 8);
     for (u32 k = 0; k < 4; k++) {
         *(u32 *)(shooter_spatial+0xE4) = kinds[k];
         *(float *)(optics+0x30) = k == 0 ? 80 : 0;
         *(float *)(supply_module+0x24) = radii[k];
         for (u32 flags = 0; flags <= LOS_CONTROL_TOGGLES; flags++) {
+            u32 queries = ground_queries, snapshots = snapshot_calls;
             alt = 1; g_los_controls = LOS_CONTROL_HELD | flags;
-            for (u32 i = 0; i < 2; i++) { tick += 10; los_update(cursor,0); }
             const los_extras_header *h = &g_los_extras_work.header;
-            CHECK(h->supply && !h->armor && h->count == 1 && h->next == 122 && h->total == 122);
-            CHECK(h->rings[0].radius == radii[k] && !h->rings[0].minimum);
-            CHECK(!g_los_overlay_work.header.active && g_los_authorized_id == 0xFFFFFFFFu);
-            CHECK(g_los_extras_authorized_id == 7 && ground_queries == queries && snapshot_calls == snapshots);
-            const los_overlay_point *p = g_los_extras_work.points;
+            for (u32 i = 0; i < 2 || (i < 20 && h->next < h->total); i++) { tick += 10; los_update(cursor,0); }
+            /* The supply radius is a WPN ring; only the truck sees, so only it
+             * gets the LoS sweep and the FA cone. */
+            int weapons = (flags & LOS_CONTROL_WEAPONS) != 0;
+            int armor = k == 0 && (flags & LOS_CONTROL_ARMOR);
+            int sweep = k == 0 && (flags & (LOS_CONTROL_STEALTH | LOS_CONTROL_OPTICS | LOS_CONTROL_MESH));
+            CHECK(g_los_extras_authorized_id == (flags & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR) ? 7 : 0xFFFFFFFFu));
+            CHECK(g_los_overlay_work.header.active == (u32)sweep);
+            CHECK(g_los_authorized_id == (sweep ? 7 : 0xFFFFFFFFu));
+            if (k) CHECK(ground_queries == queries && snapshot_calls == snapshots);
+            emitted = 0; los_render_extras(batch);
+            CHECK(emitted == (weapons ? 60u : 0u)+(armor ? 40u : 0u));
+            if (!(flags & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR))) continue;
+            CHECK(h->supply == (u32)weapons && h->count == (u32)weapons && h->armor == (u32)armor);
+            CHECK(h->next == h->total && h->total == (weapons ? 122u : 0u)+(armor ? LOS_ARMOR_POINTS : 0u));
+            if (!weapons) continue;
+            CHECK(h->rings[0].radius == radii[k] && !h->rings[0].minimum && h->rings[0].weapon == LOS_SUPPLY_RING);
+            const los_overlay_point *p = &g_los_extras_work.points[los_extras_ring_base(h)];
             CHECK(los_close(p[0].position[0]-h->origin[0],radii[k]-h->units*2,.1f));
-            emitted = 0; los_render_extras(batch); CHECK(emitted == 60);
-            CHECK(g_los_overlay_vertices[0].colour == (0xFF000000u | (GP_BLOCK_30 >> 8)));
+            if (!armor) CHECK(g_los_overlay_vertices[0].colour == yellow);
         }
     }
-    /* A changed live radius starts a fresh circle, independent of stock/toggles. */
+    /* A changed live radius starts a fresh circle. */
+    g_los_controls = LOS_CONTROL_HELD | LOS_CONTROL_WEAPONS;
     *(float *)(supply_module+0x24) = 40000;
     tick += 10; los_update(cursor,0);
     CHECK(g_los_extras_work.header.rings[0].radius == 40000);
-    /* Invalid radii leave suppliers blank rather than displaying optics/armor. */
+    /* Invalid radii draw nothing rather than some other ring. */
     const u32 invalid[] = {0,0xBF800000,0x7F800000,0x7FC00000};
     for (u32 i = 0; i < 4; i++) {
         *(u32 *)(supply_module+0x24) = invalid[i]; tick += 10; los_update(cursor,0);
-        CHECK(g_los_extras_work.header.supply && !g_los_extras_work.header.count &&
+        CHECK(!g_los_extras_work.header.supply && !g_los_extras_work.header.count &&
               !g_los_extras_work.header.armor && !g_los_overlay_work.header.active);
         emitted = 0; los_render_extras(batch); CHECK(!emitted);
     }
@@ -1510,6 +1525,37 @@ static void check_supply_radius(void)
     los_update(cursor,0); CHECK(g_los_extras_authorized_id == 0xFFFFFFFFu);
     alt = 1; tick += 10; los_update(cursor,0);
     emitted = 0; los_render_extras(batch); CHECK(emitted == 60);
+    /* An armed supplier: the yellow radius first and uncaptioned, then its
+     * weapon's gray max and dashed min, captions laid out for the weapon. */
+    {
+        *(u32 *)(module_descriptor+0x208) = 1;
+        *(u32 *)(shooter_spatial+0xE4) = 2; *(float *)(optics+0x30) = 80;
+        *(float *)(supply_module+0x24) = 11000;
+        static const unsigned short gun[] = {'G','u','n',0};
+        set_weapon_name(0,gun); set_weapon_name(1,gun);
+        const los_extras_header *h = &g_los_extras_work.header;
+        for (u32 i = 0; i < 20; i++) { tick += 10; los_update(cursor,0); }
+        CHECK(h->supply == 1 && h->count == 3 && h->weapons == 1 && h->next == h->total);
+        CHECK(h->rings[0].weapon == LOS_SUPPLY_RING && h->rings[0].radius == 11000);
+        CHECK(h->rings[1].weapon == 0 && h->rings[1].radius == 30000 && !h->rings[1].minimum);
+        CHECK(h->rings[2].weapon == 0 && h->rings[2].minimum);
+        CHECK(h->total == 3*122+2*4 && los_extras_label_base(h) == 3*122);
+        float ax, ay, centre[2] = {0,0};
+        los_overlay_ring_direction(los_extras_label_angle(0),&ax,&ay);
+        for (u32 corner = 0; corner < 4; corner++) {
+            const los_overlay_point *p = &g_los_extras_work.points[los_extras_label_base(h)+corner];
+            centre[0] += (p->position[0]-h->origin[0])/4; centre[1] += (p->position[1]-h->origin[1])/4;
+        }
+        CHECK(centre[0]*ax+centre[1]*ay > .5f*30000);
+        emitted = 0; los_render_extras(batch); CHECK(emitted > 60+60+30+2*3);
+        set_weapon_name(0,0); set_weapon_name(1,0);
+        for (u32 i = 0; i < 20; i++) { tick += 10; los_update(cursor,0); }
+        emitted = 0; los_render_extras(batch); CHECK(emitted == 60+60+30);
+        *(u32 *)(module_descriptor+0x208) = 256;
+        *(float *)(supply_module+0x24) = 30000; *(float *)(optics+0x30) = 0;
+        for (u32 i = 0; i < 20; i++) { tick += 10; los_update(cursor,0); }
+        emitted = 0; los_render_extras(batch); CHECK(emitted == 60);
+    }
     /* Identification, viewing team and single-selection gates still apply,
      * including a stale published frame after a failed publication lock. */
     visibility_module[0x28] = 1; g_los_extras_exchange = 1;
@@ -1528,6 +1574,7 @@ static void check_supply_radius(void)
     *(u32 *)(module_descriptor+0x1B0) = 256;
     CHECK(!los_supply_module(7));
     *(u32 *)(module_descriptor+0x1B0) = 3;
+    *(u32 *)(module_descriptor+0x208) = 1;
 }
 
 /* Full world-to-hull rotation, as stored by B51F70/540AE0. Opposite off-diagonal

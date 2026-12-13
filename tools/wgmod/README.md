@@ -66,11 +66,13 @@ Intervening buildings, hills and forest still count along each ray. Both OPT and
 rule. Clear samples stop at the first visible origin; hidden samples check all origins, so
 building overlays can take longer to update. Native Windows validation of garrison sight
 and performance is pending.
-Supply units (trucks, helicopters, ships and FOBs) show only a yellow, terrain-following
-resupply-radius circle while left Alt is held, regardless of the rail toggles. The radius comes
-from the game's resolved supply range for that unit, including its default-range fallback.
-It shows geometric reach even when supply is empty or switched off, rather than promising an
-active transfer. Supply units need no ground optics. The same single-unit selection and viewing-team
+Supply units with ground optics (trucks) get the normal tool: mesh, SLT/OPT rings and the FA cone.
+With **WPN** on, every supply unit (trucks, helicopters, ships and FOBs) also shows a yellow,
+terrain-following resupply-radius circle, uncaptioned, before the rings of any weapons it carries.
+The radius comes from the game's resolved supply range for that unit, including its default-range
+fallback. It shows geometric reach even when supply is empty or switched off, rather than promising
+an active transfer. Suppliers without ground optics (FOBs, supply helicopters) show only that WPN
+circle: no mesh, detection rings or FA cone. The same single-unit selection and viewing-team
 identification checks apply. Planes do not activate either detection mode but keep their weapon rings.
 
 Right Alt does nothing. The tool exists only while left Alt is held: the rail buttons
@@ -318,7 +320,7 @@ refinement and worst-case queue bounds, priority for known visibility boundaries
 transition refinement in both sampling orders, moving-to-stationary sample/edge retention, smooth circular
 ring outlines without render-side queries, Alt sessions and rail toggles, obstacles (smoke) appearing and clearing
 beside a stationary unit, helicopter ground optics, rejection of non-supply ground units without ground optics,
-supply-radius-only rendering (including FOBs and supply helicopters), plane weapon rings,
+the supply radius as a WPN ring (LoS for sighted trucks, radius alone for FOBs and supply helicopters, ahead of an armed supplier's weapon rings), plane weapon rings,
 selection/plane clears, all detection tiers, live cover/noise,
 clipped white wash/grid, independent white contours, every cell classification including saddle cases,
 queried transition heights and edge deduplication/saturation, missing transition terrain,
