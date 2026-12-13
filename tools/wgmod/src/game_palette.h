@@ -114,5 +114,10 @@
 #define GP_PLAYER_ALLY        0x4D693CC8u
 #define GP_PLAYER_ALLY_LIGHT  0x66B621FFu
 #define GP_TEAL               0x00D1FFFFu
+/* The artillery ring's resting colour (user, 2026-12-12: "a much darker blue"): the label colours at 45% of their
+ * brightness and a higher alpha, so the dark ring still reads on the ground. The one derived pair here: the game
+ * has no such shade. */
+#define GP_PLAYER_SELF_DARK   0x0D182ECCu
+#define GP_PLAYER_ALLY_DARK   0x232F1BCCu
 
 #endif

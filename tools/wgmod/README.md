@@ -247,13 +247,13 @@ Native Windows validation is pending.
 an ally's, gets an indirect-fire order, a ring lies on the ground around the aim point. Its size is the scatter
 radius, the widest of the stack's guns. The ring is split into one arc per gun (up to four):
 
-- the ring starts in your label colour (blue; an ally's green), translucent like the label plates;
-- while a gun aims, its arc fills one unit per second in the lighter shade of that colour;
-- once it fires, its arc has one unit per round: light shade aimed and not fired, teal in the air (draining over that
-  round's flight time), label colour landed, dark gray cancelled;
+- the ring rests in a much darker shade of your label colour (blue; an ally's green);
+- while a gun aims, its arc fills smoothly (not a second at a time) in the label colour itself;
+- once it fires, its arc has one unit per round: label colour aimed and not fired, the lighter shade in the air
+  (draining over that round's flight time), the dark base landed, near-black gray cancelled;
 - a stack firing more than 20 rounds shows progress bands instead of per-round units.
 
-Below the ring: rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. An ally's
+A stack with a gun of 10 000 m range or more gets a band 1.5 times as thick. Below the ring (captions 1.5 times the earlier size): rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. An ally's
 marker carries their 4-character name. The marker goes when the last round lands, except for a smoke salvo:
 its ring stays and counts down the first cloud's 70 s (the game's smoke TimeToLive), from that round's impact. The
 ring turns gray, with one teal band that drains clockwise, notched every 10 s, and the caption reads "SMOKE Ns". Orders are told apart per gun: the game

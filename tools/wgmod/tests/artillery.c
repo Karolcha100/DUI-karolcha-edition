@@ -26,6 +26,13 @@ int main(void)
     CHECK(l.aiming && l.aim_left == 2 && !l.done && l.remaining == 4 && l.total == 4);
     CHECK(l.arcs == 1 && l.arc[0].kind == AR_ARC_COLOUR && near(l.arc[0].a0,0) && near(l.arc[0].a1,180));
     CHECK(l.notches == 4 && near(l.track[0][1],360));
+    /* The fill keeps its fraction: 2.5 of 4 s gone fills 225 degrees, and 1.5 s still to go reads as 2 (rounded up). */
+    p[0].aim_done = 2.5f;
+    ar_layout_ring(p,1,1,&l);
+    CHECK(l.aim_left == 2 && near(l.arc[0].a1,225));
+    p[0].aim_done = 2.1f;
+    ar_layout_ring(p,1,1,&l);
+    CHECK(l.aim_left == 2 && near(l.arc[0].a1,189));
 
     /* Four guns of 5 (20 rounds: unit mode). Gun 0 fired 2: the first landed, the second 2 s into its 4 s flight. */
     memset(p,0,sizeof p);

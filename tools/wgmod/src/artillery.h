@@ -40,6 +40,9 @@
 #define AR_STALE_MS      600000    /* a marker that never progresses is dropped after this */
 #define AR_MAX_RECORDS   16384
 #define AR_SEGMENT_DEG   3.0f
+#define AR_LONG_RANGE_M  10000.0f  /* displayed metres of ground range from which the ring's band is AR_LONG_THICK x */
+#define AR_LONG_THICK    1.5f
+#define AR_TEXT_SCALE    1.5f      /* the captions' size, over the original ring-relative size (user, 2026-12-12) */
 #define AR_LIFT          3.0f      /* native units between layers, so they never fight for depth */
 #define AR_MAX_TAG       4
 /* The shot planner's hit-roll factor and the unit's own multipliers (shell-flight-notes.md, Scatter radius): measured
@@ -330,7 +333,8 @@ static float ar_now(int *ticks)
 
 typedef struct { u32 serial; int impact; float flight; u32 present; } ar_round;
 typedef struct {
-    u32 id, total, fired, cut, start_serial, aim_units, aim_done, lost;
+    u32 id, total, fired, cut, start_serial, aim_units, aim_phase, lost;   /* aim_phase: 0 not yet, 1 aiming, 2 aimed */
+    float aim_start, aim_span;            /* the turret's aim began and lasts (s of the sim clock), while aim_phase is 1 */
     u32 left;                             /* seen off this order (none, another target, the target moved): any
                                              order it has from then on is a new one, even on the same target id */
     float radius_predicted, seen, position[3];   /* the planner's radius before the hit roll; widest impact off aim */
@@ -340,6 +344,7 @@ typedef struct {
 } ar_gun;
 typedef struct {
     u32 used, company, target, token, mine, team, guns, he, smoke, unit_target;
+    u32 long_range;                       /* a gun reaches AR_LONG_RANGE_M or more: the ring is drawn thicker */
     u32 created_ms, changed_ms, logged, last_remaining;
     int corrected;                        /* the target's shots now: 1 corrected, 0 not, -1 not known yet */
     u32 puffed, lingering;                /* a smoke round matched; the salvo landed and the ring counts down */
@@ -648,6 +653,8 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
         od_unit_position(unit,g->id,g->position);
         float dx = m->aim[0]-g->position[0], dy = m->aim[1]-g->position[1], dz = m->aim[2]-g->position[2];
         g->radius_predicted = ar_predicted_radius(w.ammo,ar_sqrt(dx*dx+dy*dy+dz*dz),m->corrected == 1);
+        float reach = *(const float *)(w.ammo+0x6C);   /* PorteeMaximale, native units; /units = the card's metres */
+        if (g_od_units > 0 && los_finite(reach) && reach >= AR_LONG_RANGE_M*g_od_units) m->long_range = 1;
         if (!g->left) {   /* after its last round too: off the order now, any order later is a new one */
             u32 token;
             if (ar_order_target(g->id,&token) != m->target) g->cut = g->left = 1;
@@ -657,10 +664,10 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
         if (state == 2 && los_finite(start) && los_finite(end) && end > start) {
             u32 u = (u32)(end-start+.5f);
             g->aim_units = u ? u : 1;
-            float gone = now-start;
-            g->aim_done = gone <= 0 ? 0 : (u32)gone > g->aim_units ? g->aim_units : (u32)gone;
-        } else if (state >= 3 && state <= 6) g->aim_done = g->aim_units;
-        else g->aim_done = 0;
+            g->aim_start = start; g->aim_span = end-start;
+            g->aim_phase = 1;
+        } else if (state >= 3 && state <= 6) g->aim_phase = 2;
+        else g->aim_phase = 0;
         /* Rounds the stock says were fired, against the rounds matched in the queue: more for 3 s means the shooter
          * field is not what we think. (The queue is read before this, so a shot shows up here a frame late.) */
         int left = heap_ptr(w.S) ? *(const int *)(w.S+8) : -1, per = heap_ptr(w.S) ? *(const int *)(w.S+0x10) : 0;
@@ -763,7 +770,12 @@ static void ar_pieces(const ar_marker *m, int ticks, float at, ar_piece *p)
     for (u32 i = 0; i < m->guns; i++) {
         const ar_gun *g = &m->gun[i];
         p[i].total = g->total; p[i].fired = g->fired; p[i].cut = g->cut;
-        p[i].aim_units = g->aim_units; p[i].aim_done = g->aim_done;
+        p[i].aim_units = g->aim_units;
+        if (g->aim_phase == 2) p[i].aim_done = (float)g->aim_units;
+        else if (g->aim_phase == 1) {   /* the smoothed clock, so the fill grows with every refresh, not a second at a time */
+            float frac = (at*AR_TICK_S-g->aim_start)/g->aim_span;
+            p[i].aim_done = frac <= 0 ? 0 : frac >= 1 ? (float)g->aim_units : frac*(float)g->aim_units;
+        }
         for (u32 r = 0; r < g->fired; r++) {
             const ar_round *n = &g->round[r];
             /* Landed is the sim's word (its tick reached the impact): the smoothed clock only shapes the drain. */
@@ -870,7 +882,7 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     /* The band is 1.25 times the design's width (user, 2026-12-12), grown outwards only: its inner edge stays
      * where it was, a gap outside the impact area. */
     float prog0 = s*4 > u*1.5f ? s*4 : u*1.5f;
-    g.prog = prog0*1.25f;
+    g.prog = prog0*1.25f*(m->long_range ? AR_LONG_THICK : 1.0f);
     g.track = g.prog;
     g.outline = s*1.5f > u*.6f ? s*1.5f : u*.6f;
     float inner = r+(r*.04f > u*4 ? r*.04f : u*4);   /* the outline's inner edge */
@@ -881,12 +893,14 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     g.notch_short = g.notch_long*7/13;
     g.notch_floor = inner-(prog0+g.outline)*.3f;
     g.notch_half = s*.8f > u*.3f ? s*.8f : u*.3f;
-    /* Colours (user, 2026-12-12): the whole ring starts in the owner's label colour; aimed seconds and aimed rounds
-     * waiting to fire take its lighter shade; rounds in the air teal; rounds that will never fire dark gray. A
-     * landed round shows the label colour again. A smoke countdown: a teal band on a gray ring. */
+    /* Colours (user, 2026-12-12, second pass): the ring rests in a much darker shade of the owner's label colour;
+     * aimed seconds and aimed rounds waiting to fire take the label colour itself; rounds in the air the lighter
+     * shade; rounds that will never fire a near-black gray. A landed round shows the dark base again. A smoke
+     * countdown: a light band on a gray ring. */
     u32 light = m->mine ? GP_PLAYER_SELF_LIGHT : GP_PLAYER_ALLY_LIGHT;
-    u32 c_base = GP_ARGB(m->lingering ? GP_BLOCK_25 : m->mine ? GP_PLAYER_SELF : GP_PLAYER_ALLY);
-    u32 c_light = GP_ARGB(light), c_air = GP_ARGB(GP_TEAL), c_dark = GP_ARGB(GP_LINE_4);
+    u32 c_base = GP_ARGB(m->lingering ? GP_BLOCK_25 : m->mine ? GP_PLAYER_SELF_DARK : GP_PLAYER_ALLY_DARK);
+    u32 c_aim = GP_ARGB(m->mine ? GP_PLAYER_SELF : GP_PLAYER_ALLY);
+    u32 c_light = GP_ARGB(light), c_air = c_light, c_dark = GP_ARGB(GP_BLOCK_10);
     u32 c_outline = GP_ARGB(GP_BLOCK_6);
     /* od_render draws strips last first, so the top layer goes in first. */
     for (u32 i = 0; i < l->notches; i++)
@@ -895,7 +909,7 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
         for (u32 i = 0; i < l->arcs; i++)
             if (l->arc[i].kind == kind)
                 ar_ribbon(f,&g,l->arc[i].a0,l->arc[i].a1,g.prog,
-                          kind == AR_ARC_WHITE ? c_air : kind == AR_ARC_COLOUR ? c_light : c_dark,AR_LIFT*(3+kind));
+                          kind == AR_ARC_WHITE ? c_air : kind == AR_ARC_COLOUR ? c_aim : c_dark,AR_LIFT*(3+kind));
     /* The base is translucent, as the label plate it matches: it lies on the ground, the outline only edges it. */
     for (u32 i = 0; i < l->pieces; i++) ar_ribbon(f,&g,l->track[i][0],l->track[i][1],g.track,c_base,AR_LIFT*2);
     ar_ring_geo e = g;
@@ -908,11 +922,11 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
      * at whatever angle the minimap has turned to (view.h). */
     float axes[4];
     view_axes(axes);
-    float px = r*.17f/LOS_OVERLAY_LABEL_HEIGHT;
-    if (px < u*.8f) px = u*.8f;
-    if (px > u*4) px = u*4;
+    float px = AR_TEXT_SCALE*r*.17f/LOS_OVERLAY_LABEL_HEIGHT;
+    if (px < u*.8f*AR_TEXT_SCALE) px = u*.8f*AR_TEXT_SCALE;
+    if (px > u*4*AR_TEXT_SCALE) px = u*4*AR_TEXT_SCALE;
     float line = LOS_OVERLAY_LABEL_HEIGHT*px, edge = g.r+g.prog+g.outline+line*.3f;
-    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_4 >> 8, (m->lingering ? GP_TEAL : light) >> 8};
+    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_4 >> 8, light >> 8};
     u32 plate = GP_ARGB(GP_BLOCK_4);
     char text[24];
     u8 colour[24];

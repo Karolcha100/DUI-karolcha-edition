@@ -3,7 +3,8 @@
 /*
  * The user's design, canvas "Artillery order marker", board "Marker (hairline arc)" (project/Marker.dc.html):
  *  - one ring per stack order, split into one arc per gun (up to four), 5 degrees between arcs;
- *  - a gun still aiming: its arc is cut into one unit per second of aim, filled in the owner's colour as it goes;
+ *  - a gun still aiming: its arc is cut into one unit per second of aim, filled in the owner's colour as it goes
+ *    (smoothly, not a second at a time, as a round's white unit drains);
  *  - a gun firing: one unit per round. Owner colour = not fired, white = in the air (a white unit drains smoothly
  *    over that round's own flight time), track only = landed, dark gray = will never be fired (the order
  *    was cancelled or the gun was lost; those rounds leave the total). The kinds' names are the design's; the
@@ -57,7 +58,7 @@ typedef struct {
     u32 fired;          /* rounds seen leaving it, in firing order, at most total */
     u32 cut;            /* 1: it will fire no more (order cancelled, gun lost) */
     u32 aim_units;      /* whole seconds of its aim, at least 1 */
-    u32 aim_done;       /* whole seconds of it gone */
+    float aim_done;     /* seconds of it gone, with their fraction: the fill grows smoothly (0..aim_units) */
     ar_round_view round[AR_MAX_ROUNDS];
 } ar_piece;
 
@@ -109,12 +110,14 @@ static void ar_layout_ring(const ar_piece *piece, u32 k, float room, ar_layout *
         if (!n || (p->cut && !fired)) { ar_add_arc(l,a,b,AR_ARC_DARK); continue; }   /* nothing fired, nothing will be */
         if (!fired) {
             /* Aiming: one unit per second, filled as the seconds go. */
-            u32 u = p->aim_units ? p->aim_units : 1, done = p->aim_done > u ? u : p->aim_done;
+            u32 u = p->aim_units ? p->aim_units : 1;
+            float done = p->aim_done > (float)u ? (float)u : p->aim_done > 0 ? p->aim_done : 0;
             float slice = span/(float)u;
             l->aiming = 1; l->done = 0;
             l->remaining += n; l->total += n;
-            if (u-done > l->aim_left) l->aim_left = u-done;
-            ar_add_arc(l,a,a+(float)done*slice,AR_ARC_COLOUR);
+            u32 left = (u32)((float)u-done+.999f);   /* whole seconds still to go, rounded up as a countdown reads */
+            if (left > l->aim_left) l->aim_left = left;
+            ar_add_arc(l,a,a+done*slice,AR_ARC_COLOUR);
             for (u32 j = 0; j < u+edge; j++) {
                 if (slice*room < 6 && j%5) continue;
                 ar_add_notch(l,a+(float)j*slice,u <= 10 || j%5 == 0);
