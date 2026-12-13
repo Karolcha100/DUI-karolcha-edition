@@ -51,7 +51,7 @@ static int los_watch_changed(const los_overlay_frame *frame, const los_ground_co
     }
     return 0;
 }
-/* Captions follow the camera without a new sweep. The work frame's are laid out
+/* Captions turn with the minimap without a new sweep. The work frame's are laid out
  * again in place; the published frame's too, under the exchange, keeping its
  * sequence so the renderer neither recopies MB nor rebuilds its mesh cache (it
  * copies the captions every frame). A busy exchange retries next callback. */

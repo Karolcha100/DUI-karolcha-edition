@@ -337,7 +337,7 @@ rotate:;
     p->state = los_ground_height(p->position[0],p->position[1],&p->position[2]) ? 1 : 3;
 }
 
-/* The camera turned: lay the frame's sampled captions out again in axes. */
+/* The minimap turned: lay the frame's sampled captions out again in axes. */
 static void los_extras_relabel(los_extras_frame *frame, const float *axes)
 {
     memcpy(frame->header.axes,axes,sizeof frame->header.axes);

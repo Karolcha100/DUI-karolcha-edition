@@ -1364,7 +1364,7 @@ static void check_detection_modes(void)
             CHECK(x*x+y*y <= exposure[ring]*exposure[ring]);
         }
     }
-    /* A quarter turn of the camera (screen right now along world +y, so screen
+    /* A quarter turn of the minimap (screen right now along world +y, so screen
      * down along world -x) lays the captions out again in screen axes: each
      * offset (x,y) becomes (-y,x), in the work, published and render copies,
      * without a new sweep, so the published mesh keeps its sequence. */
@@ -1373,7 +1373,8 @@ static void check_detection_modes(void)
         for (u32 i = 0; i < 24; i++) for (u32 axis = 0; axis < 2; axis++)
             before[i][axis] = frame->labels[i].position[axis]-frame->header.origin[axis];
         u32 shown = g_los_overlay_published.header.sequence;
-        g_view_right[0] = 0; g_view_right[1] = 1;
+        view_set_angle(-1.5707963f);
+        CHECK(los_close(g_view_right[0],0,1e-6f) && los_close(g_view_right[1],1,1e-6f));
         update_cursor();
         los_render_overlay(batch);
         CHECK(g_los_overlay_published.header.sequence == shown);
@@ -1384,7 +1385,8 @@ static void check_detection_modes(void)
                   los_close(p->position[0]-copies[k]->header.origin[0],-before[i][1],1) &&
                   los_close(p->position[1]-copies[k]->header.origin[1],before[i][0],1));
         }
-        g_view_right[0] = 1; g_view_right[1] = 0;
+        view_set_angle(0);
+        CHECK(g_view_right[0] == 1 && g_view_right[1] == 0);
         update_cursor();
         for (u32 i = 0; i < 24; i++)
             CHECK(los_close(frame->labels[i].position[0]-frame->header.origin[0],before[i][0],1) &&

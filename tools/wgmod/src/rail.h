@@ -347,12 +347,16 @@ static void rh_reset(void)
     __sync_fetch_and_and(&g_los_controls,LOS_CONTROL_SAVED); /* end any session, keep the choice */
 }
 
+static void view_follow_minimap(u8 *w); /* minimap.h */
+
 static void THISCALL rh_draw_main(void *root, void *ctx)
 {
     if (g_rh_root != root) { rh_reset(); g_rh_root = root; }
     g_rh_visible = 0; g_rh_nodes = 0;
     g_rh_score = g_rh_flare = g_rh_speed = g_rh_minimap = g_rh_orders = 0;
     rh_find(root,0,1);
+    /* Without the compass hook the rail is the minimap's only reader; with it this repeats the same value. */
+    if (g_rh_minimap) view_follow_minimap(g_rh_minimap);
     u8 *visual = rh_widget(g_rh_score,RH_SCORE_VT,0xC4) ? *(u8 **)(g_rh_score+0xC0) : 0;
     u8 *style = rh_widget(visual,0x1A00DCC,0xB4) ? *(u8 **)(visual+0xB0) : 0;
     u8 *r1 = readable(style,8) ? *(u8 **)(style+4) : 0;

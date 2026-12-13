@@ -54,3 +54,14 @@ multiple HUD scales, non-overlap and both batch index widths against FillRect.
 dependencies, protection/flush rollback, and installation alongside events.
 Native Windows validation of appearance, north-arrow alignment through camera
 rotation/snap, minimap size choices and replay/observer views remains pending.
+
+## Map rotation source (ground captions)
+
+Draw (`0x120DFF2..0x120E02B`) takes the camera from resources `+0x54` and passes
+`0x53D7E0` the vectors `(0,-1)` and the camera's ground direction `(+0x194, +0x198)`.
+`0x53D7E0` returns `acos(dot)` of the normalised pair, negated when the cross
+`a.x*b.y - a.y*b.x` is positive, so `theta = -sign(f.x)*acos(-f.y)`. With
+RotateCameraSnap90, `0x1205280` snaps it to quarter turns (with hysteresis from
+resources `+0x5C`), and `+0xD0` animates toward the result. wgmod's ground captions
+(view.h) take `+0xD0` when RotateWithCamera is on, and 0 otherwise: screen right is
+`(cos theta, -sin theta)` and screen top is the camera's direction `(-sin theta, -cos theta)`.

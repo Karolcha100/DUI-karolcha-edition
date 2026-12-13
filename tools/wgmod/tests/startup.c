@@ -432,6 +432,18 @@ static void minimap_checks(void)
         for (u32 i = 0; i < WG_IMAGE_SIZE/4096; i++) assert(protections[i] == 0x20);
     }
     fixture();
+    /* Ground captions take the map's applied rotation, and the world frame when the map does not rotate. */
+    {
+        static u8 widget[0x100], resource[0x60];
+        *(u32 *)widget = MM_VT; *(float *)(widget+0xC4) = 1; *(u8 **)(widget+0x90) = resource;
+        *(float *)(widget+0xD0) = 1.5707963f; resource[0x58] = 1;
+        view_follow_minimap(widget);
+        assert(g_view_right[0] > -1e-6f && g_view_right[0] < 1e-6f && g_view_right[1] < -.999999f);
+        resource[0x58] = 0; view_follow_minimap(widget);
+        assert(g_view_right[0] == 1 && g_view_right[1] == 0);
+        resource[0x58] = 1; *(float *)(widget+0xC4) = 0; view_follow_minimap(widget); /* hidden: kept */
+        assert(g_view_right[0] == 1 && g_view_right[1] == 0);
+    }
 }
 
 static u8 *panel_destroy_target;

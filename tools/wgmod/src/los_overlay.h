@@ -302,7 +302,7 @@ static float los_overlay_label_width(const char *text)
 /* One corner of a ground caption inside a ring of radius range, offset from the
  * ring's centre. angle is a los_overlay_ring_direction index, counted on screen
  * (from screen right toward screen bottom) in the view axes (view.h), so the
- * captions keep their places and read upright however the camera turns. The
+ * captions keep their places and read upright at every minimap rotation. The
  * whole label stays inside its ring; a small ring shrinks its label. */
 static void los_label_offset(float units_per_metre, float range, u32 angle, const char *text,
                              const float *axes, u32 corner, float *out)
@@ -328,7 +328,7 @@ static void los_overlay_label_corner(const los_overlay_header *h, u32 ring, u32 
     out[1] += h->origin[1];
 }
 
-/* The camera turned: lay a frame's sampled captions (labels, for header h) out
+/* The minimap turned: lay a frame's sampled captions (labels, for header h) out
  * again in axes. Four ground probes per ring and no visibility query; corners
  * not sampled yet stay unknown, and the sweep lays them out in the new axes. */
 static void los_overlay_relabel(los_overlay_header *h, los_overlay_point *labels, const float *axes)

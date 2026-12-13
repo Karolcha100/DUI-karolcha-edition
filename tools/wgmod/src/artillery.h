@@ -887,7 +887,7 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     for (u32 i = 0; i < l->pieces; i++)
         ar_ribbon(f,&g,l->track[i][0],l->track[i][1],g.track+g.outline,c_outline,0);
     /* Captions: the stack's numbers below the ring, a teammate's name above it, below and above on screen
-     * whichever way the camera faces (view.h). */
+     * at whatever angle the minimap has turned to (view.h). */
     float axes[4];
     view_axes(axes);
     float px = r*.17f/LOS_OVERLAY_LABEL_HEIGHT;

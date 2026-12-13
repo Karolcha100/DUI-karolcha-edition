@@ -1,23 +1,26 @@
 #ifndef WG_VIEW_H
 #define WG_VIEW_H
-/* Which way the camera faces on the ground, for captions that must read upright on screen.
- * The UI thread writes the snapshot each frame (events.h, from the camera's world-to-clip matrix);
- * the producers on the IA thread lay their ground captions out in it. Values only, no pointers.
+/* Which way ground captions read upright on screen: they turn by the native minimap's rotation, so with
+ * RotateCameraSnap90 they move in the same quarter turns as the map, and with RotateWithCamera off they keep
+ * the world frame. The UI thread writes the snapshot from the minimap widget (view_follow_minimap); the
+ * producers on the IA thread lay their ground captions out in it. Values only, no pointers.
  *
  * Axes are {right x, right y, down x, down y}: unit ground directions that run toward screen right
- * and screen bottom. With no camera seen yet they are the world's own, +x right and +y down, the frame
+ * and screen bottom. With no minimap seen yet they are the world's own, +x right and +y down, the frame
  * every caption used before (los_labels_draw.h: text top at world -y). */
 static volatile float g_view_right[2] = {1,0};
 
-/* Row-vector world-to-clip matrix: clip x = wx*m[0]+wy*m[4]+wz*m[8]+m[12]. Its ground gradient (m[0],m[4]) is
- * the camera's right axis, which stays horizontal at every pitch (the camera never rolls). */
-static void view_set_matrix(const float *m)
+/* Minimap widget +0xD0 is the applied map rotation in radians (snap transition included). Native Draw derives
+ * it with 0x53D7E0 from (0,-1) to the camera's ground direction f (camera +0x194/+0x198): theta =
+ * -sign(f.x)*acos(-f.y), so the direction facing screen top is (-sin theta, -cos theta). Screen right is that
+ * turned a quarter back from +y (view_axes), (cos theta, -sin theta); theta 0 is the world frame. See
+ * tools/re/minimap-notes.md. */
+static void view_set_angle(float theta)
 {
-    float x = m[0], y = m[4], squared = x*x+y*y;
-    if (!(squared > 1e-12f && squared < 1e30f)) return;
-    float length;
-    __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
-    g_view_right[0] = x/length; g_view_right[1] = y/length;
+    if (!(theta > -100 && theta < 100)) return;
+    float c, s;
+    __asm__("fsincos" : "=t"(c), "=u"(s) : "0"(theta));
+    g_view_right[0] = c; g_view_right[1] = -s;
 }
 
 static void view_axes(float *axes)
