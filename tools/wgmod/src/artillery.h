@@ -160,14 +160,6 @@ static void ar_sincos(float degrees, float *s, float *c)
     *s = out[0]; *c = out[1];
 }
 
-static float ar_sqrt(float v)
-{
-    float r;
-    if (!(v > 0)) return 0;
-    __asm__("sqrtss %1, %0" : "=x"(r) : "x"(v));
-    return r;
-}
-
 /* ---- sim reads (IA thread) ---- */
 
 /* A module of unit id by key, checked by vtable only (the weapon manager keeps no owner id). */
@@ -862,7 +854,7 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     ar_ring_geo g;
     g.x = m->aim[0]; g.y = m->aim[1]; g.z = m->aim[2];
     float r = radius > u*15 ? radius : u*15;
-    float s = r/115;
+    float s = ar_stroke_scale(r,u);   /* past AR_ROOM_REF_M the strokes lag the ring: room for more units */
     g.prog = s*4 > u*1.5f ? s*4 : u*1.5f;
     g.track = g.prog/2;
     g.outline = s*1.5f > u*.6f ? s*1.5f : u*.6f;
@@ -1015,7 +1007,7 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         }
         memset(pieces,0,sizeof pieces);
         ar_pieces(m,ticks,pieces);
-        ar_layout_ring(pieces,m->guns,&layout);
+        ar_layout_ring(pieces,m->guns,ar_ring_room(radius > g_od_units*15 ? radius : g_od_units*15,g_od_units),&layout);
         if (layout.remaining != m->last_remaining || layout.aiming) { m->last_remaining = layout.remaining; m->changed_ms = ms; }
         m->radius = radius;
         if (layout.done || ms-m->changed_ms > AR_STALE_MS) {

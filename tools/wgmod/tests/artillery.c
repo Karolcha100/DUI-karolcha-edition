@@ -1,5 +1,5 @@
 /* Artillery marker ring layout (artillery_ring.h): the design's rules for aiming, firing, landing, cancelling,
- * unit vs progress mode, the marker's end and a smoke salvo's countdown. Pure layout; the sim reads are checked in game (wgmod.log). */
+ * unit vs progress mode (and the room a wider ring gives), the marker's end and a smoke salvo's countdown. Pure layout; the sim reads are checked in game (wgmod.log). */
 #include <stdio.h>
 #include <string.h>
 typedef unsigned int u32;
@@ -22,7 +22,7 @@ int main(void)
     /* One gun aiming 4 s, 2 gone: half its ring filled, 4 notches (a closed ring has no end notch). */
     memset(p,0,sizeof p);
     p[0].total = 4; p[0].aim_units = 4; p[0].aim_done = 2;
-    ar_layout_ring(p,1,&l);
+    ar_layout_ring(p,1,1,&l);
     CHECK(l.aiming && l.aim_left == 2 && !l.done && l.remaining == 4 && l.total == 4);
     CHECK(l.arcs == 1 && l.arc[0].kind == AR_ARC_COLOUR && near(l.arc[0].a0,0) && near(l.arc[0].a1,180));
     CHECK(l.notches == 4 && near(l.track[0][1],360));
@@ -31,7 +31,7 @@ int main(void)
     memset(p,0,sizeof p);
     for (u32 i = 0; i < 4; i++) { p[i].total = 5; p[i].aim_units = 4; p[i].aim_done = 4; }
     p[0].fired = 2; p[0].round[0].travel = 4; p[0].round[1].travel = 4; p[0].round[1].left = 2;
-    ar_layout_ring(p,4,&l);
+    ar_layout_ring(p,4,1,&l);
     CHECK(l.total == 20 && l.remaining == 19 && l.in_air == 1 && !l.done && l.aiming);
     CHECK(near(l.track[0][0],2.5f) && near(l.track[0][1],87.5f) && near(l.track[1][0],92.5f));
     {   /* gun 0: colour over its 3 unfired rounds, white over the second half of round 2's unit */
@@ -50,8 +50,20 @@ int main(void)
     memset(p,0,sizeof p);
     for (u32 i = 0; i < 4; i++) { p[i].total = 6; p[i].aim_units = 4; p[i].aim_done = 4; p[i].fired = 3; }
     for (u32 i = 0; i < 4; i++) for (u32 r = 0; r < 3; r++) { p[i].round[r].travel = 5; p[i].round[r].left = r ? 3 : 0; }
-    ar_layout_ring(p,4,&l);
+    ar_layout_ring(p,4,1,&l);
     CHECK(l.total == 24 && l.remaining == 20 && l.in_air == 8 && count(&l,AR_ARC_WHITE) == 4);
+
+    /* The same 24 rounds on a ring twice the reference's room (four times its radius): one unit per round,
+     * each gun's two rounds in the air drain in their own units (6 per gun with free ends: 7 notches). */
+    CHECK(near(ar_room(AR_ROOM_REF_M*4),2) && near(ar_room(AR_ROOM_REF_M/2),1) && near(ar_ring_room(AR_ROOM_REF_M*4,0),1));
+    CHECK(near(ar_stroke_scale(AR_ROOM_REF_M*4*10,10),AR_ROOM_REF_M*2*10/AR_STROKE_DIV));
+    ar_layout_ring(p,4,2,&l);
+    CHECK(l.total == 24 && l.remaining == 20 && l.in_air == 8 && count(&l,AR_ARC_WHITE) == 8 && l.notches == 4*7);
+    /* Room 1.2 holds 24 rounds too; 1.1 (22) does not, and draws the progress band again. */
+    ar_layout_ring(p,4,1.2f,&l);
+    CHECK(count(&l,AR_ARC_WHITE) == 8);
+    ar_layout_ring(p,4,1.1f,&l);
+    CHECK(count(&l,AR_ARC_WHITE) == 4);
 
     /* Cancelled: a gun that never fired goes dark and leaves the total; one cut after 2 keeps only those 2. */
     memset(p,0,sizeof p);
@@ -59,19 +71,22 @@ int main(void)
     p[0].cut = 1;
     p[1].cut = 1; p[1].fired = 2; p[1].round[0].travel = 4; p[1].round[1].travel = 4; p[1].round[1].left = 1;
     p[2].fired = 5; for (u32 r = 0; r < 5; r++) p[2].round[r].travel = 4;
-    ar_layout_ring(p,3,&l);
+    ar_layout_ring(p,3,1,&l);
     CHECK(l.total == 7 && l.remaining == 1 && count(&l,AR_ARC_DARK) == 2 && !l.done && !l.aiming);
 
     /* The last round lands: no "done" look, the marker goes. */
     p[1].round[1].left = 0;
-    ar_layout_ring(p,3,&l);
+    ar_layout_ring(p,3,1,&l);
     CHECK(l.done && l.remaining == 0);
 
     /* A long aim (20 s) on a narrow arc keeps only every 5th notch. */
     memset(p,0,sizeof p);
     for (u32 i = 0; i < 4; i++) { p[i].total = 4; p[i].aim_units = 20; }
-    ar_layout_ring(p,4,&l);
+    ar_layout_ring(p,4,1,&l);
     CHECK(l.aim_left == 20 && l.notches == 4*5);
+    /* A ring with twice the room has space for every second's notch (85/20 x 2 = 8.5 degrees each). */
+    ar_layout_ring(p,4,2,&l);
+    CHECK(l.notches == 4*21);
 
     /* A landed smoke salvo, one gun, 70 s cloud with 35 s left: white over the second half, 7 notches (no end). */
     ar_layout_smoke(1,175,350,&l);
@@ -90,6 +105,6 @@ int main(void)
     ar_layout_smoke(2,350,350,&l);
     CHECK(l.arcs == 2 && near(l.arc[0].a0,2.5f) && near(l.arc[1].a1,357.5f));
 
-    if (!failed) puts("artillery: ring aim, rounds in the air, progress bands, cancelling, removal and smoke countdown pass");
+    if (!failed) puts("artillery: ring aim, rounds in the air, progress bands, a wide ring's room, cancelling, removal and smoke countdown pass");
     return failed;
 }

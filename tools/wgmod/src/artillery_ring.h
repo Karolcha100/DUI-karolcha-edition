@@ -7,7 +7,8 @@
  *  - a gun firing: one unit per round. Owner colour = not fired, white = in the air (a white unit drains once a
  *    second over that round's own flight time), track only = landed, dark gray = will never be fired (the order
  *    was cancelled or the gun was lost; those rounds leave the total);
- *  - more than 20 rounds in the whole group: plain progress bands, the same colours, no per-round timers;
+ *  - more than 20 rounds in the whole group: plain progress bands, the same colours, no per-round timers. That
+ *    is a small ring's limit: a wider ring has room for more (ar_room), and the limit grows with it (user, 2026-12-12);
  *  - remaining/total covers the group; "AIM Ns" shows the longest aim left while any gun aims, then "DISP Nm" the
  *    ring's radius (the widest gun's effective dispersion) in displayed metres;
  *  - no "done" look: the marker goes when the last round lands. A smoke salvo's marker stays instead (user,
@@ -19,10 +20,30 @@
 
 #define AR_MAX_PIECES   4
 #define AR_MAX_ROUNDS   64          /* per gun; stock salvos are 1..40 */
-#define AR_UNIT_LIMIT   20          /* group rounds up to which every round is its own unit */
+#define AR_UNIT_LIMIT   20          /* group rounds up to which every round is its own unit, at room 1 */
 #define AR_GAP_DEG      5.0f
 #define AR_MAX_ARCS     (AR_MAX_PIECES*(AR_MAX_ROUNDS+2))
 #define AR_MAX_NOTCHES  (AR_MAX_PIECES*(AR_MAX_ROUNDS+2))
+
+/* The room a ring has for its units. Up to AR_ROOM_REF_M (displayed metres of radius) the strokes scale with the
+ * ring, in the design's proportions, so every such ring looks the same and holds the same: room 1. Past it the
+ * strokes grow only as the square root of the radius (ar_stroke_scale), so the ring's length gains on its strokes'
+ * width by room = sqrt(r/AR_ROOM_REF_M), and every angle a unit or notch needs shrinks by that much: a ring twice as
+ * wide as the reference holds 1.4 times the units, four times as wide twice the units. */
+#define AR_ROOM_REF_M   60.0f
+#define AR_STROKE_DIV   115.0f      /* the design's stroke scale: radius / 115 */
+
+static float ar_sqrt(float v)
+{
+    float r;
+    if (!(v > 0)) return 0;
+    __asm__("sqrtss %1, %0" : "=x"(r) : "x"(v));
+    return r;
+}
+static float ar_room(float radius_m) { return radius_m > AR_ROOM_REF_M ? ar_sqrt(radius_m/AR_ROOM_REF_M) : 1; }
+/* For a ring of radius r in any unit, u of that unit to the displayed metre (unknown: 0, room 1). */
+static float ar_ring_room(float r, float u) { return u > 0 ? ar_room(r/u) : 1; }
+static float ar_stroke_scale(float r, float u) { return r/AR_STROKE_DIV/ar_ring_room(r,u); }
 
 enum { AR_ARC_COLOUR, AR_ARC_WHITE, AR_ARC_DARK };
 
@@ -65,14 +86,16 @@ static void ar_add_notch(ar_layout *l, float angle, u32 major)
     l->notch[l->notches].angle = angle; l->notch[l->notches].major = major; l->notches++;
 }
 
-static void ar_layout_ring(const ar_piece *piece, u32 k, ar_layout *l)
+/* room: ar_room of the ring this layout is drawn on; 1 keeps a small ring's rules. */
+static void ar_layout_ring(const ar_piece *piece, u32 k, float room, ar_layout *l)
 {
+    if (!(room >= 1)) room = 1;
     l->pieces = k = k > AR_MAX_PIECES ? AR_MAX_PIECES : k;
     l->arcs = l->notches = l->remaining = l->total = l->aiming = l->aim_left = l->in_air = 0;
     l->done = 1;
     u32 group = 0;
     for (u32 i = 0; i < k; i++) group += piece[i].total;
-    int unit_mode = group <= AR_UNIT_LIMIT;
+    int unit_mode = (float)group <= (float)AR_UNIT_LIMIT*room+.001f;
     float gap = k > 1 ? AR_GAP_DEG : 0;
     u32 edge = k > 1;                    /* an arc with free ends gets a notch at both ends */
     for (u32 i = 0; i < k; i++) {
@@ -91,7 +114,7 @@ static void ar_layout_ring(const ar_piece *piece, u32 k, ar_layout *l)
             if (u-done > l->aim_left) l->aim_left = u-done;
             ar_add_arc(l,a,a+(float)done*slice,AR_ARC_COLOUR);
             for (u32 j = 0; j < u+edge; j++) {
-                if (slice < 6 && j%5) continue;
+                if (slice*room < 6 && j%5) continue;
                 ar_add_notch(l,a+(float)j*slice,u <= 10 || j%5 == 0);
             }
             continue;
