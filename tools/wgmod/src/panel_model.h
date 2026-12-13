@@ -202,7 +202,7 @@ static void pm_passenger(pm_unit *u, u32 slot, void *unit, void *umap, const u8 
     const u8 *tm = ProxyModule(unit, *(const u32 *)(keys + PM_KEY_TRANSPORT));
     if (!readable(tm, 0x20) || tm[0x1C]) return;
     void *pu = UnitMapFind(umap, *(const u32 *)(tm + 0x18));
-    if (!heap_ptr(pu)) return;
+    if (!readable(pu, 8)) return;
     void *dmap = *(void **)((u8 *)pu + 4);
     if (!readable(dmap, 0x34)) return;
     pm_name(dmap, keys, u->passenger, sizeof u->passenger, &g_pm_names[1 + slot]);
@@ -450,7 +450,7 @@ static int pm_collect(const u8 *panel, pm_model *pm)
     pm->enemy = !allied;
     for (u32 i = 0; i < n; i++) {
         void *unit = UnitMapFind(map, ids[i]);
-        if (!heap_ptr(unit)) continue;
+        if (!readable(unit, 8)) continue;
         if (!pm->n) {
             void *dmap = *(void **)((u8 *)unit + 4);
             if (!identified) pm_unknown_name(pm->name, sizeof pm->name);

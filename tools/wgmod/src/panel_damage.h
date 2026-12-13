@@ -22,7 +22,7 @@ static volatile u32 g_pm_damage_gen;
 /* Sim thread only. No game pointer is dereferenced by the reader. */
 static void pm_damage_capture(const u8 *mod)
 {
-    const u8 *b = *(const u8 *const *)(mod + 0xC);
+    const u8 *b = *(const u8 *const *)(mod + 0xC);   /* lint: ok the sim thread owns mod and this component */
     if (!b) return;
     int state = *(const int *)(mod + 0x1B0);
     if (state < 0 || state > 3) return;

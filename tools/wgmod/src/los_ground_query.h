@@ -187,7 +187,7 @@ static float los_ground_test_from(const los_ground_context *context, const float
      * Ground fake kind=2, flags.bit0=0. Output and scratch vectors stay owned here. */
     g_los_walk(scratch, eye, to, runs, context->relief, 1, 0, 2, 0, cells);
     u32 count = *(u32 *)(runs+0x8C);
-    const u32 *data = (const u32 *)*(u32 *)(runs+0x88);
+    const u32 *data = (const u32 *)*(u32 *)(runs+0x88);   /* lint: ok a vector in our own scratch */
     u32 last_clear = count ? count-1 : 0;
     while (last_clear && g_los_type(*g_los_types_manager, data[last_clear*2+1])[0x56]) last_clear--;
     int starts_in_cover = 1;
@@ -210,7 +210,7 @@ static float los_ground_test_from(const los_ground_context *context, const float
         distance += length;
     }
     count = *(u32 *)totals & 0x07FFFFFF;
-    data = (const u32 *)*(u32 *)(totals+4);
+    data = (const u32 *)*(u32 *)(totals+4);   /* lint: ok a vector in our own scratch */
     for (u32 i = 0; i < count; i++) {
         u8 *descriptor = g_los_type(*g_los_types_manager, data[i*2]);
         float cost = g_los_forest_cost(descriptor, context->kind, 0, context->forest);

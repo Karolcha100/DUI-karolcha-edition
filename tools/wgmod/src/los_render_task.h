@@ -53,7 +53,7 @@ static void THISCALL hk_los_proxy_update(void *proxy)
     if (!*g_los_task_manager) {
         los_log_once(LOS_DIAG_MANAGER,"wgmod: LOS waiting: task manager unavailable\n"); return;
     }
-    u8 *resources = (u8 *)*(u32 *)((u8 *)proxy+0x98);
+    u8 *resources = (u8 *)*(u32 *)((u8 *)proxy+0x98);   /* lint: ok the proxy being updated owns its line resource */
     if (!resources || !*(u32 *)(resources+0x10)) {
         los_log_once(LOS_DIAG_RESOURCE,"wgmod: LOS waiting: tactical proxy has no line resource\n"); return;
     }

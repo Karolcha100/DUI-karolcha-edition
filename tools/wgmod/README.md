@@ -300,6 +300,13 @@ world with junk (null, all ones, wild addresses, pointers to the wrong object, h
 the render and the artillery correction chain over it. It fails on an unchecked read, a hang, or a write into sim
 memory; `fuzz-orders 1 SEED` replays one run.
 
+`sh tests/run-lint-sim-reads.sh` is a static check for the same rule in new code: a pointer loaded out of sim memory
+(a pointer-typed read, `ProxyModule`/`UnitMapFind`/`od_module`/`od_object` results) must go through `mapped_ptr`,
+`readable` or `probe_copy` before it is dereferenced, and the probed size must cover the offset read. `heap_ptr`
+alone does not clear it. A pointer into memory we own, or one the game hands a hook on its own thread, takes a
+`/* lint: ok reason */` comment on the line that loads it; `labels.h`, `rail.h`, `panel.h`, `airport.h`, `income.h`
+and `weapon_icons.h` hold only such UI objects and are out of scope (`UI_OWNED` in the script).
+
 ## Build
 
 ```sh

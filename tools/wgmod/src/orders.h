@@ -630,7 +630,7 @@ static void od_queue_log(u32 id, const u8 *queue, u32 current)
     for (u32 k = 0; k < count && k < 4 && mapped_ptr(group+k,4); k++) {
         const u8 *g = od_module(1,0x88,group[k],OD_VT_GROUP);
         od_cat(b,&n," "); od_cat_hex(b,&n,group[k]);
-        od_cat(b,&n,g ? "=" : "=missing"); if (g) od_cat_hex(b,&n,*(const u32 *)(g+0x88));
+        od_cat(b,&n,g ? "=" : "=missing"); if (mapped_ptr(g,0x8C)) od_cat_hex(b,&n,*(const u32 *)(g+0x88));
     }
     od_cat(b,&n,"\n");
     log_s(b);
