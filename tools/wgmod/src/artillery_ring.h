@@ -6,7 +6,8 @@
  *  - a gun still aiming: its arc is cut into one unit per second of aim, filled in the owner's colour as it goes;
  *  - a gun firing: one unit per round. Owner colour = not fired, white = in the air (a white unit drains once a
  *    second over that round's own flight time), track only = landed, dark gray = will never be fired (the order
- *    was cancelled or the gun was lost; those rounds leave the total);
+ *    was cancelled or the gun was lost; those rounds leave the total). The kinds' names are the design's; the
+ *    colours drawn are ar_emit's (artillery.h): track = label colour, "owner" = its lighter shade, "white" = teal;
  *  - more than 20 rounds in the whole group: plain progress bands, the same colours, no per-round timers. That
  *    is a small ring's limit: a wider ring has room for more (ar_room), and the limit grows with it (user, 2026-12-12);
  *  - remaining/total covers the group; "AIM Ns" shows the longest aim left while any gun aims, then "DISP Nm" the

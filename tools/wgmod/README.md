@@ -245,19 +245,20 @@ Native Windows validation is pending.
 an ally's, gets an indirect-fire order, a ring lies on the ground around the aim point. Its size is the scatter
 radius, the widest of the stack's guns. The ring is split into one arc per gun (up to four):
 
-- while a gun aims, its arc fills one unit per second;
-- once it fires, its arc has one unit per round: owner colour not fired, white in the air (draining over that
-  round's flight time), bare track landed, dark gray cancelled;
+- the ring starts in your label colour (blue; an ally's green), translucent like the label plates;
+- while a gun aims, its arc fills one unit per second in the lighter shade of that colour;
+- once it fires, its arc has one unit per round: light shade aimed and not fired, teal in the air (draining over that
+  round's flight time), label colour landed, dark gray cancelled;
 - a stack firing more than 20 rounds shows progress bands instead of per-round units.
 
 Below the ring: rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. An ally's
 marker carries their 4-character name. The marker goes when the last round lands, except for a smoke salvo:
 its ring stays and counts down the first cloud's 70 s (the game's smoke TimeToLive), from that round's impact. The
-ring becomes one white band that drains clockwise, notched every 10 s, and the caption reads "SMOKE Ns". Orders are told apart per gun: the game
+ring turns gray, with one teal band that drains clockwise, notched every 10 s, and the caption reads "SMOKE Ns". Orders are told apart per gun: the game
 recycles ground targets' ids, so a new order that gets the last one's id (often, while the last rounds are still
 in the air) is still a new marker.
 
-Own rings are cyan, allies' amber. Enemy fire is never shown (lockstep), and a unit target is followed only while
+The band is drawn outside the scatter radius, so nothing covers where rounds can land. Enemy fire is never shown (lockstep), and a unit target is followed only while
 your team sees it. Rounds come from the game's projectile queue, matched to their gun. The radius is the game's
 scatter formula for the shot as fired now: corrected while your side sees the target (or the target is not an
 enemy's), uncorrected (x 2) otherwise. That is times 0.8, the hit-roll factor measured in game for default

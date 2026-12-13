@@ -767,7 +767,7 @@ static void ar_pieces(const ar_marker *m, int ticks, ar_piece *p)
 
 typedef struct {
     float x, y, z, r;
-    float prog, track, outline, notch_long, notch_short, notch_half, lift;
+    float prog, track, outline, notch_long, notch_short, notch_half, notch_floor, lift;
 } ar_ring_geo;
 
 static float ar_ground(float x, float y, float fallback, int *known)
@@ -808,6 +808,7 @@ static void ar_emit_notch(od_frame *f, const ar_ring_geo *g, float angle, float 
     od_strip *s = &f->strip[f->h.strips++];
     s->start = f->h.next; s->pairs = 2; s->colour = colour;
     float r0 = g->r-length/2, r1 = g->r+length/2;
+    if (r0 < g->notch_floor) r0 = g->notch_floor;
     od_point(&f->p[f->h.next++],g->x+dx*r0+tx,g->y+dy*r0+ty,z,known);
     od_point(&f->p[f->h.next++],g->x+dx*r0-tx,g->y+dy*r0-ty,z,known);
     od_point(&f->p[f->h.next++],g->x+dx*r1+tx,g->y+dy*r1+ty,z,known);
@@ -855,17 +856,27 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     g.x = m->aim[0]; g.y = m->aim[1]; g.z = m->aim[2];
     float r = radius > u*15 ? radius : u*15;
     float s = ar_stroke_scale(r,u);   /* past AR_ROOM_REF_M the strokes lag the ring: room for more units */
-    g.prog = s*4 > u*1.5f ? s*4 : u*1.5f;
-    g.track = g.prog/2;
+    /* The band is 1.25 times the design's width (user, 2026-12-12), grown outwards only: its inner edge stays
+     * where it was, a gap outside the impact area. */
+    float prog0 = s*4 > u*1.5f ? s*4 : u*1.5f;
+    g.prog = prog0*1.25f;
+    g.track = g.prog;
     g.outline = s*1.5f > u*.6f ? s*1.5f : u*.6f;
-    /* The band's inner edge sits outside the impact area. */
-    g.r = r+(r*.04f > u*4 ? r*.04f : u*4)+g.prog+g.outline;
+    float inner = r+(r*.04f > u*4 ? r*.04f : u*4);   /* the outline's inner edge */
+    g.r = inner+g.outline+g.prog;
+    /* A long notch stands out past both of the band's edges by 0.3 of its width; inwards it stops where the
+     * design's narrower band put it, so the thicker band brings nothing closer to the impacts. */
     g.notch_long = (g.prog+g.outline)*2.6f;
     g.notch_short = g.notch_long*7/13;
+    g.notch_floor = inner-(prog0+g.outline)*.3f;
     g.notch_half = s*.8f > u*.3f ? s*.8f : u*.3f;
-    u32 own = m->mine ? GP_TEXT_9 : GP_TEXT_23;
-    u32 c_own = GP_ARGB(own), c_white = GP_ARGB(GP_LINE_1), c_dark = GP_ARGB(GP_BLOCK_12);
-    u32 c_track = GP_ARGB(GP_LINE_4), c_outline = GP_ARGB(GP_BLOCK_6);
+    /* Colours (user, 2026-12-12): the whole ring starts in the owner's label colour; aimed seconds and aimed rounds
+     * waiting to fire take its lighter shade; rounds in the air teal; rounds that will never fire dark gray. A
+     * landed round shows the label colour again. A smoke countdown: a teal band on a gray ring. */
+    u32 light = m->mine ? GP_PLAYER_SELF_LIGHT : GP_PLAYER_ALLY_LIGHT;
+    u32 c_base = GP_ARGB(m->lingering ? GP_BLOCK_25 : m->mine ? GP_PLAYER_SELF : GP_PLAYER_ALLY);
+    u32 c_light = GP_ARGB(light), c_air = GP_ARGB(GP_TEAL), c_dark = GP_ARGB(GP_LINE_4);
+    u32 c_outline = GP_ARGB(GP_BLOCK_6);
     /* od_render draws strips last first, so the top layer goes in first. */
     for (u32 i = 0; i < l->notches; i++)
         ar_emit_notch(f,&g,l->notch[i].angle,l->notch[i].major ? g.notch_long : g.notch_short,c_outline,AR_LIFT*6);
@@ -873,11 +884,15 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
         for (u32 i = 0; i < l->arcs; i++)
             if (l->arc[i].kind == kind)
                 ar_ribbon(f,&g,l->arc[i].a0,l->arc[i].a1,g.prog,
-                          kind == AR_ARC_WHITE ? c_white : kind == AR_ARC_COLOUR ? c_own : c_dark,AR_LIFT*(3+kind));
-    for (u32 i = 0; i < l->pieces; i++) ar_ribbon(f,&g,l->track[i][0],l->track[i][1],g.track,c_track,AR_LIFT*2);
-    for (u32 i = 0; i < l->arcs; i++) ar_ribbon(f,&g,l->arc[i].a0,l->arc[i].a1,g.prog+g.outline,c_outline,AR_LIFT);
-    for (u32 i = 0; i < l->pieces; i++)
-        ar_ribbon(f,&g,l->track[i][0],l->track[i][1],g.track+g.outline,c_outline,0);
+                          kind == AR_ARC_WHITE ? c_air : kind == AR_ARC_COLOUR ? c_light : c_dark,AR_LIFT*(3+kind));
+    /* The base is translucent, as the label plate it matches: it lies on the ground, the outline only edges it. */
+    for (u32 i = 0; i < l->pieces; i++) ar_ribbon(f,&g,l->track[i][0],l->track[i][1],g.track,c_base,AR_LIFT*2);
+    ar_ring_geo e = g;
+    for (u32 side = 0; side < 2; side++) {
+        e.r = side ? g.r+g.prog+g.outline/2 : g.r-g.prog-g.outline/2;
+        for (u32 i = 0; i < l->pieces; i++)
+            ar_ribbon(f,&e,l->track[i][0],l->track[i][1],g.outline/2,c_outline,AR_LIFT);
+    }
     /* Captions: the stack's numbers below the ring, a teammate's name above it, below and above on screen
      * at whatever angle the minimap has turned to (view.h). */
     float axes[4];
@@ -886,7 +901,7 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     if (px < u*.8f) px = u*.8f;
     if (px > u*4) px = u*4;
     float line = LOS_OVERLAY_LABEL_HEIGHT*px, edge = g.r+g.prog+g.outline+line*.3f;
-    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_4 >> 8, own >> 8};
+    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_4 >> 8, (m->lingering ? GP_TEAL : light) >> 8};
     u32 plate = GP_ARGB(GP_BLOCK_4);
     char text[24];
     u8 colour[24];
@@ -903,7 +918,7 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
         const char *w = "SMOKE";
         while (*w) { colour[n] = 1; text[n++] = *w++; }
         text[n] = 0;
-        if (m->lingering) {   /* "SMOKE 53s", the time in the owner's colour as AIM's */
+        if (m->lingering) {   /* "SMOKE 53s", the time in teal as the band it reads */
             text[n++] = ' ';
             split = n;
             ar_number(text,&n,smoke_left);
@@ -945,7 +960,7 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
         u32 dark[3] = {GP_BLOCK_6 >> 8, GP_BLOCK_6 >> 8, GP_BLOCK_6 >> 8};
         for (n = 0; tag[n]; n++) { text[n] = tag[n]; colour[n] = 0; }
         text[n] = 0;
-        ar_text(f,&g,-edge-line*.5f,px,axes,text,colour,dark,c_own);
+        ar_text(f,&g,-edge-line*.5f,px,axes,text,colour,dark,c_light);
     }
 }
 

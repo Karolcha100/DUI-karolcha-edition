@@ -104,4 +104,15 @@
 #define GP_OVERBLOCK_5   0xFFFFFFFFu
 #define GP_OVERBLOCK_6   0x00000099u
 
+/* Player colours, outside the olive style: pc\ndf\nonpatchable\systemcolor.ndfbin, TPlayerColorHelper #0,
+ * ColorByAllegiance[0] (#1): SelfColor #5 is the local player's, PlayerColors[0] #6 an ally's. Color (translucent)
+ * tints the unit labels' plates; Color_Secondary is the same hue, lighter and opaque. The artillery ring uses them
+ * (user, 2026-12-12: the ring starts in the label colour, then the lighter one as the aim fills). GP_TEAL is
+ * Color_03_Teal of pc\ndf\patchable\gfx\gdconstanteoriginal.ndfbin. */
+#define GP_PLAYER_SELF        0x1E366899u
+#define GP_PLAYER_SELF_LIGHT  0x5A96B4FFu
+#define GP_PLAYER_ALLY        0x4D693CC8u
+#define GP_PLAYER_ALLY_LIGHT  0x66B621FFu
+#define GP_TEAL               0x00D1FFFFu
+
 #endif
