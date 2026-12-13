@@ -366,6 +366,7 @@ static void rh_draw_ours(void *root, void *ctx)
     void *so = drawer ? StyleObject(style) : 0;
     float s = heap_ptr(so) ? ((fn_float)(**(void ***)so))(so) : 0;
     const float *screen = (const float *)((u8 *)root+0x14);
+    view_set_screen(screen[2]-screen[0],screen[3]-screen[1]);
     float top = g_rh_minimap ? ((float *)(g_rh_minimap+0x14))[3]+6*s
                             : g_rh_score ? ((float *)(g_rh_score+0x14))[1] : 0;
     float bottom = g_rh_orders ? ((float *)(g_rh_orders+0x14))[1]-6*s : screen[3]-190*s;

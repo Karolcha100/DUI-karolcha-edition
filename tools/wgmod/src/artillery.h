@@ -30,6 +30,10 @@
 
 #include "artillery_ring.h"
 #include "view.h"
+#ifndef PF_FIRST
+#include "panel_font.h"
+#endif
+#include "ground_font.h"   /* the caption font past 28 px (ar_caption_font) */
 
 #define AR_MAX_MARKERS   16
 #define AR_TICK_S        0.2f      /* seconds per sim tick (clock +D0) */
@@ -1085,32 +1089,79 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
     }
 }
 
-/* Render thread, from od_render: the captions (the ring itself is ordinary strips). */
+/* The font size a caption is drawn at, for a caption that shows `scale` screen pixels per layout unit (the layout
+ * is the 14 px font's, los_overlay_label_width): the baked size nearest 14*scale, so one glyph pixel covers about
+ * one screen pixel instead of a 14 px glyph magnified into soft blocks. Below 8 px the 8 px font, past the largest
+ * baked size that one (magnified, as before). No scale known (0): the 14 px font, as before. */
+static const pf_size *ar_caption_font(float scale, const u8 **data)
+{
+    float want = 14*scale;
+    *data = pf_data;
+    if (!(want > 0 && want < 1e6f)) return &pf_sizes[14-PF_MIN_PX];
+    if (want < PF_MAX_PX+.5f) {
+        int px = want < PF_MIN_PX ? PF_MIN_PX : (int)(want+.5f);
+        return &pf_sizes[px-PF_MIN_PX];
+    }
+    /* Nearest by ratio: from 28 px up the baked sizes run about 1.15x apart (ground_font.h). */
+    const pf_size *best = &pf_sizes[PF_MAX_PX-PF_MIN_PX];
+    float best_off = want/PF_MAX_PX;
+    for (u32 i = 0; i < GF_SIZES; i++) {
+        float off = want > gf_sizes[i].px ? want/gf_sizes[i].px : gf_sizes[i].px/want;
+        if (off < best_off) { best_off = off; best = &gf_sizes[i]; *data = gf_data; }
+    }
+    return best;
+}
+
+/* Screen pixels per layout unit of a caption on its four corners (ar_text: 0/1 left, 2/3 right, odd at the
+ * bottom): the geometric mean of its width's and its height's scales, which part as the ground tilts away from the
+ * camera. 0 without a recent camera snapshot (view.h). */
+static float ar_caption_scale(const od_text *t, float width, u32 now)
+{
+    float across = view_screen_distance(t->c[0].position,t->c[2].position,now)+
+                   view_screen_distance(t->c[1].position,t->c[3].position,now);
+    float down = view_screen_distance(t->c[0].position,t->c[1].position,now)+
+                 view_screen_distance(t->c[2].position,t->c[3].position,now);
+    if (!(across > 0 && down > 0)) return 0;
+    float squared = across/(2*width)*(down/(2*LOS_OVERLAY_LABEL_HEIGHT)), scale;
+    __asm__("sqrtss %1, %0" : "=x"(scale) : "x"(squared));
+    return scale;
+}
+
+/* Render thread, from od_render: the captions (the ring itself is ordinary strips). The plate and the text's place
+ * keep the 14 px layout; the glyphs come from the size the caption shows at (ar_caption_font), scaled into that
+ * layout and centred on it, so the plate fits whichever size is drawn. */
 static int ar_draw_text(void *batch, const od_text *t, u32 *quads)
 {
-    const pf_size *font = &pf_sizes[14-PF_MIN_PX];
     for (u32 i = 0; i < 4; i++) if (t->c[i].state != 1) return 1;
-    float width = los_overlay_label_width(t->s), pen = 3;
+    float width = los_overlay_label_width(t->s);
     if (!los_overlay_label_rect(batch,t->c,width,0,0,width,LOS_OVERLAY_LABEL_HEIGHT,t->plate,AR_LIFT*7,quads)) return 0;
-    for (u32 k = 0; t->s[k]; k++) {
-        u8 ch = (u8)t->s[k];
-        if (ch < PF_FIRST || ch > 126) continue;
+    const u8 *data;
+    const pf_size *font = ar_caption_font(ar_caption_scale(t,width,GetTickCount()),&data);
+    float k = 14.0f/font->px, advance = 0;
+    for (u32 i = 0; t->s[i]; i++) {
+        u8 ch = (u8)t->s[i];
+        if (ch >= PF_FIRST && ch <= PF_LAST) advance += font->g[ch-PF_FIRST].adv16/16.0f;
+    }
+    float pen = 3+(width-6-advance*k)/2, baseline = 3+pf_sizes[14-PF_MIN_PX].ascent;
+    for (u32 i = 0; t->s[i]; i++) {
+        u8 ch = (u8)t->s[i];
+        if (ch < PF_FIRST || ch > PF_LAST) continue;
         const pf_glyph *glyph = &font->g[ch-PF_FIRST];
-        u32 rgb = t->rgb[t->colour[k] < 3 ? t->colour[k] : 0], stride = (glyph->w+1u)/2;
+        u32 rgb = t->rgb[t->colour[i] < 3 ? t->colour[i] : 0], stride = (glyph->w+1u)/2;
+        float left = pen+glyph->x*k, top = baseline+glyph->y*k;
         for (u32 y = 0; y < glyph->h; y++) {
-            const u8 *row = pf_data+glyph->off+y*stride;
+            const u8 *row = data+glyph->off+y*stride;
             for (u32 x = 0; x < glyph->w;) {
                 u32 coverage = (row[x/2] >> (x & 1 ? 0 : 4)) & 15;
                 if (!coverage) { x++; continue; }
                 u32 end = x+1;
                 while (end < glyph->w && ((row[end/2] >> (end & 1 ? 0 : 4)) & 15) == coverage) end++;
-                float left = pen+glyph->x, top = 3+font->ascent+glyph->y;
-                if (!los_overlay_label_rect(batch,t->c,width,left+x,top+y,left+end,top+y+1,
+                if (!los_overlay_label_rect(batch,t->c,width,left+x*k,top+y*k,left+end*k,top+(y+1)*k,
                         ((coverage*17) << 24) | rgb,AR_LIFT*7+26,quads)) return 0;
                 x = end;
             }
         }
-        pen += glyph->adv16/16.0f;
+        pen += glyph->adv16/16.0f*k;
     }
     return 1;
 }

@@ -254,7 +254,9 @@ radius, the widest of the stack's guns. The ring is split into one arc per gun (
   (draining over that round's flight time), the dark base landed, opaque black cancelled;
 - a stack firing more than 20 rounds shows progress bands instead of per-round units.
 
-The band is as thick for every stack as it once was for 10 km guns; a stack with a gun of 10 000 m range or more gets a band 1.5 times thicker still. Below the ring (captions 1.5 times the earlier size): rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. An ally's
+The band is as thick for every stack as it once was for 10 km guns; a stack with a gun of 10 000 m range or more gets a band 1.5 times thicker still. Below the ring (captions 1.5 times the earlier size): rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. Captions are drawn at the font size they show at on screen (8 to 62 px, from the camera and the rail's screen
+size), not as the 14 px font magnified, so they stay sharp when zoomed in; with `[rail] redraw=0` they keep the
+14 px font. An ally's
 marker carries their 4-character name. The marker goes when the last round lands, except for a smoke salvo:
 its ring stays and counts down the first cloud's 70 s (the game's smoke TimeToLive), from that round's impact. The
 ring turns gray, with one teal band that drains clockwise, notched every 10 s, and the caption reads "SMOKE Ns". Orders are told apart per gun: the game
@@ -605,7 +607,7 @@ widget through `0x10C4B90`. The panel's screen rectangle is at `+0x14`, the HUD 
 
 Text uses no texture: glyphs are 4-bit coverage bitmaps (8 to 28 px), and each horizontal run of equal coverage is
 one rectangle. The built-in font is Noto Sans SemiCondensed SemiBold (OFL), baked by `fontgen.py` into
-`src/panel_font.h`. The hook logs the panel rectangle, scale, clip rectangle and draw time to `wgmod.log`.
+`src/panel_font.h` (and, at 32 to 62 px for the artillery marker's ground captions, `src/ground_font.h`). The hook logs the panel rectangle, scale, clip rectangle and draw time to `wgmod.log`.
 
 #### Panel font
 

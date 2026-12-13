@@ -71,12 +71,42 @@ static int view_eye_from_matrix(const float *m, float *eye)
     return 1;
 }
 
+/* The same snapshot's world-to-clip matrix, and the HUD root's size in pixels (rail.h), so the render thread can
+ * tell how big a ground caption shows on screen (artillery.h). A torn copy mixes two nearby frames' matrices: a
+ * caption may pick its neighbouring font size for one frame. */
+static volatile float g_view_clip[16], g_view_screen[2];
+
 static void view_set_camera(const float *m, u32 tick)
 {
     float eye[3];
     if (!view_eye_from_matrix(m,eye)) return;
     for (u32 i = 0; i < 3; i++) g_view_eye[i] = eye[i];
+    for (u32 i = 0; i < 16; i++) g_view_clip[i] = m[i];
     g_view_eye_tick = tick; g_view_eye_set = 1;
+}
+
+static void view_set_screen(float w, float h)
+{
+    if (w > 100 && w < 20000 && h > 100 && h < 20000) { g_view_screen[0] = w; g_view_screen[1] = h; }
+}
+
+/* Pixels on screen between two world points, both in front of the camera; 0 without a recent camera and screen. */
+static float view_screen_distance(const float *a, const float *b, u32 now)
+{
+    if (!g_view_eye_set || now-g_view_eye_tick > 1000 || !(g_view_screen[0] > 0)) return 0;
+    float m[16], s[2][2];
+    for (u32 i = 0; i < 16; i++) m[i] = g_view_clip[i];
+    for (u32 k = 0; k < 2; k++) {
+        const float *p = k ? b : a;
+        float c[4];
+        for (u32 i = 0; i < 4; i++) c[i] = p[0]*m[i]+p[1]*m[4+i]+p[2]*m[8+i]+m[12+i];
+        if (!(c[3] > 1e-6f)) return 0;
+        s[k][0] = c[0]/c[3]*g_view_screen[0]/2; s[k][1] = c[1]/c[3]*g_view_screen[1]/2;
+    }
+    float dx = s[1][0]-s[0][0], dy = s[1][1]-s[0][1], squared = dx*dx+dy*dy, length;
+    if (!(squared < 1e12f)) return 0;
+    __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+    return length;
 }
 
 /* The newest eye if one was written within the last second. */
