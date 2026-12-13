@@ -51,6 +51,32 @@ static int los_watch_changed(const los_overlay_frame *frame, const los_ground_co
     }
     return 0;
 }
+/* Captions follow the camera without a new sweep. The work frame's are laid out
+ * again in place; the published frame's too, under the exchange, keeping its
+ * sequence so the renderer neither recopies MB nor rebuilds its mesh cache (it
+ * copies the captions every frame). A busy exchange retries next callback. */
+static void los_overlay_follow_view(los_overlay_frame *frame)
+{
+    float axes[4];
+    view_axes(axes);
+    /* Below the threshold the old axes stay, so a slow turn still adds up to a re-layout. */
+    if (frame->header.detection.count && view_axes_moved(frame->header.label_axes,axes))
+        los_overlay_relabel(&frame->header,frame->labels,axes);
+    /* Only the producer writes the published frame, so reading it here is safe. */
+    los_overlay_frame *published = &g_los_overlay_published;
+    if (!published->header.active || !published->header.detection.count ||
+        !view_axes_moved(published->header.label_axes,axes)) return;
+    static los_overlay_header header;
+    static los_overlay_point labels[LOS_OVERLAY_MAX_RINGS*4];
+    header = published->header;
+    memcpy(labels,published->labels,sizeof labels);
+    los_overlay_relabel(&header,labels,axes);
+    if (!__sync_bool_compare_and_swap(&g_los_overlay_exchange,0,1)) return;
+    memcpy(published->labels,labels,sizeof labels);
+    memcpy(published->header.label_axes,axes,sizeof axes);
+    __sync_lock_release(&g_los_overlay_exchange);
+}
+
 static void los_update(void *cursor, const float *position)
 {
     g_los_authorized_id = 0xFFFFFFFFu;
@@ -228,6 +254,7 @@ static void los_update(void *cursor, const float *position)
         g_los_motion_tick = tick;
         los_log_once(LOS_DIAG_WATCH,"wgmod: LOS obstacle change seen while stationary; re-sweeping\n");
     }
+    los_overlay_follow_view(frame);
     if (frame->header.complete) { los_overlay_publish(tick,0); return; }
     u32 count = los_overlay_point_count(frame);
     u32 ring_points = los_overlay_ring_points(frame);

@@ -29,6 +29,7 @@
  */
 
 #include "artillery_ring.h"
+#include "view.h"
 
 #define AR_MAX_MARKERS   16
 #define AR_SCAN_MS       200       /* looking for new orders; markers already up refresh with every frame */
@@ -803,9 +804,10 @@ static void ar_emit_notch(od_frame *f, const ar_ring_geo *g, float angle, float 
     od_point(&f->p[f->h.next++],g->x+dx*r1-tx,g->y+dy*r1-ty,z,known);
 }
 
-/* One caption centred on (x,y) with pixel size px (world units per font pixel). colour[i] picks rgb[] per char. */
-static void ar_text(od_frame *f, float x, float y, float base_z, float px, const char *text, const u8 *colour,
-                    const u32 *rgb, u32 plate)
+/* One caption centred a distance down (negative: up) the screen from the ring's centre, with pixel size px (world
+ * units per font pixel), upright on screen in the view axes (view.h). colour[i] picks rgb[] per char. */
+static void ar_text(od_frame *f, const ar_ring_geo *g, float down_screen, float px, const float *axes,
+                    const char *text, const u8 *colour, const u32 *rgb, u32 plate)
 {
     if (f->h.texts >= OD_MAX_TEXTS || !*text) return;
     od_text *t = &f->text[f->h.texts];
@@ -815,10 +817,12 @@ static void ar_text(od_frame *f, float x, float y, float base_z, float px, const
     for (u32 i = 0; i < 3; i++) t->rgb[i] = rgb[i] & 0xFFFFFF;
     t->plate = plate;
     float width = los_overlay_label_width(t->s), height = LOS_OVERLAY_LABEL_HEIGHT;
+    float x = g->x+down_screen*axes[2], y = g->y+down_screen*axes[3];
     for (u32 i = 0; i < 4; i++) {
-        float cx = x+(i >= 2 ? .5f : -.5f)*width*px, cy = y+(i & 1 ? .5f : -.5f)*height*px;
+        float along = (i >= 2 ? .5f : -.5f)*width*px, down = (i & 1 ? .5f : -.5f)*height*px;
+        float cx = x+along*axes[0]+down*axes[2], cy = y+along*axes[1]+down*axes[3];
         int known;
-        float z = ar_ground(cx,cy,base_z,&known);
+        float z = ar_ground(cx,cy,g->z,&known);
         od_point(&t->c[i],cx,cy,z,known);
     }
     f->h.texts++;
@@ -863,7 +867,10 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     for (u32 i = 0; i < l->arcs; i++) ar_ribbon(f,&g,l->arc[i].a0,l->arc[i].a1,g.prog+g.outline,c_outline,AR_LIFT);
     for (u32 i = 0; i < l->pieces; i++)
         ar_ribbon(f,&g,l->track[i][0],l->track[i][1],g.track+g.outline,c_outline,0);
-    /* Captions: the stack's numbers below the ring, a teammate's name above it ("below" is +y, as the text). */
+    /* Captions: the stack's numbers below the ring, a teammate's name above it, below and above on screen
+     * whichever way the camera faces (view.h). */
+    float axes[4];
+    view_axes(axes);
     float px = r*.17f/LOS_OVERLAY_LABEL_HEIGHT;
     if (px < u*.8f) px = u*.8f;
     if (px > u*4) px = u*4;
@@ -877,7 +884,7 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     u32 split = n;
     text[n++] = '/'; ar_number(text,&n,l->total);
     for (u32 i = 0; i < n; i++) colour[i] = i < split ? 0 : 1;
-    ar_text(f,g.x,g.y+edge+line*(.5f+(float)lines++),g.z,px,text,colour,rgb,plate);
+    ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
     n = 0;
     if (m->smoke) { const char *w = "SMOKE"; while (*w) { colour[n] = 1; text[n++] = *w++; } text[n] = 0; }
     else if (m->he) {
@@ -888,7 +895,7 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
         text[n] = 0;
         for (u32 i = 0; i < n; i++) colour[i] = i < split ? 0 : 1;
     }
-    if (n) ar_text(f,g.x,g.y+edge+line*(.5f+(float)lines++),g.z,px,text,colour,rgb,plate);
+    if (n) ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
     if (l->aiming) {
         n = 0;
         const char *w = "AIM ";
@@ -896,14 +903,14 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
         ar_number(text,&n,l->aim_left);
         text[n++] = 's'; text[n] = 0;
         for (u32 i = 0; i < n; i++) colour[i] = 2;
-        ar_text(f,g.x,g.y+edge+line*(.5f+(float)lines++),g.z,px,text,colour,rgb,plate);
+        ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
     }
     if (!m->mine) {
         const char *tag = m->tag[0] ? m->tag : "ALLY";
         u32 dark[3] = {GP_BLOCK_6 >> 8, GP_BLOCK_6 >> 8, GP_BLOCK_6 >> 8};
         for (n = 0; tag[n]; n++) { text[n] = tag[n]; colour[n] = 0; }
         text[n] = 0;
-        ar_text(f,g.x,g.y-edge-line*.5f,g.z,px,text,colour,dark,c_own);
+        ar_text(f,&g,-edge-line*.5f,px,axes,text,colour,dark,c_own);
     }
 }
 

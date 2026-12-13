@@ -1364,6 +1364,32 @@ static void check_detection_modes(void)
             CHECK(x*x+y*y <= exposure[ring]*exposure[ring]);
         }
     }
+    /* A quarter turn of the camera (screen right now along world +y, so screen
+     * down along world -x) lays the captions out again in screen axes: each
+     * offset (x,y) becomes (-y,x), in the work, published and render copies,
+     * without a new sweep, so the published mesh keeps its sequence. */
+    {
+        static float before[24][2];
+        for (u32 i = 0; i < 24; i++) for (u32 axis = 0; axis < 2; axis++)
+            before[i][axis] = frame->labels[i].position[axis]-frame->header.origin[axis];
+        u32 shown = g_los_overlay_published.header.sequence;
+        g_view_right[0] = 0; g_view_right[1] = 1;
+        update_cursor();
+        los_render_overlay(batch);
+        CHECK(g_los_overlay_published.header.sequence == shown);
+        const los_overlay_frame *copies[3] = {frame,&g_los_overlay_published,&g_los_overlay_render};
+        for (u32 k = 0; k < 3; k++) for (u32 i = 0; i < 24; i++) {
+            const los_overlay_point *p = &copies[k]->labels[i];
+            CHECK(p->state == 1 &&
+                  los_close(p->position[0]-copies[k]->header.origin[0],-before[i][1],1) &&
+                  los_close(p->position[1]-copies[k]->header.origin[1],before[i][0],1));
+        }
+        g_view_right[0] = 1; g_view_right[1] = 0;
+        update_cursor();
+        for (u32 i = 0; i < 24; i++)
+            CHECK(los_close(frame->labels[i].position[0]-frame->header.origin[0],before[i][0],1) &&
+                  los_close(frame->labels[i].position[1]-frame->header.origin[1],before[i][1],1));
+    }
     u32 queries = ground_queries, snapshots = snapshot_calls, before_labels = emitted;
     u32 label_quads = 0;
     CHECK(los_overlay_draw_labels(batch,frame,&label_quads));
@@ -1700,6 +1726,24 @@ static void check_extra_features(void)
         float ax, ay;
         los_overlay_ring_direction(los_extras_label_angle(ring),&ax,&ay);
         CHECK(centre[0]*ax+centre[1]*ay > .5f*h.rings[ring].radius);
+    }
+    /* Turning the camera half round re-lays only the captions, mirrored through
+     * the ring's centre and reading the other way along the ground. */
+    {
+        u32 base = los_extras_label_base(&h);
+        static los_overlay_point rings[LOS_EXTRA_MAX_POINTS];
+        memcpy(rings,f->points,sizeof rings);
+        f->header.next = h.total;   /* all sampled above */
+        float turned[4] = {-1,0,0,-1};
+        los_extras_relabel(f,turned);
+        for (u32 i = 0; i < base; i++) CHECK(rings[i].state == f->points[i].state &&
+            rings[i].position[0] == f->points[i].position[0] && rings[i].position[1] == f->points[i].position[1]);
+        for (u32 i = base; i < h.total; i++)
+            CHECK(los_close(f->points[i].position[0]-h.origin[0],-(rings[i].position[0]-h.origin[0]),1) &&
+                  los_close(f->points[i].position[1]-h.origin[1],-(rings[i].position[1]-h.origin[1]),1));
+        float plain[4] = {1,0,0,1};
+        los_extras_relabel(f,plain);
+        f->header.next = h.next;
     }
     /* Check a full turn with valid rotations, including oblique headings.
      * The centre of the arc must stay in front of the hull in every quadrant. */

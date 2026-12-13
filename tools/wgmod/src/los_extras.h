@@ -14,6 +14,7 @@ typedef struct { float radius; u32 weapon, minimum; } los_weapon_ring;
 typedef struct {
     u32 flags, id, tick, started, next, total, count, overflow, armor, supply, weapons;
     float origin[3], forward[2], threshold, units;
+    float axes[4]; /* view axes (view.h) of the captions; not part of los_extras_equal */
     los_weapon_ring rings[LOS_WEAPON_MAX_RINGS];
     char names[LOS_WEAPON_MAX][LOS_WEAPON_NAME]; /* per weapon; supply has none */
 } los_extras_header;
@@ -235,6 +236,7 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
     out->flags = flags & (supply ? LOS_CONTROL_TOGGLES : (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR));
     if (!supply && !out->flags) return 0;
     out->units = los_units_per_metre();
+    view_axes(out->axes);
     if (!unit.has_position || !(out->units > 0)) return 0;
     for (u32 i = 0; i < 3; i++) if (!los_finite(unit.position[i])) return 0;
     out->id = unit.id;
@@ -320,7 +322,7 @@ rotate:;
         const los_weapon_ring *ring = &h->rings[label];
         float offset[2];
         los_label_offset(h->units,ring->radius,los_extras_label_angle(label),h->names[ring->weapon],
-                         (index-los_extras_label_base(h))%4,offset);
+                         h->axes,(index-los_extras_label_base(h))%4,offset);
         x = offset[0]; y = offset[1];
     } else {
         u32 slot = index-los_extras_ring_base(h);
@@ -333,6 +335,14 @@ rotate:;
     }
     p->position[0] = h->origin[0]+x; p->position[1] = h->origin[1]+y;
     p->state = los_ground_height(p->position[0],p->position[1],&p->position[2]) ? 1 : 3;
+}
+
+/* The camera turned: lay the frame's sampled captions out again in axes. */
+static void los_extras_relabel(los_extras_frame *frame, const float *axes)
+{
+    memcpy(frame->header.axes,axes,sizeof frame->header.axes);
+    if (frame->header.supply) return;
+    for (u32 i = los_extras_label_base(&frame->header); i < frame->header.next; i++) los_extras_sample(frame,i);
 }
 
 static u32 los_extras_update_candidate(los_extras_header candidate, long long start)
@@ -361,6 +371,8 @@ static u32 los_extras_update_candidate(los_extras_header candidate, long long st
         frame->header = candidate; frame->header.started = tick;
         memset(frame->points,0,frame->header.total*sizeof frame->points[0]);
     }
+    /* Below the threshold the old axes stay, so a slow turn still adds up to a re-layout. */
+    if (view_axes_moved(frame->header.axes,candidate.axes)) los_extras_relabel(frame,candidate.axes);
     u32 budget = !candidate.supply && los_input_mode() ? g_los_overlay_budget/3 : g_los_overlay_budget;
     u32 before = frame->header.next;
     for (u32 i = 0; i < 128 && frame->header.next < frame->header.total; i++) {
@@ -370,9 +382,24 @@ static u32 los_extras_update_candidate(los_extras_header candidate, long long st
         los_extras_sample(frame,frame->header.next++);
     }
     frame->header.tick = GetTickCount();
+    /* A retained frame stays on screen while the replacement fills, so its
+     * captions turn too: lay them out in a copy, then swap them in below. */
+    static los_extras_frame relabelled;
+    int keep = retained && frame->header.next < frame->header.total;
+    int turn = keep && !shown->supply && view_axes_moved(shown->axes,candidate.axes);
+    u32 labels = los_extras_label_base(shown);
+    if (turn) {
+        relabelled.header = *shown;
+        los_extras_relabel(&relabelled,candidate.axes);
+    }
     if (__sync_bool_compare_and_swap(&g_los_extras_exchange,0,1)) {
-        if (retained && frame->header.next < frame->header.total) {
+        if (keep) {
             g_los_extras_published.header.tick = frame->header.tick;
+            if (turn) {
+                memcpy(g_los_extras_published.header.axes,candidate.axes,sizeof candidate.axes);
+                los_overlay_copy(&g_los_extras_published.points[labels],&relabelled.points[labels],
+                    (shown->next-labels)*sizeof relabelled.points[0]);
+            }
         } else {
             los_overlay_copy(&g_los_extras_published.header,&frame->header,sizeof frame->header);
             los_overlay_copy(g_los_extras_published.points,frame->points,

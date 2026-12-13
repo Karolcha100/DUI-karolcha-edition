@@ -35,6 +35,8 @@ typedef struct {
      * one extra cell of extent, so every sweep samples the same ground points. */
     float grid[2], step;
     los_detection_profile detection;
+    /* View axes (view.h) the captions were laid out in. */
+    float label_axes[4];
     /* Cursor observer only: terrain under the marker's rim around origin. */
     los_overlay_point marker[LOS_MARKER_SEGMENTS];
 } los_overlay_header;
@@ -223,6 +225,7 @@ static void los_overlay_begin(const los_unit *unit, const float *origin, float s
     frame->header.radius = sight_range;
     frame->header.started_tick = tick;
     if (detection) frame->header.detection = *detection;
+    view_axes(frame->header.label_axes);
     memcpy(frame->header.origin, origin, sizeof frame->header.origin);
     memcpy(frame->header.eye, unit->eye, sizeof frame->header.eye);
     /* The lattice spans radius+step around a centre within half a step of the
@@ -297,28 +300,46 @@ static float los_overlay_label_width(const char *text)
 }
 
 /* One corner of a ground caption inside a ring of radius range, offset from the
- * ring's centre. angle is a los_overlay_ring_direction index. The whole label
- * stays inside its ring; a small ring shrinks its label. */
+ * ring's centre. angle is a los_overlay_ring_direction index, counted on screen
+ * (from screen right toward screen bottom) in the view axes (view.h), so the
+ * captions keep their places and read upright however the camera turns. The
+ * whole label stays inside its ring; a small ring shrinks its label. */
 static void los_label_offset(float units_per_metre, float range, u32 angle, const char *text,
-                             u32 corner, float *out)
+                             const float *axes, u32 corner, float *out)
 {
     float width = los_overlay_label_width(text);
     float height = LOS_OVERLAY_LABEL_HEIGHT, pixel = units_per_metre*4;
     if (pixel > range/128) pixel = range/128;
     float x, y;
     los_overlay_ring_direction(angle,&x,&y);
-    float inset = (width+height)*pixel/2;
-    out[0] = x*(range-inset)+(corner >= 2 ? .5f : -.5f)*width*pixel;
-    out[1] = y*(range-inset)+(corner & 1 ? .5f : -.5f)*height*pixel;
+    float inset = (width+height)*pixel/2, along = (corner >= 2 ? .5f : -.5f)*width*pixel;
+    float down = (corner & 1 ? .5f : -.5f)*height*pixel;
+    float sx = x*(range-inset)+along, sy = y*(range-inset)+down;
+    out[0] = sx*axes[0]+sy*axes[2];
+    out[1] = sx*axes[1]+sy*axes[3];
 }
 
-static void los_overlay_label_corner(const los_overlay_frame *frame, u32 ring, u32 corner, float *out)
+static void los_overlay_label_corner(const los_overlay_header *h, u32 ring, u32 corner, float *out)
 {
     /* Different angular positions keep labels distinct when capped rings overlap. */
-    los_label_offset(frame->header.units_per_metre,frame->header.detection.ranges[ring],30+ring*60,
-                     los_detection_label(frame->header.detection.mode,ring),corner,out);
-    out[0] += frame->header.origin[0];
-    out[1] += frame->header.origin[1];
+    los_label_offset(h->units_per_metre,h->detection.ranges[ring],30+ring*60,
+                     los_detection_label(h->detection.mode,ring),h->label_axes,corner,out);
+    out[0] += h->origin[0];
+    out[1] += h->origin[1];
+}
+
+/* The camera turned: lay a frame's sampled captions (labels, for header h) out
+ * again in axes. Four ground probes per ring and no visibility query; corners
+ * not sampled yet stay unknown, and the sweep lays them out in the new axes. */
+static void los_overlay_relabel(los_overlay_header *h, los_overlay_point *labels, const float *axes)
+{
+    memcpy(h->label_axes,axes,sizeof h->label_axes);
+    for (u32 i = 0; i < h->detection.count*4; i++) {
+        los_overlay_point *point = &labels[i];
+        if (!point->state) continue;
+        los_overlay_label_corner(h,i/4,i%4,point->position);
+        point->state = los_ground_height(point->position[0],point->position[1],&point->position[2]) ? 1 : 3;
+    }
 }
 
 static void los_contour_track(los_overlay_frame *frame, u32 index);
@@ -409,7 +430,7 @@ static void los_overlay_sample(los_overlay_frame *frame, u32 index, const los_gr
     } else {
         u32 label_index = index-count-los_overlay_ring_points(frame);
         point = &frame->labels[label_index];
-        los_overlay_label_corner(frame,label_index/4,label_index%4,point->position);
+        los_overlay_label_corner(&frame->header,label_index/4,label_index%4,point->position);
     }
     if (index < count) {
         los_overlay_classify_disk(&frame->header,point,ground);

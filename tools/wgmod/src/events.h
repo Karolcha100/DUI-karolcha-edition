@@ -2,6 +2,7 @@
  * Gameplay callbacks copy their payload while it is alive. Only the UI uses camera/audio.
  * Queue lock never spans an engine call. See notification-notes.md for producer evidence. */
 #include "event_policy.h"
+#include "view.h"
 #include "event_sound.h"
 #include "event_objective.h"
 static int g_events_enabled = 1, g_events_active, g_events_offscreen = 1;
@@ -136,7 +137,7 @@ static void events_update_view(void)
     u32 viewer = (u32)events_local(), tick = GetTickCount();
     events_lock();
     events_sync_locked(events_now(),*(u32 *)0x201D318,viewer);
-    if (valid) memcpy(g_events_view_matrix,matrix,sizeof matrix);
+    if (valid) { memcpy(g_events_view_matrix,matrix,sizeof matrix); view_set_matrix(matrix); }
     g_events_view_valid = valid; g_events_view_tick = tick;
     events_unlock();
 }

@@ -227,13 +227,15 @@ static void los_render_overlay(void *batch)
                 los_overlay_copy(g_los_overlay_render.points, g_los_overlay_published.points,
                        los_overlay_point_count(&g_los_overlay_render) * sizeof(los_overlay_point));
                 los_overlay_copy(g_los_overlay_render.ring, g_los_overlay_published.ring, sizeof g_los_overlay_render.ring);
-                los_overlay_copy(g_los_overlay_render.labels, g_los_overlay_published.labels, sizeof g_los_overlay_render.labels);
                 los_overlay_copy(g_los_overlay_render.edges, g_los_overlay_published.edges,
                                  g_los_overlay_render.header.edge_count * sizeof(los_contour_edge));
                 los_overlay_copy(g_los_overlay_render.edge_hash, g_los_overlay_published.edge_hash,
                                  sizeof g_los_overlay_render.edge_hash);
             }
         } else g_los_overlay_render.header.tick = g_los_overlay_published.header.tick;
+        /* Captions turn with the camera inside one sequence (los_overlay_follow_view). */
+        if (g_los_overlay_render.header.active)
+            los_overlay_copy(g_los_overlay_render.labels, g_los_overlay_published.labels, sizeof g_los_overlay_render.labels);
         __sync_lock_release(&g_los_overlay_exchange);
         los_profile_end(copy_start,&g_los_profile_render.copy_us,0);
     }

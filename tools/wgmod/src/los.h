@@ -17,6 +17,7 @@ static long long g_los_frequency;
 enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
 #include "game_palette.h"
 #include "los_controls.h"
+#include "view.h"
 /* Left Alt (VK_LMENU) only. Right Alt is deliberately not read: generic
  * VK_MENU would include it, and AltGr reports as right Alt on some layouts. */
 static int los_alt_held(void)
