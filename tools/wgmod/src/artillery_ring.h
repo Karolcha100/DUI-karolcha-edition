@@ -8,7 +8,8 @@
  *    second over that round's own flight time), track only = landed, dark gray = will never be fired (the order
  *    was cancelled or the gun was lost; those rounds leave the total);
  *  - more than 20 rounds in the whole group: plain progress bands, the same colours, no per-round timers;
- *  - remaining/total covers the group; "AIM Ns" shows the longest aim left while any gun aims;
+ *  - remaining/total covers the group; "AIM Ns" shows the longest aim left while any gun aims, then "DISP Nm" the
+ *    ring's radius (the widest gun's effective dispersion) in displayed metres;
  *  - no "done" look: the marker goes when the last round lands.
  * Angles are degrees clockwise from the ring's top, as the design's SVG.
  */

@@ -904,6 +904,18 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
         text[n++] = 's'; text[n] = 0;
         for (u32 i = 0; i < n; i++) colour[i] = 2;
         ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
+    } else if (radius > 0 && u > 0) {
+        /* Aimed: the ring's radius (the stack's widest) in displayed metres, the effective dispersion. */
+        float metres = radius/u+.5f;
+        n = 0;
+        const char *w = "DISP ";
+        while (*w) text[n++] = *w++;
+        split = n;
+        ar_number(text,&n,metres < 99999 ? (u32)metres : 99999);
+        u32 unit = n;
+        text[n++] = 'm'; text[n] = 0;
+        for (u32 i = 0; i < n; i++) colour[i] = i >= split && i < unit ? 0 : 1;
+        ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
     }
     if (!m->mine) {
         const char *tag = m->tag[0] ? m->tag : "ALLY";
