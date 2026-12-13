@@ -250,7 +250,7 @@ radius, the widest of the stack's guns. The ring is split into one arc per gun (
 - the ring rests in a much darker shade of your label colour (blue; an ally's green);
 - while a gun aims, its arc fills smoothly (not a second at a time) in the label colour itself;
 - once it fires, its arc has one unit per round: label colour aimed and not fired, the lighter shade in the air
-  (draining over that round's flight time), the dark base landed, near-black gray cancelled;
+  (draining over that round's flight time), the dark base landed, opaque black cancelled;
 - a stack firing more than 20 rounds shows progress bands instead of per-round units.
 
 A stack with a gun of 10 000 m range or more gets a band 1.5 times as thick. Below the ring (captions 1.5 times the earlier size): rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. An ally's

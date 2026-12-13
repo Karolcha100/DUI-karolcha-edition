@@ -6,7 +6,7 @@
  *  - a gun still aiming: its arc is cut into one unit per second of aim, filled in the owner's colour as it goes
  *    (smoothly, not a second at a time, as a round's white unit drains);
  *  - a gun firing: one unit per round. Owner colour = not fired, white = in the air (a white unit drains smoothly
- *    over that round's own flight time), track only = landed, dark gray = will never be fired (the order
+ *    over that round's own flight time), track only = landed, black = will never be fired (the order
  *    was cancelled or the gun was lost; those rounds leave the total). The kinds' names are the design's; the
  *    colours drawn are ar_emit's (artillery.h): track = label colour, "owner" = its lighter shade, "white" = teal;
  *  - more than 20 rounds in the whole group: plain progress bands, the same colours, no per-round timers. That
