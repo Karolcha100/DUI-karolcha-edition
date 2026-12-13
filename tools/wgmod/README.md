@@ -289,6 +289,17 @@ next launch of the same build then starts with that feature off and says so in `
 to turn it back on; a new build ignores and removes a stale file. A fault the guards cannot resume (inside the
 game's own code, or with no guard around it) is still fatal, but a fault under a guard is recorded the same way.
 
+Pointers into sim objects are tested with `mapped_ptr` and `readable`, which touch the memory under a quiet guard
+(`guard_probe`) instead of calling `IsBadReadPtr`; a fault there just answers "not readable", with no log line and no
+strike. Chains the sim can free between hops are copied out with `probe_copy` and read from the copy
+(`ar_corrected`, the collection vtable in `od_module`). A call through a corrupt function pointer lands outside both
+images; it is contained too when our code made the call (the log line says "calling a bad address").
+
+`sh tests/run-fuzz-orders.sh [iterations [first seed]]` overwrites random words of the order display's mock sim
+world with junk (null, all ones, wild addresses, pointers to the wrong object, huge counts) and runs the producer,
+the render and the artillery correction chain over it. It fails on an unchecked read, a hang, or a write into sim
+memory; `fuzz-orders 1 SEED` replays one run.
+
 ## Build
 
 ```sh

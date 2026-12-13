@@ -9,8 +9,8 @@ static void events_config(const char *path);
 #include "config.h"
 #include "version_proxy.h"
 #include "patch.h"
-#include "game_api.h"
 #include "fault_guard.h"
+#include "game_api.h"
 #include "crash_log.h"
 
 #include "income.h"

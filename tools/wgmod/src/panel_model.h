@@ -75,8 +75,7 @@
  */
 
 #ifndef PANEL_MODEL_TIMING_ONLY
-IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
-static int readable(const void *p, u32 n) { return obj_ptr(p) && !IsBadReadPtr(p, n); }
+static int readable(const void *p, u32 n) { return obj_ptr(p) && probe_readable(p, n); }
 
 #include "panel_damage.h"
 

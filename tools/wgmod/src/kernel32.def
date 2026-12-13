@@ -21,7 +21,6 @@ EXPORTS
     GetCurrentThreadId@0
     QueryPerformanceCounter@4
     QueryPerformanceFrequency@4
-    IsBadReadPtr@8
     AddVectoredExceptionHandler@8
     TlsAlloc@0
     TlsGetValue@4

@@ -6,8 +6,8 @@
  * A fault in this DLL under a WG_GUARD is recovered: the context is rewritten to resume after the guarded block and
  * the exception is handled (CONTINUE_EXECUTION). Everything else only logs, and the exception goes on to the game's
  * handlers unchanged; a fault in the game's image under a guard, or in this DLL with none, also records the feature
- * in wgmod.fault so the next launch of the same build starts without it. Faults elsewhere (IsBadReadPtr's own probes
- * run in kernelbase and are handled there) are ignored, so a handled probe never reaches the log.
+ * in wgmod.fault so the next launch of the same build starts without it. Faults in this DLL under a probe
+ * (guard_probe, behind mapped_ptr and readable) are resumed silently: the answer is just "not readable".
  * Map an address as `address - base + 0x10000000` against build/version.map of the same build (the line carries the
  * build's timestamp). Requires runtime.h, game_api.h and fault_guard.h. */
 #ifndef WGMOD_CRASH_LOG_H
@@ -60,7 +60,7 @@ static wg_guard *fault_frame(u32 esp)
     wg_guard *g = TlsGetValue(g_guard_tls);
     while (g) {
         if (((u32)g & 3) || (u32)g < esp || (u32)g-esp > 0x4000000u) { g = 0; break; }   /* not live stack: drop all */
-        if (g->active && g->esp >= esp) break;
+        if (g->active && g->esp+0x100 >= esp) break;   /* slack: the caller may re-pad its stack just after guard_enter returns */
         g = g->prev;
     }
     TlsSetValue(g_guard_tls,g);
@@ -80,25 +80,38 @@ static long WINAPI fault_handler(void *pointers)
     u8 *ctx = e->context;
     u32 eip = *(const u32 *)(ctx+FAULT_CTX_EIP), esp = *(const u32 *)(ctx+FAULT_CTX_ESP);
     int ours = eip-g_fault_self < g_fault_self_size, game = !ours && eip-IMAGE_LO < IMAGE_HI-IMAGE_LO;
-    if (!ours && !game) return 0;
+    /* A call through a corrupt pointer (a freed object's vtable slot) faults at the target, which is in neither image.
+     * It is ours if a call from this DLL just pushed its return address: the stack top points back into it. */
+    u32 called_from = 0;
+    if (!ours && !game) {
+        if (e->record->code != 0xC0000005u || e->record->parameters < 2 || e->record->information[1] != eip) return 0;
+        if (!mapped_ptr((const void *)esp,4) || *(const u32 *)esp-g_fault_self >= g_fault_self_size) return 0;
+        called_from = *(const u32 *)esp;
+    }
+    int mine = ours || called_from;
     wg_guard *frame = fault_frame(esp);
     u32 feature = frame ? frame->feature : WF_NONE;
-    int recover = ours && frame && fault_recoverable(e->record->code);
+    int recover = mine && frame && fault_recoverable(e->record->code);
+    if (recover && frame->quiet) {   /* a probe (guard_probe): the answer is "unreadable"; nothing to report */
+        TlsSetValue(g_guard_tls,frame->prev);
+        frame->active = 0;
+        goto resume;
+    }
     /* One thread logs at a time; a second one meeting it still recovers, just without a line or a strike. */
     int owner = !__sync_lock_test_and_set(&g_fault_busy,1);
     if (owner) {
-        int capped = ours ? g_fault_ours >= 16 : g_fault_game >= 4;
-        if (ours) g_fault_ours++; else g_fault_game++;
+        int capped = mine ? g_fault_ours >= 16 : g_fault_game >= 4;
+        if (mine) g_fault_ours++; else g_fault_game++;
         if (!capped) {
             char line[704], *p = line;
             fault_text(&p,"wgmod: FAULT ");
             fault_hex(&p,e->record->code);
-            fault_text(&p,ours ? " in version.dll build " : " in WarGame3.exe, wgmod build ");
+            fault_text(&p,ours ? " in version.dll build " : called_from ? " calling a bad address from version.dll build " : " in WarGame3.exe, wgmod build ");
             fault_hex(&p,g_fault_self_stamp);
             fault_text(&p," at ");
             fault_hex(&p,eip);
-            fault_text(&p,ours ? " (map address " : " (RVA ");
-            fault_hex(&p,ours ? eip-g_fault_self+0x10000000u : eip-IMAGE_LO);
+            fault_text(&p,ours ? " (map address " : called_from ? " (called from map address " : " (RVA ");
+            fault_hex(&p,ours ? eip-g_fault_self+0x10000000u : called_from ? called_from-g_fault_self+0x10000000u : eip-IMAGE_LO);
             fault_text(&p,")");
             if (e->record->code == 0xC0000005u && e->record->parameters >= 2) {
                 fault_text(&p,e->record->information[0] == 0 ? ", read of " : e->record->information[0] == 1 ? ", write to " : ", execute of ");
@@ -143,10 +156,11 @@ static long WINAPI fault_handler(void *pointers)
         __sync_lock_release(&g_fault_busy);
     }
     if (!recover) return 0;   /* EXCEPTION_CONTINUE_SEARCH */
-    /* Resume after the guarded block, in the state guard_enter saw, as if it had returned 1. */
     TlsSetValue(g_guard_tls,frame->prev);
     frame->active = 0;
     guard_release_locks(frame);
+resume:
+    /* Resume after the guarded block, in the state guard_enter saw, as if it had returned 1. */
     *(u32 *)(ctx+FAULT_CTX_EBX) = frame->ebx;
     *(u32 *)(ctx+FAULT_CTX_ESI) = frame->esi;
     *(u32 *)(ctx+FAULT_CTX_EDI) = frame->edi;

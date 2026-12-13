@@ -137,6 +137,15 @@ static int od_code_ptr(u32 p) { return p >= 0x00400000u && p < 0x02268000u; }
 /* A module of object `id`, or 0: exactly 0xB36D10's lookup, then its class and owner. */
 typedef struct { u32 p, n; } od_span;
 typedef void (THISCALL *fn_od_spans)(void *, od_span *, od_span *);
+/* A collection's virtual +40 (it fills the module spans), or 0. The vtable and the slot are read where the sim
+ * can have freed them, so each is copied out in one guarded read. */
+static fn_od_spans od_spans_fn(const void *collection)
+{
+    u32 vt, fn;
+    if (!probe_copy(&vt,collection,4) || !od_code_ptr(vt) || !probe_copy(&fn,(const u8 *)vt+0x40,4) || !od_code_ptr(fn)) return 0;
+    return (fn_od_spans)fn;
+}
+
 static const u8 *od_module(u32 bank, u32 key_offset, u32 id, u32 vtable)
 {
     const u8 *keys = (const u8 *)*g_los_module_descriptor;
@@ -144,11 +153,10 @@ static const u8 *od_module(u32 bank, u32 key_offset, u32 id, u32 vtable)
     u32 key = *(const u32 *)(keys+key_offset);
     if (key >= 256) return 0;
     void *collection = (void *)g_los_module_tables[bank*0x101+key];
-    if (!mapped_ptr(collection,4)) return 0;
-    u32 vt = *(const u32 *)collection;
-    if (!od_code_ptr(vt) || !od_code_ptr(((const u32 *)vt)[0x40/4])) return 0;
+    fn_od_spans fill = od_spans_fn(collection);
+    if (!fill) return 0;
     od_span spans[2] = {{0,0},{0,0}};
-    ((fn_od_spans)((const u32 *)vt)[0x40/4])(collection,&spans[0],&spans[1]);
+    fill(collection,&spans[0],&spans[1]);
     u32 index = id & 0xFFFF;
     const u8 *m = 0;
     for (u32 i = 0; i < 2 && !m; i++)
@@ -579,10 +587,9 @@ static void od_queue_why(const char *what, u32 id)
     void *collection = key < 256 ? (void *)g_los_module_tables[key] : 0;
     od_span spans[2] = {{0,0},{0,0}};
     const u8 *m = 0;
-    if (mapped_ptr(collection,4)) {
-        u32 vt = *(const u32 *)collection;
-        if (od_code_ptr(vt) && od_code_ptr(((const u32 *)vt)[0x40/4]))
-            ((fn_od_spans)((const u32 *)vt)[0x40/4])(collection,&spans[0],&spans[1]);
+    fn_od_spans fill = od_spans_fn(collection);
+    if (fill) {
+        fill(collection,&spans[0],&spans[1]);
         u32 index = id & 0xFFFF;
         for (u32 i = 0; i < 2 && !m; i++)
             if (index < spans[i].n && spans[i].n <= 65536 && mapped_ptr((const u32 *)spans[i].p+index,4))

@@ -269,6 +269,65 @@ int main(void)
     g_fault_ours = 0;
     CHECK(fault_handler(&pointers) == 0 && g_tls_value == 0);
 
-    if (!failed) printf("fault handling: faults described, guarded blocks resumed through a real SIGSEGV, strikes and wgmod.fault: pass\n");
+    /* A call through a corrupt function pointer: the fault is at the target, in neither image, but our call pushed the
+     * return address. Contained under a guard; with no guard it is left alone; a jump with no return address in this
+     * DLL (the stack top is something else) is not ours. */
+    g_tls_value = 0; g_feature_off[WF_LABELS] = 0; g_fault_ours = 0; logged[0] = 0; lines = 0;
+    ran = after = 0;
+    {
+        void (*volatile junk)(void) = (void (*)(void))(uintptr_t)0x12345678;
+        WG_GUARD(WF_PANEL) { touch_ok(); junk(); after++; }
+    }
+    CHECK(ran == 1 && after == 0 && g_tls_value == 0);
+    CHECK(strstr(logged,"calling a bad address from version.dll build 0x6B1E5851 at 0x12345678 (called from map address 0x"));
+    CHECK(strstr(logged,"feature panel: recovered"));
+    write_stack_fault(context,&record,0x12345678,(u32)(uintptr_t)&live - 256);
+    *(u32 *)(context+FAULT_CTX_ESP) = (u32)(uintptr_t)&record.parameters;   /* the stack top: not an address in this DLL */
+    record.information[1] = 0x12345678;
+    g_tls_value = (u32)(uintptr_t)&live;
+    CHECK(fault_handler(&pointers) == 0 && lines == 1);   /* not ours: no new line */
+
+    /* ---- probes: an unreadable answer, silently ---- */
+    g_tls_value = 0; g_feature_off[WF_LABELS] = 0; g_feature_off[WF_ARTILLERY] = 0; g_feature_off[WF_ORDERS] = 0;
+    g_fault_ours = 0; logged[0] = 0; lines = 0;
+    u8 *pages = mmap(0,3*4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_32BIT,-1,0);
+    CHECK(pages != MAP_FAILED);
+    memset(pages,0x5A,3*4096);
+    mprotect(pages+2*4096,4096,PROT_NONE);
+    CHECK(guard_probe(pages,100) && guard_probe(pages,2*4096) && guard_probe(pages+4090,6));
+    CHECK(!guard_probe(pages+4090,4096*2));               /* runs into the unreadable page: middle page touched too */
+    CHECK(!guard_probe(pages,3*4096));                    /* the last page only: touched by the per-page loop */
+    CHECK(!guard_probe(pages+2*4096,1));
+    CHECK(!guard_probe((void *)16,4));
+    CHECK(!guard_probe((void *)0xFFFFFFF0u,64));          /* wraps */
+    CHECK(guard_probe((void *)16,0));
+    CHECK(g_tls_value == 0 && lines == 0 && !logged[0]);  /* no log line, no strike, no marker */
+    for (int i = 0; i < 20; i++) guard_probe((void *)16,4);
+    CHECK(!g_feature_off[WF_NONE] && g_strike_count[WF_NONE] == 0 && !fopen(marker,"rb"));
+    u8 out[64];
+    memset(out,0,sizeof out);
+    CHECK(probe_copy(out,pages+4000,64) && out[0] == 0x5A && out[63] == 0x5A);
+    CHECK(!probe_copy(out,pages+2*4096-8,16) && out[7] == 0x5A);   /* copied up to the page, then stopped */
+    CHECK(!probe_copy(out,(void *)16,4));
+    CHECK(g_tls_value == 0 && lines == 0);
+    /* Inside a guard: the probe's fault is its own, and the block goes on; a later real fault is still the guard's. */
+    ran = after = seen_after = 0;
+    {
+        int answers = 0;
+        WG_GUARD(WF_ORDERS) {
+            touch_ok();
+            answers = guard_probe((void *)16,4) ? 100 : 1;
+            answers += guard_probe(pages,64) ? 10 : 0;
+            seen_after = answers;
+            touch_bad();
+            after++;
+        }
+    }
+    CHECK(ran == 1 && seen_after == 11 && after == 0 && g_tls_value == 0);
+    CHECK(lines == 1 && strstr(logged,"feature orders: recovered"));   /* only the real fault was logged */
+    CHECK(g_strike_count[WF_ORDERS] == 1);
+    munmap(pages,3*4096);
+
+    if (!failed) printf("fault handling: faults described, guarded blocks resumed through a real SIGSEGV, strikes, wgmod.fault and silent probes: pass\n");
     return failed;
 }

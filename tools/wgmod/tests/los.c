@@ -26,6 +26,7 @@ static void log_s(const char *s) { (void)s; }
 static void log_hex(const char *s,u32 v) { (void)s; (void)v; }
 static int heap_ptr(const void *p) { return (u32)p >= 0x10000; }
 static int mapped_ptr(const void *p, u32 n) { (void)n; return heap_ptr(p); }
+static int probe_copy(void *dst, const void *src, u32 n) { if (!heap_ptr(src)) return 0; memcpy(dst,src,n); return 1; }
 static u32 WINAPI GetTickCount(void) { return tick; }
 static BOOL WINAPI QueryPerformanceCounter(long long *out) { *out=counter; counter+=counter_step; return 1; }
 static BOOL WINAPI QueryPerformanceFrequency(long long *out) { *out=1000000; return 1; }

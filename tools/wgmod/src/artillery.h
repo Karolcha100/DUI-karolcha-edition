@@ -61,7 +61,9 @@
 #define AR_KEY_WEAPON_MANAGER 0x208
 #define AR_PROJECTILES   ((u8 *const *)0x0203C328u)
 #define AR_SIM_CLOCK     ((u8 *const *)0x0201D318u)
+#ifndef AR_ALLIANCE   /* tests/fuzz-orders.c points it at a mock */
 #define AR_ALLIANCE      ((u8 *const *)0x02025F94u)
+#endif
 #define AR_SCATTER_G     ((const float *)0x0203DD08u)
 
 /* Team names for allies' tags, written by the roster (rail.h, UI thread) and read here (IA thread). */
@@ -220,20 +222,23 @@ static int ar_allied(u32 a, u32 b) { return ar_relation(a,b) == 1; }
 typedef struct { int corrected; u32 owner_team, relation, sight; } ar_correction;
 static ar_correction ar_corrected(u32 target, u32 team)
 {
+    /* Each object is copied out in one guarded read (probe_copy) and read from the copy: the sim frees and recycles
+     * these between a check and a later read, so a pointer found mapped is not trusted to stay so. */
     ar_correction c = {-1,0xFFFFFFFFu,0,0xFFFFFFFFu};
-    const u8 *t = od_object(target);
-    if (!mapped_ptr(t,0x144) || *(const u32 *)(t+0x20) != target || team >= 20) return c;
-    const u8 *owner = od_object(*(const u32 *)(t+0x24));
-    if (!mapped_ptr(owner,0x60)) return c;
+    const u8 *tp = od_object(target);
+    u8 t[0x144], owner[0x60], vis[0x28+20*16], side[0x40];
+    if (!heap_ptr(tp) || !probe_copy(t,tp,sizeof t) || *(const u32 *)(t+0x20) != target || team >= 20) return c;
+    const u8 *op = od_object(*(const u32 *)(t+0x24));
+    if (!heap_ptr(op) || !probe_copy(owner,op,sizeof owner)) return c;
     c.owner_team = *(const u32 *)(owner+0x5C);
     c.relation = ar_relation(c.owner_team,team);
     if (c.relation == AR_NO_RELATION) return c;   /* not known: the ring keeps the wider, uncorrected radius */
     if (c.relation != 2) { c.corrected = 1; return c; }
-    const u8 *vis = (const u8 *)*(const u32 *)(t+0x140);
-    if (!heap_ptr(vis)) { c.corrected = 0; return c; }
-    if (!mapped_ptr(vis,0x28+20*16)) return c;   /* being torn down: unknown, the marker keeps what it had */
-    const u8 *side = (const u8 *)*(const u32 *)(vis+0x10);
-    if (mapped_ptr(side,0x40)) {
+    const u8 *vp = (const u8 *)*(const u32 *)(t+0x140);
+    if (!heap_ptr(vp)) { c.corrected = 0; return c; }
+    if (!probe_copy(vis,vp,sizeof vis)) return c;   /* being torn down: unknown, the marker keeps what it had */
+    const u8 *sp = (const u8 *)*(const u32 *)(vis+0x10);
+    if (heap_ptr(sp) && probe_copy(side,sp,sizeof side)) {
         u32 seer = *(const u32 *)(side+0x3C);
         if (seer == team || ar_allied(team,seer)) { c.sight = 2; c.corrected = 1; return c; }
     }

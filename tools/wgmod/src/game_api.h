@@ -49,8 +49,12 @@ static int heap_ptr(const void *p)
  * under a reader (2026-12-13: a visibility component, [vis+0x10] = 0x84CE15EE) hold garbage that passes it, so every
  * hop of a chain into sim objects that another thread owns is checked with this before it is followed. It catches
  * unmapped memory only; a freed block that is still mapped reads stale values. */
+#ifdef WG_HOST_NOGUARD   /* the 64-bit host tests keep their IsBadReadPtr stand-in */
 IMPORT BOOL WINAPI IsBadReadPtr(const void *, u32);
-static int mapped_ptr(const void *p, u32 n) { return heap_ptr(p) && !IsBadReadPtr(p,n); }
+static int probe_readable(const void *p, u32 n) { return !IsBadReadPtr(p,n); }
+static int probe_copy(void *dst, const void *src, u32 n) { if (IsBadReadPtr(src,n)) return 0; memcpy(dst,src,n); return 1; }
+#endif
+static int mapped_ptr(const void *p, u32 n) { return heap_ptr(p) && probe_readable(p,n); }
 
 static void *unit_map(void)
 {

@@ -38,6 +38,7 @@ typedef struct wg_guard {
     u32 ebx, esi, edi, ebp, esp, eip, seh;   /* offsets 0..24: the asm below stores them */
     struct wg_guard *prev;
     u32 feature, active, tid, held;   /* held: bit per registered lock this thread already owned when the guard began */
+    u32 quiet;                        /* a probe (guard_probe): resumed without a log line, a strike or a marker */
 } wg_guard;
 
 static volatile u8 g_feature_off[WF_COUNT];
@@ -72,8 +73,10 @@ static void feature_disable(u32 feature);
 #endif
 
 /* setjmp for one guard: returns 0 now, and 1 when the handler later resumes here. The caller's esp after the call
- * (the argument is still on the stack, as it is on a normal return) is saved so the resume looks the same. */
-static int __attribute__((naked, noinline, returns_twice)) guard_enter(wg_guard *g)
+ * after the call is saved so the resume looks the same. */
+/* stdcall, so the esp saved is the one the caller has once the call returns, whether it passed the argument by a push
+ * (which stdcall's ret 4 pops) or into a reserved area: resuming there is right either way. */
+static int __attribute__((naked, noinline, returns_twice, stdcall)) guard_enter(wg_guard *g)
 {
     __asm__ volatile(
         "movl 4(%esp), %eax\n\t"
@@ -81,14 +84,14 @@ static int __attribute__((naked, noinline, returns_twice)) guard_enter(wg_guard 
         "movl %esi, 4(%eax)\n\t"
         "movl %edi, 8(%eax)\n\t"
         "movl %ebp, 12(%eax)\n\t"
-        "leal 4(%esp), %ecx\n\t"
+        "leal 8(%esp), %ecx\n\t"
         "movl %ecx, 16(%eax)\n\t"
         "movl (%esp), %ecx\n\t"
         "movl %ecx, 20(%eax)\n\t"
         "movl " WG_SEH_HEAD ", %ecx\n\t"
         "movl %ecx, 24(%eax)\n\t"
         "xorl %eax, %eax\n\t"
-        "retl");
+        "ret $4");
 }
 
 /* Lock words (0 = free, else the owner's GetCurrentThreadId) the handler frees for a block that faults inside them. */
@@ -98,10 +101,15 @@ static u32 g_guard_lock_count;
 static void guard_register_lock(volatile u32 *word)
 { if (g_guard_lock_count < WG_MAX_LOCKS) g_guard_lock[g_guard_lock_count++] = word; }
 
+/* The frame must be complete in memory before the code it protects runs, and stay so until it is popped: the handler
+ * reads it from a fault, which the compiler cannot see. */
+#define WG_FENCE() __asm__ volatile("" ::: "memory")
+
 static int guard_push(wg_guard *g, u32 feature)
 {
     g->feature = feature;
     g->active = 0;
+    g->quiet = 0;
     if (g_guard_tls == WG_NO_TLS) return 1;   /* runs unprotected, as without guards */
     g->tid = g->held = 0;
     if (g_guard_lock_count) {
@@ -111,6 +119,7 @@ static int guard_push(wg_guard *g, u32 feature)
     g->prev = TlsGetValue(g_guard_tls);
     g->active = 1;
     TlsSetValue(g_guard_tls, g);
+    WG_FENCE();
     return 1;
 }
 
@@ -123,7 +132,61 @@ static void guard_release_locks(const wg_guard *g)
 
 static void guard_leave(wg_guard *g)
 {
+    WG_FENCE();
     if (g->active) { g->active = 0; TlsSetValue(g_guard_tls, g->prev); }
+}
+
+/* ---- reading game memory that may not be there ---- */
+
+/* Whether [p, p+n) can be read: touches the first byte, one byte per page and the last. The touches run under a
+ * quiet guard, so a fault is the answer "no" (the vectored handler resumes here without a log line or a strike)
+ * rather than an access violation. This replaces IsBadReadPtr, which probes inside kernelbase (and swallows a
+ * stack guard-page fault). An answer is only as good as the instant it was given: a block freed a moment later
+ * still faults when read, which the guards around the hooks catch. Reads that follow a probe should sit as close
+ * to it as they can, and a chain into objects the sim frees can read each hop with probe_copy instead.
+ * Without thread-local storage (never in practice) it answers yes. */
+static int __attribute__((noinline)) guard_probe(const void *p, u32 n)
+{
+    u32 a = (u32)p, end = a+n;
+    if (!n) return 1;
+    if (end < a) return 0;
+    if (g_guard_tls == WG_NO_TLS) return 1;
+    wg_guard g;
+    g.feature = WF_NONE; g.active = 0; g.quiet = 1; g.tid = g.held = 0; g.prev = 0;
+    if (guard_enter(&g)) return 0;   /* the handler resumed us after a fault, and has already unlinked g */
+    g.prev = TlsGetValue(g_guard_tls);
+    g.active = 1;
+    TlsSetValue(g_guard_tls,&g);
+    WG_FENCE();
+    (void)*(volatile const u8 *)a;
+    for (u32 q = (a|4095)+1; q != 0 && q < end; q += 4096) (void)*(volatile const u8 *)q;
+    (void)*(volatile const u8 *)(end-1);
+    WG_FENCE();
+    g.active = 0;
+    TlsSetValue(g_guard_tls,g.prev);
+    return 1;
+}
+static int probe_readable(const void *p, u32 n) { return guard_probe(p,n); }
+
+/* Copies n bytes of game memory to dst; 0 (dst partly written) when they cannot be read. The read itself is under
+ * the guard, so there is no gap between the check and the use. */
+static int __attribute__((noinline)) probe_copy(void *dst, const void *src, u32 n)
+{
+    u32 a = (u32)src;
+    if (a+n < a) return 0;
+    if (g_guard_tls == WG_NO_TLS) { memcpy(dst,src,n); return 1; }
+    wg_guard g;
+    g.feature = WF_NONE; g.active = 0; g.quiet = 1; g.tid = g.held = 0; g.prev = 0;
+    if (guard_enter(&g)) return 0;
+    g.prev = TlsGetValue(g_guard_tls);
+    g.active = 1;
+    TlsSetValue(g_guard_tls,&g);
+    WG_FENCE();
+    for (u32 i = 0; i < n; i++) ((u8 *)dst)[i] = ((volatile const u8 *)src)[i];
+    WG_FENCE();
+    g.active = 0;
+    TlsSetValue(g_guard_tls,g.prev);
+    return 1;
 }
 
 /* The for/if shell runs the body once; the cleanup attribute pops the guard however the block is left. A resumed
