@@ -787,10 +787,13 @@ static void ar_pieces(const ar_marker *m, int ticks, float at, ar_piece *p)
         }
         for (u32 r = 0; r < g->fired; r++) {
             const ar_round *n = &g->round[r];
-            /* Landed is the sim's word (its tick reached the impact): the smoothed clock only shapes the drain. */
+            /* Landed is the sim's word: the record leaving the queue, which the game does in the step that applies the
+             * impact. The clock read here is one tick ahead of the clock that step runs on (every round is first seen
+             * with ceil(5 x flight) - 1 ticks left), so the tick reaching the impact tick is 0.2 s too early; until the
+             * record goes the last sliver stays. A record still queued 2 ticks past its tick is stale: landed. */
             float left = ((float)n->impact-at)*AR_TICK_S;
             p[i].round[r].travel = n->flight > 0 && n->flight < 250 ? n->flight : 1;
-            p[i].round[r].left = !n->present || n->impact-ticks <= 0 ? 0 : left > .001f ? left : .001f;
+            p[i].round[r].left = !n->present || ticks-n->impact >= 2 ? 0 : left > .001f ? left : .001f;
         }
     }
 }
