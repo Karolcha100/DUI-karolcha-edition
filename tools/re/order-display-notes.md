@@ -231,9 +231,17 @@ order, each built from its name (`0x4E81C0`). The state engine and the groups st
 
 There is no separate fast-move token: the Python order enum (`0x1D85588`.., Move 4, Attack 6, ...) has none either.
 Fast move is `Move` with a different `TMoveOrderParameters` road policy at +0x14, enum at `0x1D85038`:
-`MayUseRoad` 2, `CannotUseRoad` 1, `MustUseRoad` 0 (the default factory `0xCFA775` writes 2). The first test log
-showed two player moves with +0x14 = 2 and 1 (byte +0x10 was 0 in both; which was the fast one was not noted). wgmod draws 2 (may use roads) as fast
-move, because Wargame's fast move is the one that takes roads; this is inferred, not traced from the UI.
+`MayUseRoad` 2, `CannotUseRoad` 1, `MustUseRoad` 0 (the default factory `0xCFA775` writes 2). The only other writer
+of the vtable is the copy constructor `0xCFA4C0`. The road policy does not mark a fast move: the 2026-12-13 log had a
+stack member's FollowFormation at 2 under a Move group and at 1 under a Reverse group, and no other value.
+
+**Fast move is in the order's options**, the block built by `0xB38390` (+0 dword 0, +4 0x01000000, +8 byte 1,
++0xC 0, +0x10 Python order id, +0x14 token), which a group keeps at +0xD0 (`0xAB7A10`; serialised byte by byte
+by `0xB3F470`). The click feedback `0xD01130` (switch on the Python order id, table `0xD01364`/`0xD01334`) takes
+Move (4) to `0xD011E8`: with options and byte +1 == 0 it plays the descriptor's +0x28, `FXFeedbackFastMove`
+(registered at `0xCFF862`, instance `[0x203E7B0]`), otherwise +0x24 `FXFeedbackMove`. The AI's options factory
+`0xCFA310` writes +1 = 0 for its Move case; `0xBD7FED` copies it from its caller's +0x94. wgmod draws a Move as quick
+move when its group's +0xD1 is 0. Not traced: the player UI's write of +1 (inferred from the feedback branch only).
 
 **Which orders carry parameters.** The default factory `0xCFADF0` builds parameters only for Attack2, Shoot,
 Regroup, Move/FollowFormation, MoveAndAttack/AskForSupply/SupplyUnit, AirplanePatrol, AirplaneTakeOff,
@@ -326,12 +334,22 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
   `0xAB7800` (property 0x4B, XYZ) → +0xBC, `0xAB7910` → +0xC8, `0xAB7A10` → +0xD0 (options), `0xAB7B20` → +0x90
   parameters, `0xAB7C20` → +0x78. The executor puts the order's click position (its `[ebp-0x1C]`) in 0x4B, so a
   queued movement without parameters is drawn to group +0xBC (`a queued order goes to its group's click point`).
-  Not known: whether a queued fast move can be told from a plain one (its road policy is in the parameters it does
-  not have yet); queued moves are drawn as plain moves;
+  A queued fast move is told from a plain one by its group's options (+0xD1, see *Order token names*), which a
+  queued group has before it starts;
+- result of the 2026-12-13 01:14 log: reverse and fast move looked like plain moves. A stack member's state engine
+  runs FollowFormation (token 8) with its own slot as destination, while the stack's queue[0] group holds the order
+  (Move 3, Reverse 0x13, tokens are 1 + field index). wgmod now takes the look of queue[0] for a FollowFormation unit
+  when that order is a movement (move, reverse, hunt, supply, unload; attacks and loads keep the plain move look), and
+  a fast move from that group's options (above). The log logs `... following its stack's <order>, ..., options +1 =
+  N` and each queue's `group=token/options+1`;
+- queued unloads drew no circle in that test, and no UnloadFromTransport order reached the drawing code at all (the
+  per-order log line never appeared, unmapped tokens included). The queue log had hit its 40-line cap earlier in that
+  run, so the queue it was in is not known; the cap is now 160 lines over 48 units. Open: whether a transport's unload
+  is queued on the transport's stack or on its passengers';
 - whether `waypoints[+0x264]` is the waypoint being driven to (the line would briefly point back otherwise);
 - infantry: whether their +0xA8 module is the land handler (route) or the soldiers handler (straight line);
 - the `orders: <type> order (token ..., parameters ..., road policy N, drawn as ...)` lines: which road policy a
-  fast move sends (2 is drawn as fast move), and which parameter class Reverse and UnloadFromTransport arrive with;
+  fast move sends and whether its options byte +1 is 0 (drawn as fast move when it is), and which parameter class Reverse and UnloadFromTransport arrive with;
 - what the state engine holds once a move is finished (expected StandBy/None: no line);
 - whether the cursor hooks keep running while the mouse is over the HUD (lines vanish after 1 s otherwise);
 - frame cost with large selections (128 tracked units at most).

@@ -51,9 +51,24 @@ assert len(mapped) >= 24
 for offset, name in mapped:
     o = int(offset, 16)
     assert names.get(o) == name, f'token +{o:#x} is {names.get(o)}, not {name}'
-assert '#define OD_TOKEN_MOVE 0x18' in source and names[0x18] == 'Move'
+assert re.search(r'#define OD_TOKEN_MOVE\s+0x18\n', source) and names[0x18] == 'Move'
+assert re.search(r'#define OD_TOKEN_FOLLOW\s+0x2C\n', source) and names[0x2C] == 'FollowFormation'
 
-# The road policy enum the fast-move test relies on: MayUseRoad 2, CannotUseRoad 1, MustUseRoad 0.
+# Fast move: the click feedback 0xD01130 takes its Move case (Python order 4) to 0xD011E8, which checks the options'
+# byte +1 (cmp byte [eax+1],0; jne) and, when it is 0, uses descriptor field +0x28, registered as FXFeedbackFastMove
+# (+0x24 FXFeedbackMove otherwise).
+assert pe.u32(0xD01334 + 4 * pe.d[pe.va2off(0xD01364 + 4 - 1)]) == 0xD011E8
+off = pe.va2off(0xD011EF)
+assert pe.d[off:off + 6] == bytes.fromhex('80 78 01 00 75 1a'), 'fast move feedback test'
+off = pe.va2off(0xD011FA)
+assert pe.d[off:off + 3] == bytes.fromhex('ff 70 28')
+for at, field, name in ((0xCFF849, 0x24, 'FXFeedbackMove'), (0xCFF862, 0x28, 'FXFeedbackFastMove')):
+    o = pe.va2off(at)
+    assert pe.d[o] == 0x6A and pe.d[o + 1] == field and pe.d[o + 4] == 0x68, f'{name} registration'
+    assert pe.cstr(pe.u32(at + 5)) == name, f'{name} registration'
+assert re.search(r'#define OD_GROUP_OPTIONS\s+0xD0\n', source)
+
+# The road policy enum named in orders.h: MayUseRoad 2, CannotUseRoad 1, MustUseRoad 0.
 for at, name, value in ((0x1D85038, 'MayUseRoad', 2), (0x1D85040, 'CannotUseRoad', 1), (0x1D85048, 'MustUseRoad', 0)):
     assert pe.cstr(pe.u32(at)) == name and pe.u32(at + 4) == value, f'road policy {name}'
 

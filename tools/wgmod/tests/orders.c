@@ -75,7 +75,7 @@ static u32 object_data[32];
 static u8 objects[0x50*15];
 static u32 banks = 2;
 static u8 units[2][0x150], spatial[2][0x40], visibility[2][0x200];
-static u8 state[2][0x50], groupable[0x30], group1[0xF4], handler[0x2D0], link[2][0x18];
+static u8 state[2][0x50], groupable[0x30], group0[0xF4], group1[0xF4], handler[0x2D0], link[2][0x18];
 static u8 move_params[0x18], attack_params[0x10], load_params[0x1C], dest_params[0x10];
 static u8 waypoints[4*0x34];
 static u32 queue[2];
@@ -154,9 +154,14 @@ static void setup(void)
     put_module(K_GROUPABLE,OWN,groupable,OD_VT_GROUPABLE);
     queue[0] = GROUP0; queue[1] = GROUP1;
     *(u32 *)(groupable+0x1C) = (u32)queue; *(u32 *)(groupable+0x20) = 2;
+    /* The group being executed: the Move, a plain one (options byte +1 nonzero). */
+    put_module(K_GROUP,GROUP0,group0,OD_VT_GROUP);
+    *(u32 *)(group0+0x88) = tokens[0x18/4];
+    group0[OD_GROUP_OPTIONS+1] = 1;
     put_module(K_GROUP,GROUP1,group1,OD_VT_GROUP);
     *(u32 *)(group1+0x88) = tokens[0x24/4];
     *(u32 *)(group1+0x90) = (u32)attack_params;
+    group1[OD_GROUP_OPTIONS+1] = 1;
     *(u32 *)attack_params = OD_VT_ATTACK; *(u32 *)(attack_params+4) = ENEMY;
     *(u32 *)(cursor+0x3C) = (u32)selection;
     set_selection(1,(u32)units[0],0);
@@ -344,14 +349,55 @@ static int orders_test_main(void)
     for (u32 i = 1; i < f->h.strips; i++) expected += f->strip[i].pairs-1;
     CHECK(quads_submitted == expected);
 
-    /* Fast move (road policy MayUseRoad) is the palette's steel blue, a plain move cyan. */
+    /* Fast move is the palette's steel blue, a plain move cyan: the executing group's options byte +1 is 0 for a fast
+     * move (the game's FXFeedbackFastMove choice); the road policy does not tell them apart. */
+    u32 quick = OD_ALPHA_CURRENT << 24 | 0x517A8C;
     *(u32 *)(state[0]+0x10) = tokens[0x18/4];
+    group0[OD_GROUP_OPTIONS+1] = 0;
+    for (int road = 0; road < 3; road++) {
+        *(int *)(move_params+0x14) = road;
+        refresh();
+        CHECK(published()->strip[0].colour == quick);
+    }
+    group0[OD_GROUP_OPTIONS+1] = 1;
     *(int *)(move_params+0x14) = 2;
     refresh();
-    CHECK(published()->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0x517A8C));
-    *(int *)(move_params+0x14) = 1;
+    CHECK(published()->strip[0].colour == move);
+    /* Without the group (queue[0] not found) nothing says fast: a plain move. */
+    group0[OD_GROUP_OPTIONS+1] = 0;
+    *(u32 *)group0 = 0;
     refresh();
     CHECK(published()->strip[0].colour == move);
+    *(u32 *)group0 = OD_VT_GROUP;
+
+    /* A stack member runs FollowFormation to its own slot: it takes the look of its stack's order, the executing group
+     * (2026-12-13 test), along its own route. */
+    *(u32 *)(state[0]+0x10) = tokens[0x2C/4];
+    refresh();
+    f = published();
+    CHECK(f->strip[0].colour == quick && f->h.strips == 4 && los_close(f->p[f->strip[1].start+2].position[0],400,.01f));
+    group0[OD_GROUP_OPTIONS+1] = 1;
+    refresh();
+    CHECK(published()->strip[0].colour == move);
+    *(u32 *)(group0+0x88) = tokens[0x58/4];
+    refresh();
+    f = published();
+    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xFAFFFF));
+    CHECK(los_close(centre(f,&f->strip[1],0,0),400,.01f) && los_close(centre(f,&f->strip[1],0,1),100,.01f));   /* reversed */
+    *(u32 *)(group0+0x88) = tokens[0x4C/4];
+    refresh();
+    CHECK(published()->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xFFA845) && gaps(published(),&published()->strip[0]));
+    /* Not a movement: the follower keeps the plain move look rather than an attack's to its slot. */
+    *(u32 *)(group0+0x88) = tokens[0x24/4];
+    refresh();
+    CHECK(published()->strip[0].colour == move);
+    /* A follower with no queue at all is a plain move too. */
+    *(u32 *)(groupable+0x20) = 0;
+    refresh();
+    CHECK(published()->strip[0].colour == move && published()->h.strips == 2);
+    *(u32 *)(groupable+0x20) = 2;
+    *(u32 *)(group0+0x88) = tokens[0x18/4];
+    *(u32 *)(state[0]+0x10) = tokens[0x18/4];
 
     /* Supply orders: the move's look in the game's supply yellow (the LoS supply ring's), arrowhead included. */
     *(u32 *)(state[0]+0x10) = tokens[0x5C/4];
@@ -458,6 +504,12 @@ static int orders_test_main(void)
     refresh();
     f = published();
     CHECK(f->h.strips == 4 && f->strip[2].colour == (OD_ALPHA_QUEUED << 24 | 0x75FFFF));   /* current line, arrow; queued line, arrow */
+    /* A queued fast move: its group's options byte +1 is 0 already while it waits. */
+    group1[OD_GROUP_OPTIONS+1] = 0;
+    refresh();
+    CHECK(published()->strip[2].colour == (OD_ALPHA_QUEUED << 24 | 0x517A8C));
+    group1[OD_GROUP_OPTIONS+1] = 1;
+    refresh();
     {
         float nearest = 1e9f, start = 1e9f;
         for (u32 s = 2; s < f->h.strips; s++)

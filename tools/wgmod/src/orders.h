@@ -67,9 +67,12 @@
  * same pixel, only nearer in depth: zoomed out, the game draws coarser terrain that rises above the true ground by
  * more than the fixed 26-unit lift, and covered stretches of a ribbon looked like dashes. */
 #define OD_PULL           0.01f
-/* TMoveOrderParameters +14 is the road policy, enum at 0x1D85038: MustUseRoad 0, CannotUseRoad 1, MayUseRoad 2.
- * A player's plain move was seen with 1 and another with 2; fast move is the one that may take roads (inferred). */
-#define OD_ROAD_FAST      2
+/* A group's +D0 is its order's options (TOrderDescription-like block, ctor 0xB38390, serialised byte by byte by
+ * 0xB3F470). The game's click feedback (0xD01130, Move case) picks FXFeedbackFastMove when byte +1 is 0 and
+ * FXFeedbackMove otherwise, so byte +1 nonzero is a plain move. TMoveOrderParameters +14 (road policy, enum at
+ * 0x1D85038: MustUseRoad 0, CannotUseRoad 1, MayUseRoad 2) does not tell them apart: a stack member's FollowFormation
+ * had 2 under a Move and 1 under a Reverse (2026-12-13 test). */
+#define OD_GROUP_OPTIONS  0xD0
 
 /* Point states in an order frame: bits 0-7 are 1 when the ground height is known (as LoS points' state 1), bits 8-15
  * the vertex alpha when OD_POINT_ALPHA is set (otherwise the strip's), and OD_POINT_GAP leaves out the quad from this
@@ -250,7 +253,15 @@ static const struct { unsigned short offset; u8 style; const char *name; } g_od_
     {0x40,OD_ALTITUDE,"Land"}, {0x44,OD_ALTITUDE,"GoUp"}, {0x48,OD_ALTITUDE,"GoDown"},
     {0x84,OD_EVACUATE,"AirplaneEvacuate"},
 };
-#define OD_TOKEN_MOVE 0x18
+#define OD_TOKEN_MOVE   0x18
+#define OD_TOKEN_FOLLOW 0x2C
+
+/* The token at field offset of the singleton, or 0 when it cannot be read. */
+static u32 od_token(u32 offset)
+{
+    const u8 *tokens = (const u8 *)*g_od_tokens;
+    return mapped_ptr(tokens,0x8C) ? *(const u32 *)(tokens+offset) : 0;
+}
 
 static u32 od_style(u32 token, u32 *offset, const char **name)
 {
@@ -288,10 +299,11 @@ static void od_read_params(const u8 *p, od_params *out)
     }
 }
 
-/* Each distinct order seen (type, parameter class, road policy) once, so a test run shows what the game sends. */
-static struct { u32 token, vt; int road; } g_od_seen[32];
+/* Each distinct order seen (type, the stack's type a follower shows, parameter class, road policy, options byte +1)
+ * once, so a test run shows what the game sends. */
+static struct { u32 token, look, vt; int road, fast; } g_od_seen[48];
 static u32 g_od_seen_count;
-static void od_cat(char *b, u32 *n, const char *s) { while (*s && *n < 159) b[(*n)++] = *s++; b[*n] = 0; }
+static void od_cat(char *b, u32 *n, const char *s) { while (*s && *n < 223) b[(*n)++] = *s++; b[*n] = 0; }
 static void od_cat_hex(char *b, u32 *n, u32 v)
 {
     char t[11] = "0x";
@@ -299,22 +311,30 @@ static void od_cat_hex(char *b, u32 *n, u32 v)
     t[10] = 0;
     od_cat(b,n,t);
 }
-static void od_log_order(u32 token, const char *name, const u8 *params, int road, u32 style)
+/* look_name: the order a follower shows (its stack's), or 0 when it shows its own. options1: the group's options byte
+ * +1, -1 when the order has no group. */
+static void od_log_order(u32 token, u32 look, const char *name, const char *look_name, const u8 *params, int road,
+                         int options1, u32 style, int queued)
 {
     u32 vt = mapped_ptr(params,4) ? *(const u32 *)params : 0;
-    if (g_od_seen_count == 32) return;
+    if (g_od_seen_count == sizeof g_od_seen/sizeof g_od_seen[0]) return;
     for (u32 i = 0; i < g_od_seen_count; i++)
-        if (g_od_seen[i].token == token && g_od_seen[i].vt == vt && g_od_seen[i].road == road) return;
-    g_od_seen[g_od_seen_count].token = token; g_od_seen[g_od_seen_count].vt = vt;
-    g_od_seen[g_od_seen_count++].road = road;
+        if (g_od_seen[i].token == token && g_od_seen[i].look == look && g_od_seen[i].vt == vt &&
+            g_od_seen[i].road == road && g_od_seen[i].fast == options1) return;
+    g_od_seen[g_od_seen_count].token = token; g_od_seen[g_od_seen_count].look = look;
+    g_od_seen[g_od_seen_count].vt = vt; g_od_seen[g_od_seen_count].road = road;
+    g_od_seen[g_od_seen_count++].fast = options1;
     static const char *const styles[OD_STYLES] = {"none","move","quick move","reverse","hunt","attack","unload",
                                                   "load","altitude","evacuate","supply",
                                                   "other (gray)"};
-    char b[160]; u32 n = 0;
+    char b[224]; u32 n = 0;
     b[0] = 0;
-    od_cat(b,&n,"wgmod: orders: "); od_cat(b,&n,name); od_cat(b,&n," order (token "); od_cat_hex(b,&n,token);
-    od_cat(b,&n,"), parameters "); od_cat_hex(b,&n,vt);
+    od_cat(b,&n,"wgmod: orders: "); od_cat(b,&n,queued ? "queued " : ""); od_cat(b,&n,name);
+    od_cat(b,&n," order (token "); od_cat_hex(b,&n,token); od_cat(b,&n,")");
+    if (look_name) { od_cat(b,&n," following its stack's "); od_cat(b,&n,look_name); }
+    od_cat(b,&n,", parameters "); od_cat_hex(b,&n,vt);
     if (road >= 0) { char r[2] = {(char)('0'+(road & 7)),0}; od_cat(b,&n,", road policy "); od_cat(b,&n,r); }
+    if (options1 >= 0) { char r[2] = {(char)('0'+(options1 > 9 ? 9 : options1)),0}; od_cat(b,&n,", options +1 = "); od_cat(b,&n,r); }
     od_cat(b,&n,", drawn as "); od_cat(b,&n,styles[style < OD_STYLES ? style : OD_OTHER]); od_cat(b,&n,"\n");
     log_s(b);
 }
@@ -503,8 +523,10 @@ static u32 od_end_marker(u32 token, const u8 *params)
 
 /* place: a queued group's position (TGroupModule +BC, XYZ, filled from its creation property 0x4B, the order's click
  * point, by the group's init 0xAC1A70 through 0xAB7800). A queued Move has no parameters (+90 null) until it starts,
- * so this is its destination; has_place 0 for the current order and when it is unset (+inf). */
-typedef struct { u32 token, alpha; const u8 *params; int current, has_place; float place[3]; } od_order;
+ * so this is its destination; has_place 0 for the current order and when it is unset (+inf).
+ * look: the token whose look is drawn, token itself unless the unit follows its stack (od_unit). options1: the
+ * group's options byte +1 (OD_GROUP_OPTIONS; 0 a fast move), -1 when no group is known for the order. */
+typedef struct { u32 token, look, alpha; const u8 *params; int current, has_place, options1; float place[3]; } od_order;
 
 /* One order of unit id, from end (where the previous one leaves the unit), which it advances; alpha is the line's
  * full alpha (WARNO's 160). cap is the next order's marker style (od_end_marker) and cap_alpha its alpha: a line with
@@ -514,14 +536,16 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
                   int marked)
 {
     static float path[OD_MAX_PATH][2];
-    u32 offset, alpha = o->alpha;
-    const char *name;
-    u32 style = od_style(o->token,&offset,&name);
+    u32 offset, own_offset, alpha = o->alpha;
+    const char *name, *own_name;
+    u32 style = od_style(o->look,&offset,&name);
+    od_style(o->token,&own_offset,&own_name);
     if (style == OD_NONE) return 0;
     od_params p;
     od_read_params(o->params,&p);
-    if (offset == OD_TOKEN_MOVE && p.road == OD_ROAD_FAST) style = OD_QUICK_MOVE;
-    od_log_order(o->token,name,o->params,p.road,style);
+    if (offset == OD_TOKEN_MOVE && o->options1 == 0) style = OD_QUICK_MOVE;
+    od_log_order(o->token,o->look,own_name,o->look != o->token ? name : 0,o->params,p.road,o->options1,style,
+                 !o->current);
     if (marked) return 0;
     const od_look *look = &g_od_looks[style];
     float target[3], goal[2];
@@ -596,7 +620,7 @@ static void od_queue_why(const char *what, u32 id)
                 m = (const u8 *)((const u32 *)spans[i].p)[index];
     }
     logged++;
-    char b[160]; u32 n = 0;
+    char b[224]; u32 n = 0;
     b[0] = 0;
     od_cat(b,&n,"wgmod: orders: no queue module for "); od_cat(b,&n,what); od_cat(b,&n," "); od_cat_hex(b,&n,id);
     od_cat(b,&n,": key "); od_cat_hex(b,&n,key);
@@ -612,18 +636,19 @@ static void od_queue_why(const char *what, u32 id)
 
 static void od_queue_log(u32 id, const u8 *queue, u32 current)
 {
-    static struct { u32 id, count; } seen[16];
+    /* 40 lines and 16 units were spent before a test reached its unloads (2026-12-13 log). */
+    static struct { u32 id, count; } seen[48];
     static u32 units, lines;
-    if (lines >= 40) return;
+    if (lines >= 160) return;
     u32 count = *(const u32 *)(queue+0x20);
     const u32 *group = (const u32 *)*(const u32 *)(queue+0x1C);
     u32 i = 0;
     while (i < units && seen[i].id != id) i++;
     if (i < units && seen[i].count == count) return;
-    if (i == units) { if (units == 16) return; seen[units++].id = id; }
+    if (i == units) { if (units == sizeof seen/sizeof seen[0]) return; seen[units++].id = id; }
     seen[i].count = count;
     lines++;
-    char b[160]; u32 n = 0;
+    char b[224]; u32 n = 0;
     b[0] = 0;
     od_cat(b,&n,"wgmod: orders: unit "); od_cat_hex(b,&n,id); od_cat(b,&n," state "); od_cat_hex(b,&n,current);
     od_cat(b,&n,", queue "); od_cat_hex(b,&n,count); od_cat(b,&n,":");
@@ -631,6 +656,10 @@ static void od_queue_log(u32 id, const u8 *queue, u32 current)
         const u8 *g = od_module(1,0x88,group[k],OD_VT_GROUP);
         od_cat(b,&n," "); od_cat_hex(b,&n,group[k]);
         od_cat(b,&n,g ? "=" : "=missing"); if (mapped_ptr(g,0x8C)) od_cat_hex(b,&n,*(const u32 *)(g+0x88));
+        if (mapped_ptr(g,OD_GROUP_OPTIONS+2)) {
+            char o[4] = {'/',(char)('0'+(g[OD_GROUP_OPTIONS+1] > 9 ? 9 : g[OD_GROUP_OPTIONS+1])),0,0};
+            od_cat(b,&n,o);
+        }
     }
     od_cat(b,&n,"\n");
     log_s(b);
@@ -664,25 +693,43 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
     u32 n = 0;
     const u8 *se = od_module(0,0xC8,id,OD_VT_STATE_ENGINE);
     if (!mapped_ptr(se,0x1C)) se = 0;
-    if (se) {
-        orders[n].token = *(const u32 *)(se+0x10); orders[n].params = (const u8 *)*(const u32 *)(se+0x18);
-        orders[n].current = 1; orders[n].has_place = 0; orders[n++].alpha = alpha*OD_ALPHA_CURRENT/255;
-    }
     const u8 *queue = od_queue(id);
     if (!mapped_ptr(queue,0x24)) queue = 0;
     const u32 *group = queue ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
     u32 count = queue ? *(const u32 *)(queue+0x20) : 0;
+    if (count > 256 || !mapped_ptr(group,count*4)) count = 0;
     if (queue) od_queue_log(*(const u32 *)(queue+8),queue,se ? *(const u32 *)(se+0x10) : 0xFFFFFFFFu);
-    if (count >= 2 && count <= 256 && mapped_ptr(group,count*4))
-        for (u32 i = 1; i < count && i <= OD_MAX_QUEUED; i++) {
-            const u8 *g = od_module(1,0x88,group[i],OD_VT_GROUP);
-            if (!mapped_ptr(g,0xC8)) { od_log_once(OD_DIAG_QUEUE_MISSING,"wgmod: orders: a queued order's group was not found\n"); continue; }
-            od_log_once(OD_DIAG_QUEUE,"wgmod: orders: drawing queued (Shift) orders\n");
-            orders[n].token = *(const u32 *)(g+0x88); orders[n].params = (const u8 *)*(const u32 *)(g+0x90);
-            memcpy(orders[n].place,g+0xBC,12);
-            orders[n].has_place = los_finite(orders[n].place[0]) && los_finite(orders[n].place[1]);
-            orders[n].current = 0; orders[n++].alpha = alpha*OD_ALPHA_QUEUED/255;
+    /* queue[0] is the group being executed. A stack member runs FollowFormation to its slot in the stack's order
+     * (2026-12-13 log: FollowFormation under a Move group and under a Reverse group), so it takes the look of that
+     * order, its destination still its own slot. Only movement looks: an attack or load drawn to a formation slot
+     * would point at the wrong place. */
+    const u8 *front = count ? od_module(1,0x88,group[0],OD_VT_GROUP) : 0;
+    if (!mapped_ptr(front,OD_GROUP_OPTIONS+2)) front = 0;
+    if (se) {
+        u32 token = *(const u32 *)(se+0x10), look = token, front_token = front ? *(const u32 *)(front+0x88) : 0;
+        if (front && token == od_token(OD_TOKEN_FOLLOW) && token) {
+            u32 offset;
+            const char *name;
+            u32 style = od_style(front_token,&offset,&name);
+            if (style == OD_MOVE || style == OD_REVERSE || style == OD_HUNT || style == OD_SUPPLY || style == OD_UNLOAD)
+                look = front_token;
         }
+        orders[n].token = token; orders[n].look = look;
+        orders[n].params = (const u8 *)*(const u32 *)(se+0x18);
+        orders[n].options1 = front && look == front_token ? front[OD_GROUP_OPTIONS+1] : -1;
+        orders[n].current = 1; orders[n].has_place = 0; orders[n++].alpha = alpha*OD_ALPHA_CURRENT/255;
+    }
+    for (u32 i = 1; i < count && i <= OD_MAX_QUEUED; i++) {
+        const u8 *g = od_module(1,0x88,group[i],OD_VT_GROUP);
+        if (!mapped_ptr(g,OD_GROUP_OPTIONS+2)) { od_log_once(OD_DIAG_QUEUE_MISSING,"wgmod: orders: a queued order's group was not found\n"); continue; }
+        od_log_once(OD_DIAG_QUEUE,"wgmod: orders: drawing queued (Shift) orders\n");
+        orders[n].token = orders[n].look = *(const u32 *)(g+0x88);
+        orders[n].params = (const u8 *)*(const u32 *)(g+0x90);
+        orders[n].options1 = g[OD_GROUP_OPTIONS+1];
+        memcpy(orders[n].place,g+0xBC,12);
+        orders[n].has_place = los_finite(orders[n].place[0]) && los_finite(orders[n].place[1]);
+        orders[n].current = 0; orders[n++].alpha = alpha*OD_ALPHA_QUEUED/255;
+    }
     int marked = 0;
     for (u32 i = 0; i < n; i++) {
         u32 cap = i+1 < n ? od_end_marker(orders[i+1].token,orders[i+1].params) : 0;
