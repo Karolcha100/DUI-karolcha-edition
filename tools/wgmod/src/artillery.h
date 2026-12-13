@@ -45,6 +45,10 @@
  * in game 2026-12-12 as 0.80 of 0xC961B0's corrected radius (DispersionAtMin/Max 7800/7800, no corrected multiplier)
  * at default experience; impacts sit up to that radius, many right at it. Rounds landing wider widen the ring. */
 #define AR_HIT_ROLL      0.8f
+/* How long a smoke cloud lasts, in sim ticks (5 a second): TSmokeModuleDescriptor TimeToLive, 70 s for every stock
+ * smoke round and incendiary/napalm cloud (gfx/everything.ndfbin, build 131544; only an AI test cloud has 40). Read
+ * from the files, not the sim: the descriptor's in-memory layout is not mapped. */
+#define AR_SMOKE_TICKS   (70*5)
 
 #define AR_VT_COMPANY_UNIT   0x019B2350u
 #define AR_VT_WEAPON_MANAGER 0x019BF3A8u
@@ -126,7 +130,7 @@ static void ar_end(ar_buf *s) { ar_s(s,"\n"); log_s(s->b); }
 
 enum { AR_DIAG_SCAN, AR_DIAG_ORDER, AR_DIAG_NO_AIM, AR_DIAG_FULL, AR_DIAG_ROUND, AR_DIAG_UNMATCHED, AR_DIAG_LOST,
        AR_DIAG_DRAWN, AR_DIAG_DONE, AR_DIAG_MANY, AR_DIAG_NO_QUEUE, AR_DIAG_NAME, AR_DIAG_WIDER, AR_DIAG_REUSED,
-       AR_DIAG_MOVED };
+       AR_DIAG_MOVED, AR_DIAG_SMOKE, AR_DIAG_SMOKE_GONE };
 static volatile u32 g_ar_diagnostics;
 static int ar_once(u32 stage)
 {
@@ -338,6 +342,9 @@ typedef struct {
     u32 used, company, target, token, mine, team, guns, he, smoke, unit_target;
     u32 created_ms, changed_ms, logged, last_remaining;
     int corrected;                        /* the target's shots now: 1 corrected, 0 not, -1 not known yet */
+    u32 puffed, lingering;                /* a smoke round matched; the salvo landed and the ring counts down */
+    int first_puff;                       /* the earliest impact tick of the smoke salvo's rounds */
+    float radius;                         /* the ring's radius at the last refresh, kept while it counts down */
     float aim[3];
     char tag[AR_MAX_TAG+1];
     ar_gun gun[AR_MAX_PIECES];
@@ -363,7 +370,7 @@ static ar_marker *ar_find(u32 company, u32 target, u32 id)
     ar_marker *open = 0;
     for (u32 i = 0; i < AR_MAX_MARKERS; i++) {
         ar_marker *m = &g_ar_markers[i];
-        if (!m->used || m->company != company || m->target != target) continue;
+        if (!m->used || m->lingering || m->company != company || m->target != target) continue;   /* a countdown's order is over */
         u32 g = 0;
         while (g < m->guns && m->gun[g].id != id) g++;
         if (g == m->guns) { if (!open) open = m; continue; }
@@ -696,6 +703,7 @@ static void ar_read_rounds(int ticks)
                 ar_round *n = &g->round[g->fired++];
                 n->serial = serial; n->impact = *(const int *)(r+0x4C); n->flight = *(const float *)(r+0x60);
                 n->present = 1;
+                if (m->smoke && (!m->puffed || (int)(n->impact-m->first_puff) < 0)) { m->first_puff = n->impact; m->puffed = 1; }
                 if (!m->unit_target) {   /* a unit target moves and adds its size: only a ground aim measures scatter */
                     const float *at = (const float *)(r+0x20);
                     float dx = at[0]-m->aim[0], dy = at[1]-m->aim[1], off = ar_sqrt(dx*dx+dy*dy);
@@ -837,7 +845,8 @@ static void ar_number(char *out, u32 *n, u32 v)
     out[*n] = 0;
 }
 
-static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float radius)
+/* smoke_left: whole seconds of a landed smoke salvo's countdown, 0 while its rounds are still to land. */
+static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float radius, u32 smoke_left)
 {
     float u = g_od_units;
     ar_ring_geo g;
@@ -879,15 +888,27 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     u32 plate = GP_ARGB(GP_BLOCK_4);
     char text[24];
     u8 colour[24];
-    u32 n = 0, lines = 0;
-    ar_number(text,&n,l->remaining);
-    u32 split = n;
-    text[n++] = '/'; ar_number(text,&n,l->total);
-    for (u32 i = 0; i < n; i++) colour[i] = i < split ? 0 : 1;
-    ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
+    u32 n = 0, lines = 0, split = 0;
+    if (!m->lingering) {   /* counting down, every round has landed: no rounds line */
+        ar_number(text,&n,l->remaining);
+        split = n;
+        text[n++] = '/'; ar_number(text,&n,l->total);
+        for (u32 i = 0; i < n; i++) colour[i] = i < split ? 0 : 1;
+        ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
+    }
     n = 0;
-    if (m->smoke) { const char *w = "SMOKE"; while (*w) { colour[n] = 1; text[n++] = *w++; } text[n] = 0; }
-    else if (m->he) {
+    if (m->smoke) {
+        const char *w = "SMOKE";
+        while (*w) { colour[n] = 1; text[n++] = *w++; }
+        text[n] = 0;
+        if (m->lingering) {   /* "SMOKE 53s", the time in the owner's colour as AIM's */
+            text[n++] = ' ';
+            split = n;
+            ar_number(text,&n,smoke_left);
+            text[n++] = 's'; text[n] = 0;
+            for (u32 i = split-1; i < n; i++) colour[i] = 2;
+        }
+    } else if (m->he) {
         ar_number(text,&n,m->he);
         split = n;
         const char *w = " HE";
@@ -926,6 +947,20 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     }
 }
 
+/* A landed smoke salvo's marker: the countdown of its first cloud, at the ring it had; gone with that cloud. Its
+ * guns are no longer followed (their order is over) and a unit target's aim stays where the rounds went. */
+static void ar_countdown(od_frame *f, ar_marker *m, int ticks, ar_layout *layout)
+{
+    int left = m->first_puff+AR_SMOKE_TICKS-ticks;
+    if (left <= 0) {
+        if (ar_once(AR_DIAG_SMOKE_GONE)) log_s("wgmod: artillery: a smoke salvo's first cloud is gone; its marker removed\n");
+        m->used = 0;
+        return;
+    }
+    ar_layout_smoke(m->guns,(u32)left,AR_SMOKE_TICKS,layout);
+    ar_emit(f,m,layout,m->radius,((u32)left+4)/5);
+}
+
 /* IA thread, from od_update: find, follow and draw the markers. */
 static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, u32 ms)
 {
@@ -951,6 +986,7 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
     for (u32 i = 0; i < AR_MAX_MARKERS; i++) {
         ar_marker *m = &g_ar_markers[i];
         if (!m->used) continue;
+        if (m->lingering) { ar_countdown(f,m,ticks,&layout); continue; }
         ar_refresh_marker(m,team,now,ticks,ms);
         if (m->unit_target) {   /* a unit target is followed only while the local team sees it */
             float at[3];
@@ -971,18 +1007,23 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         ar_pieces(m,ticks,pieces);
         ar_layout_ring(pieces,m->guns,&layout);
         if (layout.remaining != m->last_remaining || layout.aiming) { m->last_remaining = layout.remaining; m->changed_ms = ms; }
+        m->radius = radius;
         if (layout.done || ms-m->changed_ms > AR_STALE_MS) {
-            if (layout.done && ar_once(AR_DIAG_DONE)) log_s("wgmod: artillery: a salvo landed; its marker removed\n");
+            int smoke = layout.done && m->smoke && m->puffed && ticks-m->first_puff < AR_SMOKE_TICKS;
+            if (layout.done && !smoke && ar_once(AR_DIAG_DONE)) log_s("wgmod: artillery: a salvo landed; its marker removed\n");
+            if (smoke && ar_once(AR_DIAG_SMOKE)) log_s("wgmod: artillery: a smoke salvo landed; its ring counts down its first cloud\n");
             if (layout.done) ar_log_salvo(m);
             ar_finish(m,ms);
-            m->used = 0;
+            if (!smoke) { m->used = 0; continue; }
+            m->lingering = 1;
+            ar_countdown(f,m,ticks,&layout);
             continue;
         }
         if (!m->mine && !m->tag[0]) {
             ar_team_name_get(m->team,m->tag);
             if (!m->tag[0] && ar_once(AR_DIAG_NAME)) log_s("wgmod: artillery: an ally's name is not known yet (roster); tag shows ALLY\n");
         }
-        ar_emit(f,m,&layout,radius);
+        ar_emit(f,m,&layout,radius,0);
         if (ar_once(AR_DIAG_DRAWN)) log_s("wgmod: artillery: marker drawn\n");
     }
 }

@@ -10,7 +10,8 @@
  *  - more than 20 rounds in the whole group: plain progress bands, the same colours, no per-round timers;
  *  - remaining/total covers the group; "AIM Ns" shows the longest aim left while any gun aims, then "DISP Nm" the
  *    ring's radius (the widest gun's effective dispersion) in displayed metres;
- *  - no "done" look: the marker goes when the last round lands.
+ *  - no "done" look: the marker goes when the last round lands. A smoke salvo's marker stays instead (user,
+ *    2026-12-12) and counts down the first cloud's life: ar_layout_smoke.
  * Angles are degrees clockwise from the ring's top, as the design's SVG.
  */
 #ifndef WGMOD_ARTILLERY_RING_H
@@ -118,6 +119,39 @@ static void ar_layout_ring(const ar_piece *piece, u32 k, ar_layout *l)
             }
         }
     }
+}
+
+/* A landed smoke salvo's ring: the guns' tracks as before, and one white band for the first cloud's life left,
+ * left of life (any unit), across the arcs end to end as one length. It drains clockwise, from the first arc's
+ * start towards the last arc's end, as a round in the air drains in its unit. A notch every seventh of the life
+ * (every 10 s of the stock 70 s cloud) and at the arcs' free ends. */
+#define AR_SMOKE_MARKS  7
+static void ar_layout_smoke(u32 k, u32 left, u32 life, ar_layout *l)
+{
+    l->pieces = k = k < 1 ? 1 : k > AR_MAX_PIECES ? AR_MAX_PIECES : k;
+    l->arcs = l->notches = l->remaining = l->total = l->aiming = l->aim_left = l->in_air = l->done = 0;
+    float gap = k > 1 ? AR_GAP_DEG : 0, each = 360.0f/(float)k-gap, length = each*(float)k;
+    for (u32 i = 0; i < k; i++) {
+        l->track[i][0] = (float)i*(360.0f/(float)k)+gap/2;
+        l->track[i][1] = l->track[i][0]+each;
+    }
+    if (!life) life = 1;
+    if (left > life) left = life;
+    float from = length*(1-(float)left/(float)life);   /* the band covers [from, length] of the joined arcs */
+    for (u32 i = 0; i < k; i++) {
+        float s0 = (float)i*each, s1 = s0+each;
+        if (s1 <= from) continue;
+        ar_add_arc(l,l->track[i][0]+(from > s0 ? from-s0 : 0),l->track[i][1],AR_ARC_WHITE);
+    }
+    for (u32 j = k > 1 ? 1 : 0; j < AR_SMOKE_MARKS; j++) {
+        float s = length*(float)j/(float)AR_SMOKE_MARKS;
+        u32 i = (u32)(s/each);
+        if (i >= k) i = k-1;
+        float in = s-(float)i*each;
+        if (k > 1 && (in < .01f || each-in < .01f)) continue;   /* on an arc's end, which has its own notch */
+        ar_add_notch(l,l->track[i][0]+in,1);
+    }
+    for (u32 i = 0; k > 1 && i < k; i++) { ar_add_notch(l,l->track[i][0],1); ar_add_notch(l,l->track[i][1],1); }
 }
 
 #endif

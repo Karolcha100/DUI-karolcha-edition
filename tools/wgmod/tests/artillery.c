@@ -1,5 +1,5 @@
 /* Artillery marker ring layout (artillery_ring.h): the design's rules for aiming, firing, landing, cancelling,
- * unit vs progress mode and the marker's end. Pure layout; the sim reads are checked in game (wgmod.log). */
+ * unit vs progress mode, the marker's end and a smoke salvo's countdown. Pure layout; the sim reads are checked in game (wgmod.log). */
 #include <stdio.h>
 #include <string.h>
 typedef unsigned int u32;
@@ -73,6 +73,23 @@ int main(void)
     ar_layout_ring(p,4,&l);
     CHECK(l.aim_left == 20 && l.notches == 4*5);
 
-    if (!failed) puts("artillery: ring aim, rounds in the air, progress bands, cancelling and removal pass");
+    /* A landed smoke salvo, one gun, 70 s cloud with 35 s left: white over the second half, 7 notches (no end). */
+    ar_layout_smoke(1,175,350,&l);
+    CHECK(!l.done && !l.aiming && l.remaining == 0 && l.arcs == 1 && l.arc[0].kind == AR_ARC_WHITE);
+    CHECK(near(l.arc[0].a0,180) && near(l.arc[0].a1,360) && l.notches == 7 && near(l.notch[1].angle,360.0f/7));
+
+    /* Four guns, 3/8 of it left: the band joins the arcs as one length (340 degrees), so it starts 5/8 along,
+     * in gun 2's arc, and covers guns 2 and 3; notches at the 8 arc ends and the 6 marks off them. */
+    ar_layout_smoke(4,30,80,&l);
+    CHECK(l.arcs == 2 && near(l.arc[0].a0,182.5f+(340.0f*5/8-170)) && near(l.arc[0].a1,267.5f));
+    CHECK(near(l.arc[1].a0,272.5f) && near(l.arc[1].a1,357.5f) && l.notches == 6+8);
+
+    /* Its very end: nothing left, only the tracks; a full life fills every arc. */
+    ar_layout_smoke(2,0,350,&l);
+    CHECK(l.arcs == 0 && l.pieces == 2);
+    ar_layout_smoke(2,350,350,&l);
+    CHECK(l.arcs == 2 && near(l.arc[0].a0,2.5f) && near(l.arc[1].a1,357.5f));
+
+    if (!failed) puts("artillery: ring aim, rounds in the air, progress bands, cancelling, removal and smoke countdown pass");
     return failed;
 }

@@ -251,7 +251,9 @@ radius, the widest of the stack's guns. The ring is split into one arc per gun (
 - a stack firing more than 20 rounds shows progress bands instead of per-round units.
 
 Below the ring: rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. An ally's
-marker carries their 4-character name. The marker goes when the last round lands. Orders are told apart per gun: the game
+marker carries their 4-character name. The marker goes when the last round lands, except for a smoke salvo:
+its ring stays and counts down the first cloud's 70 s (the game's smoke TimeToLive), from that round's impact. The
+ring becomes one white band that drains clockwise, notched every 10 s, and the caption reads "SMOKE Ns". Orders are told apart per gun: the game
 recycles ground targets' ids, so a new order that gets the last one's id (often, while the last rounds are still
 in the air) is still a new marker.
 
