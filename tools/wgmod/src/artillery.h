@@ -985,8 +985,9 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
         text[n++] = 's'; text[n] = 0;
         for (u32 i = 0; i < n; i++) colour[i] = 2;
         ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
-    } else if (radius > 0 && u > 0) {
-        /* Aimed: the ring's radius (the stack's widest) in displayed metres, the effective dispersion. */
+    } else if (!m->lingering && radius > 0 && u > 0) {
+        /* Aimed: the ring's radius (the stack's widest) in displayed metres, the effective dispersion; gone once
+         * every round has landed and a smoke countdown holds the ring. */
         float metres = radius/u+.5f;
         n = 0;
         const char *w = "DISP ";

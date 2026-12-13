@@ -12,7 +12,7 @@
  *  - more than 20 rounds in the whole group: plain progress bands, the same colours, no per-round timers. That
  *    is a small ring's limit: a wider ring has room for more (ar_room), and the limit grows with it (user, 2026-12-12);
  *  - remaining/total covers the group; "AIM Ns" shows the longest aim left while any gun aims, then "DISP Nm" the
- *    ring's radius (the widest gun's effective dispersion) in displayed metres;
+ *    ring's radius (the widest gun's effective dispersion) in displayed metres, until a smoke countdown takes over;
  *  - no "done" look: the marker goes when the last round lands. A smoke salvo's marker stays instead (user,
  *    2026-12-12) and counts down the first cloud's life: ar_layout_smoke.
  * Angles are degrees clockwise from the ring's top, as the design's SVG.
