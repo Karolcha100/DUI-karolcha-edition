@@ -92,7 +92,7 @@ static u8 *g_od_objects = (u8 *)0x02037D30;       /* object id bank table */
 static u32 *g_od_object_banks = (u32 *)0x020381F8;
 
 enum { OD_NONE, OD_MOVE, OD_QUICK_MOVE, OD_REVERSE, OD_HUNT, OD_ATTACK, OD_UNLOAD, OD_LOAD, OD_ALTITUDE, OD_EVACUATE,
-       OD_OTHER, OD_STYLES };
+       OD_SUPPLY, OD_OTHER, OD_STYLES };
 
 typedef struct { u32 start, pairs, colour; } od_strip;
 typedef struct { u32 tick, strips, next, sequence, texts; } od_header;
@@ -218,15 +218,17 @@ static const od_look g_od_looks[OD_STYLES] = {
     [OD_LOAD]       = {GP_TEXT_0 >> 8,   1,0,1,0, 50,225,1,2},
     [OD_ALTITUDE]   = {GP_TEXT_9 >> 8,   1,0,1,0, 50,220,0,3},
     [OD_EVACUATE]   = {GP_TEXT_20 >> 8,  0,0,0,0,  0,160,0,4},
+    [OD_SUPPLY]     = {GP_BLOCK_30 >> 8, 1,1,1,0, 50,  0,0,2},   /* WARNO's move look, in the game's supply yellow */
     [OD_OTHER]      = {GP_TEXT_4 >> 8,   1,1,1,0, 50,  0,0,2},
 };
 
-/* Token -> style, and its name for the log. WARNO has no entry for AskForSupply or GoGetSupply; they are moves. */
+/* Token -> style, and its name for the log. WARNO draws SupplyUnit as a move and has no entry for AskForSupply or
+ * GoGetSupply; all three take the supply yellow of the LoS supply ring and the refilling icons instead. */
 static const struct { unsigned short offset; u8 style; const char *name; } g_od_tokens_map[] = {
     {0x10,OD_NONE,"None"}, {0x1C,OD_NONE,"Stop"}, {0x20,OD_NONE,"StandBy"},
     {0x18,OD_MOVE,"Move"}, {0x2C,OD_MOVE,"FollowFormation"}, {0x68,OD_MOVE,"EnterDistrict"},
-    {0x6C,OD_MOVE,"AirplanePatrol"}, {0x5C,OD_MOVE,"SupplyUnit"}, {0x60,OD_MOVE,"AskForSupply"},
-    {0x64,OD_MOVE,"GoGetSupply"},
+    {0x6C,OD_MOVE,"AirplanePatrol"}, {0x5C,OD_SUPPLY,"SupplyUnit"}, {0x60,OD_SUPPLY,"AskForSupply"},
+    {0x64,OD_SUPPLY,"GoGetSupply"},
     {0x58,OD_REVERSE,"Reverse"}, {0x4C,OD_HUNT,"MoveAndAttack"},
     {0x24,OD_ATTACK,"Attack"}, {0x28,OD_ATTACK,"Attack2"}, {0x30,OD_ATTACK,"Shoot"},
     {0x70,OD_ATTACK,"AirplaneAttack"}, {0x88,OD_ATTACK,"AirplaneShoot"},
@@ -293,7 +295,8 @@ static void od_log_order(u32 token, const char *name, const u8 *params, int road
     g_od_seen[g_od_seen_count].token = token; g_od_seen[g_od_seen_count].vt = vt;
     g_od_seen[g_od_seen_count++].road = road;
     static const char *const styles[OD_STYLES] = {"none","move","quick move","reverse","hunt","attack","unload",
-                                                  "load","altitude","evacuate","other (gray)"};
+                                                  "load","altitude","evacuate","supply",
+                                                  "other (gray)"};
     char b[160]; u32 n = 0;
     b[0] = 0;
     od_cat(b,&n,"wgmod: orders: "); od_cat(b,&n,name); od_cat(b,&n," order (token "); od_cat_hex(b,&n,token);

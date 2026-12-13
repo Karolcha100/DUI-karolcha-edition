@@ -347,6 +347,15 @@ static int orders_test_main(void)
     refresh();
     CHECK(published()->strip[0].colour == move);
 
+    /* Supply orders: the move's look in the game's supply yellow (the LoS supply ring's), arrowhead included. */
+    *(u32 *)(state[0]+0x10) = tokens[0x5C/4];
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 4 && f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xCDD700) && f->strip[1].pairs == 2);
+    *(u32 *)(state[0]+0x10) = tokens[0x64/4];
+    refresh();
+    CHECK(published()->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xCDD700));
+
     /* Reverse: bluish white, its arrowhead turned back: wide at the route's end, its point towards the unit. */
     *(u32 *)(state[0]+0x10) = tokens[0x58/4];
     refresh();

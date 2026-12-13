@@ -284,7 +284,9 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
   or 225 with a destination, load 225 plus one at the start, land/altitude 220 at 1.5x radius, evacuate 2x), all
   alphas scaled from WARNO's 160 line end to wgmod's line alpha. Every line fades in from WARNO's start alpha 50
   over 177 m (its 500 GRU) through per-vertex alpha (point state bits 8-15). WARNO's colours map to the nearest
-  `game_palette.h` entries; its purple for unmapped orders, absent from the palette, is gray. Circles are 14 m
+  `game_palette.h` entries; its purple for unmapped orders, absent from the palette, is gray. Supply orders (SupplyUnit,
+  AskForSupply, GoGetSupply) keep WARNO's move look but take the game's supply yellow `GP_BLOCK_30`, as the LoS
+  supply ring and the refilling icons (user's choice, 2026-12-12). Circles are 14 m
   (WARNO 2000) with a stroke half the line's width, as WARNO's 1000 against 2000.
 - **Render** (`od_render`): the LoS render task submits the published quads through the same line batch and
   render lock before its Alt check; queued legs first, current orders on top; frames older than 1 s are dropped.

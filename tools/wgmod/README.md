@@ -216,11 +216,12 @@ shares). Your own selected units show what they have been told to do, drawn on t
 the current order follows the unit's planned route (road and detour included) to an arrowhead, and each
 Shift-queued order follows as a fainter straight leg from where the previous one ends. Queued legs are straight because the game plans a route
 only when an order starts; each becomes the real route once the unit begins it. Each order type has WARNO's look
-(its `OrderDisplay.ndf`), in the nearest game-palette colours:
+(its `OrderDisplay.ndf`), in the nearest game-palette colours, except supply, which keeps the game's supply yellow:
 
 | Order | Line | End |
 |---|---|---|
-| move, follow, supply | cyan | arrowhead |
+| move, follow | cyan | arrowhead |
+| supply (resupply a unit, ask for or fetch supply) | supply yellow, as the LoS supply ring | arrowhead |
 | fast move | steel blue | arrowhead |
 | reverse | bluish white | arrowhead turned back towards the unit |
 | hunt (attack-move) | orange, hatched (45 m dashes, 30 m gaps) | arrowhead |
