@@ -215,12 +215,26 @@ freeing resources. Code fingerprints disable the feature if the expected game co
 shares). Your own selected units show what they have been told to do, drawn on the ground without holding any key:
 the current order follows the unit's planned route (road and detour included) to an arrowhead, and each
 Shift-queued order follows as a fainter straight leg from where the previous one ends. Queued legs are straight because the game plans a route
-only when an order starts; each becomes the real route once the unit begins it. Colours: move cyan, reverse
-white, hunt (attack-move) dashed orange, attack/fire red with a ring on the target, load/unload green, supply
-yellow, other orders gray. A target is followed only while your team sees it. A deselected unit keeps its lines
-for one second, then they fade over two (WARNO's timings). Enemy and allied units never show orders: every
-client holds them (lockstep), so drawing them would leak them. Fast move is not told apart from move yet;
-`wgmod.log` records each distinct move-parameter set (`orders: move parameters`) so it can be mapped in game.
+only when an order starts; each becomes the real route once the unit begins it. Each order type has WARNO's look
+(its `OrderDisplay.ndf`), in the nearest game-palette colours:
+
+| Order | Line | End |
+|---|---|---|
+| move, follow, supply | cyan | arrowhead |
+| fast move | steel blue | arrowhead |
+| reverse | bluish white | arrowhead turned back towards the unit |
+| hunt (attack-move) | orange, hatched (45 m dashes, 30 m gaps) | arrowhead |
+| attack, fire position | red, straight | circle on the target, no arrowhead |
+| unload | none in place; green if it has somewhere to go | green circle |
+| load | pale green | circles at both ends |
+| land, climb, descend | cyan | larger circle |
+| other orders | gray | arrowhead |
+
+Each line fades in from the unit (WARNO's start alpha 50 of 160) over its first 177 m. A target is followed only
+while your team sees it. A deselected unit keeps its lines for one second, then they fade over two (WARNO's
+timings). Enemy and allied units never show orders: every client holds them (lockstep), so drawing them would leak
+them. Fast move is a move whose road policy is "may use roads" (inferred from the game's road enum; to confirm in
+game). `wgmod.log` records each distinct order the game sends (type, parameter class, road policy, how it is drawn).
 Native Windows validation is pending.
 
 **Artillery salvo marker** (`[artillery] enabled=1`, the default; needs `[los] enabled=1`). When your stack, or
@@ -278,7 +292,8 @@ The source INI enables the overlay by default; set `[los] enabled=0` to disable 
 `sh tests/run-orders.sh` checks the order display's fingerprints, class vtables (RTTI) and decoded order token
 names against the executable, then runs its producer and renderer against mocked sim modules: the planned route
 (from the unit, past driven waypoints, to its end rather than the order's click point), the Shift queue, ownership,
-target sight, a route that belongs to another order, hunt dashes, stop orders, fading and render expiry, bounded
+target sight, a route that belongs to another order, each order type's look (colours, gradient, hatching, reversed
+arrowhead, circles), stop orders, fading and render expiry, bounded
 terrain queries with a cached steady state, and water without terrain. Engine design and addresses are in
 [the order display notes](../re/order-display-notes.md).
 

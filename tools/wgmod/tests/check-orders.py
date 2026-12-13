@@ -45,18 +45,17 @@ for m in re.finditer(rb'\x68(....)\x8d\x4e(.)\xe8|\x68(....)\x8d\x8e(....)\xe8',
     else:
         names[struct.unpack('<I', m.group(4))[0]] = pe.cstr(struct.unpack('<I', m.group(3))[0])
 names[0x10] = pe.cstr(0x1947C80)
-expected = {
-    0x10: 'None', 0x1C: 'Stop', 0x20: 'StandBy', 0x18: 'Move', 0x2C: 'FollowFormation', 0x40: 'Land', 0x44: 'GoUp',
-    0x48: 'GoDown', 0x68: 'EnterDistrict', 0x6C: 'AirplanePatrol', 0x58: 'Reverse', 0x4C: 'MoveAndAttack',
-    0x24: 'Attack', 0x28: 'Attack2', 0x30: 'Shoot', 0x70: 'AirplaneAttack', 0x88: 'AirplaneShoot',
-    0x3C: 'UnloadFromTransport', 0x74: 'LoadIntoTransport', 0x78: 'LoadUnit', 0x7C: 'GenericLoadUnit',
-    0x5C: 'SupplyUnit', 0x60: 'AskForSupply', 0x64: 'GoGetSupply',
-}
-mapped = re.findall(r'\{(0x[0-9A-F]+),OD_[A-Z]+\}', source)
-assert len(mapped) == len(expected)
-for offset in mapped:
+# Each mapped token's name in orders.h is the one the constructor gives that field.
+mapped = re.findall(r'\{(0x[0-9A-F]+),OD_[A-Z_]+,"(\w+)"\}', source)
+assert len(mapped) >= 24
+for offset, name in mapped:
     o = int(offset, 16)
-    assert names.get(o) == expected[o], f'token +{o:#x} is {names.get(o)}, not {expected[o]}'
+    assert names.get(o) == name, f'token +{o:#x} is {names.get(o)}, not {name}'
+assert '#define OD_TOKEN_MOVE 0x18' in source and names[0x18] == 'Move'
+
+# The road policy enum the fast-move test relies on: MayUseRoad 2, CannotUseRoad 1, MustUseRoad 0.
+for at, name, value in ((0x1D85038, 'MayUseRoad', 2), (0x1D85040, 'CannotUseRoad', 1), (0x1D85048, 'MustUseRoad', 0)):
+    assert pe.cstr(pe.u32(at)) == name and pe.u32(at + 4) == value, f'road policy {name}'
 
 # The singleton global and the getter pattern (mov eax,[203AF20]; mov ecx,[eax+...]) the tokens are read through.
 off = pe.va2off(0xB66DE9)

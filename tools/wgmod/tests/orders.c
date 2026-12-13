@@ -70,7 +70,7 @@ static u8 objects[0x50*15];
 static u32 banks = 2;
 static u8 units[2][0x150], spatial[2][0x40], visibility[2][0x200];
 static u8 state[2][0x50], groupable[0x30], group1[0xF4], handler[0x2D0], link[2][0x18];
-static u8 move_params[0x18], attack_params[0x10];
+static u8 move_params[0x18], attack_params[0x10], load_params[0x1C], dest_params[0x10];
 static u8 waypoints[4*0x34];
 static u32 queue[2];
 static u8 cursor[0x40], selection[0x34];
@@ -165,7 +165,7 @@ static float centre(const od_frame *f, const od_strip *s, u32 i, u32 axis)
 
 static int strip_known(const od_frame *f, const od_strip *s)
 {
-    for (u32 i = 0; i < s->pairs*2; i++) if (f->p[s->start+i].state != 1) return 0;
+    for (u32 i = 0; i < s->pairs*2; i++) if ((f->p[s->start+i].state & 0xFF) != 1) return 0;
     return 1;
 }
 
@@ -183,7 +183,7 @@ static float off_path(float x, float y, const float (*p)[2], u32 n)
     return best;
 }
 
-static u32 batch_vt[3], batch[1] = {0}, quads_submitted, submitted_colours[8], colour_count;
+static u32 batch_vt[3], batch[1] = {0}, quads_submitted, submitted_colours[64], colour_count;
 static los_mesh_vertex submitted[4096];
 static u32 submitted_vertices;
 static struct { u32 vertices[64*4*10]; u32 indices[64*6]; } buffers;
@@ -202,7 +202,7 @@ static void THISCALL mock_commit(void *b, u32 handle)
         submitted[submitted_vertices++] = v[i];
         u32 k = 0;
         while (k < colour_count && submitted_colours[k] != v[i].colour) k++;
-        if (k == colour_count && colour_count < 8) submitted_colours[colour_count++] = v[i].colour;
+        if (k == colour_count && colour_count < 64) submitted_colours[colour_count++] = v[i].colour;
     }
     quads_submitted += handle;
 }
@@ -216,6 +216,16 @@ static int submitted_colour(u32 colour)
     for (u32 i = 0; i < colour_count; i++) if (submitted_colours[i] == colour) return 1;
     return 0;
 }
+static u32 point_alpha(const los_overlay_point *p) { return (p->state >> 8) & 0xFF; }
+static u32 gaps(const od_frame *f, const od_strip *s)
+{
+    u32 n = 0;
+    for (u32 i = 0; i+1 < s->pairs; i++) n += (f->p[s->start+i*2].state & OD_POINT_GAP) != 0;
+    return n;
+}
+/* Centre of a ring strip. */
+static float ring_radius(const od_frame *f, const od_strip *s, float x, float y)
+{ return od_length(centre(f,s,0,0)-x,centre(f,s,0,1)-y); }
 
 static int orders_test_main(void)
 {
@@ -228,9 +238,18 @@ static int orders_test_main(void)
     const od_frame *f = published();
     CHECK(f->h.strips == 4);
     const od_strip *route = &f->strip[0], *arrow = &f->strip[1], *attack = &f->strip[2], *ring = &f->strip[3];
-    u32 move = OD_ALPHA_CURRENT << 24 | 0x75FFFF, hit = OD_ALPHA_QUEUED << 24 | 0xFF5454;
-    CHECK(route->colour == move && arrow->colour == move && !route->dashed);
-    CHECK(attack->colour == hit && ring->colour == hit && ring->pairs == OD_RING_SEGMENTS+1);
+    u32 move = OD_ALPHA_CURRENT << 24 | 0x75FFFF, hit = OD_ALPHA_QUEUED << 24 | 0xFF0000;
+    u32 hit_ring = (OD_ALPHA_QUEUED*180/160) << 24 | 0xFF0000;     /* WARNO: line end 160, attack circle 180 */
+    CHECK(route->colour == move && arrow->colour == move && !gaps(f,route));
+    CHECK(attack->colour == hit && ring->colour == hit_ring && ring->pairs == OD_RING_SEGMENTS+1);
+    /* The line fades in from WARNO's start alpha 50 (of 160) over OD_GRADIENT_M; the attack line has no arrowhead. */
+    CHECK(point_alpha(&f->p[route->start]) == OD_ALPHA_CURRENT*50/160 && (f->p[route->start].state & OD_POINT_ALPHA));
+    CHECK(point_alpha(&f->p[route->start+(route->pairs-1)*2]) == OD_ALPHA_CURRENT);
+    for (u32 i = 1; i < route->pairs; i++) {
+        u32 a0 = point_alpha(&f->p[route->start+(i-1)*2]), a1 = point_alpha(&f->p[route->start+i*2]);
+        CHECK(a1 >= a0 && a1 == point_alpha(&f->p[route->start+i*2+1]));
+    }
+    CHECK(point_alpha(&f->p[attack->start]) == OD_ALPHA_QUEUED*50/160);
     CHECK(strip_known(f,route) && strip_known(f,arrow) && strip_known(f,attack) && strip_known(f,ring));
     /* The route starts at the unit, skips the waypoint already passed and keeps to the path. */
     const float path[3][2] = {{100,100},{300,150},{400,100}};
@@ -255,6 +274,9 @@ static int orders_test_main(void)
     CHECK(los_close(centre(f,attack,0,0),400,.01f) && los_close(centre(f,attack,0,1),100,.01f));
     CHECK(los_close(centre(f,attack,attack->pairs-1,0),700,.01f) && los_close(centre(f,attack,attack->pairs-1,1),300,.01f));
     CHECK(los_close(centre(f,ring,0,0),700+OD_RING_M,.01f) && los_close(centre(f,ring,0,1),300,.01f));
+    /* A circle's stroke is half a line's width. */
+    CHECK(los_close(od_length(f->p[ring->start].position[0]-f->p[ring->start+1].position[0],
+                              f->p[ring->start].position[1]-f->p[ring->start+1].position[1]),2*OD_RING_HALF_M,.01f));
     /* Ribbon width. */
     const los_overlay_point *l = &f->p[route->start+2], *r = &f->p[route->start+3];
     CHECK(los_close(od_length(l->position[0]-r->position[0],l->position[1]-r->position[1]),2*OD_HALF_WIDTH_M,.01f));
@@ -268,8 +290,16 @@ static int orders_test_main(void)
     render();
     u32 expected = 0;
     for (u32 i = 0; i < 4; i++) expected += f->strip[i].pairs-1;
-    CHECK(quads_submitted == expected && submitted_colour(move) && submitted_colour(hit) && colour_count == 2);
-    CHECK(submitted[0].colour == hit);
+    CHECK(quads_submitted == expected && submitted_colour(move) && submitted_colour(hit_ring));
+    CHECK((submitted[0].colour & 0xFFFFFF) == 0xFF0000);
+    for (u32 i = 0; i < submitted_vertices; i++) {
+        u32 rgb = submitted[i].colour & 0xFFFFFF;
+        CHECK(rgb == 0xFF0000 || rgb == 0x75FFFF);
+    }
+    /* Vertex alphas: the route's first vertices carry the start alpha. */
+    int faint = 0;
+    for (u32 i = 0; i < submitted_vertices; i++) faint |= submitted[i].colour == ((OD_ALPHA_CURRENT*50/160) << 24 | 0x75FFFF);
+    CHECK(faint);
     for (u32 i = 0; i < submitted_vertices; i++)
         CHECK(submitted[i].u == 13000 && submitted[i].v == .5f &&
               los_close(submitted[i].position[2],terrain(submitted[i].position[0],submitted[i].position[1])+26,1));
@@ -294,15 +324,78 @@ static int orders_test_main(void)
     far[0] = 300; far[1] = 150;
     *(u32 *)(handler+0x260) = 3;
 
-    /* Hunt (MoveAndAttack) is orange and dashed: every other quad is left out. */
+    /* Hunt (MoveAndAttack) is orange and hatched: OD_DASH_M drawn, OD_GAP_M left out, counted back from the end, so
+     * the quad at the arrow is drawn. */
     *(u32 *)(state[0]+0x10) = tokens[0x4C/4];
     refresh();
     f = published();
-    CHECK(f->strip[0].dashed && f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xFFA845) && !f->strip[1].dashed);
+    const od_strip *hunt = &f->strip[0];
+    CHECK(hunt->colour == (OD_ALPHA_CURRENT << 24 | 0xFFA845) && !gaps(f,&f->strip[1]));
+    u32 hunt_gaps = gaps(f,hunt);
+    CHECK(hunt_gaps > 1 && hunt_gaps < hunt->pairs/2 && !(f->p[hunt->start+(hunt->pairs-2)*2].state & OD_POINT_GAP));
     render();
-    expected = f->strip[0].pairs/2;
+    expected = hunt->pairs-1-hunt_gaps;
     for (u32 i = 1; i < f->h.strips; i++) expected += f->strip[i].pairs-1;
     CHECK(quads_submitted == expected);
+
+    /* Fast move (road policy MayUseRoad) is the palette's steel blue, a plain move cyan. */
+    *(u32 *)(state[0]+0x10) = tokens[0x18/4];
+    *(int *)(move_params+0x14) = 2;
+    refresh();
+    CHECK(published()->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0x517A8C));
+    *(int *)(move_params+0x14) = 1;
+    refresh();
+    CHECK(published()->strip[0].colour == move);
+
+    /* Reverse: bluish white, its arrowhead turned back: wide at the route's end, its point towards the unit. */
+    *(u32 *)(state[0]+0x10) = tokens[0x58/4];
+    refresh();
+    f = published();
+    arrow = &f->strip[1];
+    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xFAFFFF) && arrow->pairs == 2);
+    CHECK(los_close(centre(f,arrow,0,0),400,.01f) && los_close(centre(f,arrow,0,1),100,.01f));
+    CHECK(los_close(od_length(f->p[arrow->start].position[0]-400,f->p[arrow->start].position[1]-100),OD_ARROW_HALF_M,.01f));
+    CHECK(los_close(od_length(f->p[arrow->start+2].position[0]-400,f->p[arrow->start+2].position[1]-100),
+                    OD_ARROW_LENGTH_M,.05f));
+
+    /* Unload (no destination): a green circle where the unit stands, no line; the queued attack still starts there. */
+    *(u32 *)(state[0]+0x10) = tokens[0x3C/4];
+    *(u32 *)(state[0]+0x18) = 0;
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 3 && f->strip[0].pairs == OD_RING_SEGMENTS+1);
+    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0x7FFF75) && los_close(ring_radius(f,&f->strip[0],100,100),OD_RING_M,.01f));
+    CHECK(los_close(centre(f,&f->strip[0],0,0),100+OD_RING_M,.01f) && los_close(centre(f,&f->strip[1],0,0),100,.01f));
+
+    /* Load: a pale green line without an arrowhead, circled at both ends (WARNO MustDrawCircleStart, alpha 225). */
+    *(u32 *)(state[0]+0x10) = tokens[0x74/4];
+    *(u32 *)(state[0]+0x18) = (u32)load_params;
+    *(u32 *)load_params = OD_VT_LOAD; *(u32 *)(load_params+0x10) = 0xFFFFFFFFu;
+    float *load_at = (float *)(load_params+4); load_at[0] = 400; load_at[1] = 100; load_at[2] = 0;
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 5);
+    u32 pale = (OD_ALPHA_CURRENT*225/160 > 255 ? 255 : OD_ALPHA_CURRENT*225/160) << 24 | 0x9FD099;
+    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0x9FD099) && f->strip[1].colour == pale && f->strip[2].colour == pale);
+    CHECK(los_close(centre(f,&f->strip[1],0,0),100+OD_RING_M,.01f) && los_close(centre(f,&f->strip[1],0,1),100,.01f));
+    CHECK(los_close(centre(f,&f->strip[2],0,0),400+OD_RING_M,.01f) && los_close(centre(f,&f->strip[2],0,1),100,.01f));
+
+    /* Land: cyan line, no arrowhead, a larger circle (WARNO radius 3000 against 2000). */
+    *(u32 *)(state[0]+0x10) = tokens[0x40/4];
+    *(u32 *)(state[0]+0x18) = (u32)dest_params;
+    *(u32 *)dest_params = OD_VT_DESTINATION;
+    float *land_at = (float *)(dest_params+4); land_at[0] = 400; land_at[1] = 100; land_at[2] = 0;
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 4 && f->strip[1].pairs == OD_RING_SEGMENTS+1);
+    CHECK(los_close(centre(f,&f->strip[1],0,0),400+OD_RING_M*1.5f,.01f));
+
+    /* Evacuate without a destination shows nothing. */
+    *(u32 *)(state[0]+0x10) = tokens[0x84/4];
+    *(u32 *)(state[0]+0x18) = 0;
+    refresh();
+    CHECK(published()->h.strips == 2);
+    *(u32 *)(state[0]+0x18) = (u32)move_params;
     /* Stop/StandBy draw nothing; the queued attack then starts from the unit. */
     *(u32 *)(state[0]+0x10) = tokens[0x20/4];
     refresh();
@@ -364,7 +457,7 @@ static int orders_test_main(void)
     CHECK(height_queries <= 2);
 
     if (failed) { printf("orders regression tests FAILED at line %d\n",failed); return 1; }
-    puts("orders: route, Shift queue, ownership, target sight, height cache, fade and submission pass");
+    puts("orders: route, WARNO looks per order, Shift queue, ownership, target sight, height cache, fade and submission pass");
     return 0;
 }
 

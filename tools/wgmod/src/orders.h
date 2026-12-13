@@ -5,7 +5,9 @@
  * and its Shift-queued orders as lines on the ground: the current move follows the unit's real route, queued legs
  * are straight (the game only plans a route when an order starts). A unit that leaves the selection keeps its lines
  * for OD_HOLD_MS, then they fade over OD_FADE_MS (WARNO's StartFadeAlphaAfterTimeInSeconds 1 and
- * AlphaFadeDurationInSeconds 2).
+ * AlphaFadeDurationInSeconds 2). Each order type has WARNO's look (g_od_looks, from its OrderDisplay.ndf): colour,
+ * arrowhead or reversed arrowhead or none, hatching, circles at the destination and start, and a line that fades in
+ * from the unit.
  *
  * Threads, as the LoS overlay: the producer (od_update) runs inside the LoS cursor hooks on the IA thread, which
  * owns the sim objects it reads, and publishes values only (positions, colours) through a try-lock exchange. The
@@ -43,17 +45,33 @@
 #define OD_EXPIRY_MS      1000    /* the renderer drops a frame this old */
 #define OD_QUERIES        256     /* new terrain heights per refresh; the rest come from the cache */
 #define OD_CACHE          16384   /* power of two */
-/* Display choices in tactical metres (los_units_per_metre), not game rules. */
-#define OD_SAMPLE_M       15.0f   /* ground sample spacing, also the hunt dash length */
+/* Display choices in tactical metres (los_units_per_metre), not game rules. WARNO's sizes are kept as ratios: its
+ * LineThickness 2000 is OD_HALF_WIDTH_M*2, CircleDestinationThickness 1000 half of that, CircleDestinationRadius
+ * 2000 OD_RING_M (3000 and 4000 scale it). */
+#define OD_SAMPLE_M       15.0f   /* ground sample spacing */
 #define OD_HALF_WIDTH_M   2.5f
+#define OD_RING_HALF_M    1.25f   /* a circle's stroke is half a line's (WARNO 1000 vs 2000) */
 #define OD_ARROW_LENGTH_M 24.0f
 #define OD_ARROW_HALF_M   9.0f
 #define OD_RING_M         14.0f
 #define OD_RING_SEGMENTS  18      /* 20 degrees: a whole step of los_overlay_ring_direction */
 #define OD_CACHE_M        2.0f    /* height cache cell */
 #define OD_ROUTE_SLACK_M  600.0f  /* a route ending further than this from the order's goal is not this order's */
-#define OD_ALPHA_CURRENT  0xC0u
+#define OD_GRADIENT_M     177.0f  /* WARNO MaxDistanceBetweenColorsGRU 500, at its 2.83 GRU per metre */
+#define OD_DASH_M         45.0f   /* hatched (hunt) lines: dash, then OD_GAP_M of nothing, counted from the end */
+#define OD_GAP_M          30.0f
+#define OD_ALPHA_CURRENT  0xC0u   /* a line's full alpha, WARNO's ColorLineEnd 160 */
 #define OD_ALPHA_QUEUED   0x8Cu
+#define OD_WARNO_ALPHA    160u    /* the WARNO alpha OD_ALPHA_* stand for; its other alphas scale by it */
+/* TMoveOrderParameters +14 is the road policy, enum at 0x1D85038: MustUseRoad 0, CannotUseRoad 1, MayUseRoad 2.
+ * A player's plain move was seen with 1 and another with 2; fast move is the one that may take roads (inferred). */
+#define OD_ROAD_FAST      2
+
+/* Point states in an order frame: bits 0-7 are 1 when the ground height is known (as LoS points' state 1), bits 8-15
+ * the vertex alpha when OD_POINT_ALPHA is set (otherwise the strip's), and OD_POINT_GAP leaves out the quad from this
+ * left/right pair to the next. */
+#define OD_POINT_ALPHA    0x01000000u
+#define OD_POINT_GAP      0x02000000u
 
 #define OD_VT_STATE_ENGINE 0x019A26B4u
 #define OD_VT_GROUPABLE    0x0199B350u
@@ -73,9 +91,10 @@ static u32 *g_od_tokens = (u32 *)0x0203AF20;     /* -> the order token singleton
 static u8 *g_od_objects = (u8 *)0x02037D30;       /* object id bank table */
 static u32 *g_od_object_banks = (u32 *)0x020381F8;
 
-enum { OD_NONE, OD_MOVE, OD_REVERSE, OD_HUNT, OD_ATTACK, OD_LOAD, OD_SUPPLY, OD_OTHER };
+enum { OD_NONE, OD_MOVE, OD_QUICK_MOVE, OD_REVERSE, OD_HUNT, OD_ATTACK, OD_UNLOAD, OD_LOAD, OD_ALTITUDE, OD_EVACUATE,
+       OD_OTHER, OD_STYLES };
 
-typedef struct { u32 start, pairs, colour, dashed; } od_strip;
+typedef struct { u32 start, pairs, colour; } od_strip;
 typedef struct { u32 tick, strips, next, sequence, texts; } od_header;
 typedef struct { los_overlay_point c[4]; u32 plate, rgb[3]; char s[24]; u8 colour[24]; } od_text;
 typedef struct {
@@ -173,48 +192,75 @@ static int od_target_position(u32 id, u32 team, float out[3])
     return state == 1 || state == 2;
 }
 
-static u32 od_style(u32 token)
+/* Each order's look, from WARNO's OrderDisplay.ndf (TOrderDisplayDrawInfo per EOrderType). Colours are the nearest
+ * game_palette.h entries to WARNO's: light blue (128,187,255) cyan, quick move's dark blue (0,119,255) the palette's
+ * steel blue, reverse's very light blue (204,228,255) the bluish white text, hunt's orange (255,153,51) orange, attack
+ * red (240,0,0) red, unload green (150,209,79) green, load light green (204,255,153) the HUD's pale green, evacuate
+ * gold (255,204,0) gold. WARNO's purple for an order it has no entry for is not in the palette: gray. */
+typedef struct {
+    u32 rgb;
+    u8 line;            /* a line from where the order starts (WARNO: ColorLineStart/End given) */
+    u8 arrow;           /* 1 an arrowhead at its end, 2 reversed (ReverseArrow) */
+    u8 route;           /* the current order follows the unit's planned route (DisplayWaypoints) */
+    u8 hatched;
+    u8 start_alpha;     /* ColorLineStart alpha, of OD_WARNO_ALPHA at the line's end */
+    u8 circle_alpha;    /* ColorCircleDestination alpha; 0 no circle at the destination */
+    u8 circle_start;    /* MustDrawCircleStart: also one where the order starts */
+    u8 radius;          /* CircleDestinationRadius in thousands */
+} od_look;
+static const od_look g_od_looks[OD_STYLES] = {
+    [OD_MOVE]       = {GP_TEXT_9 >> 8,   1,1,1,0, 50,  0,0,2},
+    [OD_QUICK_MOVE] = {GP_BLOCK_14 >> 8, 1,1,1,0, 50,  0,0,2},
+    [OD_REVERSE]    = {GP_TEXT_15 >> 8,  1,2,1,0, 50,  0,0,2},
+    [OD_HUNT]       = {GP_TEXT_3 >> 8,   1,1,1,1, 50,  0,0,2},
+    [OD_ATTACK]     = {GP_TEXT_11 >> 8,  1,0,0,0, 50,180,0,2},
+    [OD_UNLOAD]     = {GP_TEXT_12 >> 8,  1,0,1,0, 50,160,0,2},   /* in place: the circle alone */
+    [OD_LOAD]       = {GP_TEXT_0 >> 8,   1,0,1,0, 50,225,1,2},
+    [OD_ALTITUDE]   = {GP_TEXT_9 >> 8,   1,0,1,0, 50,220,0,3},
+    [OD_EVACUATE]   = {GP_TEXT_20 >> 8,  0,0,0,0,  0,160,0,4},
+    [OD_OTHER]      = {GP_TEXT_4 >> 8,   1,1,1,0, 50,  0,0,2},
+};
+
+/* Token -> style, and its name for the log. WARNO has no entry for AskForSupply or GoGetSupply; they are moves. */
+static const struct { unsigned short offset; u8 style; const char *name; } g_od_tokens_map[] = {
+    {0x10,OD_NONE,"None"}, {0x1C,OD_NONE,"Stop"}, {0x20,OD_NONE,"StandBy"},
+    {0x18,OD_MOVE,"Move"}, {0x2C,OD_MOVE,"FollowFormation"}, {0x68,OD_MOVE,"EnterDistrict"},
+    {0x6C,OD_MOVE,"AirplanePatrol"}, {0x5C,OD_MOVE,"SupplyUnit"}, {0x60,OD_MOVE,"AskForSupply"},
+    {0x64,OD_MOVE,"GoGetSupply"},
+    {0x58,OD_REVERSE,"Reverse"}, {0x4C,OD_HUNT,"MoveAndAttack"},
+    {0x24,OD_ATTACK,"Attack"}, {0x28,OD_ATTACK,"Attack2"}, {0x30,OD_ATTACK,"Shoot"},
+    {0x70,OD_ATTACK,"AirplaneAttack"}, {0x88,OD_ATTACK,"AirplaneShoot"},
+    {0x3C,OD_UNLOAD,"UnloadFromTransport"},
+    {0x74,OD_LOAD,"LoadIntoTransport"}, {0x78,OD_LOAD,"LoadUnit"}, {0x7C,OD_LOAD,"GenericLoadUnit"},
+    {0x40,OD_ALTITUDE,"Land"}, {0x44,OD_ALTITUDE,"GoUp"}, {0x48,OD_ALTITUDE,"GoDown"},
+    {0x84,OD_EVACUATE,"AirplaneEvacuate"},
+};
+#define OD_TOKEN_MOVE 0x18
+
+static u32 od_style(u32 token, u32 *offset, const char **name)
 {
-    static const struct { unsigned short offset; u8 style; } map[] = {
-        {0x10,OD_NONE}, {0x1C,OD_NONE}, {0x20,OD_NONE},                        /* None, Stop, StandBy */
-        {0x18,OD_MOVE}, {0x2C,OD_MOVE}, {0x40,OD_MOVE}, {0x44,OD_MOVE},       /* Move, FollowFormation, Land, GoUp */
-        {0x48,OD_MOVE}, {0x68,OD_MOVE}, {0x6C,OD_MOVE},                       /* GoDown, EnterDistrict, AirplanePatrol */
-        {0x58,OD_REVERSE}, {0x4C,OD_HUNT},                                    /* Reverse, MoveAndAttack */
-        {0x24,OD_ATTACK}, {0x28,OD_ATTACK}, {0x30,OD_ATTACK},                 /* Attack, Attack2, Shoot */
-        {0x70,OD_ATTACK}, {0x88,OD_ATTACK},                                   /* AirplaneAttack, AirplaneShoot */
-        {0x3C,OD_LOAD}, {0x74,OD_LOAD}, {0x78,OD_LOAD}, {0x7C,OD_LOAD},       /* Unload, LoadInto, LoadUnit, Generic */
-        {0x5C,OD_SUPPLY}, {0x60,OD_SUPPLY}, {0x64,OD_SUPPLY},                 /* SupplyUnit, AskFor, GoGetSupply */
-    };
+    *offset = 0; *name = "an unmapped";
     const u8 *tokens = (const u8 *)*g_od_tokens;
     if (!heap_ptr(tokens)) return OD_NONE;
-    for (u32 i = 0; i < sizeof map/sizeof map[0]; i++)
-        if (*(const u32 *)(tokens+map[i].offset) == token) return map[i].style;
+    for (u32 i = 0; i < sizeof g_od_tokens_map/sizeof g_od_tokens_map[0]; i++)
+        if (*(const u32 *)(tokens+g_od_tokens_map[i].offset) == token) {
+            *offset = g_od_tokens_map[i].offset; *name = g_od_tokens_map[i].name;
+            return g_od_tokens_map[i].style;
+        }
     return OD_OTHER;
 }
 
-/* Palette colours (game_palette.h); dashed hunt lines, as WARNO's Hatched hunt. */
-static u32 od_colour(u32 style)
-{
-    switch (style) {
-    case OD_MOVE: return GP_TEXT_9 >> 8;        /* cyan */
-    case OD_REVERSE: return GP_TEXT_15 >> 8;    /* white */
-    case OD_HUNT: return GP_TEXT_3 >> 8;        /* orange */
-    case OD_ATTACK: return GP_TEXT_6 >> 8;      /* red */
-    case OD_LOAD: return GP_TEXT_12 >> 8;       /* green */
-    case OD_SUPPLY: return GP_BLOCK_30 >> 8;    /* supply yellow, as its LoS ring */
-    default: return GP_TEXT_4 >> 8;             /* gray */
-    }
-}
-
-typedef struct { u32 has_dest, target; float dest[3]; } od_params;
+typedef struct { u32 has_dest, target; int road; float dest[3]; } od_params;
 static void od_read_params(const u8 *p, od_params *out)
 {
     memset(out,0,sizeof *out);
     out->target = 0xFFFFFFFFu;
+    out->road = -1;
     if (!heap_ptr(p)) return;
     u32 dest = 0, target = 0;
     switch (*(const u32 *)p) {
-    case OD_VT_DESTINATION: case OD_VT_MOVE: dest = 4; break;
+    case OD_VT_MOVE: out->road = *(const int *)(p+0x14); dest = 4; break;
+    case OD_VT_DESTINATION: dest = 4; break;
     case OD_VT_TARGET: case OD_VT_ATTACK: case OD_VT_SHOOT: target = 4; break;
     case OD_VT_DEST_TARGET: target = 4; dest = 8; break;
     case OD_VT_LOAD: dest = 4; target = 0x10; break;
@@ -227,15 +273,34 @@ static void od_read_params(const u8 *p, od_params *out)
     }
 }
 
-/* Fast move is not told apart yet: log each distinct Move parameter set once, for in-game mapping. */
-static u32 g_od_move_seen[8], g_od_move_logged;
-static void od_log_move(const u8 *p)
+/* Each distinct order seen (type, parameter class, road policy) once, so a test run shows what the game sends. */
+static struct { u32 token, vt; int road; } g_od_seen[32];
+static u32 g_od_seen_count;
+static void od_cat(char *b, u32 *n, const char *s) { while (*s && *n < 159) b[(*n)++] = *s++; b[*n] = 0; }
+static void od_cat_hex(char *b, u32 *n, u32 v)
 {
-    if (!heap_ptr(p) || *(const u32 *)p != OD_VT_MOVE || g_od_move_logged == 8) return;
-    u32 v = p[0x10] | *(const u32 *)(p+0x14) << 8;
-    for (u32 i = 0; i < g_od_move_logged; i++) if (g_od_move_seen[i] == v) return;
-    g_od_move_seen[g_od_move_logged++] = v;
-    log_hex("wgmod: orders: move parameters (byte +10 | int +14 << 8) ",v);
+    char t[11] = "0x";
+    for (int i = 7; i >= 0; i--, v >>= 4) t[2+i] = "0123456789ABCDEF"[v & 15];
+    t[10] = 0;
+    od_cat(b,n,t);
+}
+static void od_log_order(u32 token, const char *name, const u8 *params, int road, u32 style)
+{
+    u32 vt = heap_ptr(params) ? *(const u32 *)params : 0;
+    if (g_od_seen_count == 32) return;
+    for (u32 i = 0; i < g_od_seen_count; i++)
+        if (g_od_seen[i].token == token && g_od_seen[i].vt == vt && g_od_seen[i].road == road) return;
+    g_od_seen[g_od_seen_count].token = token; g_od_seen[g_od_seen_count].vt = vt;
+    g_od_seen[g_od_seen_count++].road = road;
+    static const char *const styles[OD_STYLES] = {"none","move","quick move","reverse","hunt","attack","unload",
+                                                  "load","altitude","evacuate","other (gray)"};
+    char b[160]; u32 n = 0;
+    b[0] = 0;
+    od_cat(b,&n,"wgmod: orders: "); od_cat(b,&n,name); od_cat(b,&n," order (token "); od_cat_hex(b,&n,token);
+    od_cat(b,&n,"), parameters "); od_cat_hex(b,&n,vt);
+    if (road >= 0) { char r[2] = {(char)('0'+(road & 7)),0}; od_cat(b,&n,", road policy "); od_cat(b,&n,r); }
+    od_cat(b,&n,", drawn as "); od_cat(b,&n,styles[style < OD_STYLES ? style : OD_OTHER]); od_cat(b,&n,"\n");
+    log_s(b);
 }
 
 /* Ground height at (x,y) through a cell cache: 1 terrain, 2 none, 0 not known yet (query budget spent). */
@@ -279,14 +344,14 @@ static float od_length(float x, float y)
     return length;
 }
 
-/* A target ring around (x,y). */
-static void od_emit_ring(od_frame *f, float x, float y, u32 colour)
+/* A circle of radius_m (centre of its stroke) around (x,y). */
+static void od_emit_ring(od_frame *f, float x, float y, float radius_m, u32 colour)
 {
     u32 pairs = OD_RING_SEGMENTS+1;
     if (!od_room(f,pairs)) return;
-    float r = g_od_units*OD_RING_M, w = g_od_units*OD_HALF_WIDTH_M;
+    float r = g_od_units*radius_m, w = g_od_units*OD_RING_HALF_M;
     od_strip *s = &f->strip[f->h.strips++];
-    s->start = f->h.next; s->pairs = pairs; s->colour = colour; s->dashed = 0;
+    s->start = f->h.next; s->pairs = pairs; s->colour = colour;
     for (u32 i = 0; i < pairs; i++) {
         float dx, dy, z = 0;
         los_overlay_ring_direction((i%OD_RING_SEGMENTS)*(LOS_OVERLAY_RING/OD_RING_SEGMENTS),&dx,&dy);
@@ -296,14 +361,17 @@ static void od_emit_ring(od_frame *f, float x, float y, u32 colour)
     }
 }
 
-/* A ground-draped ribbon along path[0..n-1], with an arrowhead at its end. Samples are anchored at each segment's
- * far end, so a unit driving along a segment leaves its samples (and their cached heights) where they are. */
-static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32 colour, int dashed, int arrow)
+/* A ground-draped ribbon along path[0..n-1] in look's style: its alpha rises from look->start_alpha at the start to the
+ * colour's own over OD_GRADIENT_M (WARNO's ColorLineStart -> ColorLineEnd), hatched lines leave gaps, and the end has
+ * an arrowhead (or a reversed one). Samples are anchored at each segment's far end, so a unit driving along a segment
+ * leaves its samples (and their cached heights) where they are; dashes are counted from the end for the same reason. */
+static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32 colour, const od_look *look)
 {
-    static float c[OD_MAX_SAMPLES][3];
+    static float c[OD_MAX_SAMPLES][3], along[OD_MAX_SAMPLES];
     static u8 known[OD_MAX_SAMPLES];
     float units = g_od_units, step = units*OD_SAMPLE_M, w = units*OD_HALF_WIDTH_M;
     float tip[2] = {path[n-1][0],path[n-1][1]}, dir[2] = {0,0};
+    int arrow = look->arrow;
     if (arrow) {
         float dx = path[n-1][0]-path[n-2][0], dy = path[n-1][1]-path[n-2][1], l = od_length(dx,dy);
         float al = units*OD_ARROW_LENGTH_M;
@@ -332,6 +400,7 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     for (u32 i = 0; i < m; i++) {
         known[i] = (u8)od_height(c[i][0],c[i][1],&c[i][2]);
         if (known[i] == 1 && first == m) first = i;
+        along[i] = i ? along[i-1]+od_length(c[i][0]-c[i-1][0],c[i][1]-c[i-1][1]) : 0;
     }
     float last = first < m ? c[first][2] : base_z;
     for (u32 i = 0; i < m; i++) {
@@ -339,14 +408,24 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
         else if (known[i] == 2) c[i][2] = last;
         known[i] = known[i] != 0;
     }
+    u32 full = colour >> 24, low = full*look->start_alpha/OD_WARNO_ALPHA;
+    float ramp = units*OD_GRADIENT_M, dash = units*OD_DASH_M, period = units*(OD_DASH_M+OD_GAP_M);
     od_strip *s = &f->strip[f->h.strips++];
-    s->start = f->h.next; s->pairs = m; s->colour = colour; s->dashed = (u32)dashed;
+    s->start = f->h.next; s->pairs = m; s->colour = colour;
     for (u32 i = 0; i < m; i++) {
         const float *a = c[i ? i-1 : 0], *b = c[i+1 < m ? i+1 : m-1];
         float tx = b[0]-a[0], ty = b[1]-a[1], l = od_length(tx,ty);
         float nx = l > 0 ? -ty/l*w : 0, ny = l > 0 ? tx/l*w : 0;
-        od_point(&f->p[f->h.next++],c[i][0]+nx,c[i][1]+ny,c[i][2],known[i]);
-        od_point(&f->p[f->h.next++],c[i][0]-nx,c[i][1]-ny,c[i][2],known[i]);
+        float t = along[i] < ramp ? along[i]/ramp : 1;
+        u32 alpha = low+(u32)((float)(full-low)*t+.5f), state = OD_POINT_ALPHA | alpha << 8;
+        if (look->hatched && i+1 < m) {
+            float back = along[m-1]-(along[i]+along[i+1])*.5f;
+            if (back-(float)(int)(back/period)*period >= dash) state |= OD_POINT_GAP;
+        }
+        od_point(&f->p[f->h.next],c[i][0]+nx,c[i][1]+ny,c[i][2],known[i]);
+        f->p[f->h.next++].state |= state;
+        od_point(&f->p[f->h.next],c[i][0]-nx,c[i][1]-ny,c[i][2],known[i]);
+        f->p[f->h.next++].state |= state;
     }
     if (!arrow) return;
     float z = c[m-1][2], hw = units*OD_ARROW_HALF_M;
@@ -354,12 +433,16 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     int ok = known[m-1] && st != 0;
     if (st != 1) z = c[m-1][2];
     float bx = path[n-1][0], by = path[n-1][1], nx = -dir[1]*hw, ny = dir[0]*hw;
+    /* Forward: wide at the ribbon's end, the point at the tip. Reversed (Reverse): the point at the ribbon's end, wide
+     * at the tip, so the head points back at the unit. */
+    float wide[2] = {bx,by}, point[2] = {tip[0],tip[1]}, wz = c[m-1][2], pz = z;
+    if (arrow == 2) { wide[0] = tip[0]; wide[1] = tip[1]; point[0] = bx; point[1] = by; wz = z; pz = c[m-1][2]; }
     s = &f->strip[f->h.strips++];
-    s->start = f->h.next; s->pairs = 2; s->colour = colour; s->dashed = 0;
-    od_point(&f->p[f->h.next++],bx+nx,by+ny,c[m-1][2],ok);
-    od_point(&f->p[f->h.next++],bx-nx,by-ny,c[m-1][2],ok);
-    od_point(&f->p[f->h.next++],tip[0],tip[1],z,ok);
-    od_point(&f->p[f->h.next++],tip[0],tip[1],z,ok);
+    s->start = f->h.next; s->pairs = 2; s->colour = colour;
+    od_point(&f->p[f->h.next++],wide[0]+nx,wide[1]+ny,wz,ok);
+    od_point(&f->p[f->h.next++],wide[0]-nx,wide[1]-ny,wz,ok);
+    od_point(&f->p[f->h.next++],point[0],point[1],pz,ok);
+    od_point(&f->p[f->h.next++],point[0],point[1],pz,ok);
 }
 
 /* The remaining route of the unit's move towards goal: [start, waypoints being driven ... last]; 0 if none. */
@@ -387,38 +470,54 @@ static u32 od_route(u32 id, const float start[2], const float goal[2], float (*p
     return k;
 }
 
-/* One order of unit id, from end (where the previous one leaves the unit), which it advances. */
+/* One order of unit id, from end (where the previous one leaves the unit), which it advances; alpha is the line's
+ * full alpha (WARNO's 160). */
 static void od_leg(od_frame *f, u32 id, u32 token, const u8 *params, float end[2], float base_z, int current,
                    u32 alpha, u32 team)
 {
     static float path[OD_MAX_PATH][2];
-    u32 style = od_style(token);
+    u32 offset;
+    const char *name;
+    u32 style = od_style(token,&offset,&name);
     if (style == OD_NONE) return;
     od_params p;
     od_read_params(params,&p);
-    if (style == OD_MOVE) od_log_move(params);
+    if (offset == OD_TOKEN_MOVE && p.road == OD_ROAD_FAST) style = OD_QUICK_MOVE;
+    od_log_order(token,name,params,p.road,style);
+    const od_look *look = &g_od_looks[style];
     float target[3], goal[2];
-    int ring = style == OD_ATTACK;
+    int in_place = 0;
     if (p.target != 0xFFFFFFFFu && od_target_position(p.target,team,target)) {
         goal[0] = target[0]; goal[1] = target[1];
         od_log_once(OD_DIAG_TARGET,"wgmod: orders: drawing an order to a visible target\n");
     } else if (p.has_dest) { goal[0] = p.dest[0]; goal[1] = p.dest[1]; }
+    else if (style == OD_UNLOAD) { goal[0] = end[0]; goal[1] = end[1]; in_place = 1; }   /* where it stands */
     else return;
-    u32 colour = alpha << 24 | od_colour(style), n = 0;
-    if (current && !ring) n = od_route(id,end,goal,path);
+    u32 colour = alpha << 24 | look->rgb, n = 0;
+    /* The land handler keeps the last move's route after it ends: an order in place has none of its own. */
+    if (look->line && current && look->route && !in_place) n = od_route(id,end,goal,path);
     if (!n) {
         path[0][0] = end[0]; path[0][1] = end[1];
         path[1][0] = goal[0]; path[1][1] = goal[1];
         n = 2;
     }
     float last[2] = {path[n-1][0],path[n-1][1]};
-    if (od_length(last[0]-end[0],last[1]-end[1]) > g_od_units*3 || n > 2) {
-        od_emit_path(f,path,n,base_z,colour,style == OD_HUNT,!ring);
+    int away = od_length(last[0]-end[0],last[1]-end[1]) > g_od_units*3 || n > 2;
+    if (look->line && away) {
+        od_emit_path(f,path,n,base_z,colour,look);
         od_log_once(OD_DIAG_DRAWN,"wgmod: orders: order line drawn\n");
     }
-    if (ring) od_emit_ring(f,goal[0],goal[1],colour);
+    if (look->circle_alpha) {
+        /* An unload with somewhere to go is WARNO's UnloadAtPosition, whose circle is stronger (225). */
+        u32 circle = look->circle_alpha == 160 && style == OD_UNLOAD && away ? 225 : look->circle_alpha;
+        u32 a = alpha*circle/OD_WARNO_ALPHA;
+        u32 rc = (a > 255 ? 255 : a) << 24 | look->rgb;
+        float radius = OD_RING_M*(float)look->radius/2;
+        if (look->circle_start && away) od_emit_ring(f,end[0],end[1],radius,rc);
+        od_emit_ring(f,last[0],last[1],radius,rc);
+    }
     /* An attack leaves the unit where it is (it closes in only as far as it must). */
-    else { end[0] = last[0]; end[1] = last[1]; }
+    if (style != OD_ATTACK) { end[0] = last[0]; end[1] = last[1]; }
 }
 
 static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
@@ -513,13 +612,31 @@ static void od_update(void *cursor)
     od_publish(tick);
 }
 
+/* One quad with its own vertex colours, otherwise as los_overlay_add_quad (same buffer, lift and flush). */
+static int od_add_quad(void *batch, const los_overlay_point *p, const u32 *colour, u32 *quads)
+{
+    for (u32 i = 0; i < 4; i++)
+        los_mesh_point(&g_los_overlay_vertices[*quads*4+i],p[i].position[0],p[i].position[1],p[i].position[2]+26,
+                       colour[i]);
+    (*quads)++;
+    if (*quads < 64) return 1;
+    *quads = 0;
+    return los_overlay_flush(batch,64);
+}
+
 static int od_draw_strip(void *batch, const od_frame *f, const od_strip *s, u32 *quads)
 {
     for (u32 i = 0; i+1 < s->pairs; i++) {
-        if (s->dashed && (i & 1)) continue;
         const los_overlay_point *p = &f->p[s->start+i*2];
-        if (p[0].state != 1 || p[1].state != 1 || p[2].state != 1 || p[3].state != 1) continue;
-        if (!los_overlay_add_quad(batch,&p[0],&p[1],&p[2],&p[3],s->colour,quads)) return 0;
+        if (p[0].state & OD_POINT_GAP) continue;
+        u32 colour[4];
+        for (u32 k = 0; k < 4; k++) {
+            u32 st = p[k].state;
+            if ((st & 0xFF) != 1) goto next;
+            colour[k] = st & OD_POINT_ALPHA ? ((st >> 8) & 0xFF) << 24 | (s->colour & 0xFFFFFF) : s->colour;
+        }
+        if (!od_add_quad(batch,p,colour,quads)) return 0;
+    next:;
     }
     return 1;
 }

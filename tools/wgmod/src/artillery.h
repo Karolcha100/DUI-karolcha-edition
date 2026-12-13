@@ -774,7 +774,7 @@ static void ar_ribbon(od_frame *f, const ar_ring_geo *g, float a0, float a1, flo
     u32 steps = (u32)((a1-a0)/AR_SEGMENT_DEG)+1;
     if (!od_room(f,steps+1)) return;
     od_strip *s = &f->strip[f->h.strips++];
-    s->start = f->h.next; s->pairs = steps+1; s->colour = colour; s->dashed = 0;
+    s->start = f->h.next; s->pairs = steps+1; s->colour = colour;
     for (u32 i = 0; i <= steps; i++) {
         float a = a0+(a1-a0)*(float)i/(float)steps, sn, cs;
         ar_sincos(a,&sn,&cs);
@@ -795,7 +795,7 @@ static void ar_emit_notch(od_frame *f, const ar_ring_geo *g, float angle, float 
     int known;
     float z = ar_ground(g->x+dx*g->r,g->y+dy*g->r,g->z,&known)+lift;
     od_strip *s = &f->strip[f->h.strips++];
-    s->start = f->h.next; s->pairs = 2; s->colour = colour; s->dashed = 0;
+    s->start = f->h.next; s->pairs = 2; s->colour = colour;
     float r0 = g->r-length/2, r1 = g->r+length/2;
     od_point(&f->p[f->h.next++],g->x+dx*r0+tx,g->y+dy*r0+ty,z,known);
     od_point(&f->p[f->h.next++],g->x+dx*r0-tx,g->y+dy*r0-ty,z,known);

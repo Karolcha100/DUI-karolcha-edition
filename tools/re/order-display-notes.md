@@ -227,9 +227,21 @@ order, each built from its name (`0x4E81C0`). The state engine and the groups st
 | +0x3C | UnloadFromTransport | +0x68 | EnterDistrict | | |
 | | | +0x6C | AirplanePatrol | | |
 
-There is no separate fast-move token: fast move is presumably `Move` with different `TMoveOrderParameters`
-(+0x10 byte, +0x14 int, default 0/2; the Python enum strings `MayUseRoad`/`CannotUseRoad`/`MustUseRoad` suggest
-+0x14 is a road policy). Not confirmed; wgmod logs each distinct pair it sees.
++0x14 is `DoNothing` (the campaign and AI state code at `0xD04E6A`.. sets it through `0xB6D010`).
+
+There is no separate fast-move token: the Python order enum (`0x1D85588`.., Move 4, Attack 6, ...) has none either.
+Fast move is `Move` with a different `TMoveOrderParameters` road policy at +0x14, enum at `0x1D85038`:
+`MayUseRoad` 2, `CannotUseRoad` 1, `MustUseRoad` 0 (the default factory `0xCFA775` writes 2). The first test log
+showed two player moves with +0x14 = 2 and 1 (byte +0x10 was 0 in both; which was the fast one was not noted). wgmod draws 2 (may use roads) as fast
+move, because Wargame's fast move is the one that takes roads; this is inferred, not traced from the UI.
+
+**Which orders carry parameters.** The default factory `0xCFADF0` builds parameters only for Attack2, Shoot,
+Regroup, Move/FollowFormation, MoveAndAttack/AskForSupply/SupplyUnit, AirplanePatrol, AirplaneTakeOff,
+LoadIntoTransport/LoadUnit, AirplaneAttack, AirplaneEvacuate (base class, no destination), AirplaneShoot,
+GoUp/GoDown/Land and GoGetSupply. It returns null for the rest, UnloadFromTransport and Reverse included. An unload
+with no destination is therefore an unload in place: the stock display drew nothing for it, and wgmod now draws
+WARNO's unload circle where the transport stands. The state engine's token is the order as given: the setter's
+player path (`0xB61310` -> `0xB613EB`) passes the group's token through.
 
 The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParameters@Order@IA@Eugen@@` ...).
 
@@ -265,8 +277,15 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
   - targets only while the local team sees them (visibility state 1 or 2).
 - **Geometry**: 5 m wide ribbons sampled every 15 m, anchored at each segment's far end so a driving unit
   leaves its samples in place; heights from a 2 m cell cache (16384 entries), at most 256 new terrain queries
-  per refresh; arrowheads at move ends, 14 m rings on targets. Water (no terrain) takes the ribbon's nearest
-  terrain height, or the unit's height.
+  per refresh. Water (no terrain) takes the ribbon's nearest terrain height, or the unit's height.
+- **Looks** (`g_od_looks`, from WARNO's `TOrderDisplayDrawInfo` per order): line or none, arrowhead (forward,
+  reversed for Reverse, none for attacks/unload/load/landing), hatching (hunt: 45 m dashes and 30 m gaps counted
+  back from the end, so they stay put while the unit drives), a circle at the destination (attack 180, unload 160
+  or 225 with a destination, load 225 plus one at the start, land/altitude 220 at 1.5x radius, evacuate 2x), all
+  alphas scaled from WARNO's 160 line end to wgmod's line alpha. Every line fades in from WARNO's start alpha 50
+  over 177 m (its 500 GRU) through per-vertex alpha (point state bits 8-15). WARNO's colours map to the nearest
+  `game_palette.h` entries; its purple for unmapped orders, absent from the palette, is gray. Circles are 14 m
+  (WARNO 2000) with a stroke half the line's width, as WARNO's 1000 against 2000.
 - **Render** (`od_render`): the LoS render task submits the published quads through the same line batch and
   render lock before its Alt check; queued legs first, current orders on top; frames older than 1 s are dropped.
 - **Guards**: ten fingerprints in `install_orders`; `tests/check-orders.py` also checks the class vtables by
@@ -280,7 +299,8 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
   `drawing queued (Shift) orders` (a `queued order's group was not found` line means the group lookup is wrong);
 - whether `waypoints[+0x264]` is the waypoint being driven to (the line would briefly point back otherwise);
 - infantry: whether their +0xA8 module is the land handler (route) or the soldiers handler (straight line);
-- the `move parameters` lines for move vs fast move, to give fast move its own colour;
+- the `orders: <type> order (token ..., parameters ..., road policy N, drawn as ...)` lines: which road policy a
+  fast move sends (2 is drawn as fast move), and which parameter class Reverse and UnloadFromTransport arrive with;
 - what the state engine holds once a move is finished (expected StandBy/None: no line);
 - whether the cursor hooks keep running while the mouse is over the HUD (lines vanish after 1 s otherwise);
 - frame cost with large selections (128 tracked units at most).
