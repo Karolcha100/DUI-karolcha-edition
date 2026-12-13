@@ -872,6 +872,7 @@ static void lr_scan(u8 *k)
     lp_s(&b, "wgmod: label redesign: K fields with label vtables:");
     for (u32 off = LR_SCAN_FROM; off < LR_SCAN_TO; off += 4) {
         u8 *v = *(u8 **)(k + off);
+        if ((u32)v & 3) continue;   /* the children are aligned objects; K+0x11C holds a number that once hit a guard page */
         if (!heap_ptr(v) || !readable(v, 4)) continue;
         u32 vt = *(u32 *)v;
         if (vt == LR_FEEDBACK_VT || vt == LR_CRITS_VT) { lr_emap_put(v, k); found++; }
