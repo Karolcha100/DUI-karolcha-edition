@@ -54,6 +54,7 @@ static int failed;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n",__FILE__,__LINE__,#c); failed = 1; } } while (0)
 
 /* A real fault, translated to the Windows CONTEXT the handler reads and back again. */
+static u32 g_raise_code = 0xC0000005u;   /* what the next real fault is reported as */
 static void on_segv(int sig, siginfo_t *info, void *uc_)
 {
     ucontext_t *uc = uc_;
@@ -66,7 +67,7 @@ static void on_segv(int sig, siginfo_t *info, void *uc_)
     SET(FAULT_CTX_ESP,REG_ESP);
     fault_record record;
     memset(&record,0,sizeof record);
-    record.code = 0xC0000005u; record.parameters = 2; record.information[1] = (u32)(uintptr_t)info->si_addr;
+    record.code = g_raise_code; record.parameters = 2; record.information[1] = (u32)(uintptr_t)info->si_addr;
     fault_pointers pointers = {&record,context};
     if (fault_handler(&pointers) != -1) { signal(sig,SIG_DFL); return; }   /* not recovered: die as before */
 #define GET(off,reg) r[reg] = (greg_t)*(u32 *)(context+(off))
@@ -154,6 +155,12 @@ int main(void)
     fault_handler(&pointers);
     record.code = 0x80000003u; *(u32 *)(context+FAULT_CTX_EIP) = 0x6A4A8983;
     fault_handler(&pointers);
+    CHECK(lines == quiet);
+    /* A guard-page violation outside this DLL (the game's own guard pages) goes to the game untouched. */
+    record.code = 0x80000001u; *(u32 *)(context+FAULT_CTX_EIP) = 0x00C95E00;
+    CHECK(fault_handler(&pointers) == 0);
+    *(u32 *)(context+FAULT_CTX_EIP) = 0x76CC1234;
+    CHECK(fault_handler(&pointers) == 0);
     CHECK(lines == quiet);
     CHECK(!g_fault_busy);
 
@@ -326,6 +333,11 @@ int main(void)
     CHECK(ran == 1 && seen_after == 11 && after == 0 && g_tls_value == 0);
     CHECK(lines == 1 && strstr(logged,"feature orders: recovered"));   /* only the real fault was logged */
     CHECK(g_strike_count[WF_ORDERS] == 1);
+    /* A stale pointer that lands on a PAGE_GUARD page raises STATUS_GUARD_PAGE_VIOLATION: also just "unreadable". */
+    g_raise_code = 0x80000001u;
+    CHECK(!guard_probe(pages+2*4096,1) && !probe_copy(out,pages+2*4096-8,16));
+    CHECK(g_tls_value == 0 && lines == 1);
+    g_raise_code = 0xC0000005u;
     munmap(pages,3*4096);
 
     if (!failed) printf("fault handling: faults described, guarded blocks resumed through a real SIGSEGV, strikes, wgmod.fault and silent probes: pass\n");

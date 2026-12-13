@@ -41,16 +41,21 @@ static void fault_hex(char **p, u32 v)
 }
 static void fault_text(char **p, const char *s) { while (*s) *(*p)++ = *s++; }
 
+/* STATUS_GUARD_PAGE_VIOLATION: a read met a PAGE_GUARD page (the kernel has already cleared the flag). A stale pointer
+ * out of sim memory can land on one; IsBadReadPtr used to swallow it. It is only ours to handle when raised by this
+ * DLL's own code; the game's own guard pages (stack growth, its allocators) must reach its handlers untouched. */
+#define FAULT_GUARD_PAGE 0x80000001u
+
 /* The first code that stops the process unless something handles it. */
 static int fault_fatal(u32 code)
 {
     return code == 0xC0000005u || code == 0xC000001Du || code == 0xC0000094u || code == 0xC00000FDu ||
-           code == 0xC0000096u || code == 0xC0000025u;
+           code == 0xC0000096u || code == 0xC0000025u || code == FAULT_GUARD_PAGE;
 }
 
 /* What a guard can resume from: reads and writes of bad memory, and a division by zero. Not a blown stack, an
  * illegal instruction or a breakpoint, which say the thread's state is not trustworthy. */
-static int fault_recoverable(u32 code) { return code == 0xC0000005u || code == 0xC0000094u; }
+static int fault_recoverable(u32 code) { return code == 0xC0000005u || code == 0xC0000094u || code == FAULT_GUARD_PAGE; }
 
 /* The innermost guard of this thread that is still on its stack (above the faulting esp). A guard left behind by a
  * block that was exited some other way would point at dead stack: those are dropped. */
@@ -80,6 +85,7 @@ static long WINAPI fault_handler(void *pointers)
     u8 *ctx = e->context;
     u32 eip = *(const u32 *)(ctx+FAULT_CTX_EIP), esp = *(const u32 *)(ctx+FAULT_CTX_ESP);
     int ours = eip-g_fault_self < g_fault_self_size, game = !ours && eip-IMAGE_LO < IMAGE_HI-IMAGE_LO;
+    if (e->record->code == FAULT_GUARD_PAGE && !ours) return 0;
     /* A call through a corrupt pointer (a freed object's vtable slot) faults at the target, which is in neither image.
      * It is ours if a call from this DLL just pushed its return address: the stack top points back into it. */
     u32 called_from = 0;
