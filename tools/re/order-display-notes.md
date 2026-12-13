@@ -302,6 +302,16 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
 - that orders appear for selected own units, and that `wgmod.log` shows `orders: producer reached`,
   `own unit selected`, `order line drawn`, `following a unit's planned route` and, with Shift orders,
   `drawing queued (Shift) orders` (a `queued order's group was not found` line means the group lookup is wrong);
+- **queued orders were not drawn in the 2026-12-12 test**, and the log had neither queued-order line. The static path
+  was re-checked the same day and holds: the Shift branch `0xB32F48` is the only caller of `0xB36D10`, which
+  `push_back`s (`0xAC0D70`) onto groupable +0x10 (data +0x1C, count +0x20); a plain order clears the queue and
+  pushes its group (`0xABB3B0`); airplane orders alone can merge into the current group (params virtual +0x28,
+  `0xB3A050` returns false for the rest); a group's finished members (group vector +0x38: data +0x44, count +0x48)
+  are popped at the front by `0xB5F1B0` → `0xC2D4A0` → `0xABE500`, i.e. on completion. Join (`0xABACE0`) adds a
+  member (+0xA0/+0xA4) to the group's +0x24 vector (data +0x30) unless it is in +0x1C, +0x30 or +0x44 already.
+  wgmod now logs `no queue module for unit ...` (key, span sizes, module, vtable, owner) once when the groupable
+  lookup fails, and `unit ... state <token>, queue <count>: <group>=<token> ...` on each change of a unit's queue
+  (40 lines at most), to settle it in one test;
 - whether `waypoints[+0x264]` is the waypoint being driven to (the line would briefly point back otherwise);
 - infantry: whether their +0xA8 module is the land handler (route) or the soldiers handler (straight line);
 - the `orders: <type> order (token ..., parameters ..., road policy N, drawn as ...)` lines: which road policy a

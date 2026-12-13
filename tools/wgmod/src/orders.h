@@ -553,6 +553,68 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
     return capped;
 }
 
+/* Queue diagnostics (queued orders were not drawn in a test and nothing said why): why a unit's groupable module was
+ * not found, once, with the values that failed; and each change of a unit's queue, capped, with every group's id and
+ * order token, so one test shows what the game keeps there. */
+static void od_queue_why(u32 id)
+{
+    static u32 logged;
+    if (logged) return;
+    const u8 *keys = (const u8 *)*g_los_module_descriptor;
+    u32 key = heap_ptr(keys) ? *(const u32 *)(keys+0x80) : 0xFFFFFFFFu;
+    void *collection = key < 256 ? (void *)g_los_module_tables[key] : 0;
+    od_span spans[2] = {{0,0},{0,0}};
+    const u8 *m = 0;
+    if (heap_ptr(collection)) {
+        u32 vt = *(const u32 *)collection;
+        if (od_code_ptr(vt) && od_code_ptr(((const u32 *)vt)[0x40/4]))
+            ((fn_od_spans)((const u32 *)vt)[0x40/4])(collection,&spans[0],&spans[1]);
+        u32 index = id & 0xFFFF;
+        for (u32 i = 0; i < 2 && !m; i++)
+            if (index < spans[i].n && spans[i].n <= 65536 && heap_ptr((const void *)spans[i].p))
+                m = (const u8 *)((const u32 *)spans[i].p)[index];
+    }
+    logged = 1;
+    char b[160]; u32 n = 0;
+    b[0] = 0;
+    od_cat(b,&n,"wgmod: orders: no queue module for unit "); od_cat_hex(b,&n,id);
+    od_cat(b,&n,": key "); od_cat_hex(b,&n,key);
+    od_cat(b,&n,", spans "); od_cat_hex(b,&n,spans[0].n); od_cat(b,&n,"/"); od_cat_hex(b,&n,spans[1].n);
+    od_cat(b,&n,", module "); od_cat_hex(b,&n,(u32)m);
+    if (heap_ptr(m)) {
+        od_cat(b,&n," vtable "); od_cat_hex(b,&n,*(const u32 *)m);
+        od_cat(b,&n," owner "); od_cat_hex(b,&n,*(const u32 *)(m+8));
+    }
+    od_cat(b,&n,"\n");
+    log_s(b);
+}
+
+static void od_queue_log(u32 id, const u8 *queue, u32 current)
+{
+    static struct { u32 id, count; } seen[16];
+    static u32 units, lines;
+    if (lines >= 40) return;
+    u32 count = *(const u32 *)(queue+0x20);
+    const u32 *group = (const u32 *)*(const u32 *)(queue+0x1C);
+    u32 i = 0;
+    while (i < units && seen[i].id != id) i++;
+    if (i < units && seen[i].count == count) return;
+    if (i == units) { if (units == 16) return; seen[units++].id = id; }
+    seen[i].count = count;
+    lines++;
+    char b[160]; u32 n = 0;
+    b[0] = 0;
+    od_cat(b,&n,"wgmod: orders: unit "); od_cat_hex(b,&n,id); od_cat(b,&n," state "); od_cat_hex(b,&n,current);
+    od_cat(b,&n,", queue "); od_cat_hex(b,&n,count); od_cat(b,&n,":");
+    for (u32 k = 0; k < count && k < 4 && heap_ptr(group); k++) {
+        const u8 *g = od_module(1,0x88,group[k],OD_VT_GROUP);
+        od_cat(b,&n," "); od_cat_hex(b,&n,group[k]);
+        od_cat(b,&n,g ? "=" : "=missing"); if (g) od_cat_hex(b,&n,*(const u32 *)(g+0x88));
+    }
+    od_cat(b,&n,"\n");
+    log_s(b);
+}
+
 static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
 {
     float position[3];
@@ -568,6 +630,8 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
     const u8 *queue = od_module(0,0x80,id,OD_VT_GROUPABLE);
     const u32 *group = queue ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
     u32 count = queue ? *(const u32 *)(queue+0x20) : 0;
+    if (!queue) od_queue_why(id);
+    else od_queue_log(id,queue,se ? *(const u32 *)(se+0x10) : 0xFFFFFFFFu);
     if (count >= 2 && count <= 256 && heap_ptr(group))
         for (u32 i = 1; i < count && i <= OD_MAX_QUEUED; i++) {
             const u8 *g = od_module(1,0x88,group[i],OD_VT_GROUP);
