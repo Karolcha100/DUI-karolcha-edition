@@ -53,6 +53,16 @@ for call in (0xCDE829, 0xCDF2E3):
     assert b'\x8b\x0d\x28\xc3\x03\x02' in code, f'{call:#x}: projectile manager not loaded before the append'
     assert struct.unpack('<i', pe.d[pe.va2off(call) + 1:pe.va2off(call) + 5])[0] + call + 5 == 0xCF7FE0
 assert pe.d[pe.va2off(0xCBA435):pe.va2off(0xCBA43D)] == bytes.fromhex('f3 0f 11 05 08 dd 03 02')
+# The relation table: 0xA635E0 reads row a ([+0x24] + a*20, its entries at +0xC); 0xA64F30 copies [+0x28] rows of
+# 20 bytes, each with [+0x10] entries, so those are the bounds ar_relation keeps to (a ground target's owner is team 0x17).
+assert pe.d[pe.va2off(0xA635E0):pe.va2off(0xA635FE)] == bytes.fromhex(
+    '8b442404 8d0c80 a1945f0202 8b4024 8b4c880c 8b442408 833c8102 0f94c0'.replace(' ', ''))
+assert pe.d[pe.va2off(0xA64F44):pe.va2off(0xA64F47)] == bytes.fromhex('8b4628')
+assert pe.d[pe.va2off(0xA64F67):pe.va2off(0xA64F73)] == bytes.fromhex('8d04ad00000000 03c5 c1e002'.replace(' ', ''))
+assert pe.d[pe.va2off(0xA64F8A):pe.va2off(0xA64F8D)] == bytes.fromhex('8b4624')
+assert pe.d[pe.va2off(0xA64F9B):pe.va2off(0xA64F9E)] == bytes.fromhex('8d5810')
+assert pe.d[pe.va2off(0xA64FA8):pe.va2off(0xA64FAA)] == bytes.fromhex('8b33')
+assert 'relations+0x28' in source and 'entry+0x10' in source and 'entry+0xC' in source
 for name, value in (('AR_PROJECTILES', 0x0203C328), ('AR_SIM_CLOCK', 0x0201D318), ('AR_ALLIANCE', 0x02025F94),
                     ('AR_SCATTER_G', 0x0203DD08)):
     assert re.search(rf'#define {name}\s+\(\([^)]*\)0x{value:08X}u\)', source), name

@@ -130,7 +130,7 @@ static void ar_end(ar_buf *s) { ar_s(s,"\n"); log_s(s->b); }
 
 enum { AR_DIAG_SCAN, AR_DIAG_ORDER, AR_DIAG_NO_AIM, AR_DIAG_FULL, AR_DIAG_ROUND, AR_DIAG_UNMATCHED, AR_DIAG_LOST,
        AR_DIAG_DRAWN, AR_DIAG_DONE, AR_DIAG_MANY, AR_DIAG_NO_QUEUE, AR_DIAG_NAME, AR_DIAG_WIDER, AR_DIAG_REUSED,
-       AR_DIAG_MOVED, AR_DIAG_SMOKE, AR_DIAG_SMOKE_GONE };
+       AR_DIAG_MOVED, AR_DIAG_SMOKE, AR_DIAG_SMOKE_GONE, AR_DIAG_NO_RELATION };
 static volatile u32 g_ar_diagnostics;
 static int ar_once(u32 stage)
 {
@@ -198,15 +198,21 @@ static const u8 *ar_owner(u32 id)
     return link ? od_object(*(const u32 *)(link+0x10)) : 0;
 }
 
-/* Team a's relation to team b: 1 allied (0xA635C0), 2 enemy (0xA635E0); 0 when unknown. */
+/* Team a's relation to team b as 0xA635E0 reads it: 0 neutral, 1 allied (0xA635C0), 2 enemy (0xA635E0); AR_NO_RELATION
+ * when it cannot be read. The table ([+0x24], [+0x28] rows of 20 bytes, sized as 0xA64F30 copies it) has a row per team
+ * the game knows, and more than 20: a ground target's owner is team 0x17. Each row is [+0xC], [+0x10] entries. */
+#define AR_NO_RELATION 0xFFFFFFFFu
 static u32 ar_relation(u32 a, u32 b)
 {
     const u8 *relations = *AR_ALLIANCE;
-    if (a >= 20 || b >= 20 || !heap_ptr(relations)) return 0;
+    if (!heap_ptr(relations)) return AR_NO_RELATION;
     const u8 *table = (const u8 *)*(const u32 *)(relations+0x24);
-    if (!heap_ptr(table)) return 0;
-    const u32 *row = (const u32 *)*(const u32 *)(table+a*20+0xC);
-    return heap_ptr(row) ? row[b] : 0;
+    u32 rows = *(const u32 *)(relations+0x28);
+    if (!heap_ptr(table) || a >= rows || rows > 256) return AR_NO_RELATION;
+    const u8 *entry = table+a*20;
+    const u32 *row = (const u32 *)*(const u32 *)(entry+0xC);
+    u32 n = *(const u32 *)(entry+0x10);
+    return heap_ptr(row) && b < n && n <= 256 ? row[b] : AR_NO_RELATION;
 }
 static int ar_allied(u32 a, u32 b) { return ar_relation(a,b) == 1; }
 
@@ -224,6 +230,7 @@ static ar_correction ar_corrected(u32 target, u32 team)
     if (!owner) return c;
     c.owner_team = *(const u32 *)(owner+0x5C);
     c.relation = ar_relation(c.owner_team,team);
+    if (c.relation == AR_NO_RELATION) return c;   /* not known: the ring keeps the wider, uncorrected radius */
     if (c.relation != 2) { c.corrected = 1; return c; }
     const u8 *vis = (const u8 *)*(const u32 *)(t+0x140);
     if (!heap_ptr(vis)) { c.corrected = 0; return c; }
@@ -621,6 +628,9 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
         m->corrected = c.corrected;
         ar_log_correction(m,&c);
     }
+    if (c.relation == AR_NO_RELATION && ar_once(AR_DIAG_NO_RELATION))
+        log_hex("wgmod: artillery: a target owner's relation is outside the relation table; ring assumes uncorrected. Owner team ",
+                c.owner_team);
     if (!m->unit_target) {   /* the game moves or recycles a ground target for a new order */
         float at[3];
         u32 unit;

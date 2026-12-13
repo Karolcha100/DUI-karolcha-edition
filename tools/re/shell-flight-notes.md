@@ -228,8 +228,14 @@ fired at the ground.
    - no visibility component means uncorrected.
 
    The marker makes the same test each frame (`ar_corrected`) and logs every change with the target owner's
-   team, the relation and the sight value. That log will show whether a ground fake target's owner is
-   enemy or neutral.
+   team, the relation and the sight value.
+
+   A ground fake target's owner is team 0x17. The relation table (`[0x2025F94]+0x24`) has `[+0x28]` rows of
+   20 bytes (as `0xA64F30` copies it), each with `[+0x10]` entries at `[+0xC]`, so it holds more than 20 teams.
+   The first build of the test stopped at team 20 and read "relation 0" for 0x17, so it called every ground salvo
+   corrected. In the next log, salvos landing at x1.6 of the corrected radius (= 0.8 x G) were logged as
+   corrected, and the ring widened only as those rounds landed. `ar_relation` now keeps to the table's own bounds.
+   If a relation cannot be read, the test leaves the shot as "not known" and the ring takes the uncorrected radius.
 4. **Fire-at-position order.** A ground click sends **Shoot** (+0x30). The target is a `TUniteFakeTarget`
    (vtable `0x19A94E4`). Its ids are recycled: in the test, 12 orders used only 4 and 5, and an order often
    got the same id as the one before (back to back 4, 4). So stack + target id does not name an order: the
