@@ -10,6 +10,7 @@ static void events_config(const char *path);
 #include "version_proxy.h"
 #include "patch.h"
 #include "game_api.h"
+#include "crash_log.h"
 
 #include "income.h"
 #include "airport.h"
@@ -58,6 +59,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
     if (reason == 1 /*DLL_PROCESS_ATTACH*/) {
         DisableThreadLibraryCalls(self);
         load_config(self);
+        install_fault_log(self);
         if (!load_real_version()) return 0;
         if (!validate_game_image()) {
             log_s("wgmod: unsupported executable image; proxy only, no game hooks\n");

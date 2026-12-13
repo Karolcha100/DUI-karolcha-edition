@@ -21,3 +21,4 @@ EXPORTS
     QueryPerformanceCounter@4
     QueryPerformanceFrequency@4
     IsBadReadPtr@8
+    AddVectoredExceptionHandler@8
