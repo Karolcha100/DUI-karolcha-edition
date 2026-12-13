@@ -23,6 +23,7 @@ static void *manager = world;
 static void *memset(void *d,int c,u32 n) { u8 *p=d; while(n--) *p++=(u8)c; return d; }
 static void *memcpy(void *d,const void *s,u32 n) { u8 *p=d; const u8 *q=s; while(n--) *p++=*q++; return d; }
 static void log_s(const char *s) { (void)s; }
+static void log_hex(const char *s,u32 v) { (void)s; (void)v; }
 static int heap_ptr(const void *p) { return (u32)p >= 0x10000; }
 static u32 WINAPI GetTickCount(void) { return tick; }
 static BOOL WINAPI QueryPerformanceCounter(long long *out) { *out=counter; counter+=counter_step; return 1; }
@@ -36,6 +37,7 @@ static int image_matches(const wg_fingerprint *guard) { (void)guard; return 0; }
 static int g_los_overlay;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_profile, g_los_alt_double_tap;
+static int g_orders;
 #include "../src/los.h"
 extern int puts(const char *);
 extern int printf(const char *,...);

@@ -39,5 +39,6 @@ static void los_mesh_quad_indices(const los_mesh_allocation *allocation, u32 qua
 
 #include "los_overlay_draw.h"
 #include "los_extras_draw.h"
+#include "orders.h"
 
 #include "los_render_task.h"

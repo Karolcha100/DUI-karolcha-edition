@@ -1,0 +1,289 @@
+# Visible unit orders: WARNO port feasibility
+
+Static inspection on 2026-12-12 of the supplied WARNO installation and WarGame3.exe build 131544.
+No game was launched or installation files changed. Wargame addresses are build 131544 VAs; WARNO
+names come from RTTI/NDF only.
+
+## Conclusion
+
+The feature is portable as a **reimplementation**, not as a transplant. WARNO's order display is
+compiled x64 code across four engine layers that Wargame does not have (sim module, IA→3D bridge,
+drawer, input layer), configured by NDF classes Wargame cannot instantiate. Data mods cannot add it.
+
+What Wargame does have is enough to build it in wgmod:
+
+- every unit's **current** order type and parameters (destination XYZ or target unit id) are readable on
+  the sim thread from `TStateEngineModule`;
+- wgmod already draws terrain-following, dashed, coloured strips through the game's own line batch
+  (LoS extras), and has sim-thread capture, seqlock exchange and ground-height queries.
+
+Both former open points are now resolved statically (second pass, same day): **shift-queued orders**
+are a sim-side per-unit queue of group ids (*Queued orders*), and the **road-following route** of the
+active move is a 2D waypoint list in the land movement handler (*Active route*). Queued orders after
+the current one have no route yet (the pathfinder runs only when an order starts), so they can only
+be drawn as straight legs.
+
+## WARNO's design (what "like WARNO" means)
+
+`GameData/UserInterface/Use/InGame/OrderDisplay.ndf` and `OrderDisplayResources.ndf` in `Mods/ModData/base.zip`:
+
+- `TOrderDisplayModuleDescriptor` is attached to every tactical unit (`ModulesStandard.ndf`, 3341 uses in
+  `TacticalUnits.ndf`). RTTI: `TOrderDisplayModule`, `TOrderDisplayUpdater`, `TUnitLogicDataOrderDisplayModule`
+  (its IA→3D bridge), `TOrderDisplayDrawer`, `TUICommonInGameOrderDisplayManager`.
+- `TTacticOrderDisplayResources`: `StartFadeAlphaAfterTimeInSeconds = 1.0`, `AlphaFadeDurationInSeconds = 2.0`,
+  `SubSelectionAlphaFadeMultiplier = 0.2`, camera-height fade `FadeHeightTransitionStart/End = 64000/48000`,
+  a dedicated input layer (`InputLayer_OrderDisplay`, the hold-to-show-all key) and
+  `AlwaysShowOrderButtonAlsoShowsSmartOrders`.
+- `TOrderDisplayDrawer`: one `TOrderDisplayDrawInfo` per `EOrderType` (49 types), fallback
+  `OrderDisplayNotFound`, `AltitudeMinToDrawDashLine = 100`.
+- `TOrderDisplayDrawInfo` fields: `ColorLineStart`/`ColorLineEnd` (alpha 50 → 160 over
+  `MaxDistanceBetweenColorsGRU = 500`), `LineThickness = 2000`, `MustDrawArrow`, `ReverseArrow`,
+  `MustDrawCircle` + `ColorCircleDestination`/`CircleDestinationRadius`/`Thickness`, `MustDrawCircleStart`
+  (load), `Hatched` + `DashLengthInMeters` (hunt), `DisplayWaypoints`, `HideNextOrders` (AI orders),
+  and an aerial drop line (`AerialDashLine*`, circle at its base) for aircraft destinations.
+- Colours: move/follow/supply light blue, quick move dark blue, reverse very light blue, hunt orange
+  (hatched), quick hunt dark orange, attack/shoot red (circle at target, no arrow), smoke white,
+  unload/load green, land/altitude light blue with circle.
+
+WARNO also has `TStateEngineModule`, `TStateEngineUnitModule`, `TStateEngineSubUnitModule` and
+`TUnitLogicStateEngineModuleData`: its display reads the same kind of state engine Wargame has.
+
+## What stock Wargame draws
+
+Only the transient validation arrow. `TPathDrawingManager` (#115032 in `gfx\everything.ndfbin`) has a single
+bank entry, `direct_path_order` → `TDynamicPathDrawerDescriptor` #115039 (grow 0.1 s, wait 0.5 s, fade 0.1 s,
+opacity 0.5) → `TGfxDescriptorPath` #115046 `GfxCheminDirectValidationOrdre_PathDescriptor` (width 1250,
+arrow 2200×3200, render layer `Calque_Chemins`).
+
+It is created from the embedded Python UI (Python 2 + sip, 119 wrapped classes): binding
+`CreateDirectPathOrderPathEffectWithCustomParameters` at `0xA55B20`, sip format `B44P0fff` (bound
+`TPathDrawingManager`, from vec3, to vec3, colour, three floats), packs a 0x30-byte block and calls native
+`0xB44C40(manager, &"direct_path_order", &params)`. That native call is a possible alternative renderer
+(native-looking ribbon + arrow), but its handle lifetime is owned by a Python object; not recommended
+over wgmod's own line batch.
+
+`TTunableConstante.AlphaFlecheOrdreAllie = 50` (`gdconstanteoriginal.ndfbin`, property +0x54, registered at
+`0xB93657`) and the script bindings `Get_Force_Showing_Orders` / `Can_Affiche_Order` hint at legacy
+order-arrow display; no stock persistent display was found.
+
+## Wargame order data
+
+### Order parameters (`IA::Order`)
+
+Slot 0 of each vtable is `Clone`, slot 8 the deleting destructor. Default factories `0xCFA740..0xCFA9F0`,
+token dispatch `0xCFADF0` (via `0xB3C420`).
+
+| Class | Vtable | Size | Fields |
+|---|---|---|---|
+| `TOrderParameters` | `0x19A0570` | 0x4 | base |
+| `TOrderWithDestinationParameters` | `0x19A05A0` | 0x10 | +4/+8/+C destination XYZ (∞ = unset) |
+| `TOrderWithTargetParameters` | `0x19A05D0` | 0xC | +4 target unit id (-1 unset), +8 = 4 |
+| `TOrderWithDestinationOrTargetParameters` | `0x19BAC34` | 0x14 | +4 target id, +8/+C/+10 XYZ |
+| `TMoveOrderParameters` | `0x19BAC64` | 0x18 | +4/+8/+C XYZ, +10 byte, +14 int (default 2) |
+| `TAttackOrderParameters` | `0x19BABA4` | 0x10 | target params + byte +C |
+| `TShootOrderParameters` | `0x19BABD4` | 0x14 | target params + byte +C, word +10 |
+| `TOrderLoadParameters` | `0x19BAC04` | 0x1C | +4 XYZ, +10 target id, +14 byte, +18 float (20000) |
+
+### Order tokens
+
+Order types are tokens, fields of the singleton `[0x203AF20]`, read by one-line getters
+(`0xB6AE00` → +0x28, `0xB716E0` → +0x30, ...). Factory `0xCFADF0` pairs each getter with its parameter
+class (e.g. `0xB6AE00` Attack2, `0xB716E0`/`0xB6A740` shoot, `0xB70040`/`0xB6DCD0`/`0xB6DCB0`/`0xB6F150`
+destination, `0xB6F1A0`/`0xB6ADF0`/`0xB72060` destination-or-target, `0xB6F160`/`0xB6F170` load,
+`0xB6A700`/`0xB6DCC0` target, `0xB6A710` no parameters). The token names are decoded in *Order token names*.
+
+### Per-unit current order: `TStateEngineModule`
+
+Vtable `0x19A26B4`, 0x50 bytes, constructed at `0xB6C460`. Module key: `[0x201E6A0]+0xC8`
+(`0xB6D96A`; kind 5 uses +0x1D8), so `pm_sim_module(unit, 0xC8)` in `panel_status.h` reaches it.
+
+- `+0x0C` IA→3D bridge; `+0x10` current order token; `+0x14` order revision (incremented on every set);
+  `+0x18` current `TOrderParameters*` (owned; old one deleted via vtable +0x20); `+0x44` extra value from
+  the second setter; `+0x48` from the descriptor.
+- `+0x1C..+0x2C` u16 state-id vector (data +0x28, count +0x2C) and `+0x30..+0x40` custom-data pointer vector
+  (data +0x3C, count +0x40): the executing state stack, processed at `0xB6A840` (modes 0/1/2), states from the
+  descriptor table `[0x203AF28]+0x1C` (0x28-byte entries; +0x18 create custom data, +0x1C enter, +0x24 transition).
+- Setters: `0xB71550` thiscall(token*, params) and `0xB71590` thiscall(token*, extra, params). 20 and 17
+  call sites. Both also write the token into the bridge's 3D data at +0x18.
+
+The 3D side therefore already knows each unit's current order **type** (`TUnitLogicStateEngineModuleData`,
+vtable `0x1A12268`, token at +0x18), but not its destination or target.
+
+`TModernWarfareOrderableModule` (vtable `0x19B6AC8`) is a bare 0x10-byte module. Its IA→3D message
+(`TOrderableLogicIATo3DMessage`, built at `0x1359AD0` from `0xCB04E2`) carries only `[[0x201D31C]+0x2A8]`.
+
+### Groups: `TGroupModule`
+
+Vtable `0x199B3F8`, 0xF4 bytes (`0xABC380`); (de)serialized at `0xAB7E20`/`0xAB7F80`. Holds the group's
+current order: +0x88 token, +0x8C int, +0x90 `TOrderParameters*`; +0xD0 is a flags block (`0xB3F470`).
+Units receive orders via `TIACheckGroupUnitForSetCurrentOrderMessage` and `0xB61310(unitIds, token, params)`,
+which clones the parameters into each unit's state engine.
+
+## Queued orders (Shift): `TGroupableUnitModule` queue of groups
+
+Every order the player gives creates a **group** (`TGroupModule`, sim key `[0x201E6A0]+0x88`) that holds
+that order (+0x88 token, +0x8C int, +0x90 params). A unit's pending orders are a queue of group ids in
+its groupable-unit module.
+
+**Flag path (input → sim).**
+- `TUIWargame2GiveDirectOrderMousePolicy` slot 3 (`0x12078C0`) passes `[policy+0x44] & 1`, the queue
+  modifier bit, to `0x1209430`.
+- That function stores it at +0x30 of a deferred UI→IA item whose callback is `0x1209230`. The minimap
+  variant (`0x12066B0`) uses `0x1209260`.
+- Both callbacks go to `0xBD77A0`, which calls `0xCFA310(&opts, flag, orderKind)`, which sets byte `opts+4`.
+- `0xB361B0` builds the give-order network action (vtable `0x19A01B8`) and copies `opts` to +0xD0
+  (`0xABA270`).
+- In the sim executor `0xB31830` this becomes `[ebp-0x3E0] = [opts+4]` (`0xB3189D`).
+
+**Branch at `0xB32F48`.**
+- Flag clear (replace): `0xABB3B0` and `0xA69C90`, then each unit joins the new group (`0xABACE0`).
+- Flag set (queue): `0xB36D10(unitIds, &groupId, 0)`.
+
+**`0xB36D10` per unit.**
+- Resolve `TGroupableUnitModule`: key getter `0xABDD80` (`[0x201E6A0]+0x80`), manager
+  `[0x2026F10 + bank*0x404 + key*4]`, then vt+0x40 spans indexed by `unitId & 0xFFFF`.
+- If the queue is empty: clear it (`0xA8AD70`), push the group id and join it now (`0xABACE0`).
+- Otherwise: `push_back` (`0xAC0D70`).
+
+**Queue layout (`TGroupableUnitModule`, ctor `0xABC520`).**
+- u32 group-id vector at +0x10: capacity +0x14, data +0x1C, count +0x20.
+- byte +0x24 is a flag checked when advancing.
+- **queue[0] is the group being executed; queue[1..] are the pending Shift orders, in order.**
+
+**Advance (`0xABE500`).** On completion it erases index 0 (`0xAC2220`) and joins the new front group
+(`0xABACE0`).
+
+Reading it is therefore: unit → groupable module +0x1C/+0x20 → for each id, `TGroupModule` (manager
+table `0x2027314`, i.e. bank 1 of `0x2026F10`, key `[0x201E6A0]+0x88`) → +0x88 token / +0x90 params
+(destination XYZ or target id, as in *Order parameters*). This is all lockstep sim state, so it is the
+same on every client. Show only the local player's units.
+
+The banks are settled statically: `0xB36D10` passes bank 0 for the groupable lookup and reads the group
+collection from the fixed bank-1 table `0x2027314`, indexed by the queued id's low word (*Further layouts*). Still
+to confirm in game: that a group module's +8 is the queued id (wgmod requires it).
+
+## Active route: `TMouvementHandlerLandVehicle` waypoint list
+
+Movement handlers are unit modules (base ctor `0xB02190`: +0x4 descriptor, +0x8 owner unit id,
+unconfirmed). They are also listed flat in `TMouvementHandlerManager` `[0x2039B80]`: data +0x1C,
+count +0x20; handler +0x14 is the type index into manager +0x24 (0x2C stride).
+
+`TMouvementHandlerLandVehicle` (vtable `0x199F658`, 0x2D0 bytes, ctor `0xB0DC80`) keeps the route as
+an evector of 0x34-byte waypoints at +0x254:
+
+| Offset | Field |
+|---|---|
+| +0x254 | capacity |
+| +0x25C | data |
+| +0x260 | count |
+| +0x264 | current index (−1 = none) |
+
+**Waypoint record (0x34 bytes; ctor `0xB0D370`, pathfinder fill `0xB15490`).**
+
+| Offset | Field |
+|---|---|
+| +0x00 | node/edge id |
+| +0x04/+0x08 | waypoint XY (2D; height from terrain) |
+| +0x0C | 1.0 |
+| +0x14..+0x20 | XY copies (corridor bounds) |
+| +0x24 | −2.0 |
+| +0x28 | −1.0 |
+| +0x2C.. | flags |
+| +0x30 | terrain bit 3 from `[0x2026E74]` vt+0x10 (likely road) |
+
+**How the route is filled.**
+- `0xB15490` calls the global path query `0xAE5C40` → `0xB1B8E0` (`[0x2037B70]+0x1C`), reads the
+  result points (`0xAE5C70` → +0xEC, 8-byte XY, data +8, count +0xC) and appends **all** of them.
+- Status 2/4 marks a failed or partial path.
+- The straight-line fallback `0xB130B0` writes two waypoints: current position +0x278, goal +0x1F4.
+
+The remaining route is `waypoints[current .. count-1]`, starting from the unit's position. The list
+only exists for the order being executed. Queued orders get a route when they start.
+
+To confirm in game:
+- whether infantry squads use this handler: `TMouvementHandlerSoldiers`, vtable `0x199F8CC`, is a
+  separate 0x160-byte class, probably cosmetic per-soldier;
+- that +0x8 is the owner unit id;
+- that long orders are not split into partial chunks (status 4).
+
+## Order token names
+
+The singleton `[0x203AF20]` (constructor `0xB66DA0`, which stores it at `0xB66DE9`) holds one u32 token per
+order, each built from its name (`0x4E81C0`). The state engine and the groups store the token value itself
+(`0xB71550`: `mov eax,[arg]; mov [esi+10],eax`), so a token is identified by comparing it with these fields:
+
+| Offset | Name | Offset | Name | Offset | Name |
+|---|---|---|---|---|---|
+| +0x10 | None | +0x40 | Land | +0x70 | AirplaneAttack |
+| +0x18 | Move | +0x44 | GoUp | +0x74 | LoadIntoTransport |
+| +0x1C | Stop | +0x48 | GoDown | +0x78 | LoadUnit |
+| +0x20 | StandBy | +0x4C | MoveAndAttack (hunt) | +0x7C | GenericLoadUnit |
+| +0x24 | Attack | +0x50 | SplitCompany | +0x80 | AirplaneTakeOff |
+| +0x28 | Attack2 | +0x54 | Spread | +0x84 | AirplaneEvacuate |
+| +0x2C | FollowFormation | +0x58 | Reverse | +0x88 | AirplaneShoot |
+| +0x30 | Shoot | +0x5C | SupplyUnit | +0x8C..+0xC8 | BattleGroup*/StrategicPawn* (campaign) |
+| +0x34 | Merge | +0x60 | AskForSupply | | |
+| +0x38 | Regroup | +0x64 | GoGetSupply | | |
+| +0x3C | UnloadFromTransport | +0x68 | EnterDistrict | | |
+| | | +0x6C | AirplanePatrol | | |
+
+There is no separate fast-move token: fast move is presumably `Move` with different `TMoveOrderParameters`
+(+0x10 byte, +0x14 int, default 0/2; the Python enum strings `MayUseRoad`/`CannotUseRoad`/`MustUseRoad` suggest
++0x14 is a road policy). Not confirmed; wgmod logs each distinct pair it sees.
+
+The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParameters@Order@IA@Eugen@@` ...).
+
+## Further layouts (second implementation pass)
+
+- **Module keys** registered at `0xA80408..0xA80670` (`[0x201E6A0]+k`): +0x80 GroupableUnit, +0x88 Group,
+  +0x98 LinkTeam, +0xA8 MouvementHandler (the panel's `pm_moving` reads this one), +0xAC Position,
+  +0xBC Selection, +0xC8 StateEngine, +0x1EC Transportable, +0x1F4 Transporter.
+- **Lookup.** `0xB36D10` indexes both collections by `id & 0xFFFF` (`movzx`), using the first span's entry and
+  the second span when it is null. The group collection is fixed at `0x2027314` (bank 1); it is not chosen from
+  the id. A module's +8 is set by its owner's attach (the base ctor `0xB02190` writes −1).
+- **Groupable unit module** vtable `0x199B350`, queue vector +0x14 capacity, +0x1C data, +0x20 count.
+- **Ownership.** `TLinkTeamModule` (vtable `0x199CB64`, ctor `0xAE0C70`) keeps the owner's object id at +0x10;
+  `0xAEA1A0` resolves it with `0xB006D0` and publishes the team's +0x1C to the 3D side. The object is the
+  player's `TTeam`, the same object as the IA world's viewing player `[0x201D31C]+0x64`.
+- **Object ids** resolve through `0x2037D30 + bank*0x50` (+4 data, +8 count), bank = `id >> 16`, index =
+  `id & 0xFFFF` (`0xB006D0`); the bank count is `[0x20381F8]` (`0xAF868D`), at most 15 by the table's size.
+- **Route index.** `0xB129C0` reads `waypoints[+0x264]` (`imul edx,[edi+264],34; mov ecx,[edi+25C]`).
+- **Other movement handlers** at key +0xA8: `TMouvementHandlerSoldiers` (`0x199F8CC`), `...Helicopter`
+  (`0x19BA3FC`), `...Airplane` (`0x19BA120`), `...WithTarget`, `..._GuidedMissile`. Only the land handler's route
+  is read; the others get straight lines.
+
+## Implementation (wgmod, `src/orders.h`)
+
+- **Producer** (`od_update`): runs in the LoS cursor hooks on the IA thread, at most every 33 ms, with or
+  without Alt. It tracks own units from the cursor's selection (`cursor+0x3C`, data +0x2C, count +0x30),
+  keeps deselected ones for 1 s plus a 2 s fade, and builds per unit:
+  - the current order from the state engine; for non-attack orders, the land handler's remaining route
+    `[unit, waypoints[current..]]` when its last waypoint is within 600 m of the order's goal (a multi-unit
+    move ends at the unit's own formation slot, not the click point); otherwise a straight line;
+  - queue[1..8] from the groupable module, each a straight leg from where the previous one ends (an attack
+    leaves that point at the unit);
+  - targets only while the local team sees them (visibility state 1 or 2).
+- **Geometry**: 5 m wide ribbons sampled every 15 m, anchored at each segment's far end so a driving unit
+  leaves its samples in place; heights from a 2 m cell cache (16384 entries), at most 256 new terrain queries
+  per refresh; arrowheads at move ends, 14 m rings on targets. Water (no terrain) takes the ribbon's nearest
+  terrain height, or the unit's height.
+- **Render** (`od_render`): the LoS render task submits the published quads through the same line batch and
+  render lock before its Alt check; queued legs first, current orders on top; frames older than 1 s are dropped.
+- **Guards**: ten fingerprints in `install_orders`; `tests/check-orders.py` also checks the class vtables by
+  RTTI and the token names in the singleton constructor. `tests/orders.c` covers the producer and renderer
+  against mocks.
+
+### To confirm in game
+
+- that orders appear for selected own units, and that `wgmod.log` shows `orders: producer reached`,
+  `own unit selected`, `order line drawn`, `following a unit's planned route` and, with Shift orders,
+  `drawing queued (Shift) orders` (a `queued order's group was not found` line means the group lookup is wrong);
+- whether `waypoints[+0x264]` is the waypoint being driven to (the line would briefly point back otherwise);
+- infantry: whether their +0xA8 module is the land handler (route) or the soldiers handler (straight line);
+- the `move parameters` lines for move vs fast move, to give fast move its own colour;
+- what the state engine holds once a move is finished (expected StandBy/None: no line);
+- whether the cursor hooks keep running while the mouse is over the HUD (lines vanish after 1 s otherwise);
+- frame cost with large selections (128 tracked units at most).
+
+Not portable: anything relying on WARNO's NDF-driven configuration. The routes of queued (not yet
+started) orders do not exist until each order starts, so those legs are straight.

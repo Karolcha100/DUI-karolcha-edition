@@ -1,0 +1,385 @@
+/* Order display regression tests: the producer's reading of mocked sim modules (current order, planned route,
+ * Shift queue, ownership, target visibility), ground sampling and its cache, fading, and render submission.
+ * Engine/Win32 calls are mocked; this does not prove the Windows ABI or the game's layouts. */
+#define _GNU_SOURCE
+#include <sys/mman.h>
+#include <ucontext.h>
+#include <stdio.h>
+typedef unsigned int u32;
+typedef unsigned char u8;
+typedef int BOOL;
+typedef void *HANDLE;
+#define WINAPI __attribute__((stdcall))
+#define THISCALL __attribute__((thiscall))
+static int failed;
+static u32 tick = 100000;
+static long long counter;
+static void *memset(void *d,int c,u32 n) { u8 *p=d; while(n--) *p++=(u8)c; return d; }
+static void *memcpy(void *d,const void *s,u32 n) { u8 *p=d; const u8 *q=s; while(n--) *p++=*q++; return d; }
+static void log_s(const char *s) { (void)s; }
+static void log_hex(const char *s,u32 v) { (void)s; (void)v; }
+static int heap_ptr(const void *p) { return (u32)p >= 0x10000; }
+static u32 WINAPI GetTickCount(void) { return tick; }
+static BOOL WINAPI QueryPerformanceCounter(long long *out) { *out=counter++; return 1; }
+static BOOL WINAPI QueryPerformanceFrequency(long long *out) { *out=1000000; return 1; }
+static HANDLE WINAPI GetModuleHandleA(const char *s) { (void)s; return 0; }
+static void *WINAPI GetProcAddress(HANDLE h,const char *s) { (void)h; (void)s; return 0; }
+static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expect; (void)n; (void)to; return 0; }
+static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
+typedef struct { u32 at, n, hash; } wg_fingerprint;
+static int image_matches(const wg_fingerprint *guard) { (void)guard; return 1; }
+static int g_los_overlay = 1;
+static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
+static int g_los_profile, g_los_alt_double_tap;
+static int g_orders = 1;
+#include "../src/los.h"
+extern int puts(const char *);
+extern int printf(const char *,...);
+#define CHECK(c) do { if (!(c) && !failed) { failed=__LINE__; printf("Failed line %d: %s\n",__LINE__,#c); } } while(0)
+
+/* World: one unit metre (multiplier 26), terrain z = 1000 + x/10 + y/20, water (no terrain) beyond x = 5000. */
+static float multiplier = 26;
+static u32 height_queries;
+static float terrain(float x, float y) { return 1000+x*.1f+y*.05f; }
+static u8 THISCALL mock_terrain(void *self,const float *from,const float *to,float *hit,int flag)
+{
+    (void)self; (void)to; (void)flag;
+    height_queries++;
+    if (from[0] > 5000) return 0;
+    hit[0] = from[0]; hit[1] = from[1]; hit[2] = terrain(from[0],from[1]);
+    return 1;
+}
+
+enum { K_STATE = 1, K_GROUPABLE, K_GROUP, K_HANDLER, K_LINK };
+#define OWN 5u
+#define ENEMY 6u
+#define TEAM_ID 16u
+#define OTHER_TEAM_ID 17u
+#define GROUP0 0x10020u
+#define GROUP1 0x10021u
+static u8 keys[0x100];
+static void *keys_ptr = keys;
+static u32 tables[0x202];
+static u8 world[0x70], player[0x60], other_player[0x60];
+static void *world_ptr = world;
+static u32 tokens[0x40];
+static u32 tokens_ptr;
+static u32 object_data[32];
+static u8 objects[0x50*15];
+static u32 banks = 2;
+static u8 units[2][0x150], spatial[2][0x40], visibility[2][0x200];
+static u8 state[2][0x50], groupable[0x30], group1[0xF4], handler[0x2D0], link[2][0x18];
+static u8 move_params[0x18], attack_params[0x10];
+static u8 waypoints[4*0x34];
+static u32 queue[2];
+static u8 cursor[0x40], selection[0x34];
+static u32 selected[2];
+
+/* One collection per key: its virtual +40 fills the first span with that key's modules, indexed by id & FFFF. */
+static u32 span_data[6][64];
+static struct { u32 vt; u32 key; } collections[6];
+static void THISCALL spans(void *self, od_span *first, od_span *second)
+{
+    u32 key = ((u32 *)self)[1];
+    first->p = (u32)span_data[key]; first->n = 64; second->p = 0; second->n = 0;
+}
+static u32 collection_vt[0x11];
+
+static void put_module(u32 key, u32 id, u8 *module, u32 vtable)
+{
+    *(u32 *)module = vtable; *(u32 *)(module+8) = id;
+    span_data[key][id & 0xFFFF] = (u32)module;
+}
+
+static void put_unit(u32 i, u32 id, float x, float y, u32 team_object)
+{
+    *(u32 *)(units[i]+0x20) = id;
+    *(u32 *)(units[i]+0xE4) = (u32)spatial[i] | 1;       /* low bits are masked off */
+    float *p = (float *)(spatial[i]+0x30);
+    p[0] = x; p[1] = y; p[2] = terrain(x,y);
+    *(u32 *)(units[i]+0x140) = (u32)visibility[i];
+    object_data[id] = (u32)units[i];
+    put_module(K_LINK,id,link[i],OD_VT_LINK_TEAM);
+    *(u32 *)(link[i]+0x10) = team_object;
+}
+
+static void set_selection(u32 n, u32 a, u32 b)
+{
+    selected[0] = a; selected[1] = b;
+    *(u32 *)(selection+0x2C) = (u32)selected; *(u32 *)(selection+0x30) = n;
+}
+
+static void setup(void)
+{
+    g_los_distance_multiplier = &multiplier;
+    g_los_terrain_manager = &world_ptr;
+    g_los_terrain = mock_terrain;
+    g_los_module_descriptor = &keys_ptr;
+    g_los_module_tables = tables;
+    *(u32 *)(keys+0xC8) = K_STATE; *(u32 *)(keys+0x80) = K_GROUPABLE; *(u32 *)(keys+0x88) = K_GROUP;
+    *(u32 *)(keys+0xA8) = K_HANDLER; *(u32 *)(keys+0x98) = K_LINK;
+    collection_vt[0x10] = (u32)spans;
+    for (u32 k = 1; k < 6; k++) { collections[k].vt = (u32)collection_vt; collections[k].key = k; }
+    tables[K_STATE] = (u32)&collections[K_STATE]; tables[K_GROUPABLE] = (u32)&collections[K_GROUPABLE];
+    tables[K_HANDLER] = (u32)&collections[K_HANDLER]; tables[K_LINK] = (u32)&collections[K_LINK];
+    tables[0x101+K_GROUP] = (u32)&collections[K_GROUP];        /* the group modules are bank 1 */
+    for (u32 i = 0; i < 0x40; i++) tokens[i] = 0x1000+i*4;     /* token value of field i*4 */
+    tokens_ptr = (u32)tokens;
+    g_od_tokens = &tokens_ptr;
+    *(u32 *)(objects+4) = (u32)object_data; *(u32 *)(objects+8) = 32;
+    g_od_objects = objects; g_od_object_banks = &banks;
+    object_data[TEAM_ID] = (u32)player; object_data[OTHER_TEAM_ID] = (u32)other_player;
+    *(u32 *)(world+0x64) = (u32)player; *(u32 *)(player+0x5C) = 3;
+    put_unit(0,OWN,100,100,TEAM_ID);
+    put_unit(1,ENEMY,700,300,OTHER_TEAM_ID);
+    visibility[1][0x28+3*16] = 2;
+    /* Current order: Move to (420,110); the planned route drives through (300,150) to (400,100). */
+    put_module(K_STATE,OWN,state[0],OD_VT_STATE_ENGINE);
+    *(u32 *)(state[0]+0x10) = tokens[0x18/4];
+    *(u32 *)(state[0]+0x18) = (u32)move_params;
+    *(u32 *)move_params = OD_VT_MOVE;
+    float *dest = (float *)(move_params+4); dest[0] = 420; dest[1] = 110; dest[2] = 0;
+    put_module(K_HANDLER,OWN,handler,OD_VT_LAND_HANDLER);
+    const float route[3][2] = {{150,100},{300,150},{400,100}};
+    for (u32 i = 0; i < 3; i++) memcpy(waypoints+i*0x34+4,route[i],8);
+    *(u32 *)(handler+0x25C) = (u32)waypoints; *(u32 *)(handler+0x260) = 3; *(int *)(handler+0x264) = 1;
+    /* Queue: [the group being executed, a Shift attack on the enemy]. */
+    put_module(K_GROUPABLE,OWN,groupable,OD_VT_GROUPABLE);
+    queue[0] = GROUP0; queue[1] = GROUP1;
+    *(u32 *)(groupable+0x1C) = (u32)queue; *(u32 *)(groupable+0x20) = 2;
+    put_module(K_GROUP,GROUP1,group1,OD_VT_GROUP);
+    *(u32 *)(group1+0x88) = tokens[0x24/4];
+    *(u32 *)(group1+0x90) = (u32)attack_params;
+    *(u32 *)attack_params = OD_VT_ATTACK; *(u32 *)(attack_params+4) = ENEMY;
+    *(u32 *)(cursor+0x3C) = (u32)selection;
+    set_selection(1,(u32)units[0],0);
+}
+
+static void refresh(void) { tick += OD_PERIOD_MS; od_update(cursor); }
+
+static const od_frame *published(void) { return &g_od_published; }
+
+static float centre(const od_frame *f, const od_strip *s, u32 i, u32 axis)
+{ return (f->p[s->start+i*2].position[axis]+f->p[s->start+i*2+1].position[axis])*.5f; }
+
+static int strip_known(const od_frame *f, const od_strip *s)
+{
+    for (u32 i = 0; i < s->pairs*2; i++) if (f->p[s->start+i].state != 1) return 0;
+    return 1;
+}
+
+/* Distance from (x,y) to the polyline. */
+static float off_path(float x, float y, const float (*p)[2], u32 n)
+{
+    float best = 1e30f;
+    for (u32 i = 0; i+1 < n; i++) {
+        float dx = p[i+1][0]-p[i][0], dy = p[i+1][1]-p[i][1], t = ((x-p[i][0])*dx+(y-p[i][1])*dy)/(dx*dx+dy*dy);
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
+        float ex = p[i][0]+dx*t-x, ey = p[i][1]+dy*t-y, d = od_length(ex,ey);
+        if (d < best) best = d;
+    }
+    return best;
+}
+
+static u32 batch_vt[3], batch[1] = {0}, quads_submitted, submitted_colours[8], colour_count;
+static los_mesh_vertex submitted[4096];
+static u32 submitted_vertices;
+static struct { u32 vertices[64*4*10]; u32 indices[64*6]; } buffers;
+static void THISCALL mock_allocate(void *b, los_mesh_allocation *out, u32 v, u32 n, u32 a, u32 c)
+{
+    (void)b; (void)a; (void)c;
+    CHECK(v && v <= 256 && n == v/4*6);
+    out->vertices = (u32)buffers.vertices; out->indices = (u32)buffers.indices;
+    out->short_indices = 0; out->base_vertex = 0; out->handle = v/4;
+}
+static void THISCALL mock_commit(void *b, u32 handle)
+{
+    (void)b;
+    const los_mesh_vertex *v = (const los_mesh_vertex *)buffers.vertices;
+    for (u32 i = 0; i < handle*4 && submitted_vertices < 4096; i++) {
+        submitted[submitted_vertices++] = v[i];
+        u32 k = 0;
+        while (k < colour_count && submitted_colours[k] != v[i].colour) k++;
+        if (k == colour_count && colour_count < 8) submitted_colours[colour_count++] = v[i].colour;
+    }
+    quads_submitted += handle;
+}
+static void render(void)
+{
+    quads_submitted = submitted_vertices = colour_count = 0;
+    od_render(batch);
+}
+static int submitted_colour(u32 colour)
+{
+    for (u32 i = 0; i < colour_count; i++) if (submitted_colours[i] == colour) return 1;
+    return 0;
+}
+
+static int orders_test_main(void)
+{
+    setup();
+    batch_vt[0] = (u32)mock_allocate; batch_vt[2] = (u32)mock_commit; batch[0] = (u32)batch_vt;
+
+    /* Current move along its planned route, an arrowhead at its end, then the Shift attack as a straight line from
+     * where the move ends to the target, ringed. */
+    for (u32 i = 0; i < 8; i++) refresh();
+    const od_frame *f = published();
+    CHECK(f->h.strips == 4);
+    const od_strip *route = &f->strip[0], *arrow = &f->strip[1], *attack = &f->strip[2], *ring = &f->strip[3];
+    u32 move = OD_ALPHA_CURRENT << 24 | 0x75FFFF, hit = OD_ALPHA_QUEUED << 24 | 0xFF5454;
+    CHECK(route->colour == move && arrow->colour == move && !route->dashed);
+    CHECK(attack->colour == hit && ring->colour == hit && ring->pairs == OD_RING_SEGMENTS+1);
+    CHECK(strip_known(f,route) && strip_known(f,arrow) && strip_known(f,attack) && strip_known(f,ring));
+    /* The route starts at the unit, skips the waypoint already passed and keeps to the path. */
+    const float path[3][2] = {{100,100},{300,150},{400,100}};
+    CHECK(los_close(centre(f,route,0,0),100,.01f) && los_close(centre(f,route,0,1),100,.01f));
+    int through = 0;
+    for (u32 i = 0; i < route->pairs; i++) {
+        float x = centre(f,route,i,0), y = centre(f,route,i,1);
+        CHECK(off_path(x,y,path,3) < .01f);
+        CHECK(los_close(centre(f,route,i,2),terrain(x,y),.6f));
+        if (los_close(x,300,.01f) && los_close(y,150,.01f)) through = 1;
+        if (i) {   /* samples no further apart than the spacing */
+            float d = od_length(x-centre(f,route,i-1,0),y-centre(f,route,i-1,1));
+            CHECK(d <= OD_SAMPLE_M+.01f && d > .5f);
+        }
+    }
+    CHECK(through);
+    /* The ribbon stops at the arrow's base; the arrow's tip is the route's end, not the order's goal (420,110). */
+    CHECK(arrow->pairs == 2);
+    CHECK(los_close(f->p[arrow->start+2].position[0],400,.01f) && los_close(f->p[arrow->start+2].position[1],100,.01f));
+    float bx = centre(f,route,route->pairs-1,0), by = centre(f,route,route->pairs-1,1);
+    CHECK(los_close(od_length(400-bx,100-by),OD_ARROW_LENGTH_M,.05f));
+    CHECK(los_close(centre(f,attack,0,0),400,.01f) && los_close(centre(f,attack,0,1),100,.01f));
+    CHECK(los_close(centre(f,attack,attack->pairs-1,0),700,.01f) && los_close(centre(f,attack,attack->pairs-1,1),300,.01f));
+    CHECK(los_close(centre(f,ring,0,0),700+OD_RING_M,.01f) && los_close(centre(f,ring,0,1),300,.01f));
+    /* Ribbon width. */
+    const los_overlay_point *l = &f->p[route->start+2], *r = &f->p[route->start+3];
+    CHECK(los_close(od_length(l->position[0]-r->position[0],l->position[1]-r->position[1]),2*OD_HALF_WIDTH_M,.01f));
+
+    /* Unchanged geometry costs no new terrain queries: every height comes from the cache. */
+    height_queries = 0;
+    refresh();
+    CHECK(!height_queries && published()->h.strips == 4);
+
+    /* Render: queued legs first, current on top; quads at the sampled ground plus the overlay's lift. */
+    render();
+    u32 expected = 0;
+    for (u32 i = 0; i < 4; i++) expected += f->strip[i].pairs-1;
+    CHECK(quads_submitted == expected && submitted_colour(move) && submitted_colour(hit) && colour_count == 2);
+    CHECK(submitted[0].colour == hit);
+    for (u32 i = 0; i < submitted_vertices; i++)
+        CHECK(submitted[i].u == 13000 && submitted[i].v == .5f &&
+              los_close(submitted[i].position[2],terrain(submitted[i].position[0],submitted[i].position[1])+26,1));
+
+    /* A target out of the local team's sight is not followed: no attack line, no ring. */
+    visibility[1][0x28+3*16] = 0;
+    refresh();
+    CHECK(published()->h.strips == 2);
+    visibility[1][0x28+3*16] = 1;
+    refresh();
+    CHECK(published()->h.strips == 4);
+
+    /* A route that ends far from the order's goal is another order's: a straight line to the goal instead. */
+    *(u32 *)(handler+0x260) = 2;
+    float *far = (float *)(waypoints+1*0x34+4);
+    far[0] = 100+OD_ROUTE_SLACK_M*2; far[1] = 100;
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 4);
+    CHECK(los_close(f->p[f->strip[1].start+2].position[0],420,.01f) && los_close(f->p[f->strip[1].start+2].position[1],110,.01f));
+    for (u32 i = 0; i < f->strip[0].pairs; i++) CHECK(los_close(centre(f,&f->strip[0],i,1),100+(centre(f,&f->strip[0],i,0)-100)/32,.05f));
+    far[0] = 300; far[1] = 150;
+    *(u32 *)(handler+0x260) = 3;
+
+    /* Hunt (MoveAndAttack) is orange and dashed: every other quad is left out. */
+    *(u32 *)(state[0]+0x10) = tokens[0x4C/4];
+    refresh();
+    f = published();
+    CHECK(f->strip[0].dashed && f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xFFA845) && !f->strip[1].dashed);
+    render();
+    expected = f->strip[0].pairs/2;
+    for (u32 i = 1; i < f->h.strips; i++) expected += f->strip[i].pairs-1;
+    CHECK(quads_submitted == expected);
+    /* Stop/StandBy draw nothing; the queued attack then starts from the unit. */
+    *(u32 *)(state[0]+0x10) = tokens[0x20/4];
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 2 && los_close(centre(f,&f->strip[0],0,0),100,.01f));
+    *(u32 *)(state[0]+0x10) = tokens[0x18/4];
+
+    /* An enemy in the selection shows nothing (orders are lockstep state every client has). */
+    set_selection(1,(u32)units[1],0);
+    g_od_tracked = 0;
+    refresh();
+    CHECK(!published()->h.strips && !g_od_tracked);
+
+    /* Deselected: full strength for OD_HOLD_MS, a linear fade over OD_FADE_MS, then gone. */
+    set_selection(1,(u32)units[0],0);
+    refresh();
+    u32 left = tick;
+    set_selection(0,0,0);
+    tick = left+OD_HOLD_MS-OD_PERIOD_MS; refresh();
+    CHECK(published()->strip[0].colour == move);
+    tick = left+OD_HOLD_MS+OD_FADE_MS/2-OD_PERIOD_MS; refresh();
+    CHECK(published()->strip[0].colour >> 24 == (OD_ALPHA_CURRENT*128/255));
+    tick = left+OD_HOLD_MS+OD_FADE_MS-OD_PERIOD_MS; refresh();
+    CHECK(!published()->h.strips && !g_od_tracked);
+    /* The renderer drops a stale frame. */
+    set_selection(1,(u32)units[0],0);
+    refresh();
+    render(); CHECK(quads_submitted);
+    tick += OD_EXPIRY_MS+1;
+    render(); CHECK(!quads_submitted);
+
+    /* A long route over unseen ground fills in over several refreshes (bounded queries), then stays cached. Past
+     * x = 5000 there is no terrain: those samples keep the last ground height instead of vanishing. */
+    static u8 long_route[200*0x34];
+    for (u32 i = 0; i < 200; i++) { float *w = (float *)(long_route+i*0x34+4); w[0] = 100+i*60.0f; w[1] = 100+(i%2)*20.0f; }
+    float *dest = (float *)(move_params+4);
+    dest[0] = 100+199*60.0f; dest[1] = 120;
+    *(u32 *)(handler+0x25C) = (u32)long_route; *(u32 *)(handler+0x260) = 200; *(int *)(handler+0x264) = 0;
+    refresh();
+    f = published();
+    CHECK(f->h.strips >= 2 && !strip_known(f,&f->strip[0]));
+    CHECK(f->strip[0].pairs > OD_QUERIES);
+    u32 rounds = 1;
+    for (;;) {
+        int all = 1;
+        for (u32 i = 0; i < published()->h.strips; i++) all &= strip_known(published(),&published()->strip[i]);
+        if (all || rounds == 20) break;
+        refresh(); rounds++;
+    }
+    CHECK(rounds > 1 && rounds < 20);
+    f = published();
+    const od_strip *s = &f->strip[0];
+    for (u32 i = 0; i < s->pairs; i++)
+        if (centre(f,s,i,0) > 5000) CHECK(los_close(centre(f,s,i,2),f->p[s->start+(i-1)*2].position[2],.01f));
+    /* Very long routes keep their end. */
+    CHECK(los_close(f->p[f->strip[1].start+2].position[0],100+199*60.0f,.01f));
+    height_queries = 0;
+    refresh();
+    CHECK(height_queries <= 2);
+
+    if (failed) { printf("orders regression tests FAILED at line %d\n",failed); return 1; }
+    puts("orders: route, Shift queue, ownership, target sight, height cache, fade and submission pass");
+    return 0;
+}
+
+/* Engine vectors round-trip addresses through u32 fields: run on a below-4GB stack, as tests/los.c. */
+static ucontext_t host_context, test_context;
+static int test_result;
+static void on_test_stack(void) { test_result = orders_test_main(); }
+int main(void)
+{
+    void *stack = mmap(0,1024*1024,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_32BIT,-1,0);
+    if (stack == MAP_FAILED || (unsigned long)stack+1024*1024 > 0x100000000UL) return 2;
+    getcontext(&test_context);
+    test_context.uc_stack.ss_sp = stack; test_context.uc_stack.ss_size = 1024*1024;
+    test_context.uc_link = &host_context;
+    makecontext(&test_context,on_test_stack,0);
+    swapcontext(&host_context,&test_context);
+    munmap(stack,1024*1024);
+    return test_result;
+}

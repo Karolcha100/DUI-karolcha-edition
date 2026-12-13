@@ -26,14 +26,17 @@ static void THISCALL los_overlay_task_render(void *task)
      * for the next frame BEFORE any early return, including when Alt is up. */
     g_los_task_reschedule(task,1);
     los_log_once(LOS_DIAG_RENDER,"wgmod: LOS render callback reached\n");
-    if (!g_los_overlay || !los_input_active()) return;
-    los_log_once(LOS_DIAG_RENDER_ALT,"wgmod: LOS Alt detected on render thread\n");
+    if (!g_los_overlay) return;
     u8 *proxy = (u8 *)*(u32 *)((u8 *)task+0x40);
     /* Like the original renderer, resources are borrowed only within the owner's
      * callback. The owner's deleting destructor removes this task before teardown. */
     u8 *resources = (u8 *)*(u32 *)(proxy+0x98);
     u8 *resource = resources ? (u8 *)*(u32 *)(resources+0x10) : 0;
     void *batch = resource ? (void *)*(u32 *)(resource+0x2C) : 0;
+    /* Order lines show without Alt; they share the batch and the render lock. */
+    if (batch) od_render(batch);
+    if (!los_input_active()) return;
+    los_log_once(LOS_DIAG_RENDER_ALT,"wgmod: LOS Alt detected on render thread\n");
     if (batch) { los_render_overlay(batch); los_render_extras(batch); }
     else los_log_once(LOS_DIAG_BATCH,"wgmod: LOS waiting: render resource has no mesh batch\n");
 }

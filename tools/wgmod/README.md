@@ -211,6 +211,18 @@ left clicks even when the panel and rail redraws are disabled; LoS never edits t
 copied geometry, with no simulation queries or pointers on the render thread. The tactical UI proxy removes its task before
 freeing resources. Code fingerprints disable the feature if the expected game code does not match.
 
+**Visible orders** (WARNO-style, `[orders] enabled=1`, the default; needs `[los] enabled=1`, whose hooks it
+shares). Your own selected units show what they have been told to do, drawn on the ground without holding any key:
+the current order follows the unit's planned route (road and detour included) to an arrowhead, and each
+Shift-queued order follows as a fainter straight leg from where the previous one ends. Queued legs are straight because the game plans a route
+only when an order starts; each becomes the real route once the unit begins it. Colours: move cyan, reverse
+white, hunt (attack-move) dashed orange, attack/fire red with a ring on the target, load/unload green, supply
+yellow, other orders gray. A target is followed only while your team sees it. A deselected unit keeps its lines
+for one second, then they fade over two (WARNO's timings). Enemy and allied units never show orders: every
+client holds them (lockstep), so drawing them would leak them. Fast move is not told apart from move yet;
+`wgmod.log` records each distinct move-parameter set (`orders: move parameters`) so it can be mapped in game.
+Native Windows validation is pending.
+
 The earlier Fire Pos. overlay was tested successfully on native Windows. Alt-only activation and
 moving-unit updates, ring labels, identification gating and the new contour renderer have local
 regression coverage; native Windows performance and visual validation are still pending.
@@ -241,6 +253,13 @@ not replace native Windows gameplay and teardown validation.
 
 `sh package.sh` builds `build/wgmod.zip`, containing the DLL and the source INI unchanged.
 The source INI enables the overlay by default; set `[los] enabled=0` to disable it.
+
+`sh tests/run-orders.sh` checks the order display's fingerprints, class vtables (RTTI) and decoded order token
+names against the executable, then runs its producer and renderer against mocked sim modules: the planned route
+(from the unit, past driven waypoints, to its end rather than the order's click point), the Shift queue, ownership,
+target sight, a route that belongs to another order, hunt dashes, stop orders, fading and render expiry, bounded
+terrain queries with a cached steady state, and water without terrain. Engine design and addresses are in
+[the order display notes](../re/order-display-notes.md).
 
 `sh tests/run-los.sh` runs the current query, producer, mesh and task-lifecycle regression checks.
 They cover visibility from all garrison origins (including a blocked nearest origin), per-origin
@@ -304,6 +323,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `panel_lifecycle.h` | Panel destructor hook shared by click bindings and weapon prediction |
 | `weapon_icons.h` | Weapons-off icon prediction and installation |
 | `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
+| `orders.h` | Visible orders: sim-side order/route/queue capture, ground ribbons and their submission |
 | `panel*.h` | Selected-unit model, simulation snapshots, input, layout and rendering |
 | `events.h` / `event_queue.h` / `event_policy.h` | Native event collection, admission filters and bounded copied-data history |
 | `event_sound.h` / `event_objective.h` | Event cues and per-objective text/sound configuration |

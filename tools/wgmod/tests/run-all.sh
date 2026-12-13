@@ -2,6 +2,6 @@
 # Run every host regression; fail on the first failed suite.
 set -eu
 cd "$(dirname "$0")/.."
-for suite in startup events los panel rail label-tile; do
+for suite in startup events los orders panel rail label-tile; do
     sh "tests/run-$suite.sh"
 done

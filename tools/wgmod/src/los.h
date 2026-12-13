@@ -194,6 +194,7 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
     u32 count = heap_ptr(selected) ? *(u32 *)(selected+0x30) : 0;
     if (!heap_ptr(selected) || count)
         los_update(cursor,count != 1 || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
+    od_update(cursor);
     __sync_lock_release(&g_los_overlay_worker);
 }
 
@@ -211,13 +212,18 @@ static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *u
     /* Produce once for either observer, after the under-mouse list is refreshed.
      * Selected feedback can carry a unit/order position instead of mouse XYZ. */
     los_update(cursor,(const float *)(c+0x0C));
+    od_update(cursor);
     __sync_lock_release(&g_los_overlay_worker);
     return result;
 }
 
 static void install_los(void)
 {
-    if (!g_los_overlay) { log_s("wgmod: LOS off in wgmod.ini\n"); return; }
+    if (!g_los_overlay) {
+        log_s("wgmod: LOS off in wgmod.ini\n");
+        if (g_orders) { g_orders = 0; log_s("wgmod: orders off (they need the LoS hooks: [los] enabled=1)\n"); }
+        return;
+    }
     /* Guard the recovered game layouts and every query/task entry before hooking. */
     static const wg_fingerprint guards[] = {
         {0xB3B860,0x743,0x7B5BE5AAu}, {0xBDE0D0,0x24D,0x70079FADu},
@@ -294,6 +300,7 @@ static void install_los(void)
     orig_cursor_input = (fn_cursor_input)hook(0xBDFEF0,prologue,5,(void *)hk_cursor_input);
     if (!orig_cursor_input) { g_los_overlay = 0; return; }
     install_los_render_task();
+    install_orders();
     if (g_los_overlay) {
         log_s("wgmod: LOS enabled; hold left Alt or double-tap it to latch (rail SLT/OPT/WPN/FA/MESH); cursor or selected unit\n");
         log_s("wgmod: LOS reads left Alt from the game's key table (no Windows key polling)\n");
