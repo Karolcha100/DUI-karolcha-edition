@@ -15,7 +15,8 @@
  *  - the order: state engine token Attack / Attack2 / Shoot (+24/+28/+30 of the token singleton), its parameters'
  *    target id; a ground order targets a ground fake object, whose position is the aim point;
  *  - the gun: weapon manager (key +208, vtable 19BF3A8) +20 turrets; turret T +80 the active weapon W, +84 state
- *    (2 aiming), +2C/+28 aim start/end, +74 the last shot's scatter radius (shot context +44, copied at 0xD8821E);
+ *    (2 aiming), +2C/+28 aim start/end. (+74 is not the last shot's radius: it read 0 in game; the shot context
+ *    0xC9FDE0 fills is a local of the turret's fire function, 0xD881AF);
  *    W +14 -> +C the TAmmunition A (+F1 TirIndirect, +AC PhysicalDamages, +10C SmokeDescriptor, +58 TempsDeVisee,
  *    +D8 NbrProjectilesSimultanes, dispersion +98/+9C/+A0/+A4, ground ranges +6C/+70), +6C its stock S
  *    (+0 reserve, +8 left in the salvo, +10 per shot, +14 shots per salvo; panel-notes.md);
@@ -37,6 +38,10 @@
 #define AR_SEGMENT_DEG   3.0f
 #define AR_LIFT          3.0f      /* native units between layers, so they never fight for depth */
 #define AR_MAX_TAG       4
+/* The shot planner's hit-roll factor (shell-flight-notes.md, Scatter radius): measured in game 2026-12-12 as 0.80 of
+ * the base radius for two ammunitions (DispersionAtMin/Max 7800/7800 and 10400/20800, corrected x G) at default
+ * experience; impacts sit up to that radius, many right at it. Rounds landing wider widen the ring. */
+#define AR_HIT_ROLL      0.8f
 
 #define AR_VT_COMPANY_UNIT   0x019B2350u
 #define AR_VT_WEAPON_MANAGER 0x019BF3A8u
@@ -117,14 +122,14 @@ static void ar_f(ar_buf *s, float v)   /* two decimals */
 static void ar_end(ar_buf *s) { ar_s(s,"\n"); log_s(s->b); }
 
 enum { AR_DIAG_SCAN, AR_DIAG_ORDER, AR_DIAG_NO_AIM, AR_DIAG_FULL, AR_DIAG_ROUND, AR_DIAG_UNMATCHED, AR_DIAG_LOST,
-       AR_DIAG_DRAWN, AR_DIAG_DONE, AR_DIAG_MANY, AR_DIAG_NO_QUEUE, AR_DIAG_NAME };
+       AR_DIAG_DRAWN, AR_DIAG_DONE, AR_DIAG_MANY, AR_DIAG_NO_QUEUE, AR_DIAG_NAME, AR_DIAG_WIDER };
 static volatile u32 g_ar_diagnostics;
 static int ar_once(u32 stage)
 {
     u32 bit = 1u << stage;
     return !(g_ar_diagnostics & bit) && !(__sync_fetch_and_or(&g_ar_diagnostics,bit) & bit);
 }
-static u32 g_ar_logged_markers, g_ar_logged_rounds;
+static u32 g_ar_logged_markers, g_ar_logged_rounds, g_ar_logged_salvos;
 
 /* ---- maths ---- */
 
@@ -288,9 +293,9 @@ static float ar_now(int *ticks)
 typedef struct { u32 serial; int impact; float flight; u32 present; } ar_round;
 typedef struct {
     u32 id, total, fired, cut, start_serial, aim_units, aim_done, lost;
-    float radius_predicted, radius_shot, position[3];
-    int last_left, pending_shot;          /* stock rounds left in the salvo; tick a stock drop went unmatched */
-    u32 pending_ms;
+    float radius_predicted, seen, position[3];   /* the planner's radius before the hit roll; widest impact off aim */
+    int last_left;                        /* stock units left in the salvo at the last refresh */
+    u32 drops, pending_ms;                /* rounds the stock says were fired; since when more than were matched */
     ar_round round[AR_MAX_ROUNDS];
 } ar_gun;
 typedef struct {
@@ -375,9 +380,52 @@ static void ar_log_round(const ar_marker *m, const ar_gun *g, const u8 *r, int n
     ar_f(&b,*(const float *)(r+0x60)); ar_s(&b," s, distance "); ar_f(&b,*(const float *)(r+0x44));
     ar_s(&b,", dz "); ar_f(&b,impact[2]-launch[2]);
     ar_s(&b,", off aim "); ar_f(&b,ar_sqrt(dx*dx+dy*dy));
-    ar_s(&b,", radius predicted "); ar_f(&b,g->radius_predicted);
-    ar_s(&b,", turret +74 "); ar_f(&b,g->radius_shot);
+    ar_s(&b,", planner radius "); ar_f(&b,g->radius_predicted);
+    ar_s(&b," (x"); ar_f(&b,AR_HIT_ROLL); ar_s(&b," = "); ar_f(&b,g->radius_predicted*AR_HIT_ROLL); ar_s(&b,")");
     if (m->smoke) ar_s(&b,", smoke");
+    ar_end(&b);
+}
+
+/* The code the layouts above come from; a mismatch turns the markers off (install_orders). */
+static const wg_fingerprint g_ar_guards[] = {
+    /* TAmmunition property registration: TirIndirect +F1, PhysicalDamages +AC, SmokeDescriptor +10C, TempsDeVisee
+     * +58, NbrProjectilesSimultanes +D8, dispersion +94/+9C/+A0/+A4, ground ranges +6C/+70. */
+    {0xC2F780,0x8E0,0x00DD5AD2u},
+    /* TCompanyUnitModule: the company id at +10 and its collection under key +148. */
+    {0xC5A87A,0x1A,0x9ADC6813u}, {0xC5B1A9,0x1C,0x7E82BEE4u},
+    /* TWeaponManagerModule's collection under key +208. */
+    {0xDA0225,0x38,0xDD9AEE07u},
+    /* Turret: active weapon +80, state +84 (3 and 6 aimed). */
+    {0xD8E020,0x31,0xD9FBB8AFu},
+    /* Projectile manager append: the sim clock +D0, serial +40 and the record it fills. */
+    {0xCF801D,0xE3,0xF2887DDEu},
+    /* Alliance table. */
+    {0xA635C0,0x1F,0x099EC715u},
+    /* Shot planner: the hit-roll factor (1 - min(1, p)) x 10 that AR_HIT_ROLL stands for. */
+    {0xC9FE4E,0x2B,0xED60137Bu}
+};
+static int ar_guards_ok(void)
+{
+    for (u32 i = 0; i < sizeof g_ar_guards/sizeof g_ar_guards[0]; i++)
+        if (!image_matches(&g_ar_guards[i])) return 0;
+    return 1;
+}
+
+/* A finished salvo: its widest impact against the planner's radius, per gun, to check AR_HIT_ROLL. */
+static void ar_log_salvo(const ar_marker *m)
+{
+    if (g_ar_logged_salvos >= 16) return;
+    g_ar_logged_salvos++;
+    ar_buf b = {{0},0};
+    ar_s(&b,"wgmod: artillery: salvo landed, stack "); ar_x(&b,m->company);
+    ar_s(&b,m->unit_target ? ", unit target" : ", ground");
+    for (u32 i = 0; i < m->guns; i++) {
+        const ar_gun *g = &m->gun[i];
+        ar_s(&b,"; gun "); ar_x(&b,g->id); ar_s(&b," "); ar_u(&b,g->fired); ar_s(&b,"/"); ar_u(&b,g->total);
+        ar_s(&b," rounds"); if (g->cut) ar_s(&b," (cut)");
+        ar_s(&b,", widest "); ar_f(&b,g->seen); ar_s(&b," of planner "); ar_f(&b,g->radius_predicted);
+        if (g->radius_predicted > 0) { ar_s(&b," = x"); ar_f(&b,g->seen/g->radius_predicted); }
+    }
     ar_end(&b);
 }
 
@@ -472,15 +520,14 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
         ar_weapon w;
         const u8 *unit = od_object(g->id);
         int alive = unit && *(const u32 *)(unit+0x20) == g->id && ar_weapon_of(g->id,&w);
-        if (!alive) {
-            if (!g->cut && ar_once(AR_DIAG_LOST)) log_s("wgmod: artillery: a gun left its salvo (lost or out of its weapon)\n");
+        if (!alive) {   /* after its last round this is only the turret moving on; before it, the gun is gone */
+            if (!g->cut && g->fired < g->total && ar_once(AR_DIAG_LOST))
+                log_s("wgmod: artillery: a gun left its salvo before its last round (lost or out of its weapon)\n");
             g->cut = 1; g->lost = 1; continue;
         }
         od_unit_position(unit,g->id,g->position);
         float dx = m->aim[0]-g->position[0], dy = m->aim[1]-g->position[1], dz = m->aim[2]-g->position[2];
         g->radius_predicted = ar_predicted_radius(w.ammo,ar_sqrt(dx*dx+dy*dy+dz*dz));
-        float shot = *(const float *)(w.T+0x74);
-        if (g->fired && los_finite(shot) && shot > 0) g->radius_shot = shot;
         if (!g->cut) {
             u32 token;
             if (ar_order_target(g->id,&token) != m->target) g->cut = 1;
@@ -494,10 +541,17 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
             g->aim_done = gone <= 0 ? 0 : (u32)gone > g->aim_units ? g->aim_units : (u32)gone;
         } else if (state >= 3 && state <= 6) g->aim_done = g->aim_units;
         else g->aim_done = 0;
-        /* A drop in the stock with no matching round within 3 s means the shooter field is not what we think. */
-        int left = heap_ptr(w.S) ? *(const int *)(w.S+8) : -1;
-        if (left >= 0 && g->last_left > left && !g->cut && !g->pending_shot) { g->pending_shot = 1; g->pending_ms = ms; }
+        /* Rounds the stock says were fired, against the rounds matched in the queue: more for 3 s means the shooter
+         * field is not what we think. (The queue is read before this, so a shot shows up here a frame late.) */
+        int left = heap_ptr(w.S) ? *(const int *)(w.S+8) : -1, per = heap_ptr(w.S) ? *(const int *)(w.S+0x10) : 0;
+        if (left >= 0 && g->last_left > left && per > 0 && !g->cut) {
+            int k = *(const int *)(w.ammo+0xD8);
+            g->drops += (u32)((g->last_left-left)/per*(k < 1 ? 1 : k > 4 ? 4 : k));
+        }
         g->last_left = left;
+        u32 owed = g->drops < g->total ? g->drops : g->total;
+        if (owed <= g->fired || g->cut) g->pending_ms = 0;
+        else if (!g->pending_ms) g->pending_ms = ms ? ms : 1;
     }
     (void)team; (void)ticks;
 }
@@ -532,7 +586,11 @@ static void ar_read_rounds(int ticks)
                 ar_round *n = &g->round[g->fired++];
                 n->serial = serial; n->impact = *(const int *)(r+0x4C); n->flight = *(const float *)(r+0x60);
                 n->present = 1;
-                g->pending_shot = 0;
+                if (!m->unit_target) {   /* a unit target moves and adds its size: only a ground aim measures scatter */
+                    const float *at = (const float *)(r+0x20);
+                    float dx = at[0]-m->aim[0], dy = at[1]-m->aim[1], off = ar_sqrt(dx*dx+dy*dy);
+                    if (los_finite(off) && off > g->seen) g->seen = off;
+                }
                 if (ar_once(AR_DIAG_ROUND)) log_s("wgmod: artillery: rounds matched to their gun (record +08 = shooter id)\n");
                 ar_log_round(m,g,r,ticks);
             }
@@ -543,7 +601,7 @@ static void ar_read_rounds(int ticks)
 /* A stock drop that no record matched: log the records nearest the gun, for the shooter field. */
 static void ar_check_unmatched(const ar_gun *g, u32 ms)
 {
-    if (!g->pending_shot || ms-g->pending_ms < 3000 || !ar_once(AR_DIAG_UNMATCHED)) return;
+    if (!g->pending_ms || ms-g->pending_ms < 3000 || !ar_once(AR_DIAG_UNMATCHED)) return;
     const u8 *pm = *AR_PROJECTILES;
     ar_buf b = {{0},0};
     ar_s(&b,"wgmod: artillery: gun "); ar_x(&b,g->id); ar_s(&b," fired (stock) but no queue record has it at +08");
@@ -774,8 +832,11 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         float radius = 0;
         for (u32 g = 0; g < m->guns; g++) {
             ar_check_unmatched(&m->gun[g],ms);
-            float r = m->gun[g].radius_shot > 0 && m->gun[g].radius_shot < m->gun[g].radius_predicted*20 ?
-                      m->gun[g].radius_shot : m->gun[g].radius_predicted;
+            float r = m->gun[g].radius_predicted*AR_HIT_ROLL;
+            if (m->gun[g].seen > r && m->gun[g].seen < r*4) {   /* wider than the hit roll we assume */
+                if (ar_once(AR_DIAG_WIDER)) log_s("wgmod: artillery: a round landed outside the assumed scatter radius; ring widened\n");
+                r = m->gun[g].seen;
+            }
             if (r > radius) radius = r;
         }
         memset(pieces,0,sizeof pieces);
@@ -784,6 +845,7 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         if (layout.remaining != m->last_remaining || layout.aiming) { m->last_remaining = layout.remaining; m->changed_ms = ms; }
         if (layout.done || ms-m->changed_ms > AR_STALE_MS) {
             if (layout.done && ar_once(AR_DIAG_DONE)) log_s("wgmod: artillery: a salvo landed; its marker removed\n");
+            if (layout.done) ar_log_salvo(m);
             ar_finish(m,ms);
             m->used = 0;
             continue;

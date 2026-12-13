@@ -1,0 +1,78 @@
+/* Artillery marker ring layout (artillery_ring.h): the design's rules for aiming, firing, landing, cancelling,
+ * unit vs progress mode and the marker's end. Pure layout; the sim reads are checked in game (wgmod.log). */
+#include <stdio.h>
+#include <string.h>
+typedef unsigned int u32;
+#include "../src/artillery_ring.h"
+
+static int failed;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n",__FILE__,__LINE__,#c); failed = 1; } } while (0)
+static int near(float a, float b) { return a-b < .01f && b-a < .01f; }
+static u32 count(const ar_layout *l, u32 kind)
+{
+    u32 n = 0;
+    for (u32 i = 0; i < l->arcs; i++) n += l->arc[i].kind == kind;
+    return n;
+}
+static ar_piece p[AR_MAX_PIECES];
+static ar_layout l;
+
+int main(void)
+{
+    /* One gun aiming 4 s, 2 gone: half its ring filled, 4 notches (a closed ring has no end notch). */
+    memset(p,0,sizeof p);
+    p[0].total = 4; p[0].aim_units = 4; p[0].aim_done = 2;
+    ar_layout_ring(p,1,&l);
+    CHECK(l.aiming && l.aim_left == 2 && !l.done && l.remaining == 4 && l.total == 4);
+    CHECK(l.arcs == 1 && l.arc[0].kind == AR_ARC_COLOUR && near(l.arc[0].a0,0) && near(l.arc[0].a1,180));
+    CHECK(l.notches == 4 && near(l.track[0][1],360));
+
+    /* Four guns of 5 (20 rounds: unit mode). Gun 0 fired 2: the first landed, the second 2 s into its 4 s flight. */
+    memset(p,0,sizeof p);
+    for (u32 i = 0; i < 4; i++) { p[i].total = 5; p[i].aim_units = 4; p[i].aim_done = 4; }
+    p[0].fired = 2; p[0].round[0].travel = 4; p[0].round[1].travel = 4; p[0].round[1].left = 2;
+    ar_layout_ring(p,4,&l);
+    CHECK(l.total == 20 && l.remaining == 19 && l.in_air == 1 && !l.done && l.aiming);
+    CHECK(near(l.track[0][0],2.5f) && near(l.track[0][1],87.5f) && near(l.track[1][0],92.5f));
+    {   /* gun 0: colour over its 3 unfired rounds, white over the second half of round 2's unit */
+        float slice = 85.0f/5;
+        int colour = 0, white = 0;
+        for (u32 i = 0; i < l.arcs; i++) {
+            const ar_arc *a = &l.arc[i];
+            if (a->a1 > 90) continue;
+            if (a->kind == AR_ARC_COLOUR) colour = near(a->a0,2.5f+2*slice) && near(a->a1,87.5f);
+            if (a->kind == AR_ARC_WHITE) white = near(a->a0,2.5f+1.5f*slice) && near(a->a1,2.5f+2*slice);
+        }
+        CHECK(colour && white);
+    }
+
+    /* Four guns of 6 (24 rounds: progress mode): one white band from landed to fired, no per-round arcs. */
+    memset(p,0,sizeof p);
+    for (u32 i = 0; i < 4; i++) { p[i].total = 6; p[i].aim_units = 4; p[i].aim_done = 4; p[i].fired = 3; }
+    for (u32 i = 0; i < 4; i++) for (u32 r = 0; r < 3; r++) { p[i].round[r].travel = 5; p[i].round[r].left = r ? 3 : 0; }
+    ar_layout_ring(p,4,&l);
+    CHECK(l.total == 24 && l.remaining == 20 && l.in_air == 8 && count(&l,AR_ARC_WHITE) == 4);
+
+    /* Cancelled: a gun that never fired goes dark and leaves the total; one cut after 2 keeps only those 2. */
+    memset(p,0,sizeof p);
+    for (u32 i = 0; i < 3; i++) { p[i].total = 5; p[i].aim_units = 4; p[i].aim_done = 4; }
+    p[0].cut = 1;
+    p[1].cut = 1; p[1].fired = 2; p[1].round[0].travel = 4; p[1].round[1].travel = 4; p[1].round[1].left = 1;
+    p[2].fired = 5; for (u32 r = 0; r < 5; r++) p[2].round[r].travel = 4;
+    ar_layout_ring(p,3,&l);
+    CHECK(l.total == 7 && l.remaining == 1 && count(&l,AR_ARC_DARK) == 2 && !l.done && !l.aiming);
+
+    /* The last round lands: no "done" look, the marker goes. */
+    p[1].round[1].left = 0;
+    ar_layout_ring(p,3,&l);
+    CHECK(l.done && l.remaining == 0);
+
+    /* A long aim (20 s) on a narrow arc keeps only every 5th notch. */
+    memset(p,0,sizeof p);
+    for (u32 i = 0; i < 4; i++) { p[i].total = 4; p[i].aim_units = 20; }
+    ar_layout_ring(p,4,&l);
+    CHECK(l.aim_left == 20 && l.notches == 4*5);
+
+    if (!failed) puts("artillery: ring aim, rounds in the air, progress bands, cancelling and removal pass");
+    return failed;
+}

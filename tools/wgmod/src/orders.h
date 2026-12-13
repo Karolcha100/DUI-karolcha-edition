@@ -577,7 +577,11 @@ static void install_orders(void)
             log_s("wgmod: orders disabled (order/route layout fingerprint mismatch)\n");
             g_orders = g_artillery = 0; return;
         }
-    if (g_artillery) log_s("wgmod: artillery: own and allied stacks' salvo markers on (needs in-game confirmation)\n");
+    if (g_artillery && !ar_guards_ok()) {
+        log_s("wgmod: artillery markers disabled (ammunition/projectile layout fingerprint mismatch)\n");
+        g_artillery = 0;
+    }
+    if (g_artillery) log_s("wgmod: artillery: own and allied stacks' salvo markers on\n");
     if (!g_orders) return;
     log_s("wgmod: orders: own units' current and queued orders shown while selected\n");
 }

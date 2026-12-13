@@ -193,16 +193,37 @@ ground click is still to see in game.
 - **HE value.** Presumably PhysicalDamages (+0xAC). The weapon card's source was not traced; check one
   card in game.
 
-## To confirm in game
+## Confirmed in game (2026-12-12)
 
-1. **Impact queue.** Log each projectile-manager append (fire tick, `+0x4C`, `+0x60`, launch and impact
-   XYZ, `+0x04`/`+0x08`). Confirm:
-   - which handle is the shooter;
-   - that the shell lands on `+0x4C`;
-   - that `+0x60` matches `flight_time.py` for 3-4 distances.
-2. **Scatter.** Log turret `+0x74` after each shot, the scatter-function inputs, and the distance from
-   impact to aim point. This gives the hit-roll factor, and whether a ground target uses the corrected
-   multiplier.
-3. **Fire-at-position order.** The state-engine token and the target object's spatial kind for a
-   ground click.
-4. **HE value.** Shown on a weapon card versus PhysicalDamages.
+From the marker's diagnostics (`wgmod.log`): one single-gun stack (PhysicalDamages 15, TempsDeVisee 20, speed
+55000) and a four-gun stack (PhysicalDamages 3, TempsDeVisee 4, speed 36000). Both had default experience and
+fired at the ground.
+
+1. **Impact queue.**
+   - Record `+0x08` is the shooter's unit id: every round matched its gun. `+0x04` is the target id (`0xFFFFFFFF`
+     once the target is gone).
+   - Shells land on `+0x4C`.
+   - `+0x60` agrees with `flight_time.py`: 4.21 s logged, 4.21 s predicted at the gun's mean distance of
+     146000 with dz −154.
+   - `+0x44` is the scattered distance, not the aimed one: it differs per round while the flight time stays
+     the same.
+2. **Scatter.**
+   - Turret `+0x74` read 0 throughout, so it is not the last shot's radius. The shot context `0xC9FDE0` fills is
+     a local of the caller (`0xD881AF` passes frame addresses).
+   - The impacts' largest distance from the aim point is 0.80 x the formula's base radius for both
+     ammunitions. For 7800/7800 that is the planner radius 7976 against an impact at 6377; for 10400/20800
+     with corrected x G it is ≤ 0.77 over 4 rounds. The 0.80 is the hit-roll factor `(1 − min(1, p)) x 10`
+     at default experience, or the experience record's `+0x44`.
+   - Many impacts sit right at 0.8R, so the offset is not a uniform disc.
+   - The corrected multiplier applies to a ground target, with `G` ≈ 2.0: the 10400/20800 gun had a planner
+     radius of 23205 against a base of 11613.
+3. **Fire-at-position order.** A ground click sends **Shoot** (+0x30). The target is a `TUniteFakeTarget`
+   (vtable `0x19A94E4`). Repeated orders alternated between ids 4 and 5, apparently a new object per order.
+4. **HE value.** The marker shows PhysicalDamages rounded (3 and 15). Not yet checked against a weapon card.
+
+Still open:
+
+- smoke rounds in the queue;
+- the hit-roll factor at other experience levels and morale (the marker logs each salvo's widest impact
+  against the formula);
+- a unit target.

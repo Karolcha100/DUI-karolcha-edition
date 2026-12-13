@@ -223,6 +223,24 @@ client holds them (lockstep), so drawing them would leak them. Fast move is not 
 `wgmod.log` records each distinct move-parameter set (`orders: move parameters`) so it can be mapped in game.
 Native Windows validation is pending.
 
+**Artillery salvo marker** (`[artillery] enabled=1`, the default; needs `[los] enabled=1`). When your stack, or
+an ally's, gets an indirect-fire order, a ring lies on the ground around the aim point. Its size is the scatter
+radius, the widest of the stack's guns. The ring is split into one arc per gun (up to four):
+
+- while a gun aims, its arc fills one unit per second;
+- once it fires, its arc has one unit per round: owner colour not fired, white in the air (draining over that
+  round's flight time), bare track landed, dark gray cancelled;
+- a stack firing more than 20 rounds shows progress bands instead of per-round units.
+
+Below the ring: rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. An ally's
+marker carries their 4-character name. The marker goes when the last round lands; the game's repeat salvos
+on the same order get none.
+
+Own rings are cyan, allies' amber. Enemy fire is never shown (lockstep), and a unit target is followed only while
+your team sees it. Rounds come from the game's projectile queue, matched to their gun. The radius is the game's
+scatter formula times 0.8, the hit-roll factor measured in game for default experience. A round landing wider
+widens the ring. `wgmod.log` logs each finished salvo's widest impact against the formula, to check that factor.
+
 The earlier Fire Pos. overlay was tested successfully on native Windows. Alt-only activation and
 moving-unit updates, ring labels, identification gating and the new contour renderer have local
 regression coverage; native Windows performance and visual validation are still pending.
@@ -260,6 +278,11 @@ names against the executable, then runs its producer and renderer against mocked
 target sight, a route that belongs to another order, hunt dashes, stop orders, fading and render expiry, bounded
 terrain queries with a cached steady state, and water without terrain. Engine design and addresses are in
 [the order display notes](../re/order-display-notes.md).
+
+`sh tests/run-artillery.sh` checks the salvo marker's fingerprints, class vtables, module keys, the ammunition
+fields it reads (decoded from the property registration) and its globals against the executable. It then tests
+the ring layout: aiming, rounds in the air, progress bands, cancelling and removal. Addresses are in
+[the shell flight notes](../re/shell-flight-notes.md).
 
 `sh tests/run-los.sh` runs the current query, producer, mesh and task-lifecycle regression checks.
 They cover visibility from all garrison origins (including a blocked nearest origin), per-origin
@@ -324,6 +347,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `weapon_icons.h` | Weapons-off icon prediction and installation |
 | `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
 | `orders.h` | Visible orders: sim-side order/route/queue capture, ground ribbons and their submission |
+| `artillery.h` / `artillery_ring.h` | Artillery salvo marker: stack orders, guns and rounds; the ring's layout |
 | `panel*.h` | Selected-unit model, simulation snapshots, input, layout and rendering |
 | `events.h` / `event_queue.h` / `event_policy.h` | Native event collection, admission filters and bounded copied-data history |
 | `event_sound.h` / `event_objective.h` | Event cues and per-objective text/sound configuration |
