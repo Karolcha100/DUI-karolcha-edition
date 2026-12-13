@@ -41,7 +41,8 @@
 #define AR_MAX_RECORDS   16384
 #define AR_SEGMENT_DEG   3.0f
 #define AR_LONG_RANGE_M  10000.0f  /* displayed metres of ground range from which the ring's band is AR_LONG_THICK x */
-#define AR_LONG_THICK    1.5f
+#define AR_BAND_THICK    1.875f    /* every ring's band over the design's width: the old 10 km band (user, 2026-12-13) */
+#define AR_LONG_THICK    1.5f      /* a 10 km stack's band over that (user, 2026-12-13) */
 #define AR_TEXT_SCALE    1.5f      /* the captions' size, over the original ring-relative size (user, 2026-12-12) */
 #define AR_LIFT          3.0f      /* native units between layers, so they never fight for depth */
 #define AR_MAX_TAG       4
@@ -879,10 +880,11 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     g.x = m->aim[0]; g.y = m->aim[1]; g.z = m->aim[2];
     float r = radius > u*15 ? radius : u*15;
     float s = ar_stroke_scale(r,u);   /* past AR_ROOM_REF_M the strokes lag the ring: room for more units */
-    /* The band is 1.25 times the design's width (user, 2026-12-12), grown outwards only: its inner edge stays
-     * where it was, a gap outside the impact area. */
+    /* The band is AR_BAND_THICK times the design's width (user, 2026-12-13: as thick as the 10 km band was), and a
+     * 10 km stack's AR_LONG_THICK times that; grown outwards only: its inner edge stays where it was, a gap outside
+     * the impact area. */
     float prog0 = s*4 > u*1.5f ? s*4 : u*1.5f;
-    g.prog = prog0*1.25f*(m->long_range ? AR_LONG_THICK : 1.0f);
+    g.prog = prog0*AR_BAND_THICK*(m->long_range ? AR_LONG_THICK : 1.0f);
     g.track = g.prog;
     g.outline = s*1.5f > u*.6f ? s*1.5f : u*.6f;
     float inner = r+(r*.04f > u*4 ? r*.04f : u*4);   /* the outline's inner edge */

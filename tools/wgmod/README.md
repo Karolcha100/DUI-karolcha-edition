@@ -253,7 +253,7 @@ radius, the widest of the stack's guns. The ring is split into one arc per gun (
   (draining over that round's flight time), the dark base landed, opaque black cancelled;
 - a stack firing more than 20 rounds shows progress bands instead of per-round units.
 
-A stack with a gun of 10 000 m range or more gets a band 1.5 times as thick. Below the ring (captions 1.5 times the earlier size): rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. An ally's
+The band is as thick for every stack as it once was for 10 km guns; a stack with a gun of 10 000 m range or more gets a band 1.5 times thicker still. Below the ring (captions 1.5 times the earlier size): rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. An ally's
 marker carries their 4-character name. The marker goes when the last round lands, except for a smoke salvo:
 its ring stays and counts down the first cloud's 70 s (the game's smoke TimeToLive), from that round's impact. The
 ring turns gray, with one teal band that drains clockwise, notched every 10 s, and the caption reads "SMOKE Ns". Orders are told apart per gun: the game
