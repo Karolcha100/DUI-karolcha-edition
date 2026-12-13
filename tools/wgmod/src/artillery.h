@@ -3,7 +3,8 @@
 /*
  * Design and RE: the user's canvas "Artillery order marker" (artillery_ring.h has its rules) and
  * tools/re/shell-flight-notes.md. A stack (company) always gets one order, so a marker is one stack's order to
- * one target: up to four guns, each with its own aim, salvo and rounds. Allies' orders are lockstep state their
+ * one target: up to four guns, each with its own aim, salvo and rounds. An order fires one salvo. Ground
+ * targets' ids are recycled, so an order ends for a gun once the gun is seen off it (g->left), not by its id. Allies' orders are lockstep state their
  * own clients show too; nothing of the enemy is read, and a target unit is used only while the local team sees it.
  *
  * Runs inside the order display (orders.h): the producer on the IA thread from od_update, its quads and captions in
@@ -31,8 +32,9 @@
 
 #define AR_MAX_MARKERS   16
 #define AR_SCAN_MS       200       /* looking for new orders; markers already up refresh with every frame */
-#define AR_FINISHED      32
+#define AR_FINISHED      64        /* guns whose finished salvo's order is still up */
 #define AR_FINISHED_MS   5000      /* a finished order not seen this long is forgotten */
+#define AR_MOVED         50.0f     /* a ground target this far from its marker's aim is a new order's */
 #define AR_STALE_MS      600000    /* a marker that never progresses is dropped after this */
 #define AR_MAX_RECORDS   16384
 #define AR_SEGMENT_DEG   3.0f
@@ -122,7 +124,8 @@ static void ar_f(ar_buf *s, float v)   /* two decimals */
 static void ar_end(ar_buf *s) { ar_s(s,"\n"); log_s(s->b); }
 
 enum { AR_DIAG_SCAN, AR_DIAG_ORDER, AR_DIAG_NO_AIM, AR_DIAG_FULL, AR_DIAG_ROUND, AR_DIAG_UNMATCHED, AR_DIAG_LOST,
-       AR_DIAG_DRAWN, AR_DIAG_DONE, AR_DIAG_MANY, AR_DIAG_NO_QUEUE, AR_DIAG_NAME, AR_DIAG_WIDER };
+       AR_DIAG_DRAWN, AR_DIAG_DONE, AR_DIAG_MANY, AR_DIAG_NO_QUEUE, AR_DIAG_NAME, AR_DIAG_WIDER, AR_DIAG_REUSED,
+       AR_DIAG_MOVED };
 static volatile u32 g_ar_diagnostics;
 static int ar_once(u32 stage)
 {
@@ -323,6 +326,8 @@ static float ar_now(int *ticks)
 typedef struct { u32 serial; int impact; float flight; u32 present; } ar_round;
 typedef struct {
     u32 id, total, fired, cut, start_serial, aim_units, aim_done, lost;
+    u32 left;                             /* seen off this order (none, another target, the target moved): any
+                                             order it has from then on is a new one, even on the same target id */
     float radius_predicted, seen, position[3];   /* the planner's radius before the hit roll; widest impact off aim */
     int last_left;                        /* stock units left in the salvo at the last refresh */
     u32 drops, pending_ms;                /* rounds the stock says were fired; since when more than were matched */
@@ -337,32 +342,59 @@ typedef struct {
     ar_gun gun[AR_MAX_PIECES];
 } ar_marker;
 static ar_marker g_ar_markers[AR_MAX_MARKERS];
-static struct { u32 company, target, seen_ms; } g_ar_finished[AR_FINISHED];
+/* Guns whose salvo landed while they still had its order: that order is not shown again. Kept per gun, as an order
+ * is told apart from the next only by the gun leaving it: the game recycles ground targets' ids (a new ground
+ * order often gets the last one's id), so stack and target id do not name an order. */
+static struct { u32 id, target, unit_target, seen_ms; float aim[3]; } g_ar_finished[AR_FINISHED];
 static u32 g_ar_finished_count, g_ar_last_scan;
 static const void *g_ar_world;
 
-static ar_marker *ar_find(u32 company, u32 target)
+static int ar_moved(const float a[3], const float b[3])
 {
-    for (u32 i = 0; i < AR_MAX_MARKERS; i++)
-        if (g_ar_markers[i].used && g_ar_markers[i].company == company && g_ar_markers[i].target == target)
-            return &g_ar_markers[i];
-    return 0;
+    float dx = a[0]-b[0], dy = a[1]-b[1], dz = a[2]-b[2];
+    return !(dx*dx+dy*dy+dz*dz <= AR_MOVED*AR_MOVED);
 }
-static int ar_finished(u32 company, u32 target, u32 ms)
+
+/* The marker gun id's order at target belongs to: the one it is in, unless it left that one, else one of its
+ * stack's at that target it is not in yet. */
+static ar_marker *ar_find(u32 company, u32 target, u32 id)
 {
-    for (u32 i = 0; i < g_ar_finished_count; i++)
-        if (g_ar_finished[i].company == company && g_ar_finished[i].target == target) {
+    ar_marker *open = 0;
+    for (u32 i = 0; i < AR_MAX_MARKERS; i++) {
+        ar_marker *m = &g_ar_markers[i];
+        if (!m->used || m->company != company || m->target != target) continue;
+        u32 g = 0;
+        while (g < m->guns && m->gun[g].id != id) g++;
+        if (g == m->guns) { if (!open) open = m; continue; }
+        if (!m->gun[g].left) return m;
+    }
+    return open;
+}
+static void ar_forget(u32 i) { g_ar_finished[i] = g_ar_finished[--g_ar_finished_count]; }
+/* Whether gun id's order (target, at its aim) is one whose salvo already landed; any other order forgets that. */
+static int ar_finished(u32 id, u32 target, u32 unit_target, const float *aim, u32 ms)
+{
+    for (u32 i = 0; i < g_ar_finished_count; i++) {
+        if (g_ar_finished[i].id != id) continue;
+        if (g_ar_finished[i].target == target && g_ar_finished[i].unit_target == unit_target
+            && (unit_target || !aim || !ar_moved(aim,g_ar_finished[i].aim))) {   /* no aim: cannot tell, keep it */
             g_ar_finished[i].seen_ms = ms; return 1;
         }
+        ar_forget(i);
+        return 0;
+    }
     return 0;
 }
 static void ar_finish(const ar_marker *m, u32 ms)
 {
-    if (g_ar_finished_count == AR_FINISHED) g_ar_finished[0] = g_ar_finished[--g_ar_finished_count];
-    g_ar_finished[g_ar_finished_count].company = m->company;
-    g_ar_finished[g_ar_finished_count].target = m->target;
-    g_ar_finished[g_ar_finished_count].seen_ms = ms;
-    g_ar_finished_count++;
+    for (u32 g = 0; g < m->guns; g++) {
+        if (m->gun[g].left || m->gun[g].lost) continue;   /* off the order already: what it gets next is new */
+        if (g_ar_finished_count == AR_FINISHED) ar_forget(0);
+        u32 n = g_ar_finished_count++;
+        g_ar_finished[n].id = m->gun[g].id; g_ar_finished[n].target = m->target;
+        g_ar_finished[n].unit_target = m->unit_target; g_ar_finished[n].seen_ms = ms;
+        memcpy(g_ar_finished[n].aim,m->aim,sizeof m->aim);
+    }
 }
 
 /* The aim point of target id: a ground fake's position, or a unit's while the local team sees it. */
@@ -502,7 +534,10 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
             u32 id = *(const u32 *)(cm+8), company = *(const u32 *)(cm+0x10);
             if (company == 0xFFFFFFFFu) continue;
             u32 token = 0, target = ar_order_target(id,&token);
-            if (target == 0xFFFFFFFFu) continue;
+            if (target == 0xFFFFFFFFu) {   /* no attack order: a finished one is over */
+                for (u32 k = 0; k < g_ar_finished_count; k++) if (g_ar_finished[k].id == id) { ar_forget(k); break; }
+                continue;
+            }
             const u8 *owner = ar_owner(id);
             if (!owner) continue;
             u32 owner_team = *(const u32 *)(owner+0x5C);
@@ -510,7 +545,11 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
             if (!mine && !ar_allied(team,owner_team)) continue;
             ar_weapon w;
             if (!ar_weapon_of(id,&w)) continue;
-            ar_marker *m = ar_find(company,target);
+            float aim[3];
+            u32 unit_target;
+            int aimed = ar_aim_point(target,team,aim,&unit_target);
+            if (ar_finished(id,target,unit_target,aimed ? aim : 0,ms)) continue;
+            ar_marker *m = ar_find(company,target,id);
             if (m) {
                 u32 g = 0, firing = 0;
                 while (g < m->guns && m->gun[g].id != id) firing |= m->gun[g++].fired;
@@ -521,10 +560,7 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
                     continue;
                 }
             } else {
-                if (ar_finished(company,target,ms)) continue;
-                float aim[3];
-                u32 unit_target;
-                if (!ar_aim_point(target,team,aim,&unit_target)) {
+                if (!aimed) {
                     if (ar_once(AR_DIAG_NO_AIM)) log_hex("wgmod: artillery: an order's target has no usable position; target ",target);
                     continue;
                 }
@@ -546,6 +582,13 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
                 m->created_ms = m->changed_ms = ms;
                 m->corrected = -1;
                 if (ar_once(AR_DIAG_ORDER)) log_s("wgmod: artillery: a stack's indirect-fire order found\n");
+                for (u32 k = 0; k < AR_MAX_MARKERS; k++)
+                    if (&g_ar_markers[k] != m && g_ar_markers[k].used && g_ar_markers[k].company == company
+                        && g_ar_markers[k].target == target && ar_once(AR_DIAG_REUSED)) {
+                        log_hex("wgmod: artillery: a new order reuses the target id of its stack's last one, whose "
+                                "rounds are still in the air; both shown. Target ",target);
+                        break;
+                    }
             }
             /* Arcs in unit id order, so they keep their places. */
             u32 at = m->guns;
@@ -570,6 +613,17 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
         m->corrected = c.corrected;
         ar_log_correction(m,&c);
     }
+    if (!m->unit_target) {   /* the game moves or recycles a ground target for a new order */
+        float at[3];
+        u32 unit;
+        if (ar_aim_point(m->target,team,at,&unit) && (unit || ar_moved(at,m->aim))) {
+            u32 any = 0;
+            for (u32 i = 0; i < m->guns; i++)
+                if (!m->gun[i].left) { m->gun[i].left = m->gun[i].cut = 1; any = 1; }
+            if (any && ar_once(AR_DIAG_MOVED))
+                log_hex("wgmod: artillery: a marker's ground target moved (a new order on the same id); target ",m->target);
+        }
+    }
     for (u32 i = 0; i < m->guns; i++) {
         ar_gun *g = &m->gun[i];
         ar_weapon w;
@@ -578,14 +632,14 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
         if (!alive) {   /* after its last round this is only the turret moving on; before it, the gun is gone */
             if (!g->cut && g->fired < g->total && ar_once(AR_DIAG_LOST))
                 log_s("wgmod: artillery: a gun left its salvo before its last round (lost or out of its weapon)\n");
-            g->cut = 1; g->lost = 1; continue;
+            g->cut = 1; g->lost = 1; g->left = 1; continue;
         }
         od_unit_position(unit,g->id,g->position);
         float dx = m->aim[0]-g->position[0], dy = m->aim[1]-g->position[1], dz = m->aim[2]-g->position[2];
         g->radius_predicted = ar_predicted_radius(w.ammo,ar_sqrt(dx*dx+dy*dy+dz*dz),m->corrected == 1);
-        if (!g->cut) {
+        if (!g->left) {   /* after its last round too: off the order now, any order later is a new one */
             u32 token;
-            if (ar_order_target(g->id,&token) != m->target) g->cut = 1;
+            if (ar_order_target(g->id,&token) != m->target) g->cut = g->left = 1;
         }
         int state = *(const int *)(w.T+0x84);
         float start = *(const float *)(w.T+0x2C), end = *(const float *)(w.T+0x28);
@@ -608,7 +662,7 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
         if (owed <= g->fired || g->cut) g->pending_ms = 0;
         else if (!g->pending_ms) g->pending_ms = ms ? ms : 1;
     }
-    (void)team; (void)ticks;
+    (void)ticks;
 }
 
 /* Every refresh: the queue's rounds that belong to tracked guns. */

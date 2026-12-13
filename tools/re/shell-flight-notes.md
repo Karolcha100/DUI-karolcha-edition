@@ -231,7 +231,12 @@ fired at the ground.
    team, the relation and the sight value. That log will show whether a ground fake target's owner is
    enemy or neutral.
 4. **Fire-at-position order.** A ground click sends **Shoot** (+0x30). The target is a `TUniteFakeTarget`
-   (vtable `0x19A94E4`). Repeated orders alternated between ids 4 and 5, apparently a new object per order.
+   (vtable `0x19A94E4`). Its ids are recycled: in the test, 12 orders used only 4 and 5, and an order often
+   got the same id as the one before (back to back 4, 4). So stack + target id does not name an order: the
+   first build missed every order that reused the id of one whose salvo had landed or was still in the air
+   (serials 25-32 in that log: 8 rounds without a marker). An order fires one salvo; there is no repeat.
+   The marker now ends a gun's order when the gun is seen off it (no attack order, another target, or the
+   ground target moved), and logs a reused id and a moved target once.
 5. **HE value.** The marker shows PhysicalDamages rounded (3 and 15). Not yet checked against a weapon card.
 
 Still open:

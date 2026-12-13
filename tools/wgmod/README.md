@@ -233,8 +233,9 @@ radius, the widest of the stack's guns. The ring is split into one arc per gun (
 - a stack firing more than 20 rounds shows progress bands instead of per-round units.
 
 Below the ring: rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims. An ally's
-marker carries their 4-character name. The marker goes when the last round lands; the game's repeat salvos
-on the same order get none.
+marker carries their 4-character name. The marker goes when the last round lands. Orders are told apart per gun: the game
+recycles ground targets' ids, so a new order that gets the last one's id (often, while the last rounds are still
+in the air) is still a new marker.
 
 Own rings are cyan, allies' amber. Enemy fire is never shown (lockstep), and a unit target is followed only while
 your team sees it. Rounds come from the game's projectile queue, matched to their gun. The radius is the game's
