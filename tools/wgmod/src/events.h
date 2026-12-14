@@ -87,10 +87,29 @@ static void events_sync_locked(u32 now, u32 world, u32 viewer)
     g_events_epoch = world; g_events_viewer = viewer; g_events_time = now;
 }
 /* Caller holds the queue lock. Hits and deaths share the same copied-view policy. */
-static int events_position_eligible_locked(const float *position, u32 tick)
+/* 0 = admitted; otherwise why the offscreen filter drops it (indexes events_reason_text). */
+static u32 events_position_reason_locked(const float *position, u32 tick)
 {
-    return !g_events_offscreen || (position && g_events_view_valid &&
-        tick-g_events_view_tick <= 1000 && !ep_on_screen(g_events_view_matrix,position));
+    if (!g_events_offscreen) return 0;
+    if (!position) return 1;
+    if (!g_events_view_valid) return 2;
+    if (tick-g_events_view_tick > 1000) return 3;
+    return ep_on_screen(g_events_view_matrix,position) ? 4 : 0;
+}
+/* Each milestone or drop reason of the unit-event producers is logged once per session, so a quiet log can be told
+ * apart from a dead hook. Bits 0..7 and 24: milestones; 8+reason: hits dropped; 16+reason: deaths dropped. */
+static u32 g_events_diag;
+static const char *const events_reason_text[5] = {
+    "admitted", "no unit position", "no camera snapshot", "camera snapshot stale (UI not drawing)", "unit is on screen"};
+static void events_diag(u32 bit, const char *text)
+{
+    if (__sync_fetch_and_or(&g_events_diag,1u<<bit) & 1u<<bit) return;
+    log_s("wgmod: events: "); log_s(text); log_s("\n");
+}
+static void events_diag_drop(u32 base, const char *what, u32 reason)
+{
+    if (!reason || reason >= 5 || (__sync_fetch_and_or(&g_events_diag,1u<<(base+reason)) & 1u<<(base+reason))) return;
+    log_s("wgmod: events: "); log_s(what); log_s(" dropped by offscreen_only: "); log_s(events_reason_text[reason]); log_s("\n");
 }
 static void events_emit_subject(u32 kind, const char *text, const float *position, u32 subject,
                                 const es_sound *sound)
@@ -101,14 +120,16 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
     events_lock();
     u32 now = events_now();
     events_sync_locked(now,*(u32 *)0x201D318,viewer);
-    if (kind == EQ_DESTROYED && !events_position_eligible_locked(position,tick)) {
-        events_unlock(); return;
+    u32 reason = kind == EQ_DESTROYED ? events_position_reason_locked(position,tick) : 0;
+    if (reason) {
+        events_unlock(); events_diag_drop(16,"unit destruction",reason); return;
     }
     if ((kind == EQ_HALF || kind == EQ_QUARTER) && (g_events_once & (1u<<kind))) {
         events_unlock(); return;
     }
     if (kind == EQ_HALF || kind == EQ_QUARTER) g_events_once |= 1u<<kind;
     int result = eq_push_subject(&g_events,kind,text,position,now,g_events_merge_ms,subject);
+    if (kind == EQ_DESTROYED) events_diag(7,"a unit destruction was logged");
     /* Every ping is a fresh placement, so a merged beacon row still sounds. */
     if ((result == 1 || (result && kind == EQ_BEACON)) && sound->cue) {
         g_events_pending |= 1u<<kind;
@@ -240,9 +261,11 @@ static u8 *events_target(void *event)
 }
 static void events_target_message(void *manager, void *event, u32 kind)
 {
-    if (!events_own_manager(manager)) return;
+    events_diag(3,"the unit-death callback ran");
+    if (!events_own_manager(manager)) { events_diag(4,"death callback: not the local player's manager"); return; }
     u8 *unit = events_target(event);
-    if (!unit || !events_own_unit(unit)) return;
+    if (!unit) { events_diag(5,"death callback: no target unit in the event"); return; }
+    if (!events_own_unit(unit)) { events_diag(6,"death callback: the unit is not the local player's"); return; }
     char name[128]; float pos[3]; int located;
     events_unit(unit,name,sizeof name,pos,&located);
     events_message(kind,name,located ? pos : 0);
@@ -263,6 +286,7 @@ static void events_batch_before(u8 *m, events_hit *h)
     u8 *unit = readable(m,0x1A0) ? ((fn_ptr)0xC52DE0)(m) : 0;
     int own = g_events_active && events_own_unit(unit);
     if (!own) return;
+    events_diag(0,"a damage batch hit one of the local player's units");
     h->before = *(float *)(m+0x190); h->before_damage = *(float *)(m+0x19C);
     h->id = *(u32 *)(unit+0x20);
     events_unit(unit,h->name,sizeof h->name,h->pos,&h->located);
@@ -277,10 +301,15 @@ static void events_batch_after(u8 *m, const events_hit *h)
     events_lock();
     u32 now = events_now();
     events_sync_locked(now,*(u32 *)0x201D318,viewer);
-    int eligible = alive && events_position_eligible_locked(h->located ? h->pos : 0,tick);
+    u32 reason = events_position_reason_locked(h->located ? h->pos : 0,tick);
+    int eligible = alive && !reason;
     u32 admitted = ep_add(&g_events_policy,h->id,now,g_events_hit_ms,damage,suppression,
                           (float)g_events_damage_min,(float)g_events_suppression_min,eligible);
     events_unlock();
+    if (!alive) events_diag(1,"a hit was lethal (the destruction callback reports it)");
+    else if (reason) events_diag_drop(8,"unit hit",reason);
+    else if (!admitted) events_diag(2,"a hit changed nothing, or is still below the damage/suppression threshold");
+    if (admitted) events_diag(24,"a hit passed the filters and the threshold");
     if (admitted&1) events_message(EQ_DAMAGED,h->name,h->located ? h->pos : 0);
     if (admitted&2) events_message(EQ_SUPPRESSED,h->name,h->located ? h->pos : 0);
 }
