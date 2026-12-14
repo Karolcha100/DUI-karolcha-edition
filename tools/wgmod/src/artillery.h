@@ -58,6 +58,8 @@
  * smoke round and incendiary/napalm cloud (gfx/everything.ndfbin, build 131544; only an AI test cloud has 40). Read
  * from the files, not the sim: the descriptor's in-memory layout is not mapped. */
 #define AR_SMOKE_TICKS   (70*5)
+/* Arme (+0xE8, the damage family) up to this is small arms (1) or HE (3); above it the family number is the AP value. */
+#define AR_AP_FAMILY_HE  3
 
 #define AR_VT_COMPANY_UNIT   0x019B2350u
 #define AR_VT_WEAPON_MANAGER 0x019BF3A8u
@@ -356,7 +358,7 @@ typedef struct {
     ar_round round[AR_MAX_ROUNDS];
 } ar_gun;
 typedef struct {
-    u32 used, company, target, token, mine, team, guns, he, smoke, unit_target;
+    u32 used, company, target, token, mine, team, guns, he, ap, smoke, unit_target;
     u32 long_range;                       /* a gun reaches AR_LONG_RANGE_M or more: the ring is drawn thicker */
     u32 created_ms, changed_ms, logged, last_remaining;
     int corrected;                        /* the target's shots now: 1 corrected, 0 not, -1 not known yet */
@@ -447,7 +449,7 @@ static void ar_log_marker(const ar_marker *m, const ar_weapon *w)
     ar_s(&b,m->unit_target ? " (a unit)" : " (ground)"); ar_s(&b," object vtable ");
     const u8 *o = od_object(m->target);
     ar_x(&b,o ? *(const u32 *)o : 0);
-    ar_s(&b,", HE "); ar_u(&b,m->he); ar_s(&b," (PhysicalDamages "); ar_f(&b,*(const float *)(w->ammo+0xAC));
+    ar_s(&b,", HE "); ar_u(&b,m->he); ar_s(&b,", AP "); ar_u(&b,m->ap); ar_s(&b," (PhysicalDamages "); ar_f(&b,*(const float *)(w->ammo+0xAC));
     ar_s(&b,")"); if (m->smoke) ar_s(&b,", smoke");
     ar_s(&b,", aim "); ar_f(&b,*(const float *)(w->ammo+0x58));
     ar_s(&b," s, speed "); ar_f(&b,*(const float *)(w->ammo+0xBC));
@@ -603,6 +605,12 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
                 memcpy(m->aim,aim,sizeof m->aim);
                 float he = *(const float *)(w.ammo+0xAC);
                 m->he = los_finite(he) && he > 0 ? (u32)(he+.5f) : 0;
+                /* A rocket's bomblets carry no HE of their own (PhysicalDamages is the stock 1) and an armour-piercing
+                 * value instead: the damage family, Arme +E8, above 3 (1 and 3 are small arms and HE) is that AP
+                 * value, as the tank guns' 10..50 and the MLRS bomblets' 37..44 show (gfx/everything.ndfbin). */
+                u32 family = *(const u32 *)(w.ammo+0xE8);
+                m->ap = family > AR_AP_FAMILY_HE && family < 1000 && m->he <= 1 ? family : 0;
+                if (m->ap) m->he = 0;
                 m->smoke = *(const u32 *)(w.ammo+0x10C) != 0;
                 if (!mine) ar_team_name_get(owner_team,m->tag);
                 m->created_ms = m->changed_ms = ms;
@@ -968,10 +976,10 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
             text[n++] = 's'; text[n] = 0;
             for (u32 i = split-1; i < n; i++) colour[i] = 2;
         }
-    } else if (m->he) {
-        ar_number(text,&n,m->he);
+    } else if (m->ap || m->he) {
+        ar_number(text,&n,m->ap ? m->ap : m->he);
         split = n;
-        const char *w = " HE";
+        const char *w = m->ap ? " AP" : " HE";
         while (*w) text[n++] = *w++;
         text[n] = 0;
         for (u32 i = 0; i < n; i++) colour[i] = i < split ? 0 : 1;

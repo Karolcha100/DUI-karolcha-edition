@@ -42,6 +42,7 @@ expected = {
     'TirIndirect': 0xF1, 'PhysicalDamages': 0xAC, 'SmokeDescriptor': 0x10C, 'TempsDeVisee': 0x58,
     'NbrProjectilesSimultanes': 0xD8, 'DispersionAtMinRange': 0x9C, 'DispersionAtMaxRange': 0xA0,
     'CorrectedShotDispersionMultiplier': 0xA4, 'PorteeMaximale': 0x6C, 'PorteeMinimale': 0x70,
+    'Arme': 0xE8,
 }
 for name, offset in expected.items():
     assert fields.get(name) == offset, f'{name} at {fields.get(name)}, not {offset:#x}'

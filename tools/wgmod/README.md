@@ -254,7 +254,7 @@ radius, the widest of the stack's guns. The ring is split into one arc per gun (
   (draining over that round's flight time), the dark base landed, opaque black cancelled;
 - a stack firing more than 20 rounds shows progress bands instead of per-round units.
 
-The band is as thick for every stack as it once was for 10 km guns; a stack with a gun of 10 000 m range or more gets a band 1.5 times thicker still. Below the ring (captions 1.5 times the earlier size): rounds remaining/total, the HE value (or SMOKE) and "AIM Ns" while a gun aims, then "DISP Nm" (the ring's radius in displayed metres) until a smoke countdown starts. Captions are drawn at the font size they show at on screen (8 to 62 px, from the camera and the rail's screen
+The band is as thick for every stack as it once was for 10 km guns; a stack with a gun of 10 000 m range or more gets a band 1.5 times thicker still. Below the ring (captions 1.5 times the earlier size): rounds remaining/total, the HE value, or the AP value for rounds with no HE of their own such as MLRS bomblets (the ammo's damage family, Arme +0xE8, above 3), or SMOKE and "AIM Ns" while a gun aims, then "DISP Nm" (the ring's radius in displayed metres) until a smoke countdown starts. Captions are drawn at the font size they show at on screen (8 to 62 px, from the camera and the rail's screen
 size), not as the 14 px font magnified, so they stay sharp when zoomed in; with `[rail] redraw=0` they keep the
 14 px font. An ally's
 marker carries their 4-character name. The marker goes when the last round lands, except for a smoke salvo:
