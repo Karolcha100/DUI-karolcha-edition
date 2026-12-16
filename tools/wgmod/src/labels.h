@@ -687,11 +687,7 @@ static const u32 lr_crit_vt0[16] = {0, 0xC4C530, 0xC4C4B0, 0xC4C2B0, 0xC4C230, 0
 /* Kind 16: a ReduceSpeed whose Multiplier (+0x2C) is 0, the NDF default when unset (ctor 0xC53F90). Those
  * crits stop the vehicle (Stuck in the mud, Detracked, Lost track, Engine stall), so they read IMMOB, not SLOW. */
 #define LR_CRIT_IMMOB 16
-/* Kind 17: a LimitPrecision named in lr_crit_token whose Limitation (+0x2C) caps accuracy at 5%. The hit roll
- * (0xC8F783) takes min(weapon accuracy, cap), so these at least halve any weapon above 10%: --ACC. */
-#define LR_CRIT_ACC2 17
-#define LR_CRIT_KINDS 18
-static const char *const lr_crit_word[LR_CRIT_KINDS] = {
+static const char *const lr_crit_word[17] = {
     "CRIT",      /* not seen by the hook yet */
     "SLOW",      /* TCriticalEffect_ReduceSpeed */
     "TURRET",    /* ReduceRotation */
@@ -709,29 +705,20 @@ static const char *const lr_crit_word[LR_CRIT_KINDS] = {
     0,           /* EvacuateAirplane: the evacuation text already says it */
     "DEAD",      /* DieDieDie */
     "IMMOB",     /* ReduceSpeed with Multiplier 0 */
-    "--ACC",     /* LimitPrecision capping accuracy at 5% */
 };
 /* Orange for the crits that only hamper the unit, red for the rest (and for CRIT / ROUT / STUNROUT). */
-static const u32 lr_crit_col[LR_CRIT_KINDS] = {
+static const u32 lr_crit_col[17] = {
     GP_TEXT_6, GP_TEXT_3, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_3, GP_TEXT_3, GP_TEXT_3,
-    GP_TEXT_3, GP_TEXT_3, GP_TEXT_3, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6,
+    GP_TEXT_3, GP_TEXT_3, GP_TEXT_3, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6, GP_TEXT_6,
 };
 /* Named crits that read as another class's word, by the effect's Token (+0x18: the NDF LocalisationHash, its 8 file
  * bytes, 0 for an unnamed effect, which 0xC59B7C leaves off the list). Both are a tracked, wheeled and all-terrain
  * crit paired with an unnamed effect that therefore never shows: Optical failure (ReduceIdentification + LimitVision)
  * reads BLIND, Track / transaxial hit (ReduceSpeed x0.5 + ReduceRotation) reads TURRET. The helicopter's
- * "Transaxial hit" has its own token and stays SLOW. The LimitPrecision crits that cap accuracy at 5% read --ACC;
- * Weapon officer down (0x46D14CDEC4350000) caps at 15% and stays -ACC. Each of these tokens names only LimitPrecision
- * effects in everything.ndfbin. */
-#define LR_CRIT_TOKENS 7
-static const struct { u32 lo, hi, kind; } lr_crit_token[LR_CRIT_TOKENS] = {
-    {0x13793342u, 0xD7u, 3},               /* 0x42337913D7000000 Optical failure */
-    {0x13793346u, 0xD7u, 2},               /* 0x46337913D7000000 Track / transaxial hit */
-    {0x13793344u, 0xD7u, LR_CRIT_ACC2},    /* 0x44337913D7000000 Firing computer reset */
-    {0xDE4CD148u, 0x35C4u, LR_CRIT_ACC2},  /* 0x48D14CDEC4350000 Weapon operator injured */
-    {0xDE4CD182u, 0x35C4u, LR_CRIT_ACC2},  /* 0x82D14CDEC4350000 Turret crew injured */
-    {0xDE4CD084u, 0x35C4u, LR_CRIT_ACC2},  /* 0x84D04CDEC4350000 Targeting system hit */
-    {0xDE4CD102u, 0x35C4u, LR_CRIT_ACC2},  /* 0x02D14CDEC4350000 HUD failure */
+ * "Transaxial hit" has its own token and stays SLOW. */
+static const struct { u32 lo, hi, kind; } lr_crit_token[2] = {
+    {0x13793342u, 0xD7u, 3},   /* 0x42337913D7000000 Optical failure */
+    {0x13793346u, 0xD7u, 2},   /* 0x46337913D7000000 Track / transaxial hit */
 };
 #define LR_CRIT_KEYS 1024
 static volatile u8 g_lr_crit_kind[LR_CRIT_KEYS];
@@ -749,7 +736,7 @@ static void lr_crit_build_note(void *mod)
         if (key >= LR_CRIT_KEYS) continue;
         for (u32 j = 1; j < 16; j++) if (lr_crit_vt[j] == vt) { kind = j; break; }
         if (kind == 1 && *(float *)(e + 0x2C) == 0) kind = LR_CRIT_IMMOB;
-        for (u32 j = 0; kind && j < LR_CRIT_TOKENS; j++)
+        for (u32 j = 0; kind && j < 2; j++)
             if (*(u32 *)(e + 0x18) == lr_crit_token[j].lo && *(u32 *)(e + 0x1C) == lr_crit_token[j].hi)
                 kind = lr_crit_token[j].kind;
         if (!kind || g_lr_crit_kind[key] == kind) continue;
@@ -1167,7 +1154,7 @@ static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 col[LR_LINE
     u32 nc = 0;
     for (u32 i = 0; i < n; i++, e += 4) {
         u32 k = e[0] < LR_CRIT_KEYS ? g_lr_crit_kind[e[0]] : 0;
-        if (k >= LR_CRIT_KINDS || !lr_crit_word[k]) continue;
+        if (k > LR_CRIT_IMMOB || !lr_crit_word[k]) continue;
         float t = -1;   /* untimed */
         if (*(const u8 *)(e + 3) && *(const float *)(e + 2) >= 0) t = *(const float *)(e + 2);
         u32 j = 0;
