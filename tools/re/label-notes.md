@@ -228,7 +228,13 @@ The square is drawn by TFeedbackIcons like the others (index 7 takes `F+0x120` b
   Track / transaxial hit, the extra AddDamages / RemoveAmmo) never show. Two named crits are therefore keyed by
   Token, the 8 NDF bytes at `+0x18`, instead of class (user decision 2026-12-12): Optical failure
   (`0x42337913D7000000`) reads BLIND, Track / transaxial hit (`0x46337913D7000000`) reads TURRET. The helicopter's
-  "Transaxial hit" (`0x87D04CDEC4350000`) stays SLOW. Colours (2026-12-12): SLOW, -STAB, -ID, -FUEL, LEAK, -AMMO and
+  "Transaxial hit" (`0x87D04CDEC4350000`) stays SLOW. LimitPrecision's `Limitation` (`+0x2C`) is a cap, not a multiplier: apply (`0xC5B3C0`) sets
+  the weapon state's cap `+0xAC` (`+0xA8` when `+0x30` "Limit on MG?" is set, unset in every NDF entry) to
+  min(cap, Limitation), removal (`0xC55FC0`) resets it to FLT_MAX, and the hit roll (`0xC8F783`) takes
+  min(accuracy, cap). Five crits cap at 0.05 and read --ACC by Token (user decision 2026-12-15): Firing computer reset
+  (`0x44337913D7000000`), Weapon operator injured (`0x48D14CDEC4350000`), Turret crew injured (`0x82D14CDEC4350000`),
+  Targeting system hit (`0x84D04CDEC4350000`), HUD failure (`0x02D14CDEC4350000`). Weapon officer down
+  (`0x46D14CDEC4350000`) caps at 0.15 and stays -ACC. Each token names only LimitPrecision effects. Colours (2026-12-12): SLOW, -STAB, -ID, -FUEL, LEAK, -AMMO and
   -HANDL orange `#FFA845` (`GP_TEXT_3`, vanilla's crit text slot); TURRET, BLIND, -ACC, JAM, DSBLD, +DMG, DEAD, IMMOB,
   CRIT and ROUT / STUNROUT red `#FF5454` (`GP_TEXT_6`). A separator dot takes the colour of the word before it.
   A ReduceSpeed whose `Multiplier` (`+0x2C`, float) is 0 reads IMMOB instead: the NDF leaves it unset on the

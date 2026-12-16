@@ -478,7 +478,7 @@ The plate wrapper, label update and destructor are always installed with `redesi
 | `0xBFDF20` / `0xC017C0` | one unit's weapons into the label's ammo / aim record / the record into L (sim) | for the turret the label shows (first engaged, `[T+0x1B4]`): its target handle `T+0x120`, state `T+0x84` and aim clock `T+0x2C`/`T+0x28` and the rounds in its weapons' stocks (a drop = a shot), stored under L for the lock-on tile |
 | `0xCA0620` | damage module regen + unstun check (sim) | track the sim clock and its rate |
 | `0xBFE080` / `0xC01980` | one unit's damage into the label's record / the record into L (sim) | keep the longest stun left among the label's units (start `+0x1CC`, duration as `0xCA070F` works it out) and store it under L |
-| `0xC59AB0` | crit module: active crits (sim) | record crit key (`effect+0x20`) -> effect class, which picks the word; Optical failure and Track / transaxial hit are recognised by their Token (`effect+0x18`) and read BLIND / TURRET |
+| `0xC59AB0` | crit module: active crits (sim) | record crit key (`effect+0x20`) -> effect class, which picks the word; Optical failure and Track / transaxial hit are recognised by their Token (`effect+0x18`) and read BLIND / TURRET; the five LimitPrecision crits that cap accuracy at 5% (Firing computer reset, Weapon operator injured, Turret crew injured, Targeting system hit, HUD failure) read --ACC |
 
 ### Instant weapon icons
 
