@@ -101,7 +101,7 @@ static u32 GetPrivateProfileIntA(const char *section, const char *key, int fallb
 static u8 local[0x60], ally[0x60], manager[0x50], unit[0x100], module[0x240];
 static u8 spatial[0x40] __attribute__((aligned(4))), descriptor[0x70], world[0x100];
 static u8 hud[0x80], history[0x50], cam_descriptor[0x40], zones[0x20], zone[0xF8];
-static u8 controller[0x64], scene[0x74], view_camera[0x50];
+static u8 controller[0x74], scene[0x74], view_camera[0x50];
 static u8 name_node[0x24], zone_node[0x24], beacon_node[0x24];
 static u8 *current_local = local;
 static u32 unit_vt[2];
@@ -223,7 +223,7 @@ static void fixture(void)
     *(void **)(hud+0x44) = history; *(void **)(history+0xC) = cam_descriptor;
     *(u32 *)cam_descriptor = 0x19873E8;
     *(void **)(cam_descriptor+0x2C) = controller; *(void **)(controller+0x60) = scene;
-    *(void **)(scene+0x70) = view_camera; *(u32 *)view_camera = 0x195A6F0;
+    *(void **)(controller+0x70) = view_camera; *(u32 *)view_camera = 0x195A6F0;
     float matrix[16] = {.001f,0,0,0, 0,.001f,0,0, 0,0,.001f,0, 0,0,0,1};
     memcpy(view_camera+0x10,matrix,sizeof matrix);
     *(u32 *)zone = 0x19ABE54; *(u32 *)(zones+4) = 2;
@@ -563,9 +563,9 @@ static void filter_checks(void)
     increase = 0; next_damage = 1; events_batch(module,&increase,0);
     assert(g_events.row[0].kind == EQ_DAMAGED && g_events.serial != serial);
     serial = g_events.serial;
-    *(void **)(scene+0x70) = 0; events_update_view(); assert(!g_events_view_valid);
+    *(void **)(controller+0x70) = 0; events_update_view(); assert(!g_events_view_valid);
     increase = 500; next_damage = 2; events_batch(module,&increase,0); assert(g_events.serial == serial);
-    *(void **)(scene+0x70) = view_camera; events_update_view();
+    *(void **)(controller+0x70) = view_camera; events_update_view();
     increase = 100; next_damage = 1; events_batch(module,&increase,0); assert(g_events.serial == serial);
     wall_tick += 1001; increase = 500; next_damage = 2;
     events_batch(module,&increase,0); assert(g_events.serial == serial); /* stale camera */

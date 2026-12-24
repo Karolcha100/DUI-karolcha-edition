@@ -24,7 +24,8 @@ Additional tracing for this implementation resolved several earlier gaps:
   without new hits. The 1024-unit/64-timestamp cache drops oldest contributions on overflow.
 - On-screen filtering: the UI copies `camera+0x10` (world-to-clip 4x4 matrix). The chain is
   HUD `0xBB7F70` -> `+0x44` Space history -> `+0xC` descriptor (`0x19873E8`) -> `+0x2C`
-  controller -> `+0x60` scene -> `+0x70` camera, as traced in `0x9AABD0`.
+  controller -> `+0x70` camera, as traced in `0x9AABD0` (`esi` is reloaded with the controller
+  at `0x9AAC2D`; its scene at `+0x60` is a sibling, not a link of the chain; `0x9AA8C0` reads both).
   Camera vtables `0x19444EC` / `0x195A6F0` share the layout. `0x5A4030` multiplies view and
   projection into `+0x10` and constructs the frustum from it through `0x5378C0` / `0x535530`.
   Clip coordinates use row-vector multiplication, positive W, X/Y/Z in [-W,W]. The
