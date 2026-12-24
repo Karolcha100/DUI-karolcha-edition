@@ -543,6 +543,8 @@ static void executable_checks(void)
     assert(g_panel_dtor_ok && orig_icon_dtor && orig_set_refit_bar && orig_icon_draw);
     assert(g_los_overlay && orig_cursor_input && orig_cursor_feedback && orig_los_proxy_update && orig_los_proxy_destroy);
     assert(*(u8 *)0xBDFEF0 == 0xE9 && *(u8 *)0xBDE0D0 == 0xE9);
+    assert(orig_los_battle_ctor && orig_los_battle_dtor && orig_los_armory_ctor);
+    assert(*(u8 *)0x11E8A60 == 0xE9 && *(u8 *)0x11EA500 == 0xE9 && *(u8 *)0x12C9600 == 0xE9);
     assert(orig_wpn_publish && orig_panel_draw && g_wb_actions_enabled);
     assert(g_events_active && g_rail_redraw && g_label_redesign && orig_dmg_label && orig_crit_build);
     assert(!memcmp((void *)0x11DE900, executable_image()+0x11DE900-WG_IMAGE_BASE, 0x12C));
@@ -1029,6 +1031,7 @@ static void los_root_input_checks(void)
     assert(*(u32 *)(RH_MAIN_VT+12) == (u32)rh_input_main);
     rh_input_fn saved_input = rh_main_input;
     rh_main_input = follow_native_input;
+    g_los_battle = (void *)1;
     g_los_key_state = follow_held_key; g_los_controls = LOS_CONTROL_HELD | LOS_CONTROL_MESH;
     g_rh_visible = g_wb_actions_enabled = 0;
     u8 event[0x40] = {0};

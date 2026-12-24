@@ -18,6 +18,7 @@ enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
 #include "game_palette.h"
 #include "los_controls.h"
 #include "view.h"
+#include "los_battle.h"
 /* Left Alt (VK_LMENU) only. Right Alt is deliberately not read: generic
  * VK_MENU would include it, and AltGr reports as right Alt on some layouts. */
 static int los_alt_held(void)
@@ -71,13 +72,14 @@ static int los_tap_track(void)
  * buttons change it while the session lasts; releasing Alt (or unlatching once it is
  * up) saves the toggles and hides them, discarding any stray toggle made without Alt.
  * Every thread that asks for the input state runs this, so whichever sees the
- * key change first applies it. Returns the session's toggles, 0 when released. */
+ * key change first applies it. Returns the session's toggles, 0 when released.
+ * Outside a battle (armory, menus) Alt and the latch count as released. */
 static u32 los_controls_sync(void)
 {
-    int key = los_tap_track();
+    int battle = g_los_battle != 0, key = battle && los_tap_track();
     for (;;) {
         u32 before = los_controls_raw(), after = before;
-        int held = key || (before & LOS_CONTROL_LATCHED);
+        int held = key || (battle && (before & LOS_CONTROL_LATCHED));
         if (!held)
             after = before & LOS_CONTROL_HELD ?
                 (before & LOS_CONTROL_TOGGLES) << LOS_CONTROL_SAVED_SHIFT : before & LOS_CONTROL_SAVED;
@@ -288,7 +290,10 @@ static void install_los(void)
         {0x7CC2E4,0x10,0x05F4C091u},
         /* WM_SYSCOMMAND: both range checks, the shared swallow-or-default block and the F100 tables. */
         {0x7D1C0D,0x2E,0xD64D37FBu}, {0x7D1C90,0x1C,0x0BF3D2B8u}, {0x7D1CD6,0xC,0xC42614E3u},
-        {0x7D1DB8,0x10,0x2EC2385Du}, {0x7D1DC8,0x71,0x961509D5u}
+        {0x7D1DB8,0x10,0x2EC2385Du}, {0x7D1DC8,0x71,0x961509D5u},
+        /* Battle and armory UI roots: ctors, battle dtor body, and both one-argument ctor calls. */
+        {0x11E8A60,0x38,0x8FCE7610u}, {0x11EA500,0x20,0x57559927u}, {0x12C9600,0x37,0x3096F354u},
+        {0x11FF5B7,0x1F,0x2F95CC15u}, {0x12C9B10,0x10,0x8097C974u}
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
@@ -306,6 +311,7 @@ static void install_los(void)
     if (!orig_cursor_feedback) { g_los_overlay = 0; return; }
     orig_cursor_input = (fn_cursor_input)hook(0xBDFEF0,prologue,5,(void *)hk_cursor_input);
     if (!orig_cursor_input) { g_los_overlay = 0; return; }
+    if (!install_los_battle()) { g_los_overlay = 0; return; }
     install_los_render_task();
     install_orders();
     if (g_los_overlay) {

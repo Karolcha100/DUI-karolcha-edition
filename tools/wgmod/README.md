@@ -75,7 +75,7 @@ an active transfer. Suppliers without ground optics (FOBs, supply helicopters) s
 circle: no mesh, detection rings or FA cone. The same single-unit selection and viewing-team
 identification checks apply. Planes do not activate either detection mode but keep their weapon rings.
 
-Right Alt does nothing. The tool exists only while left Alt is held: the rail buttons
+Right Alt does nothing, and neither key does anything in the armory or menus. The tool exists only while left Alt is held: the rail buttons
 (`SLT` / `OPT` / `WPN` / `FA`, below) change what it shows, and releasing Alt hides it. The next press
 reopens it with the same buttons on; the first press of a game session enables only **MESH**.
 **Double-tapping** left Alt (each press under 250 ms, the second starting within 350 ms of the first

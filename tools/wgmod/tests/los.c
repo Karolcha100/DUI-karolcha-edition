@@ -1589,6 +1589,30 @@ static void set_hull_heading(float c, float s)
     memcpy(shooter_spatial+0xA0,rotation,sizeof rotation);
 }
 
+static void *THISCALL root_ctor(void *root, void *resource) { (void)resource; return root; }
+static void THISCALL root_dtor(void *root) { (void)root; }
+/* The armory has its own scene and UI root: Alt and the latch do nothing without a battle's. */
+static void check_battle_only(void)
+{
+    void *saved = g_los_battle;
+    orig_los_battle_ctor = orig_los_armory_ctor = root_ctor; orig_los_battle_dtor = root_dtor;
+    u8 first[4], second[4], armory[4];
+    g_los_battle = 0; g_los_controls = LOS_CONTROL_MESH << LOS_CONTROL_SAVED_SHIFT;
+    alt = 1; CHECK(!los_input_active() && !los_input_mode());
+    CHECK(hk_los_battle_ctor(first,0) == first);
+    CHECK(los_input_active() && los_input_mode() == LOS_MODE_SPOTTING);
+    /* The armory opens with the tool latched: it closes and keeps its toggles. */
+    __sync_fetch_and_or(&g_los_controls,LOS_CONTROL_LATCHED);
+    CHECK(hk_los_armory_ctor(armory,0) == armory);
+    CHECK(!los_input_active() && g_los_controls == LOS_CONTROL_MESH << LOS_CONTROL_SAVED_SHIFT);
+    hk_los_battle_ctor(first,0); alt = 0; CHECK(!los_input_active());   /* the latch did not survive */
+    alt = 1; CHECK(los_input_active());
+    /* The old root going after the new one is built leaves the new battle alone. */
+    hk_los_battle_ctor(second,0); hk_los_battle_dtor(first); CHECK(los_input_active());
+    hk_los_battle_dtor(second); CHECK(!los_input_active());
+    alt = 0; g_los_battle = saved; los_controls_sync();
+}
+
 static void check_extra_features(void)
 {
     const u32 held = LOS_CONTROL_HELD;
@@ -2149,6 +2173,8 @@ static int los_test_main(void)
     g_los_distance_multiplier = &distance_multiplier;
     g_los_overlay_minimum_range = &minimum_range;
     g_los_key_state = key_state; g_los_frequency = 1000000;
+    g_los_battle = world;   /* any battle */
+    check_battle_only();
     g_los_terrain_manager = &manager;
     g_los_order_state = &order_state_slot;
     *(u32 *)(world+0x64) = (u32)viewing_player;

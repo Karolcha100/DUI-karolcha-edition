@@ -45,6 +45,16 @@ Earlier Fire Pos. shading was confirmed accurate and visible on native Windows. 
 and movement are implemented and pass local regression checks. The current clipped white wash/grid and
 white contour replace that shading; native Windows validation is pending.
 
+## Battle only
+
+The armory (ShowRoom) reported LoS triggering on Alt: it has its own 3D scene and session, and the cursor and
+tactical-proxy hooks are not battle-specific. Its session may also build rules objects (not ruled out: `C15FC0` falls
+back to the base tactical rules), so `[201D318]+3C` is no safe test. The UI roots are: `TUIWargame2InGameMainContainer`
+(vtable `1A024D8`, ctor `11E8A60` from in-game bootstrap `1204E30` -> `11FF240`, dtor body `11EA500`) and
+`TUIWargame2ShowRoomMainContainer` (vtable `1A0CD7C`, ctor `12C9600` from armory bootstrap `12CD690` -> `12C9940`).
+Both ctors are thiscall with one stack argument (ret 4). `los_battle.h` opens the tool at the first ctor and closes it at
+its dtor or at the armory's ctor. A real log shows the battle root is new in each of four matches (the roster reset).
+
 ## Threads and ownership
 
 - `BDE0D0` is cursor feedback (`void thiscall(cursor,event,order,position,flag)`, ret16).
