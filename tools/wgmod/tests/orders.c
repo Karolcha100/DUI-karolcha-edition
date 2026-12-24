@@ -521,6 +521,36 @@ static int orders_test_main(void)
             }
         CHECK(nearest < 1.0f && start < 1.0f);
     }
+    /* The unit's own slot in the group wins over the click point: a right-click drag puts them apart. */
+    {
+        static u8 slots[2][0x1C];
+        float other[3] = {900,900,0}, own[3] = {600,-200,0}, nearest = 1e9f, click = 1e9f;
+        *(u32 *)slots[0] = 0x1FFFFu; memcpy(slots[0]+4,other,12);
+        *(u32 *)slots[1] = OWN; memcpy(slots[1]+4,own,12);
+        *(u32 *)(group1+0x70) = (u32)slots; *(u32 *)(group1+0x74) = 2;
+        refresh();
+        f = published();
+        for (u32 s = 2; s < f->h.strips; s++)
+            for (u32 i = 0; i < f->strip[s].pairs; i++) {
+                float d = od_length(centre(f,&f->strip[s],i,0)-600,centre(f,&f->strip[s],i,1)+200);
+                float e = od_length(centre(f,&f->strip[s],i,0)-600,centre(f,&f->strip[s],i,1)-300);
+                if (d < nearest) nearest = d;
+                if (e < click) click = e;
+            }
+        CHECK(f->h.strips == 4 && nearest < 1.0f && click > 100.0f);
+        /* No slot for this unit: back to the click point. */
+        *(u32 *)(group1+0x74) = 1;
+        refresh();
+        f = published();
+        nearest = 1e9f;
+        for (u32 s = 2; s < f->h.strips; s++)
+            for (u32 i = 0; i < f->strip[s].pairs; i++) {
+                float d = od_length(centre(f,&f->strip[s],i,0)-600,centre(f,&f->strip[s],i,1)-300);
+                if (d < nearest) nearest = d;
+            }
+        CHECK(nearest < 1.0f);
+        *(u32 *)(group1+0x70) = 0; *(u32 *)(group1+0x74) = 0;
+    }
     /* Unset (+inf, as the group constructor leaves +C8) draws nothing for it. */
     { u32 inf = 0x7F800000u; memcpy(group1+0xBC,&inf,4); memcpy(group1+0xC0,&inf,4); }
     refresh();

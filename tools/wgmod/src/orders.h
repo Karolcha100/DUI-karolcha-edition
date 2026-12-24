@@ -127,7 +127,7 @@ static u32 g_od_queries;
 /* One line per milestone, as los_log_once. */
 enum { OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROUTE, OD_DIAG_QUEUE,
        OD_DIAG_QUEUE_MISSING, OD_DIAG_TARGET, OD_DIAG_FULL, OD_DIAG_MARKER, OD_DIAG_PULL, OD_DIAG_NO_PULL,
-       OD_DIAG_QUEUE_UNIT, OD_DIAG_QUEUE_STACK, OD_DIAG_QUEUE_NO_STACK, OD_DIAG_PLACE };
+       OD_DIAG_QUEUE_UNIT, OD_DIAG_QUEUE_STACK, OD_DIAG_QUEUE_NO_STACK, OD_DIAG_PLACE, OD_DIAG_SLOT };
 static volatile u32 g_od_diagnostics;
 static void od_log_once(u32 stage, const char *message)
 {
@@ -521,8 +521,8 @@ static u32 od_end_marker(u32 token, const u8 *params)
     return p.has_dest || p.target != 0xFFFFFFFFu ? 0 : style;
 }
 
-/* place: a queued group's position (TGroupModule +BC, XYZ, filled from its creation property 0x4B, the order's click
- * point, by the group's init 0xAC1A70 through 0xAB7800). A queued Move has no parameters (+90 null) until it starts,
+/* place: the unit's slot in a queued group (od_group_slot), else the group's position (TGroupModule +BC, XYZ, filled
+ * from its creation property 0x4B, the order's click point, by the group's init 0xAC1A70 through 0xAB7800). A queued Move has no parameters (+90 null) until it starts,
  * so this is its destination; has_place 0 for the current order and when it is unset (+inf).
  * look: the token whose look is drawn, token itself unless the unit follows its stack (od_unit). options1: the
  * group's options byte +1 (OD_GROUP_OPTIONS; 0 a fast move), -1 when no group is known for the order. */
@@ -556,10 +556,10 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
     } else if (p.has_dest) { goal[0] = p.dest[0]; goal[1] = p.dest[1]; }
     /* Unload where it stands. An evacuate shows only as the circle ending the line before it (cap). */
     else if (style == OD_UNLOAD) { goal[0] = end[0]; goal[1] = end[1]; in_place = 1; }
-    /* A queued movement without parameters goes to its group's click point. */
+    /* A queued movement without parameters goes to the unit's slot, else its group's click point. */
     else if (o->has_place && style != OD_ATTACK && style != OD_LOAD && style != OD_EVACUATE) {
         goal[0] = o->place[0]; goal[1] = o->place[1];
-        od_log_once(OD_DIAG_PLACE,"wgmod: orders: a queued order goes to its group's click point\n");
+        od_log_once(OD_DIAG_PLACE,"wgmod: orders: a queued order without parameters goes to its slot or click point\n");
     }
     else return 0;
     u32 colour = alpha << 24 | look->rgb, n = 0;
@@ -684,6 +684,24 @@ static const u8 *od_queue(u32 id)
     return 0;
 }
 
+/* Where a group sends unit id: its slot, filled when the group is created, queued or not (0xABC100): records at +70,
+ * count +74, 0x1C bytes each, unit id +0, XYZ +4. After a right-click drag the slots start at the press point while
+ * +BC is the release point. 0 when the group has no slot for the unit. */
+static int od_group_slot(const u8 *g, u32 id, float place[3])
+{
+    const u8 *r = (const u8 *)*(const u32 *)(g+0x70);
+    u32 n = *(const u32 *)(g+0x74);
+    if (!n || n > 256 || !mapped_ptr(r,n*0x1C)) return 0;
+    for (; n; n--, r += 0x1C) {
+        if (*(const u32 *)r != id) continue;
+        memcpy(place,r+4,12);
+        if (!los_finite(place[0]) || !los_finite(place[1])) return 0;
+        od_log_once(OD_DIAG_SLOT,"wgmod: orders: a queued order goes to the unit's own slot\n");
+        return 1;
+    }
+    return 0;
+}
+
 static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
 {
     float position[3];
@@ -726,7 +744,7 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
         orders[n].token = orders[n].look = *(const u32 *)(g+0x88);
         orders[n].params = (const u8 *)*(const u32 *)(g+0x90);
         orders[n].options1 = g[OD_GROUP_OPTIONS+1];
-        memcpy(orders[n].place,g+0xBC,12);
+        if (!od_group_slot(g,id,orders[n].place)) memcpy(orders[n].place,g+0xBC,12);
         orders[n].has_place = los_finite(orders[n].place[0]) && los_finite(orders[n].place[1]);
         orders[n].current = 0; orders[n++].alpha = alpha*OD_ALPHA_QUEUED/255;
     }

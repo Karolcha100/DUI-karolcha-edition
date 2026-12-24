@@ -364,3 +364,19 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
 
 Not portable: anything relying on WARNO's NDF-driven configuration. The routes of queued (not yet
 started) orders do not exist until each order starts, so those legs are straight.
+
+## Right-click drag (line formation), 2026-12-24, static reading only
+
+Press, drag, release is a stock order: the default mouse policy (`0x1207250`) sends both points, `0xBD77A0(0x20,
+&release, &press, ...)`, and the group keeps them as +0xBC (release, XYZ) and +0xC8 (press, XY; +inf when unset).
+
+- `0xABE030(release, press)` is true (plain click) when press is unset or nearer than the threshold `[0x2037480]`.
+  Otherwise `0xABB6D0` builds the line press → release, and `0xC7F420` / `0xC8B5E0` put the first row's units along it
+  from the **press** end, one spacing apart. The first unit's offset is 0, so a lone unit goes exactly to the press point.
+- `0xABC100` stores the result when the group is created (from `0xB32F39`, order ids 4, 0x10, 0x15..0x17, 0x1B..0x1F),
+  queued groups included: map at group +0x58, records at `[+0x70]`, count +0x74, 0x1C bytes each: unit id +0,
+  XYZ +4. State handlers `0xD189C0` / `0xD18C50` hand those slots to the units.
+- What is shown at the release point instead: the stock click effect (`0xBDAF60` → `0xD01130` gets &release), and
+  wgmod's queued movement legs until they took the unit's slot
+  (`od_group_slot`; +0xBC is now only the fallback). wgmod's current-order line uses the unit's own
+  parameters, i.e. its slot, so it should end at the press point.
