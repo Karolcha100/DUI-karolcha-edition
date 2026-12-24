@@ -54,6 +54,17 @@ for offset, name in mapped:
 assert re.search(r'#define OD_TOKEN_MOVE\s+0x18\n', source) and names[0x18] == 'Move'
 assert re.search(r'#define OD_TOKEN_FOLLOW\s+0x2C\n', source) and names[0x2C] == 'FollowFormation'
 
+# Order id -> token (0xD2DB70, byte table 0xD2DD9C, jump table 0xD2DD38): UnloadFromTransport (0xE) takes the default
+# case, whose getter 0xB6F5B0 returns the None token (+0x10); Move (4) has a case of its own.
+assert pe.cstr(pe.u32(0x1D85538)) == 'UnloadFromTransport' and pe.u32(0x1D8553C) == 0xE
+case = lambda i: pe.u32(0xD2DD38 + 4 * pe.d[pe.va2off(0xD2DD9C + i)])
+assert case(0xE) == 0xD2DD24 and case(4) != 0xD2DD24, 'order id to token switch'
+off = pe.va2off(0xB6F5B0)
+assert pe.d[off:off + 8] == bytes.fromhex('a1 20 af 03 02 8b 48 10'), 'None token getter'
+assert re.search(r'#define OD_ORDER_ID_UNLOAD\s+0x0E\n', source)
+off = pe.va2off(0xAC1B38)     # the group's init stores property 0x48 at +0x8C
+assert pe.d[off:off + 6] == bytes.fromhex('89 85 8c 00 00 00'), 'group order id'
+
 # Fast move: the click feedback 0xD01130 takes its Move case (Python order 4) to 0xD011E8, which checks the options'
 # byte +1 (cmp byte [eax+1],0; jne) and, when it is 0, uses descriptor field +0x28, registered as FXFeedbackFastMove
 # (+0x24 FXFeedbackMove otherwise).

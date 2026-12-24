@@ -469,6 +469,19 @@ static int orders_test_main(void)
     CHECK(f->strip[1].colour == (OD_ALPHA_QUEUED << 24 | 0x7FFF75) && los_close(ring_radius(f,&f->strip[1],400,100),OD_RING_M,.01f));
     CHECK(los_close(od_length(centre(f,&f->strip[0],f->strip[0].pairs-1,0)-400,centre(f,&f->strip[0],f->strip[0].pairs-1,1)-100),
                     OD_RING_M,.05f));
+    /* The game's own queued unload: its group holds the None token and only the order id (+8C) names the unload. */
+    *(u32 *)(group1+0x88) = tokens[0x10/4];
+    *(u32 *)(group1+0x8C) = 0x0E;
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 2 && f->strip[1].colour == (OD_ALPHA_QUEUED << 24 | 0x7FFF75));
+    CHECK(los_close(ring_radius(f,&f->strip[1],400,100),OD_RING_M,.01f));
+    /* Another order without a token (StandBy, 0x18) stays undrawn: the move keeps its arrowhead. */
+    *(u32 *)(group1+0x8C) = 0x18;
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 2 && f->strip[1].pairs == 2);
+    *(u32 *)(group1+0x8C) = 0;
     /* A queued evacuate does the same in gold, at WARNO's larger radius (4000 against 2000). */
     *(u32 *)(group1+0x88) = tokens[0x84/4];
     refresh();

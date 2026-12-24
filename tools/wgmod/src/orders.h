@@ -255,12 +255,29 @@ static const struct { unsigned short offset; u8 style; const char *name; } g_od_
 };
 #define OD_TOKEN_MOVE   0x18
 #define OD_TOKEN_FOLLOW 0x2C
+#define OD_TOKEN_NONE   0x10
+#define OD_TOKEN_UNLOAD 0x3C
+/* A group's order id (+8C, the enum at 0x1D85488..0x1D855A8), from which its init rebuilds the token at +88. */
+#define OD_GROUP_ORDER_ID  0x8C
+#define OD_ORDER_ID_UNLOAD 0x0E
 
 /* The token at field offset of the singleton, or 0 when it cannot be read. */
 static u32 od_token(u32 offset)
 {
     const u8 *tokens = (const u8 *)*g_od_tokens;
     return mapped_ptr(tokens,0x8C) ? *(const u32 *)(tokens+offset) : 0;
+}
+
+/* The order token of a group (mapped to OD_GROUP_OPTIONS+2). The game's id -> token switch (0xD2DB70) has no case for
+ * UnloadFromTransport, so an unload's group holds the None token; its order id still says what it is. */
+static u32 od_group_token(const u8 *g)
+{
+    u32 token = *(const u32 *)(g+0x88);
+    if (*(const u32 *)(g+OD_GROUP_ORDER_ID) == OD_ORDER_ID_UNLOAD && token == od_token(OD_TOKEN_NONE)) {
+        u32 unload = od_token(OD_TOKEN_UNLOAD);
+        if (unload) return unload;
+    }
+    return token;
 }
 
 static u32 od_style(u32 token, u32 *offset, const char **name)
@@ -659,6 +676,7 @@ static void od_queue_log(u32 id, const u8 *queue, u32 current)
         if (mapped_ptr(g,OD_GROUP_OPTIONS+2)) {
             char o[4] = {'/',(char)('0'+(g[OD_GROUP_OPTIONS+1] > 9 ? 9 : g[OD_GROUP_OPTIONS+1])),0,0};
             od_cat(b,&n,o);
+            od_cat(b,&n,"/"); od_cat_hex(b,&n,*(const u32 *)(g+OD_GROUP_ORDER_ID));
         }
     }
     od_cat(b,&n,"\n");
@@ -724,7 +742,7 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
     const u8 *front = count ? od_module(1,0x88,group[0],OD_VT_GROUP) : 0;
     if (!mapped_ptr(front,OD_GROUP_OPTIONS+2)) front = 0;
     if (se) {
-        u32 token = *(const u32 *)(se+0x10), look = token, front_token = front ? *(const u32 *)(front+0x88) : 0;
+        u32 token = *(const u32 *)(se+0x10), look = token, front_token = front ? od_group_token(front) : 0;
         if (front && token == od_token(OD_TOKEN_FOLLOW) && token) {
             u32 offset;
             const char *name;
@@ -741,7 +759,7 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
         const u8 *g = od_module(1,0x88,group[i],OD_VT_GROUP);
         if (!mapped_ptr(g,OD_GROUP_OPTIONS+2)) { od_log_once(OD_DIAG_QUEUE_MISSING,"wgmod: orders: a queued order's group was not found\n"); continue; }
         od_log_once(OD_DIAG_QUEUE,"wgmod: orders: drawing queued (Shift) orders\n");
-        orders[n].token = orders[n].look = *(const u32 *)(g+0x88);
+        orders[n].token = orders[n].look = od_group_token(g);
         orders[n].params = (const u8 *)*(const u32 *)(g+0x90);
         orders[n].options1 = g[OD_GROUP_OPTIONS+1];
         if (!od_group_slot(g,id,orders[n].place)) memcpy(orders[n].place,g+0xBC,12);
