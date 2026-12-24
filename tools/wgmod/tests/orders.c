@@ -382,8 +382,8 @@ static int orders_test_main(void)
     *(u32 *)(group0+0x88) = tokens[0x58/4];
     refresh();
     f = published();
-    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xFAFFFF));
-    CHECK(los_close(centre(f,&f->strip[1],0,0),400,.01f) && los_close(centre(f,&f->strip[1],0,1),100,.01f));   /* reversed */
+    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xDE5A0F));
+    CHECK(los_close(centre(f,&f->strip[2],0,0),400,.01f) && los_close(centre(f,&f->strip[2],0,1),100,.01f));   /* reversed */
     *(u32 *)(group0+0x88) = tokens[0x4C/4];
     refresh();
     CHECK(published()->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xFFA845) && gaps(published(),&published()->strip[0]));
@@ -408,16 +408,29 @@ static int orders_test_main(void)
     refresh();
     CHECK(published()->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xCDD700));
 
-    /* Reverse: bluish white, its arrowhead turned back: wide at the route's end, its point towards the unit. */
+    /* Reverse: burnt orange, two wide heads turned back: the far one wide at the route's end, each one's point a head's
+     * length nearer the unit, the near one's on the ribbon's end. */
     *(u32 *)(state[0]+0x10) = tokens[0x58/4];
     refresh();
     f = published();
-    arrow = &f->strip[1];
-    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xFAFFFF) && arrow->pairs == 2);
-    CHECK(los_close(centre(f,arrow,0,0),400,.01f) && los_close(centre(f,arrow,0,1),100,.01f));
-    CHECK(los_close(od_length(f->p[arrow->start].position[0]-400,f->p[arrow->start].position[1]-100),OD_ARROW_HALF_M,.01f));
-    CHECK(los_close(od_length(f->p[arrow->start+2].position[0]-400,f->p[arrow->start+2].position[1]-100),
-                    OD_ARROW_LENGTH_M,.05f));
+    CHECK(f->h.strips == 5 && f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xDE5A0F));
+    for (u32 k = 0; k < 2; k++) {
+        const od_strip *h = &f->strip[2-k];
+        float wx = centre(f,h,0,0), wy = centre(f,h,0,1), px = centre(f,h,1,0), py = centre(f,h,1,1);
+        CHECK(h->pairs == 2 && h->colour == f->strip[0].colour && strip_known(f,h));
+        CHECK(los_close(od_length(wx-400,wy-100),OD_ARROW_LENGTH_M*(float)k,.05f));
+        CHECK(los_close(od_length(px-400,py-100),OD_ARROW_LENGTH_M*(float)(k+1),.05f));
+        CHECK(los_close(od_length(f->p[h->start].position[0]-wx,f->p[h->start].position[1]-wy),OD_REVERSE_HALF_M,.01f));
+    }
+    CHECK(los_close(centre(f,&f->strip[1],1,0),centre(f,&f->strip[0],f->strip[0].pairs-1,0),.05f));
+    /* A last leg with room for one head only (30 m) keeps that one. */
+    float *before = (float *)(waypoints+(*(u32 *)(handler+0x260)-2)*0x34+4), kept[2] = {before[0],before[1]};
+    before[0] = 370; before[1] = 100;
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 4 && f->strip[1].pairs == 2 && los_close(centre(f,&f->strip[1],0,0),400,.01f) &&
+          los_close(centre(f,&f->strip[1],1,0),400-OD_ARROW_LENGTH_M,.05f));
+    before[0] = kept[0]; before[1] = kept[1];
 
     /* Unload (no destination): a green circle where the unit stands, no line; the queued attack still starts there. */
     *(u32 *)(state[0]+0x10) = tokens[0x3C/4];

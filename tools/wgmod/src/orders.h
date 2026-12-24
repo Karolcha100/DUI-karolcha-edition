@@ -53,6 +53,8 @@
 #define OD_RING_HALF_M    1.25f   /* a circle's stroke is half a line's (WARNO 1000 vs 2000) */
 #define OD_ARROW_LENGTH_M 24.0f
 #define OD_ARROW_HALF_M   9.0f
+#define OD_REVERSE_HEADS  2       /* a reverse ends in "<<": two heads, wider than the forward one, pointing back */
+#define OD_REVERSE_HALF_M 14.0f
 #define OD_RING_M         14.0f
 #define OD_RING_SEGMENTS  18      /* 20 degrees: a whole step of los_overlay_ring_direction */
 #define OD_CACHE_M        2.0f    /* height cache cell */
@@ -210,13 +212,14 @@ static int od_target_position(u32 id, u32 team, float out[3])
 
 /* Each order's look, from WARNO's OrderDisplay.ndf (TOrderDisplayDrawInfo per EOrderType). Colours are the nearest
  * game_palette.h entries to WARNO's: light blue (128,187,255) cyan, quick move's dark blue (0,119,255) the palette's
- * steel blue, reverse's very light blue (204,228,255) the bluish white text, hunt's orange (255,153,51) orange, attack
+ * steel blue, reverse the HUD's burnt orange (the user's request, 2026-12-24: WARNO's very light blue,
+ * as the bluish white text, was hard to tell from a move's cyan), hunt's orange (255,153,51) orange, attack
  * red (240,0,0) red, unload green (150,209,79) green, load light green (204,255,153) the HUD's pale green, evacuate
  * gold (255,204,0) gold. WARNO's purple for an order it has no entry for is not in the palette: gray. */
 typedef struct {
     u32 rgb;
     u8 line;            /* a line from where the order starts (WARNO: ColorLineStart/End given) */
-    u8 arrow;           /* 1 an arrowhead at its end, 2 reversed (ReverseArrow) */
+    u8 arrow;           /* 1 an arrowhead at its end, 2 reversed (ReverseArrow), OD_REVERSE_HEADS of them */
     u8 route;           /* the current order follows the unit's planned route (DisplayWaypoints) */
     u8 hatched;
     u8 start_alpha;     /* ColorLineStart alpha, of OD_WARNO_ALPHA at the line's end */
@@ -227,7 +230,7 @@ typedef struct {
 static const od_look g_od_looks[OD_STYLES] = {
     [OD_MOVE]       = {GP_TEXT_9 >> 8,   1,1,1,0, 50,  0,0,2},
     [OD_QUICK_MOVE] = {GP_BLOCK_14 >> 8, 1,1,1,0, 50,  0,0,2},
-    [OD_REVERSE]    = {GP_TEXT_15 >> 8,  1,2,1,0, 50,  0,0,2},
+    [OD_REVERSE]    = {GP_TEXT_10 >> 8,  1,2,1,0, 50,  0,0,2},
     [OD_HUNT]       = {GP_TEXT_3 >> 8,   1,1,1,1, 50,  0,0,2},
     [OD_ATTACK]     = {GP_TEXT_11 >> 8,  1,0,0,0, 50,180,0,2},
     [OD_UNLOAD]     = {GP_TEXT_12 >> 8,  1,0,1,0, 50,160,0,2},   /* in place: the circle alone */
@@ -416,7 +419,7 @@ static void od_emit_ring(od_frame *f, float x, float y, float radius_m, u32 colo
 
 /* A ground-draped ribbon along path[0..n-1] in look's style: its alpha rises from look->start_alpha at the start to the
  * colour's own over OD_GRADIENT_M (WARNO's ColorLineStart -> ColorLineEnd), hatched lines leave gaps, and the end has
- * an arrowhead (1, or 2 reversed), or stops trim_m short of it (where a circle takes the arrowhead's place). Samples
+ * an arrowhead (1; 2: OD_REVERSE_HEADS reversed ones), or stops trim_m short of it (where a circle takes the arrowhead's place). Samples
  * are anchored at each segment's far end, so a unit driving along a segment leaves its samples (and their cached
  * heights) where they are; dashes are counted from the end for the same reason. */
 static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32 colour, const od_look *look,
@@ -425,10 +428,12 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     static float c[OD_MAX_SAMPLES][3], along[OD_MAX_SAMPLES];
     static u8 known[OD_MAX_SAMPLES];
     float units = g_od_units, step = units*OD_SAMPLE_M, w = units*OD_HALF_WIDTH_M;
-    float tip[2] = {path[n-1][0],path[n-1][1]}, dir[2] = {0,0};
+    float tip[2] = {path[n-1][0],path[n-1][1]}, dir[2] = {0,0}, head = units*OD_ARROW_LENGTH_M;
+    u32 heads = arrow == 2 ? OD_REVERSE_HEADS : arrow ? 1 : 0;
     if (arrow || trim_m > 0) {
         float dx = path[n-1][0]-path[n-2][0], dy = path[n-1][1]-path[n-2][1], l = od_length(dx,dy);
-        float al = units*(arrow ? OD_ARROW_LENGTH_M : trim_m);
+        while (heads > 1 && !(l > head*(float)heads)) heads--;    /* a short last leg keeps what fits */
+        float al = arrow ? head*(float)heads : units*trim_m;
         if (l > al) {
             dir[0] = dx/l; dir[1] = dy/l;
             path[n-1][0] = tip[0]-dir[0]*al; path[n-1][1] = tip[1]-dir[1]*al;
@@ -447,7 +452,7 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
         }
         c[m][0] = bx; c[m][1] = by; m++;
     }
-    if (m < 2 || !od_room(f,m+(arrow ? 2 : 0))) return;
+    if (m < 2 || !od_room(f,m)) return;
     /* Heights. Ground with no terrain (water) takes the nearest terrain height before it on this ribbon, else the
      * first one after it, else (all water) base_z, the unit's height. */
     u32 first = m;
@@ -482,21 +487,25 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
         f->p[f->h.next++].state |= state;
     }
     if (!arrow) return;
-    float z = c[m-1][2], hw = units*OD_ARROW_HALF_M;
-    u32 st = od_height(tip[0],tip[1],&z);
-    int ok = known[m-1] && st != 0;
-    if (st != 1) z = c[m-1][2];
-    float bx = path[n-1][0], by = path[n-1][1], nx = -dir[1]*hw, ny = dir[0]*hw;
-    /* Forward: wide at the ribbon's end, the point at the tip. Reversed (Reverse): the point at the ribbon's end, wide
-     * at the tip, so the head points back at the unit. */
-    float wide[2] = {bx,by}, point[2] = {tip[0],tip[1]}, wz = c[m-1][2], pz = z;
-    if (arrow == 2) { wide[0] = tip[0]; wide[1] = tip[1]; point[0] = bx; point[1] = by; wz = z; pz = c[m-1][2]; }
-    s = &f->strip[f->h.strips++];
-    s->start = f->h.next; s->pairs = 2; s->colour = colour;
-    od_point(&f->p[f->h.next++],wide[0]+nx,wide[1]+ny,wz,ok);
-    od_point(&f->p[f->h.next++],wide[0]-nx,wide[1]-ny,wz,ok);
-    od_point(&f->p[f->h.next++],point[0],point[1],pz,ok);
-    od_point(&f->p[f->h.next++],point[0],point[1],pz,ok);
+    /* Forward: wide at the ribbon's end, the point at the tip. Reversed (Reverse): each head's point is nearer the unit
+     * and its wide side nearer the tip, so the heads point back at the unit. */
+    float hw = units*(arrow == 2 ? OD_REVERSE_HALF_M : OD_ARROW_HALF_M), nx = -dir[1]*hw, ny = dir[0]*hw;
+    float from[3] = {path[n-1][0],path[n-1][1],c[m-1][2]};
+    int from_ok = known[m-1];
+    for (u32 k = 1; k <= heads && od_room(f,2); k++) {
+        float left = head*(float)(heads-k), to[3] = {tip[0]-dir[0]*left,tip[1]-dir[1]*left,from[2]}, z;
+        u32 st = od_height(to[0],to[1],&z);
+        if (st == 1) to[2] = z;
+        const float *wide = arrow == 2 ? to : from, *point = arrow == 2 ? from : to;
+        int ok = from_ok && st != 0;
+        s = &f->strip[f->h.strips++];
+        s->start = f->h.next; s->pairs = 2; s->colour = colour;
+        od_point(&f->p[f->h.next++],wide[0]+nx,wide[1]+ny,wide[2],ok);
+        od_point(&f->p[f->h.next++],wide[0]-nx,wide[1]-ny,wide[2],ok);
+        od_point(&f->p[f->h.next++],point[0],point[1],point[2],ok);
+        od_point(&f->p[f->h.next++],point[0],point[1],point[2],ok);
+        from[0] = to[0]; from[1] = to[1]; from[2] = to[2]; from_ok = st != 0;
+    }
 }
 
 /* The remaining route of the unit's move towards goal: [start, waypoints being driven ... last]; 0 if none. */

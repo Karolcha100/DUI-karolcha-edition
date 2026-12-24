@@ -287,7 +287,8 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
   leaves its samples in place; heights from a 2 m cell cache (16384 entries), at most 256 new terrain queries
   per refresh. Water (no terrain) takes the ribbon's nearest terrain height, or the unit's height.
 - **Looks** (`g_od_looks`, from WARNO's `TOrderDisplayDrawInfo` per order): line or none, arrowhead (forward,
-  reversed for Reverse, none for attacks/unload/load/landing), hatching (hunt: 45 m dashes and 30 m gaps counted
+  two wider reversed heads for Reverse, in burnt orange `GP_TEXT_10` instead of WARNO's very light blue (user's
+  request, 2026-12-24: hard to tell from a move), none for attacks/unload/load/landing), hatching (hunt: 45 m dashes and 30 m gaps counted
   back from the end, so they stay put while the unit drives), a circle at the destination (attack 180, unload 160
   or 225 with a destination, load 225 plus one at the start, land/altitude 220 at 1.5x radius, evacuate 2x), all
   alphas scaled from WARNO's 160 line end to wgmod's line alpha. Every line fades in from WARNO's start alpha 50
