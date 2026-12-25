@@ -24,7 +24,7 @@ def raw(at, n):
 def call(at, target):
     data = raw(at,5)
     assert data[0] == 0xe8 and at+5+struct.unpack_from('<i',data,1)[0] == target, hex(at)
-for at, target in [(0xC9C03A,0xA94B30),(0xAA68A0,0xBB3EE0),(0xA9530D,0xA954B0),
+for at, target in [(0xAA68A0,0xBB3EE0),(0xA9530D,0xA954B0),
                    (0xA94C6A,0xA954B0),(0xA94F0A,0xA954B0),
                    (0xC3EBBE,0xA93410),(0xC3EBEF,0xA93410)]: call(at,target)
 # Capture call bridge's extra unit comes from the producer's preserved frame slot.
@@ -40,10 +40,6 @@ for address, data in [(0xBFC930,'83ec085657'),(0xA95120,'558bec6aff'),(0xA951A0,
                       (0xAA6650,'538bdc83ec08'),(0xA953F0,'83ec0c5556'),(0xBAE530,'568b714485f6'),
                       (0x99E5B0,'83ec38a11817dd01')]:
     assert raw(address,len(data)//2) == bytes.fromhex(data), hex(address)
-assert 0x120BA40+5+0x215 == 0x120BC5A
-assert raw(0x120850B,5) == bytes.fromhex('a180e20402')
-assert 0x120850B+5+0x13D == 0x120864D
-assert raw(0x120864D,7) == bytes.fromhex('f74778ffffff07')
 # Camera descriptor is the concrete modern-warfare descriptor, native return optional<float>.
 assert pe.u32(0x19873E8+0x28) == 0x9AABD0
 assert raw(0x9AAD1E,3) == bytes.fromhex('c20800')

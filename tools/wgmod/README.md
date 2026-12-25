@@ -859,11 +859,11 @@ requests inside the cooldown are discarded without dropping history or leaving a
 sounds. If several audible occurrences share a category in one frame, its latest new occurrence
 supplies that category's cue, including per-objective overrides. Change INI settings before restarting the game.
 
-When enabled, the log replaces all 17 native battlefield text popup categories, their independent
-HUD alert sounds, the death/time event-specific HQ requests, and the separate Space history.
-Minimap health/suppression warnings and removal/death trails are suppressed while icon tracking and
-cleanup continue. Beacon markers keep their stock look, pulse included. Normal unit appearance
-effects, unit icons, objective displays, chat, unit selection/order speech and other state
+When enabled, the log replaces the independent HUD alert sounds, the death/time event-specific HQ
+requests, and the separate Space history. Native visual notifications stay: all 17 battlefield text
+popup categories, minimap health/suppression warnings, minimap removal trails and the effect at your
+own unit's death position. Beacon markers keep their stock look, pulse included. Normal unit
+appearance effects, unit icons, objective displays, chat, unit selection/order speech and other state
 displays remain. `[events] enabled=0` restores stock notifications and the two-state roster button
 after restart; disabling the rail also leaves stock notifications in place.
 

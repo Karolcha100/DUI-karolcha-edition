@@ -51,7 +51,7 @@ Additional tracing for this implementation resolved several earlier gaps:
   from geometry lookup `0x958970` (which delegates to `0xDD1760`). Objective and
   corridor rows can therefore save a map target; Z is zero and the camera
   operation computes terrain-relative altitude. The ownership callback
-  `0xBFEDE0` is replaced, preserving its owner/team/mode predicates. Both applicable
+  `0xBFEDE0` is wrapped; the collector mirrors its owner/team/mode predicates. Both applicable
   corridor facts are recorded on a loss, including the case where stock code's
   `else if` would only display the air-corridor loss.
 - The flare-placement entry is `0xAA6650`, `thiscall(item, notify)`. Existing
@@ -66,11 +66,14 @@ Additional tracing for this implementation resolved several earlier gaps:
   `0x6C15B0(asset, 0)` obtains an instance; `0x6D3390(instance, -1, 1, -1)` plays it.
   This is the `0xAD65A0` playback sequence after its latency check. Calling it on
   the UI thread bypasses both old gates without modifying shared descriptors.
-- Minimap suppression jumps `0x120BA40 -> 0x120BC5A` after snapshot copies, skipping
-  both health/suppression warning forms. Removal suppression jumps
-  `0x120850B -> 0x120864D`, skipping only the trail append and retaining normal
-  icon/map cleanup. It covers all removals through this callback, not a newly
-  inferred death-versus-contact-loss classification.
+- Text popups are native again (since 2026-12-25). The hooks on `0xBFC930`, `0xA951A0` and `0xBFEDE0`
+  collect their event and then run the original, and the capture bridge calls `0xA93410` after
+  collecting. Every HUD sound these reach goes through `0xA953F0`, which stays silenced.
+- The red visuals are left stock (since 2026-12-25). Earlier builds skipped the minimap
+  health/suppression warnings (jump `0x120BA40 -> 0x120BC5A`), the removal trail (jump
+  `0x120850B -> 0x120864D`) and the own-death effect call `0xC9C03A -> 0xA94B30`, which
+  launches a `TLaunchFXFireAndForgetAtPosition` through `0xBB2630` and then queues the Space
+  location through `0xBAE530` (still silenced).
 - Beacon markers keep the stock pulse; events does not patch minimap Draw. Earlier
   builds replaced the scale at `0x120F3A6` (first with a constant 1, which drew beacons
   4-7x their stock size); that patch is gone. For reference, native scale is

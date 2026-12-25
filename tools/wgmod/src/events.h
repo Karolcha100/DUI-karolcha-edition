@@ -275,8 +275,15 @@ static void events_target_message(void *manager, void *event, u32 kind)
 }
 static void THISCALL events_damage(void *manager, void *event)
 { } /* Damage is collected once at application, together with suppression. */
+/* The native handlers still run after collection: they show the game's own text popups. Their HUD sounds
+ * and HQ requests are dropped at the shared sites patched in install_events. */
+typedef void (THISCALL *events_callback_fn)(void *, void *);
+static events_callback_fn events_death_original, events_objective_original;
 static void THISCALL events_death(void *manager, void *event)
-{ WG_GUARD(WF_EVENTS) { events_target_message(manager,event,EQ_DESTROYED); } }
+{
+    WG_GUARD(WF_EVENTS) { events_target_message(manager,event,EQ_DESTROYED); }
+    events_death_original(manager,event);
+}
 
 /* This batch applies physical AND suppression damage, including zero-physical-damage impacts.
  * Count actual positive deltas, per unit, only while off screen; exclude lethal outcomes. */
@@ -325,7 +332,7 @@ static void THISCALL events_batch(void *module, void *batch, void *effects)
     if (hit.own) { WG_GUARD(WF_EVENTS) { events_batch_after(module,&hit); } }
 }
 /* Native popup ID is already the 0..16 MessageList index. Upstream callbacks retain their
- * own-player/team predicates; intercept before LockDuration and HUDSound. */
+ * own-player/team predicates; collect before LockDuration, then show the native popup. */
 static void events_popup_run(void *manager, const u32 *type, const u32 *parameter)
 {
     if (!events_own_manager(manager) || !readable(type,4) || *type >= 17) return;
@@ -335,9 +342,14 @@ static void events_popup_run(void *manager, const u32 *type, const u32 *paramete
     char detail[128]; events_wstring(parameter,detail,sizeof detail);
     events_message(kind,detail,0);
 }
+typedef void (THISCALL *events_popup_fn)(void *, const u32 *, const u32 *);
+static events_popup_fn events_popup_original;
 static void THISCALL events_popup(void *manager, const u32 *type, const u32 *parameter)
-{ WG_GUARD(WF_EVENTS) { events_popup_run(manager,type,parameter); } }
-/* Objective ownership callback contains notification output only. Preserve its native relation/mode
+{
+    WG_GUARD(WF_EVENTS) { events_popup_run(manager,type,parameter); }
+    events_popup_original(manager,type,parameter);
+}
+/* Objective ownership callback contains notification output only. Mirror its native relation/mode
  * predicates, and copy the zone's representative XY (constructor BBD9D0 from geometry 958970).
  * Camera navigation resolves terrain height; no live zone pointer reaches the UI. */
 static const u8 *events_value(const u8 *event, u32 token)
@@ -383,7 +395,10 @@ static void events_objective_run(void *manager, void *event)
     }
 }
 static void THISCALL events_objective(void *manager, void *event)
-{ WG_GUARD(WF_EVENTS) { events_objective_run(manager,event); } }
+{
+    WG_GUARD(WF_EVENTS) { events_objective_run(manager,event); }
+    events_objective_original(manager,event);
+}
 
 static void events_capture_unit_run(void *manager, const float *pos, const u32 *type, const u32 *parameter, u8 *unit)
 {
@@ -394,7 +409,12 @@ static void events_capture_unit_run(void *manager, const float *pos, const u32 *
 }
 static void __attribute__((cdecl,used,noinline,force_align_arg_pointer)) events_capture_unit(void *manager, const float *pos,
                                     const u32 *type, const u32 *parameter, u8 *unit)
-{ WG_GUARD(WF_EVENTS) { events_capture_unit_run(manager,pos,type,parameter,unit); } }
+{
+    WG_GUARD(WF_EVENTS) { events_capture_unit_run(manager,pos,type,parameter,unit); }
+    /* The native helper the call site was aimed at: popup for the local player's side. */
+    typedef void (THISCALL *capture_fn)(void *, const float *, const u32 *, const u32 *);
+    ((capture_fn)0xA93410)(manager,pos,type,parameter);
+}
 /* Both native capture call sites retain the transferred unit at [ebp+10]. Preserve thiscall
  * arguments/cleanup, adding that unit only to our cdecl copied-ID collector. */
 #ifdef _WIN32
@@ -428,7 +448,6 @@ static void THISCALL events_flare(void *item, int notify)
 static void THISCALL events_silent_key(void *manager, void *key) { }
 static int THISCALL events_silent_flare(void *manager, const char *key) { return 0; }
 static void THISCALL events_no_position(void *manager, const float *pos, int type) { }
-static void THISCALL events_no_death_fx(void *manager, float value, const float *pos) { }
 static int THISCALL events_no_hq(void *manager, void *a, void *b, void *c, void *d, int e, void *f) { return 0; }
 
 /* The same camera operation Space uses, without appending/pruning the stock history.
@@ -518,10 +537,6 @@ static void events_audio(void)
     if (play) events_play_sound(kind,sound);
 }
 
-static void events_patch_bytes(u32 at, const u8 *bytes, u32 n)
-{
-    patch_bytes(at,bytes,n);
-}
 static void events_call(u32 at, void *fn) { patch_u32(at+1,(u32)fn-at-5); }
 
 static int install_events(void)
@@ -555,7 +570,6 @@ static int install_events(void)
         {0xA953F0,0xBE,0x981F606Eu},
         {0xBAE530,0x3B,0xD9C14378u},
         {0x99E5B0,0x197,0x19E681CFu},
-        {0xC9BF20,0x120,0xFE78AAF7u},
         {0xA94C10,0xD0,0x1A2DC504u},
         {0xA94EB0,0xD0,0xB4292FA9u},
         {0xB00700,0x40,0x9A151F3Eu},
@@ -568,8 +582,6 @@ static int install_events(void)
         {0xAD65A0,0x10C,0x259A8F5Au},
         {0x520290,0x19,0x0EB2264Eu},
         {0x19873E8,0x2C,0x80C2781Au},
-        {0x120B740,0x540,0x16136C81u},
-        {0x12084A0,0x370,0x9201F925u},
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
@@ -586,29 +598,22 @@ static int install_events(void)
     static const u8 sound[] = {0x83,0xEC,0x0C,0x55,0x56};
     static const u8 position[] = {0x56,0x8B,0x71,0x44,0x85,0xF6};
     static const u8 space[] = {0x83,0xEC,0x38,0xA1,0x18,0x17,0xDD,0x01};
-    hook(0xBFC930,popup,sizeof popup,events_popup);
+    events_popup_original = hook(0xBFC930,popup,sizeof popup,events_popup);
     hook(0xA95120,callback,sizeof callback,events_damage);
-    hook(0xA951A0,callback,sizeof callback,events_death);
-    hook(0xBFEDE0,callback,sizeof callback,events_objective);
+    events_death_original = hook(0xA951A0,callback,sizeof callback,events_death);
+    events_objective_original = hook(0xBFEDE0,callback,sizeof callback,events_objective);
     events_batch_original = hook(0xC95040,batch,sizeof batch,events_batch);
     events_call(0xC3EBBE,events_capture); events_call(0xC3EBEF,events_capture);
     events_flare_original = hook(0xAA6650,flare,sizeof flare,events_flare);
     hook(0xA953F0,sound,sizeof sound,events_silent_key);
     hook(0xBAE530,position,sizeof position,events_no_position);
     hook(0x99E5B0,space,sizeof space,events_space);
-    /* No native own-loss visual/Space enqueue; event-specific HQ requests only. */
-    events_call(0xC9C03A,events_no_death_fx);
+    /* The native minimap warnings, removal trails and own-loss effect stay; its Space enqueue is silenced
+     * above. Event-specific sound and HQ requests are dropped here. */
     events_call(0xAA68A0,events_silent_flare);
     events_call(0xA9530D,events_no_hq);
     events_call(0xA94C6A,events_no_hq);
     events_call(0xA94F0A,events_no_hq);
-    /* Keep minimap snapshot copies. Skip only warning generation (small flash AND large alarm). */
-    static const u8 warning[] = {0xE9,0x15,0x02,0x00,0x00,0x90}; /* 120BA40 -> 120BC5A */
-    events_patch_bytes(0x120BA40,warning,sizeof warning);
-    /* Skip only the removal-trail append. Continue at the normal icon/map cleanup;
-     * this also avoids constructing zero-duration animation objects. */
-    static const u8 death_trail[] = {0xE9,0x3D,0x01,0x00,0x00}; /* 120850B -> 120864D */
-    events_patch_bytes(0x120850B,death_trail,sizeof death_trail);
     g_events_active = 1;
     log_s("wgmod: event log enabled (20 rows, 19 event types, configurable alarms)\n");
     return 1;

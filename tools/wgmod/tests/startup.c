@@ -561,7 +561,11 @@ static void executable_checks(void)
                (i == 2 ? (u32)income_format_shared : (u32)income_format));
     assert(INCOME_SPLIT_CALL+5+*(u32 *)(INCOME_SPLIT_CALL+1) == (u32)income_split_hook);
     assert(INCOME_MODULE_CALL+5+*(u32 *)(INCOME_MODULE_CALL+1) == (u32)income_module_hook);
-    assert(*(u8 *)0xC95040 == 0xE9 && *(u8 *)0x120BA40 == 0xE9);
+    assert(*(u8 *)0xC95040 == 0xE9);
+    /* The event log leaves the stock red notifications: minimap warnings, removal trails, own-loss effect. */
+    assert(!memcmp((void *)0x120BA40, executable_image()+0x120BA40-WG_IMAGE_BASE, 6));
+    assert(!memcmp((void *)0x120850B, executable_image()+0x120850B-WG_IMAGE_BASE, 5));
+    assert(!memcmp((void *)0xC9C03A, executable_image()+0xC9C03A-WG_IMAGE_BASE, 5));
     /* LoS: SC_KEYMENU routed to the return-0 case; the rest of the table untouched. */
     assert(*(u8 *)0x7D1DC8 == 2 && *(u32 *)(0x7D1DB8+2*4) == 0x7D1CDA);
     assert(!memcmp((void *)0x7D1DC9, executable_image()+0x7D1DC9-WG_IMAGE_BASE, 0x70));

@@ -211,6 +211,14 @@ static void __attribute__((naked,noinline)) capture_call(void *mgr, float *pos, 
         "pushl 52(%ebp)\n\tpushl 48(%ebp)\n\tpushl 44(%ebp)\n\tmovl 40(%ebp), %ecx\n\t"
         "call events_capture\n\taddl $32, %esp\n\tpopl %ebp\n\tretl");
 }
+/* Native popup paths that must still run behind the collectors. */
+static int popup_calls, death_calls, objective_calls, capture_calls;
+static void THISCALL show_popup(void *mgr, const u32 *kind, const u32 *ref)
+{ assert(!g_events_lock && mgr && kind && ref); popup_calls++; }
+static void THISCALL native_death(void *mgr, void *event) { assert(!g_events_lock && mgr && event); death_calls++; }
+static void THISCALL native_objective(void *mgr, void *event) { assert(!g_events_lock && mgr && event); objective_calls++; }
+static void THISCALL native_capture(void *mgr, const float *pos, const u32 *kind, const u32 *ref)
+{ assert(!g_events_lock && mgr && pos && kind); (void)ref; capture_calls++; }
 static void THISCALL place_flare(void *item, int notify)
 { (void)notify; *(u32 *)((u8 *)item+0x24) = 1; flare_calls++; }
 static void fixture(void)
@@ -223,6 +231,7 @@ static void fixture(void)
     map_function(0xBB7F70,get_hud); map_function(0x9AABD0,camera); map_function(0xAB0120,get_zones);
     map_function(0xC173D0,get_zone); map_function(0xA635E0,hostile);
     map_function(0x6C15B0,audio_instance); map_function(0x6D3390,audio_play);
+    map_function(0xA93410,native_capture);
     *(void **)0x201D318 = world; *(void **)0x201D31C = world;
     *(int *)(local+0x5C) = 1;
     *(void **)(manager+8) = local; *(void **)(unit+0x24) = local; *(void **)(module+8) = unit;
@@ -256,6 +265,8 @@ static void fixture(void)
     *(u32 *)(sound_manager+0xC) = ES_WAV-1; *(void **)(sound_manager+0x10) = sound_pairs;
     *(void **)(hud+0x70) = sound_manager;
     events_batch_original = apply_batch; events_flare_original = place_flare;
+    events_popup_original = show_popup; events_death_original = native_death;
+    events_objective_original = native_objective;
     g_events_active = 1;
 }
 static u32 clock_time;
@@ -663,6 +674,8 @@ int main(void)
     *(void **)(event+0x7C) = fields; *(u32 *)(event+0x80) = 1;
     events_damage(manager,event);
     assert(!g_events.count);
+    events_death(manager,event); assert(death_calls == 1); /* native popup path still runs */
+    clear(); names = released = 0;
     float increase = 0; next_damage = 2; events_batch(module,&increase,0);
     assert(g_events.count == 1 && g_events.row[0].kind == EQ_DAMAGED);
     assert(!strcmp(g_events.row[0].text,"Unit damaged: Leopard 2"));
@@ -730,6 +743,7 @@ int main(void)
         static const u32 kinds[] = {EQ_FOB_CAPTURED,EQ_FOB_LOST,EQ_SUPPLY_CAPTURED,EQ_SUPPLY_LOST,EQ_BOAT_CAPTURED,EQ_BOAT_LOST};
         kind = kinds[i]; capture_call(manager,location,&kind,0,unit); seen |= 1u<<kind;
         assert(g_events.row[0].kind == kind && g_events.row[0].position[0] == 400);
+        assert(capture_calls == (int)i+1);
     }
     clear();
     u8 zid[12] = {0}, team[12] = {0}, prev[12] = {0}; u8 *zone_fields[] = {zid,team,prev};
@@ -747,10 +761,15 @@ int main(void)
     assert(g_events.count == 3 && g_events.row[0].kind == EQ_OBJECTIVE_ENEMY);
     *(int *)(team+8) = -1; *(int *)(prev+8) = 2;
     events_objective(manager,event); assert(g_events.count == 3); /* another team's neutralization */
+    assert(objective_calls == 4);
 
     seen |= (1u<<EQ_OBJECTIVE_SECURED)|(1u<<EQ_OBJECTIVE_LOST)|(1u<<EQ_OBJECTIVE_ENEMY)|
         (1u<<EQ_AIR_SECURED)|(1u<<EQ_AIR_LOST)|(1u<<EQ_NAVAL_SECURED)|(1u<<EQ_NAVAL_LOST);
     assert(seen == (1u<<EQ_KINDS)-1);
+    /* Every popup is shown, whether or not the log takes its row from this path. */
+    int shown = popup_calls;
+    for (kind = 0; kind < 17; kind++) events_popup(manager,&kind,&ref);
+    assert(popup_calls == shown+17);
 
     clear();
     g_events_sound[EQ_DAMAGED].cue = g_events_sound[EQ_SUPPRESSED].cue = ES_ALARM;
