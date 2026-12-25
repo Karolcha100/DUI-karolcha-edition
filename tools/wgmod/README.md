@@ -787,8 +787,8 @@ between resets.
 
 Departures are silent unless `player_left` or `player_surrendered` is set under `[event_sounds]`.
 The shipped INI enables generic alarms for damage, suppression, destruction, FOB loss and corridor
-loss, for match start/end, and for losing your winning position or the enemy gaining one, plus original
-cues for beacons and objective changes. Other categories are silent. The sound keys for the new rows
+loss, plus original cues for beacons and objective changes. Other categories are silent, including
+match start/end and the score alerts. The sound keys for those rows
 are `match_started`, `match_ended`, `team_winning`, `team_winning_lost`, `enemy_winning` and
 `enemy_winning_lost`; match start/end sounds ignore the cooldown, as beacons do.
 Each category in `[event_sounds]` accepts:
