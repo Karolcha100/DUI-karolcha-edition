@@ -12,6 +12,7 @@ typedef struct { char name[64]; int score, ping, state, gone; } rh_player;
 typedef struct {
     int score[2], target[2], count[2];
     char gain[2][24];
+    int dim[2];   /* the side is not winning (drawing or losing): its total and bar are greyed */
     rh_player player[2][RH_PLAYERS];
     int speed, speeds, markers, marker, los, open;
     /* Game clock, whole seconds. Hidden unless the match has a clock; clickable when both readings exist. */
@@ -296,8 +297,9 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         rh_rect(d,x+7*s,y-5*s,right-7*s,y-4*s,PL_LINE);
     }
     const u32 team[2] = {GP_TEXT_9,GP_TEXT_6};
+    const u32 total[2] = {m->dim[0] ? RH_GONE_INK : team[0], m->dim[1] ? RH_GONE_INK : team[1]};
     sbuf b = {{0},0}; sb_i(&b,m->score[0]);
-    rh_num(d,x+2*s,y+10*s,40*s,10,b.b,team[0],1);
+    rh_num(d,x+2*s,y+10*s,40*s,10,b.b,total[0],1);
     rh_num(d,x+2*s,y+24*s,40*s,9,m->gain[0],team[0],1);
     float bar = y+30*s;
     for (int i = 0; i < 2; i++) {
@@ -306,12 +308,12 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         if (fraction < 0) fraction = 0;
         if (fraction > 1) fraction = 1;
         rh_rect(d,bx,bar,bx+10*s,bar+104*s,PL_HP_EMPTY);
-        rh_rect(d,bx+s,bar+(103-102*fraction)*s,bx+9*s,bar+103*s,team[i]);
+        rh_rect(d,bx+s,bar+(103-102*fraction)*s,bx+9*s,bar+103*s,total[i]);
         rh_frame(d,bx,bar,bx+10*s,bar+104*s,s,PL_LINE);
     }
     rh_num(d,x+2*s,bar+117*s,40*s,9,m->gain[1],team[1],1);
     b.n = 0; b.b[0] = 0; sb_i(&b,m->score[1]);
-    rh_num(d,x+2*s,bar+131*s,40*s,10,b.b,team[1],1);
+    rh_num(d,x+2*s,bar+131*s,40*s,10,b.b,total[1],1);
     b.n = 0; b.b[0] = 0;
     if (m->target[0] > 0 && m->target[0] == m->target[1]) { sb_s(&b,"/"); sb_i(&b,m->target[0]); }
     else if (m->target[0] > 0 || m->target[1] > 0) sb_s(&b,"/ VAR");

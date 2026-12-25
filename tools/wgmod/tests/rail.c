@@ -373,6 +373,8 @@ int main(void)
         CHECK(!g.player[0][9].gone);
     }
     render_rail(&m,1,"collapsed-s100");
+    m.dim[1] = 1; render_rail(&m,1.5f,"score-leading"); m.dim[0] = 1; render_rail(&m,1.5f,"score-draw");
+    m.dim[0] = m.dim[1] = 0;
     render_rail_h(&m,1,"hover-speed",RH_FASTER);
     render_rail_h(&m,1,"hover-players",RH_PLAYERS_TOGGLE);
     for (int id = RH_FASTER; id <= RH_TIMER; id++) CHECK(rh_tip(id) != 0);

@@ -572,16 +572,23 @@ static void events_audio(void)
     if (play) events_play_sound(kind,sound);
 }
 
+/* The lead that wins under the running match's rules, as a fraction; 0 when the score ratio does not decide it. */
+static float events_win_margin(void)
+{
+    /* The campaign's rules (end condition 5) judge against the target score instead. */
+    u8 *world = *(u8 **)0x201D318;
+    u8 *rules = readable(world,0x40) ? *(u8 **)(world+0x3C) : 0;
+    if (!readable(rules,8) || *(u32 *)(rules+4) == 5) return 0;
+    float margin = *(const float *)EVENTS_MARGIN; /* the game's PalierVictoireMineure, 0.1 as shipped */
+    return margin > 0 && margin < 100 ? margin : 0;
+}
 /* UI thread, from the rail with the score panel's two totals; own is the local player's side. */
 static void events_score(int own, const int *score)
 {
     if (!g_events_active || !g_events_score_margin || own < 0 || own > 1) return;
-    /* The campaign's rules (end condition 5) judge against the target score instead. */
+    float margin = events_win_margin();
+    if (!margin) return;
     u8 *world = *(u8 **)0x201D318;
-    u8 *rules = readable(world,0x40) ? *(u8 **)(world+0x3C) : 0;
-    if (!readable(rules,8) || *(u32 *)(rules+4) == 5) return;
-    float margin = *(const float *)EVENTS_MARGIN; /* the game's PalierVictoireMineure, 0.1 as shipped */
-    if (!(margin > 0 && margin < 100)) return;
     int state = ep_score_state(score[own],score[1-own],margin), previous = EP_DRAW;
     u32 viewer = (u32)events_local();
     events_lock();

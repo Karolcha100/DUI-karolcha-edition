@@ -262,6 +262,11 @@ static int rh_collect(rh_model *m)
         }
     }
     if (sides == 2) m->own = own;
+    float margin = sides == 2 ? events_win_margin() : 0;
+    if (margin) {
+        int state = ep_score_state(m->score[0],m->score[1],margin);   /* team 0's standing */
+        m->dim[0] = state != EP_AHEAD; m->dim[1] = state != EP_BEHIND;
+    }
     rh_roster_update(&g_rh_roster,m,GetTickCount());
     m->open = g_rh_open;
     rh_clock_read(m);

@@ -687,7 +687,9 @@ default: 55 px wide instead of the mockup's 44, times the game's HUD scale) and 
 is smaller than its height (400 HUD pixels at `scale=100`, 500 at the default 125).
 The player-count button cycles hidden → roster → event log → hidden; twenty rows fit with either speed-control
 visibility. Scores, score targets, gains, names and pings come from the native score widgets after
-their regular update. The speed arrows appear only when the base game's skirmish speed capability
+their regular update. A side's total and bar are in its team colour only while it is winning, by the same
+victory margin as the score alerts; otherwise (drawing or losing) they are grey, with no delay. The gain numbers keep
+their colour, and both sides stay coloured under the campaign's target-score rule. The speed arrows appear only when the base game's skirmish speed capability
 and visible native dropdown allow them; the game supplies the available speeds and handles changes.
 
 Markers use arrow, shield, cross and message icons with hover labels. Their actions, including the
