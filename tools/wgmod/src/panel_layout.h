@@ -34,6 +34,8 @@
  * Weapon names have their native texture icon on the left, tinted with the name when switched off.
  */
 
+#include "text_ascii.h"   /* pm_strip_tags */
+
 #define PM_COLS 3
 
 enum { PM_WAIT_NONE, PM_WAIT_GUID, PM_WAIT_ALGN };
@@ -102,32 +104,6 @@ static void pm_fuel_coarse(float *fuel, float *max)
     float f = *fuel, m = *max;
     *max = 1;
     *fuel = !(f > 0) || !(m > 0) ? 0 : pm_fuel_low(f, m) ? 0.4f : 1;
-}
-
-/* Unit names carry the game's text markup: "#command", "#reco2" and other "#tag" words (drawn as icons in vanilla),
- * at the start or after the name. Removes every word starting with '#' in place and returns 1 when one of them was
- * #command. */
-static int pm_strip_tags(char *s)
-{
-    int cmd = 0, word_start = 1;
-    char *w = s, *p = s;
-    while (*p) {
-        if (*p == '#' && word_start) {
-            char *e = p + 1;
-            while (*e && *e != ' ') e++;
-            if (e - p == 8 && p[1] == 'c' && p[2] == 'o' && p[3] == 'm' && p[4] == 'm' && p[5] == 'a' && p[6] == 'n' &&
-                p[7] == 'd')
-                cmd = 1;
-            while (*e == ' ') e++;
-            p = e;
-            continue;
-        }
-        word_start = *p == ' ';
-        *w++ = *p++;
-    }
-    while (w > s && w[-1] == ' ') w--;
-    *w = 0;
-    return cmd;
 }
 
 /* Colours: only the game's olive HUD palette (game_palette.h), alpha included, so the panel and the rail sit in the

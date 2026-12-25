@@ -142,7 +142,8 @@ static void string_ref(u8 *node, const char *s)
     if (len < 16) memcpy(node+0xC,s,len+1); else *(const char **)(node+0xC) = s;
 }
 /* Wide variant: UTF-16 units, inline below capacity 8. */
-static unsigned short beacon_heap[32];
+static unsigned short wide_heap[16][64];
+static u32 wide_heap_next;
 static void wstring_ref(u8 *node, const unsigned short *s)
 {
     memset(node,0,0x24);
@@ -150,7 +151,17 @@ static void wstring_ref(u8 *node, const unsigned short *s)
     *(u32 *)(node+0x1C) = len;
     *(u32 *)(node+0x20) = len < 8 ? 7 : len;
     if (len < 8) memcpy(node+0xC,s,(len+1)*2);
-    else { memcpy(beacon_heap,s,(len+1)*2); *(unsigned short **)(node+0xC) = beacon_heap; }
+    else {
+        unsigned short *heap = wide_heap[wide_heap_next++ % 16];
+        assert(len < 64); memcpy(heap,s,(len+1)*2); *(unsigned short **)(node+0xC) = heap;
+    }
+}
+/* Names the game hands over as wide strings, spelled here as Latin-1. */
+static void name_ref(u8 *node, const char *s)
+{
+    unsigned short w[64]; u32 n = 0;
+    for (; s[n] && n < 63; n++) w[n] = (u8)s[n];
+    w[n] = 0; wstring_ref(node,w);
 }
 static void map_function(u32 address, void *target)
 {
@@ -229,7 +240,7 @@ static void fixture(void)
     *(u32 *)zone = 0x19ABE54; *(u32 *)(zones+4) = 2;
     *(float *)(zone+0x1C) = 1200; *(float *)(zone+0x20) = 1400;
     *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 1;
-    string_ref(name_node,"Leopard 2"); string_ref(zone_node,"ALPHA"); { static const unsigned short n[] = {'I','v','a','n',0}; wstring_ref(beacon_node,n); }
+    name_ref(name_node,"Leopard 2"); name_ref(zone_node,"ALPHA"); { static const unsigned short n[] = {'I','v','a','n',0}; wstring_ref(beacon_node,n); }
     *(u32 *)(zone+0xDC) = (u32)zone_node;
     for (u32 i = 1; i < ES_WAV; i++) {
         static const char *const shipped_keys[] = {
@@ -326,16 +337,16 @@ static void objective_checks(void)
 
     events_reset();
     objective_change(1,-1,42);
-    string_ref(zone_node,"BRAVO"); objective_change(1,-1,43); events_audio();
+    name_ref(zone_node,"BRAVO"); objective_change(1,-1,43); events_audio();
     assert(g_events.count == 2 && g_events.row[0].subject != g_events.row[1].subject);
     assert(!strcmp(g_events.row[0].text,g_events.row[1].text)); /* Same captions still keep zone identity. */
     assert(strstr(last_wav,"bravo-captured.wav")); /* Latest audible same-kind cue retains its own asset. */
     assert(wav_calls == before+3);
     objective_change(-1,1,43); events_audio();
     assert(!strcmp(g_events.row[0].text,"Objective lost: BRAVO") && last_cue == ES_OBJECTIVE_LOST);
-    string_ref(zone_node,"CHARLIE"); objective_change(1,-1,43); events_audio();
+    name_ref(zone_node,"CHARLIE"); objective_change(1,-1,43); events_audio();
     assert(!strcmp(g_events.row[0].text,"Objective secured: CHARLIE") && last_cue == ES_OBJECTIVE_SECURED);
-    string_ref(zone_node,"ALPHA");
+    name_ref(zone_node,"ALPHA");
     *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 1;
     events_reset(); objective_change(1,-1,42); events_audio();
     assert(!strcmp(g_events.row[0].text,"Alpha sea route open"));
@@ -657,6 +668,14 @@ int main(void)
     assert(!strcmp(g_events.row[0].text,"Unit damaged: Leopard 2"));
     assert(g_events.row[0].located && g_events.row[0].position[1] == 200);
     assert(names == 1 && released == 1);
+    { /* a name long enough for heap storage, with the game's markup and an accent */
+        char name[128]; float at[3]; int located;
+        name_ref(name_node,"#command AMX-30 Brenus D\xE9pann.");
+        events_unit(unit,name,sizeof name,at,&located);
+        assert(!strcmp(name,"AMX-30 Brenus Depann."));
+        name_ref(name_node,"M1A1"); events_unit(unit,name,sizeof name,at,&located); assert(!strcmp(name,"M1A1"));
+        name_ref(name_node,"Leopard 2");
+    }
     current_local = ally; next_damage = 2; events_batch(module,&increase,0); assert(g_events.count == 1); current_local = local;
     *(void **)(unit+0x24) = ally; next_damage = 2; events_batch(module,&increase,0); assert(g_events.count == 1);
     *(void **)(unit+0x24) = local;

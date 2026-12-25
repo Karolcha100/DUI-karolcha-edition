@@ -17,4 +17,30 @@ static char wg_ascii(u32 c)
                "lLlNnNnNnnNnOoOoOoEeRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs"[c - 0x100];
     return '?';
 }
+
+/* Unit names carry the game's text markup: "#command", "#reco2" and other "#tag" words (drawn as icons in vanilla),
+ * at the start or after the name. Removes every word starting with '#' in place and returns 1 when one of them was
+ * #command. */
+static int pm_strip_tags(char *s)
+{
+    int cmd = 0, word_start = 1;
+    char *w = s, *p = s;
+    while (*p) {
+        if (*p == '#' && word_start) {
+            char *e = p + 1;
+            while (*e && *e != ' ') e++;
+            if (e - p == 8 && p[1] == 'c' && p[2] == 'o' && p[3] == 'm' && p[4] == 'm' && p[5] == 'a' && p[6] == 'n' &&
+                p[7] == 'd')
+                cmd = 1;
+            while (*e == ' ') e++;
+            p = e;
+            continue;
+        }
+        word_start = *p == ' ';
+        *w++ = *p++;
+    }
+    while (w > s && w[-1] == ' ') w--;
+    *w = 0;
+    return cmd;
+}
 #endif

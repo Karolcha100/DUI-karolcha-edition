@@ -5,6 +5,7 @@
 #include "event_sound.h"
 #include "event_objective.h"
 #include "view.h"
+#include "text_ascii.h"
 static int g_events_enabled = 1, g_events_active, g_events_offscreen = 1;
 static u32 g_events_merge_ms = 15000, g_events_sound_ms = 1500;
 static u32 g_events_damage_min = 2, g_events_suppression_min = 200, g_events_hit_ms = 6000;
@@ -186,9 +187,9 @@ static void events_snapshot(eq_queue *out)
     *out = g_events;
     events_unlock();
 }
-/* Native popup arguments / unit names are refcounted narrow strings, node+0xC std::string.
- * Beacon author names (flare +0x20) are the wide variant: same node, std::wstring at +0xC
- * (inline below capacity 8, len counts UTF-16 units; see 0x522a60).
+/* Engine strings are refcounted nodes with a std::string or std::wstring at +0xC. Everything shown to the player is
+ * wide (unit names from 0xB9C370, popup arguments, zone names, beacon authors): inline below capacity 8, len counts
+ * UTF-16 units (see 0x522a60). The HUD's sound keys are narrow: inline below capacity 16.
  * Copy before the caller destroys its temporary; never retain the node in history. */
 static void events_string_as(const u32 *ref, char *out, u32 cap, int wide)
 {
@@ -205,8 +206,9 @@ static void events_string_as(const u32 *ref, char *out, u32 cap, int wide)
         u32 c = wide ? ((const unsigned short *)s)[i] : s[i];
         if (c >= 32 && c < 127) out[n++] = (char)c;
         else if (c == '\n' || c == '\r' || c == '\t') out[n++] = ' ';
-        /* one fallback glyph per UTF-8 sequence / UTF-16 code point (low surrogates skipped) */
-        else if (wide ? c >= 0x80 && !(c >= 0xDC00 && c < 0xE000) : c >= 0xC0) out[n++] = '?';
+        /* one glyph per UTF-16 code point (low surrogates skipped) / UTF-8 sequence */
+        else if (wide && c >= 0x80 && !(c >= 0xDC00 && c < 0xE000)) out[n++] = wg_ascii(c);
+        else if (!wide && c >= 0xC0) out[n++] = '?';
     }
     while (n && out[n-1] == ' ') n--;
     out[n] = 0;
@@ -246,8 +248,9 @@ static void events_unit(u8 *unit, char *name, u32 cap, float *position, int *loc
     typedef void *(THISCALL *unit_name_fn)(void *, u32 *, int, int, u32 *);
     u32 ref = 0, empty = 0;
     ((unit_name_fn)0xB9C370)(descriptor,&ref,0,0,&empty);
-    events_string(&ref,name,cap);
+    events_wstring(&ref,name,cap);
     ((fn_void)0x4F92A0)(&ref);
+    pm_strip_tags(name);
 }
 static u8 *events_target(void *event)
 {
@@ -329,7 +332,7 @@ static void events_popup_run(void *manager, const u32 *type, const u32 *paramete
     u32 kind = *type;
     /* These have complete upstream producers, with positions and broader coverage. */
     if (kind == EQ_BEACON || kind == EQ_DESTROYED || eq_family(kind)) return;
-    char detail[128]; events_string(parameter,detail,sizeof detail);
+    char detail[128]; events_wstring(parameter,detail,sizeof detail);
     events_message(kind,detail,0);
 }
 static void THISCALL events_popup(void *manager, const u32 *type, const u32 *parameter)
@@ -360,7 +363,7 @@ static void events_objective_run(void *manager, void *event)
     typedef void *(THISCALL *zone_find_fn)(void *, u32);
     u8 *zone = ((zone_find_fn)0xC173D0)(zones,*(u32 *)zone_id);
     if (!readable(zone,0xE0) || *(u32 *)zone != 0x19ABE54) return;
-    char name[128]; events_string((const u32 *)(zone+0xDC),name,sizeof name);
+    char name[128]; events_wstring((const u32 *)(zone+0xDC),name,sizeof name);
     float pos[3] = {*(float *)(zone+0x1C),*(float *)(zone+0x20),0};
     const float *position = eq_position(pos) ? pos : 0;
     int ours = *(int *)(local+0x5C), owner = *(int *)team;
@@ -385,7 +388,7 @@ static void THISCALL events_objective(void *manager, void *event)
 static void events_capture_unit_run(void *manager, const float *pos, const u32 *type, const u32 *parameter, u8 *unit)
 {
     if (!events_own_manager(manager) || !readable(type,4) || *type >= 17) return;
-    char detail[128]; events_string(parameter,detail,sizeof detail);
+    char detail[128]; events_wstring(parameter,detail,sizeof detail);
     if (!readable(unit,0x24)) return;
     events_message_subject(*type,detail,readable(pos,12) ? pos : 0,*(u32 *)(unit+0x20)+1);
 }
