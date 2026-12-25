@@ -742,6 +742,19 @@ includes own and unnamed markers when the native placement requests notification
 rebuilds are ignored. Extensions such as ammo/fuel thresholds, enemy contacts and critical effects
 are not in this first version.
 
+**Match start and end** are off by default; set `[events] match_start=1` and/or `match_end=1`.
+**Match started** is the end of deployment, so joining a battle already in progress does not report
+it. **Match ended** appears as the game hides the HUD for its end screen, so expect to hear it rather
+than read it.
+
+**Score alerts** (`[events] score_margin=1`, the default) follow the game's own draw rule: a team is
+winning once its score is at least 10% above the other's (each counted as at least 1), otherwise the
+match would be a draw. The log reports **Your team is winning**, **Your team is no longer winning**,
+**Enemy team is winning** and **Enemy team is no longer winning**. A change is reported only after it
+has held for one minute of game time, so a score hovering around the margin stays quiet. A lead that
+flips directly from one team to the other reports only the new winner. Nothing is reported where the
+local player's side cannot be identified, or under the campaign's target-score rule.
+
 Damage and suppression use separate **rolling totals per own unit**. Defaults are
 `[events] damage_threshold=2` actual physical damage or `suppression_threshold=200` actual suppression
 damage within `threshold_window_ms=6000` simulation milliseconds. Only positive applied increases
@@ -774,7 +787,10 @@ between resets.
 
 Departures are silent unless `player_left` or `player_surrendered` is set under `[event_sounds]`.
 The shipped INI enables generic alarms for damage, suppression, destruction, FOB loss and corridor
-loss, and original cues for beacons and objective changes. Other categories are silent.
+loss, for match start/end, and for losing your winning position or the enemy gaining one, plus original
+cues for beacons and objective changes. Other categories are silent. The sound keys for the new rows
+are `match_started`, `match_ended`, `team_winning`, `team_winning_lost`, `enemy_winning` and
+`enemy_winning_lost`; match start/end sounds ignore the cooldown, as beacons do.
 Each category in `[event_sounds]` accepts:
 
 | Value | Sound |

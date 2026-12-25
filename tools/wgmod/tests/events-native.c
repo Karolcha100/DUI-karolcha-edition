@@ -222,6 +222,10 @@ static void THISCALL native_death(void *mgr, void *event) { assert(!g_events_loc
 static void THISCALL native_objective(void *mgr, void *event) { assert(!g_events_lock && mgr && event); objective_calls++; }
 static void THISCALL native_capture(void *mgr, const float *pos, const u32 *kind, const u32 *ref)
 { assert(!g_events_lock && mgr && pos && kind); (void)ref; capture_calls++; }
+static int phase_updates, end_calls;
+static u32 next_phase;
+static void THISCALL native_phase(void *m) { assert(!g_events_lock); *(u32 *)((u8 *)m+0x14) = next_phase; phase_updates++; }
+static void THISCALL native_end(void *w) { assert(!g_events_lock && w); end_calls++; }
 static void THISCALL place_flare(void *item, int notify)
 { (void)notify; *(u32 *)((u8 *)item+0x24) = 1; flare_calls++; }
 static void fixture(void)
@@ -410,13 +414,61 @@ static void objective_checks(void)
     objective_value_count = 0; eo_config("mock.ini"); assert(!g_objective_override_count);
     memset(sound_values,0,sizeof sound_values);
 }
+static void match_checks(void)
+{
+    static u8 phase[0x1C], rules[0x40];
+    map_function(EVENTS_PHASE_UPDATE,native_phase);
+    events_end_original = native_end;
+    clear();
+    /* Off by default: the native updates still run. */
+    next_phase = 1; events_phase(phase); next_phase = 2; events_phase(phase); events_end(world);
+    assert(phase_updates == 2 && end_calls == 1 && !g_events.count);
+    g_events_match_start = g_events_match_end = 1;
+    memset(phase,0,sizeof phase); next_phase = 2; events_phase(phase);
+    assert(!g_events.count); /* joining a running battle is not a start */
+    next_phase = 1; events_phase(phase); assert(!g_events.count);
+    g_events_sound[EQ_MATCH_STARTED].cue = g_events_sound[EQ_MATCH_ENDED].cue = ES_ALARM;
+    int before = audio_calls;
+    next_phase = 2; events_phase(phase);
+    assert(g_events.count == 1 && !strcmp(g_events.row[0].text,"Match started") && audio_calls == before+1);
+    events_phase(phase); assert(g_events.count == 1);
+    events_end(world); events_end(world); /* once per match */
+    assert(end_calls == 3 && g_events.count == 2 && !strcmp(g_events.row[0].text,"Match ended"));
+    events_phase(phase); assert(audio_calls == before+2); /* sounds without the rail, inside the cooldown */
+    g_events_match_start = g_events_match_end = 0;
+
+    clear();
+    *(void **)(world+0x3C) = rules; *(u32 *)(rules+4) = 1;
+    *(float *)EVENTS_MARGIN = .1f;
+    float now = *(float *)(world+0x98);
+    int ahead[2] = {100,200}, level[2] = {200,200};
+    events_score(1,ahead); assert(!g_events.count);
+    *(float *)(world+0x98) = now+59; events_score(1,ahead); assert(!g_events.count);
+    *(float *)(world+0x98) = now+61; events_score(1,ahead);
+    assert(g_events.count == 1 && g_events.row[0].kind == EQ_TEAM_WINNING);
+    events_score(1,level); *(float *)(world+0x98) = now+122; events_score(1,level);
+    assert(g_events.count == 2 && g_events.row[0].kind == EQ_TEAM_WINNING_LOST);
+    events_score(0,ahead); *(float *)(world+0x98) = now+183; events_score(0,ahead);
+    assert(g_events.count == 3 && g_events.row[0].kind == EQ_ENEMY_WINNING);
+    events_score(0,level); *(float *)(world+0x98) = now+244; events_score(0,level);
+    assert(g_events.count == 4 && g_events.row[0].kind == EQ_ENEMY_WINNING_LOST);
+    /* Unknown side, campaign rules and the option switched off report nothing. */
+    clear(); now = *(float *)(world+0x98);
+    events_score(-1,ahead); *(u32 *)(rules+4) = 5; events_score(1,ahead);
+    *(u32 *)(rules+4) = 1; g_events_score_margin = 0; events_score(1,ahead);
+    *(float *)(world+0x98) = now+100; events_score(1,ahead);
+    assert(!g_events.count);
+    g_events_score_margin = 1;
+    *(void **)(world+0x3C) = 0;
+}
 static void sound_checks(void)
 {
     static const u32 native[EQ_KINDS] = {
         ES_BEACON, ES_ALARM, ES_ALARM, ES_DESTROYED, ES_OBJECTIVE_SECURED,
         ES_OBJECTIVE_LOST, ES_OBJECTIVE_ENEMY, ES_ALARM, ES_SUPPLY_LOST,
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_AIR_LOST, ES_ALARM, ES_NAVAL_LOST,
-        ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM
+        ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM,
+        ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM
     };
     es_sound s;
     for (u32 i = 0; i < EQ_KINDS; i++) {
@@ -784,6 +836,7 @@ int main(void)
 
     seen |= (1u<<EQ_OBJECTIVE_SECURED)|(1u<<EQ_OBJECTIVE_LOST)|(1u<<EQ_OBJECTIVE_ENEMY)|
         (1u<<EQ_AIR_SECURED)|(1u<<EQ_AIR_LOST)|(1u<<EQ_NAVAL_SECURED)|(1u<<EQ_NAVAL_LOST);
+    for (u32 kind = EQ_MATCH_STARTED; kind <= EQ_ENEMY_WINNING_LOST; kind++) seen |= 1u<<kind; /* match_checks */
     assert(seen == (1u<<EQ_KINDS)-1);
     /* Every popup is shown, whether or not the log takes its row from this path. */
     int shown = popup_calls;
@@ -808,6 +861,7 @@ int main(void)
     assert(!events_navigate(serial));
 
     sound_checks();
+    match_checks();
     objective_checks();
     filter_checks();
     death_filter_checks();
@@ -817,6 +871,6 @@ int main(void)
     for (int i = 0; i < 4; i++) assert(!pthread_join(threads[i],0));
     assert(g_events.count == 4);
     for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].count == 1000);
-    puts("events native boundary: thresholds/config, screen filters, 21 native/selected/custom cues, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
+    puts("events native boundary: thresholds/config, screen filters, 27 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
     return 0;
 }

@@ -74,11 +74,12 @@ static int es_parse(es_sound *out, u32 kind, const char *value, const char *dir)
     out->cue = ES_WAV;
     return 1;
 }
-/* First pending kind wins: death, losses, hits, gains, players, beacon, timers. */
+/* First pending kind wins: match, score, death, losses, hits, gains, players, beacon, timers. */
 static u32 es_choose(u32 pending)
 {
     static const u32 order[EQ_KINDS] = {
-        EQ_DESTROYED, EQ_OBJECTIVE_LOST, EQ_OBJECTIVE_ENEMY, EQ_FOB_LOST, EQ_SUPPLY_LOST,
+        EQ_MATCH_ENDED, EQ_MATCH_STARTED, EQ_ENEMY_WINNING, EQ_TEAM_WINNING_LOST, EQ_TEAM_WINNING,
+        EQ_ENEMY_WINNING_LOST, EQ_DESTROYED, EQ_OBJECTIVE_LOST, EQ_OBJECTIVE_ENEMY, EQ_FOB_LOST, EQ_SUPPLY_LOST,
         EQ_BOAT_LOST, EQ_AIR_LOST, EQ_NAVAL_LOST, EQ_DAMAGED, EQ_SUPPRESSED,
         EQ_OBJECTIVE_SECURED, EQ_FOB_CAPTURED, EQ_SUPPLY_CAPTURED, EQ_BOAT_CAPTURED,
         EQ_AIR_SECURED, EQ_NAVAL_SECURED, EQ_PLAYER_LEFT, EQ_PLAYER_SURRENDERED, EQ_BEACON, EQ_HALF,

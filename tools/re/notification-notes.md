@@ -333,6 +333,23 @@ carry `HUDSound=acknow_supply_captured_by_enemy`.
    replay/observer behaviour and shutdown in the native game. No tests are
    needed merely for this research-only file.
 
+## Match start, match end and the draw margin (2026-12-25)
+
+- Game phase: 1 deployment, 2 battle (`TDeploiementGamePhaseDescriptor` / `TWargameGamePhaseDescriptor`
+  `GamePhaseType`). The HUD's `TUIWargame2CheckerModuleGamePhase` (vtable `0x19FF30C`, update `0x11BC990`,
+  UI thread) keeps the current phase at `+0x14` and drives the Launch Battle button. wgmod reports the
+  1 -> 2 step there. The world's `OnGamePhaseChanged` is `0xBB3B50` (not hooked).
+- Match end: `TWorld.apply_fin_de_partie`, `0xBAE920` (`thiscall`, no arguments), called by the script binding at
+  `0xA5ADED` on every client. The script then hides the interface (`SetElementsVisibilityIFP(False)`).
+- Result rule: `0xC15750` returns `TModernWarfareVictoryType` (0 total defeat .. 4 draw .. 8 total victory).
+  `0xC17840` gives `winner / loser - 1` with each score at least 1; below the float at `0x2026358` it is a draw,
+  below `0x2026354` minor, below `0x2026350` major, else total. `0xB91E40` fills them from
+  `PalierVictoireMineure` 0.1, `PalierVictoireMajeure` 0.5, `PalierVictoireTotale` 1.0 (`gdconstanteoriginal`).
+  Surrender end conditions (2, 3, 7) turn a draw into a minor result. End condition 5 (`rules+4`, strategic
+  campaign) compares the winner's score with the target instead.
+- `ModernWarfareEndGameVictoryCondition`: 1 destruction, 2 siege, 3 economy, 4 conquest, 5 strategic.
+- `VictoryTypeDestructionLevelsTable` plays no part in this rule; its use is not traced.
+
 ## Reproduce the data inventory
 
 From the repository root, use `tools/re/pe.py` for PE strings/xrefs/RTTI and

@@ -18,6 +18,7 @@ typedef struct {
     int has_left, has_spent, timer_left, timer_spent, timer_view;   /* timer_view: 0 = time left, 1 = elapsed */
     u32 controls;
     int events_enabled;
+    int own;   /* the local player's side (0 or 1), or -1 */
     const eq_queue *events;
 } rh_model;
 typedef struct {
@@ -386,7 +387,8 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
             rh_num(d,px+7*s,py+12*s,36*s,9,b.b,PL_MUTE,0);
             rh_text(d,px+44*s,py+12*s,8*s,10,e->located ? ">" : "",PL_MUTE,0);
             u32 color = e->kind == EQ_DESTROYED || e->kind == EQ_FOB_LOST || e->kind == EQ_SUPPLY_LOST ||
-                        e->kind == EQ_BOAT_LOST ? PL_BAD : PL_TEXT;
+                        e->kind == EQ_BOAT_LOST || e->kind == EQ_TEAM_WINNING_LOST ||
+                        e->kind == EQ_ENEMY_WINNING ? PL_BAD : PL_TEXT;
             rh_text(d,px+56*s,py+12*s,(e->count > 1 ? 255 : 295)*s,10,e->text,color,0);
             if (e->count > 1) {
                 b.n = 0; b.b[0] = 0; sb_s(&b,"x"); sb_i(&b,e->count > 9999 ? 9999 : (int)e->count);

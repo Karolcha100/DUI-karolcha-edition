@@ -38,7 +38,8 @@ assert raw(0x9AAC47,3) == bytes.fromhex('8b4670')
 for address, data in [(0xBFC930,'83ec085657'),(0xA95120,'558bec6aff'),(0xA951A0,'558bec6aff'),
                       (0xBFEDE0,'558bec6aff'),(0xC95040,'558d6c249c'),
                       (0xAA6650,'538bdc83ec08'),(0xA953F0,'83ec0c5556'),(0xBAE530,'568b714485f6'),
-                      (0x99E5B0,'83ec38a11817dd01'),(0xAD4C30,'558bec6aff')]:
+                      (0x99E5B0,'83ec38a11817dd01'),(0xAD4C30,'558bec6aff'),
+                      (0xBAE920,'568b3580bd0302')]:
     assert raw(address,len(data)//2) == bytes.fromhex(data), hex(address)
 # Camera descriptor is the concrete modern-warfare descriptor, native return optional<float>.
 assert pe.u32(0x19873E8+0x28) == 0x9AABD0
@@ -60,16 +61,23 @@ def token(name):
 for name, symbol in (('LEFT_GAME','LEFT'),('SURRENDER','SURRENDER')):
     written = re.search(rf'EVENTS_TOKEN_{symbol} (0x[0-9A-F]+)ull',source).group(1)
     assert int(written,16) == token(name), name
+# Match start: the phase checker's vtable slot. The score margin: the global the result rule compares against.
+assert pe.u32(0x19FF310) == 0x11BC990
+assert raw(0xC157FC,8) == bytes.fromhex('f30f100558630202')
+assert raw(0xB91E71,8) == bytes.fromhex('f30f110558630202')
+call(0xA5ADED,0xBAE920)
 # All documented types must have an explicit sound setting.
 queue = (root / 'src/event_queue.h').read_text()
 keys = re.search(r'eq_keys\[EQ_KINDS\] = \{(.*?)\};',queue,re.S).group(1)
 keys = re.findall(r'"([a-z_]+)"',keys)
 ini = configparser.ConfigParser()
 ini.read(root / 'wgmod.ini')
-assert len(keys) == 21 and set(keys) == set(ini['event_sounds'])
+assert len(keys) == 27 and set(keys) == set(ini['event_sounds'])
 # String-valued cues and their parser are exercised by events-native.c.
 assert ini.getint('events','enabled') == 1
+assert ini.getint('events','match_start') == 0 and ini.getint('events','match_end') == 0
+assert ini.getint('events','score_margin') == 1
 for key, expected in {'merge_ms':15000, 'damage_threshold':2, 'suppression_threshold':200,
                       'threshold_window_ms':6000, 'offscreen_only':1}.items():
     assert ini.getint('events',key) == expected
-print(f'events: {len(guards)} executable fingerprints, hook/camera/audio ABI sites and all 21 sound keys match')
+print(f'events: {len(guards)} executable fingerprints, hook/camera/audio ABI sites and all 27 sound keys match')

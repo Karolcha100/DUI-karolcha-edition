@@ -223,17 +223,20 @@ static void rh_team_log(const rh_player *p, int number)
 static int rh_collect(rh_model *m)
 {
     memset(m,0,sizeof *m);
-    m->marker = -1;
+    m->marker = m->own = -1;
     if (!rh_widget(g_rh_score,RH_SCORE_VT,0xF8)) return 0;
     u8 *visual = *(u8 **)(g_rh_score+0xC0);
     if (!rh_widget(visual,0x1A00DCC,0xEC)) return 0;
     u8 **teams = *(u8 ***)(visual+0xDC);
     u32 nt = *(u32 *)(visual+0xE0);
     if (nt > 2 || !readable(teams,nt*4)) return 0;
+    u8 *local = events_local();
+    int local_number = readable(local,0x60) ? *(int *)(local+0x5C) : -1, own = -1, sides = 0;
     for (u32 t = 0; t < nt; t++) {
         u8 *team = teams[t];
         if (!rh_widget(team,0x19FC3B0,0xE0)) continue;
         m->score[t] = *(int *)(team+0xD4);
+        sides++;
         u8 *title = *(u8 **)(team+0xB8);
         if (rh_widget(title,0x19FC2E0,0x764)) {
             u8 *bar = *(u8 **)(title+0x454);
@@ -253,10 +256,12 @@ static int rh_collect(rh_model *m)
             p->score = *(int *)(item+0xEC); p->ping = *(int *)(item+0xF0);
             int number;
             p->state = rh_team_state(g_rh_score,item,&number);
+            if (number >= 0 && number == local_number) own = (int)t;
             ar_team_name_put(number,p->name);
             rh_team_log(p,number);
         }
     }
+    if (sides == 2) m->own = own;
     rh_roster_update(&g_rh_roster,m,GetTickCount());
     m->open = g_rh_open;
     rh_clock_read(m);
@@ -380,6 +385,7 @@ static void rh_draw_ours(void *root, void *ctx)
     if (!g_rh_replacing) return;
     /* Native score Draw refreshed the data. No selected-unit panel is required. */
     int collected = rh_collect(&g_rh_model);
+    if (collected) events_score(g_rh_model.own,g_rh_model.score);
     if (collected && g_rh_model.los && g_rh_model.marker >= 0) {
         /* Leave marker placement (and its focused editor) when entering the LoS tool. */
         rh_flare_none();

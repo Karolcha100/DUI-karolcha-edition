@@ -58,6 +58,24 @@ static u32 ep_add(ep_policy *p, u32 id, u32 now, u32 window, float damage, float
     }
     return result;
 }
+enum { EP_DRAW, EP_AHEAD, EP_BEHIND };
+/* The game's result rule (0xC15750 with the ratio from 0xC17840): the leader's score over the other's, each at least 1,
+ * minus one. Below the first victory step it is a draw. */
+static int ep_score_state(int ours, int theirs, float margin)
+{
+    float a = ours > 1 ? (float)ours : 1.0f, b = theirs > 1 ? (float)theirs : 1.0f;
+    if (a > b) return margin > a/b-1.0f ? EP_DRAW : EP_AHEAD;
+    return margin > b/a-1.0f ? EP_DRAW : EP_BEHIND;
+}
+typedef struct { int reported, candidate; u32 since; } ep_score; /* zeroed: a draw, as at 0:0 */
+/* Debounce: returns 1 once a state other than the reported one has lasted `hold` ms without interruption. */
+static int ep_score_step(ep_score *s, int state, u32 now, u32 hold, int *previous)
+{
+    if (state != s->candidate) { s->candidate = state; s->since = now; }
+    if (s->candidate == s->reported || now-s->since < hold) return 0;
+    *previous = s->reported; s->reported = s->candidate;
+    return 1;
+}
 /* Camera's world-to-clip matrix: row-vector layout, native [-1,1] frustum bounds. */
 static int ep_on_screen(const float *m, const float *p)
 {

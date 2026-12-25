@@ -7,6 +7,9 @@
 #include "view.h"
 #include "text_ascii.h"
 static int g_events_enabled = 1, g_events_active, g_events_offscreen = 1;
+static int g_events_match_start, g_events_match_end, g_events_score_margin = 1;
+static ep_score g_events_score;
+#define EVENTS_SCORE_HOLD_MS 60000u
 static u32 g_events_merge_ms = 15000, g_events_sound_ms = 1500;
 static u32 g_events_damage_min = 2, g_events_suppression_min = 200, g_events_hit_ms = 6000;
 static ep_policy g_events_policy;
@@ -21,6 +24,9 @@ static int g_events_sounded;
 /* Pointers refer only to immutable startup configuration, never to engine/stack data. */
 static const es_sound *g_events_pending_sound[EQ_KINDS];
 
+#define EVENTS_MARGIN 0x2026358u
+#define EVENTS_PHASE_SLOT 0x19FF310u
+#define EVENTS_PHASE_UPDATE 0x11BC990u
 static void events_config(const char *path)
 {
     g_events_enabled = GetPrivateProfileIntA("events","enabled",1,path) != 0;
@@ -33,6 +39,9 @@ static void events_config(const char *path)
     g_events_hit_ms = GetPrivateProfileIntA("events","threshold_window_ms",6000,path);
     if (!g_events_hit_ms || g_events_hit_ms > 60000) g_events_hit_ms = 6000;
     g_events_offscreen = GetPrivateProfileIntA("events","offscreen_only",1,path) != 0;
+    g_events_match_start = GetPrivateProfileIntA("events","match_start",0,path) != 0;
+    g_events_match_end = GetPrivateProfileIntA("events","match_end",0,path) != 0;
+    g_events_score_margin = GetPrivateProfileIntA("events","score_margin",1,path) != 0;
     g_events_sound_ms = GetPrivateProfileIntA("events","sound_cooldown_ms",1500,path);
     if (g_events_sound_ms > 60000) g_events_sound_ms = 1500;
     for (u32 i = 0; i < EQ_KINDS; i++) {
@@ -53,6 +62,7 @@ static void events_clear_locked(void)
     /* Keep serials monotonic across resets: an old mouse press cannot match a new match's row. */
     g_events.count = 0; g_events_once = 0; g_events_pending = 0; g_events_sounded = 0;
     memset(&g_events_policy,0,sizeof g_events_policy); g_events_view_valid = 0;
+    memset(&g_events_score,0,sizeof g_events_score);
 }
 static void events_reset(void)
 {
@@ -125,10 +135,11 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
     if (reason) {
         events_unlock(); events_diag_drop(16,"unit destruction",reason); return;
     }
-    if ((kind == EQ_HALF || kind == EQ_QUARTER) && (g_events_once & (1u<<kind))) {
+    int single = kind == EQ_HALF || kind == EQ_QUARTER || kind == EQ_MATCH_STARTED || kind == EQ_MATCH_ENDED;
+    if (single && (g_events_once & (1u<<kind))) {
         events_unlock(); return;
     }
-    if (kind == EQ_HALF || kind == EQ_QUARTER) g_events_once |= 1u<<kind;
+    if (single) g_events_once |= 1u<<kind;
     int result = eq_push_subject(&g_events,kind,text,position,now,g_events_merge_ms,subject);
     if (kind == EQ_DESTROYED) events_diag(7,"a unit destruction was logged");
     /* Every ping is a fresh placement, so a merged beacon row still sounds. */
@@ -539,6 +550,8 @@ static void events_play_sound(u32 kind, const es_sound *sound)
         log_s("\n");
     }
 }
+/* Match start/end and pings are one-offs: they neither wait for nor restart the cooldown. */
+#define EVENTS_ALWAYS_SOUND ((1u<<EQ_BEACON)|(1u<<EQ_MATCH_STARTED)|(1u<<EQ_MATCH_ENDED))
 static void events_audio(void)
 {
     if (!g_events_active) return;
@@ -546,15 +559,63 @@ static void events_audio(void)
     events_lock();
     u32 pending = g_events_pending;
     g_events_pending = 0; /* cooldown drops cues, never rows; no delayed alarm backlog */
-    /* Pings always sound: outside the cooldown and priority choice, without restarting the cooldown. */
-    const es_sound *beacon = pending & (1u<<EQ_BEACON) ? g_events_pending_sound[EQ_BEACON] : 0;
-    u32 kind = es_choose(pending & ~(1u<<EQ_BEACON));
+    /* Pings and match start/end always sound: outside the cooldown and priority choice, without restarting it. */
+    const es_sound *always[EQ_KINDS];
+    u32 forced = pending & EVENTS_ALWAYS_SOUND;
+    for (u32 i = 0; i < EQ_KINDS; i++) always[i] = forced & (1u<<i) ? g_events_pending_sound[i] : 0;
+    u32 kind = es_choose(pending & ~EVENTS_ALWAYS_SOUND);
     const es_sound *sound = kind < EQ_KINDS ? g_events_pending_sound[kind] : 0;
     int play = kind < EQ_KINDS && (!g_events_sounded || now-g_events_sound_tick >= g_events_sound_ms);
     if (play) { g_events_sound_tick = now; g_events_sounded = 1; }
     events_unlock();
-    if (beacon) events_play_sound(EQ_BEACON,beacon);
+    for (u32 i = 0; i < EQ_KINDS; i++) if (always[i]) events_play_sound(i,always[i]);
     if (play) events_play_sound(kind,sound);
+}
+
+/* UI thread, from the rail with the score panel's two totals; own is the local player's side. */
+static void events_score(int own, const int *score)
+{
+    if (!g_events_active || !g_events_score_margin || own < 0 || own > 1) return;
+    /* The campaign's rules (end condition 5) judge against the target score instead. */
+    u8 *world = *(u8 **)0x201D318;
+    u8 *rules = readable(world,0x40) ? *(u8 **)(world+0x3C) : 0;
+    if (!readable(rules,8) || *(u32 *)(rules+4) == 5) return;
+    float margin = *(const float *)EVENTS_MARGIN; /* the game's PalierVictoireMineure, 0.1 as shipped */
+    if (!(margin > 0 && margin < 100)) return;
+    int state = ep_score_state(score[own],score[1-own],margin), previous = EP_DRAW;
+    u32 viewer = (u32)events_local();
+    events_lock();
+    u32 now = events_now();
+    events_sync_locked(now,(u32)world,viewer);
+    int changed = ep_score_step(&g_events_score,state,now,EVENTS_SCORE_HOLD_MS,&previous);
+    events_unlock();
+    if (!changed) return;
+    events_message(state == EP_AHEAD ? EQ_TEAM_WINNING : state == EP_BEHIND ? EQ_ENEMY_WINNING :
+                   previous == EP_AHEAD ? EQ_TEAM_WINNING_LOST : EQ_ENEMY_WINNING_LOST,0,0);
+}
+/* TUIWargame2CheckerModuleGamePhase's per-frame update (vtable 0x19FF30C slot 1), UI thread. It copies the game phase
+ * (1 deployment, 2 battle) to +0x14 and drives the Launch Battle button, so the 1 -> 2 step is the end of deployment.
+ * It also plays pending cues: the end screen hides the rail, which otherwise does that. */
+static void events_phase_run(u8 *module, u32 before)
+{
+    if (!readable(module,0x1C)) return;
+    if (g_events_match_start && before == 1 && *(u32 *)(module+0x14) == 2) events_message(EQ_MATCH_STARTED,0,0);
+    events_audio();
+}
+static void THISCALL events_phase(void *module)
+{
+    u32 before = 0;
+    WG_GUARD(WF_EVENTS) { if (readable(module,0x1C)) before = *(u32 *)((u8 *)module+0x14); }
+    ((fn_void)EVENTS_PHASE_UPDATE)(module);
+    WG_GUARD(WF_EVENTS) { events_phase_run(module,before); }
+}
+/* TWorld.apply_fin_de_partie, the end of the match on every client. */
+typedef void (THISCALL *events_end_fn)(void *);
+static events_end_fn events_end_original;
+static void THISCALL events_end(void *world)
+{
+    WG_GUARD(WF_EVENTS) { if (g_events_match_end) events_message(EQ_MATCH_ENDED,0,0); }
+    events_end_original(world);
 }
 
 static void events_call(u32 at, void *fn) { patch_u32(at+1,(u32)fn-at-5); }
@@ -603,6 +664,12 @@ static int install_events(void)
         {0x520290,0x19,0x0EB2264Eu},
         {0x19873E8,0x2C,0x80C2781Au},
         {0xAD4C30,0x10A,0x383EBF5Du},
+        {0x11BC990,0x7F,0x7F8D2859u},
+        {0x19FF30C,0x8,0x08A46D27u},
+        {0xBAE920,0x6B,0x2F14F1F9u},
+        {0xC15750,0x12A,0x72E1C979u},
+        {0xC17840,0x244,0x70AA7A31u},
+        {0xB91E40,0x3C,0x8AAE45DEu},
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
@@ -611,7 +678,7 @@ static int install_events(void)
     /* Allocate trampoline storage BEFORE mutating anything. All hook prefixes below are
      * whole position-independent instructions, including the unusual aligned flare prologue. */
     if (!g_tramp_mem) g_tramp_mem = VirtualAlloc(0,4096,0x3000,0x40);
-    if (!g_tramp_mem || g_tramp_used+11*32 > 4096) return 0;
+    if (!g_tramp_mem || g_tramp_used+12*32 > 4096) return 0;
     static const u8 popup[] = {0x83,0xEC,0x08,0x56,0x57};
     static const u8 callback[] = {0x55,0x8B,0xEC,0x6A,0xFF};
     static const u8 batch[] = {0x55,0x8D,0x6C,0x24,0x9C};
@@ -619,6 +686,7 @@ static int install_events(void)
     static const u8 sound[] = {0x83,0xEC,0x0C,0x55,0x56};
     static const u8 position[] = {0x56,0x8B,0x71,0x44,0x85,0xF6};
     static const u8 space[] = {0x83,0xEC,0x38,0xA1,0x18,0x17,0xDD,0x01};
+    static const u8 end[] = {0x56,0x8B,0x35,0x80,0xBD,0x03,0x02};
     events_popup_original = hook(0xBFC930,popup,sizeof popup,events_popup);
     hook(0xA95120,callback,sizeof callback,events_damage);
     events_death_original = hook(0xA951A0,callback,sizeof callback,events_death);
@@ -627,6 +695,8 @@ static int install_events(void)
     events_call(0xC3EBBE,events_capture); events_call(0xC3EBEF,events_capture);
     events_flare_original = hook(0xAA6650,flare,sizeof flare,events_flare);
     events_hint_original = hook(0xAD4C30,callback,sizeof callback,events_hint);
+    events_end_original = hook(0xBAE920,end,sizeof end,events_end);
+    patch_u32(EVENTS_PHASE_SLOT,(u32)events_phase);
     hook(0xA953F0,sound,sizeof sound,events_silent_key);
     hook(0xBAE530,position,sizeof position,events_no_position);
     hook(0x99E5B0,space,sizeof space,events_space);
@@ -637,6 +707,6 @@ static int install_events(void)
     events_call(0xA94C6A,events_no_hq);
     events_call(0xA94F0A,events_no_hq);
     g_events_active = 1;
-    log_s("wgmod: event log enabled (20 rows, 21 event types, configurable alarms)\n");
+    log_s("wgmod: event log enabled (20 rows, 27 event types, configurable alarms)\n");
     return 1;
 }

@@ -83,8 +83,32 @@ static void state_checks(void)
     eq_push_subject(&q,EQ_OBJECTIVE_ENEMY,"enemy",0,2,15000,1);
     assert(q.count == 2 && q.row[0].kind == EQ_OBJECTIVE_ENEMY && q.row[1].kind == EQ_AIR_SECURED);
 }
+static void score_checks(void)
+{
+    /* A draw until the leader is ahead by the margin, either way round; scores count as at least 1. */
+    assert(ep_score_state(0,0,.1f) == EP_DRAW && ep_score_state(1,0,.1f) == EP_DRAW);
+    assert(ep_score_state(109,100,.1f) == EP_DRAW && ep_score_state(100,109,.1f) == EP_DRAW);
+    assert(ep_score_state(110,100,.1f) == EP_AHEAD && ep_score_state(100,110,.1f) == EP_BEHIND);
+    assert(ep_score_state(2,0,.1f) == EP_AHEAD && ep_score_state(0,500,.1f) == EP_BEHIND);
+    ep_score s = {0};
+    int was = -1;
+    assert(!ep_score_step(&s,EP_DRAW,0,60000,&was) && !ep_score_step(&s,EP_DRAW,500000,60000,&was));
+    assert(!ep_score_step(&s,EP_AHEAD,600000,60000,&was) && !ep_score_step(&s,EP_AHEAD,659999,60000,&was));
+    assert(ep_score_step(&s,EP_AHEAD,660000,60000,&was) && was == EP_DRAW);
+    assert(!ep_score_step(&s,EP_AHEAD,900000,60000,&was)); /* reported once */
+    /* A change that does not hold restarts the minute, however often it recurs. */
+    for (u32 t = 1000000; t < 1600000; t += 100000) {
+        assert(!ep_score_step(&s,EP_DRAW,t,60000,&was));
+        assert(!ep_score_step(&s,EP_AHEAD,t+59000,60000,&was));
+    }
+    assert(!ep_score_step(&s,EP_DRAW,1700000,60000,&was));
+    assert(!ep_score_step(&s,EP_BEHIND,1730000,60000,&was)); /* a different state restarts it too */
+    assert(!ep_score_step(&s,EP_BEHIND,1789999,60000,&was));
+    assert(ep_score_step(&s,EP_BEHIND,1790000,60000,&was) && was == EP_AHEAD && s.reported == EP_BEHIND);
+}
 int main(void)
 {
+    score_checks();
     hit_checks(); screen_checks(); state_checks();
-    puts("event policy: rolling per-unit thresholds, consumed totals, screen projection and latest states pass");
+    puts("event policy: rolling per-unit thresholds, consumed totals, screen projection, latest states and debounced score margin pass");
 }
