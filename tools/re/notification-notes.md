@@ -69,6 +69,16 @@ Additional tracing for this implementation resolved several earlier gaps:
 - Text popups are native again (since 2026-12-25). The hooks on `0xBFC930`, `0xA951A0` and `0xBFEDE0`
   collect their event and then run the original, and the capture bridge calls `0xA93410` after
   collecting. Every HUD sound these reach goes through `0xA953F0`, which stays silenced.
+- Player departures (2026-12-25). `TWorld.PlayerSurrender(camp, is_by_disconnect)` in the script
+  `eugen/game/world` raises the banner in a started match through
+  `Hud().GetHudLDHintManager().LDLocalizedHintSet(token, duration, camp.GetPlayerName(), True)`:
+  `LEFT_GAME` ("%1 left the game") for a disconnect, or for a quit after surrendering, and
+  `SURRENDER` ("%1 surrenders!") otherwise. A defeated player who never surrendered gets no banner.
+  The native method is `0xAD4C30`, `thiscall(const token *, float duration, const wstring_ref *, bool)`,
+  ret 0x10; it enqueues message type `0xC` (`0x97DED0`) beside the popups' type 5 (`0x9786E0`). The
+  binding calls it at `0xA262A1`; a native caller at `0xBB40E6` uses an unrelated token, and level
+  scripts use it for other hints, so the hook filters on the two tokens. A token is the string packed six
+  bits a character (`0x502770`). The hook collects, then runs the original.
 - The red visuals are left stock (since 2026-12-25). Earlier builds skipped the minimap
   health/suppression warnings (jump `0x120BA40 -> 0x120BC5A`), the removal trail (jump
   `0x120850B -> 0x120864D`) and the own-death effect call `0xC9C03A -> 0xA94B30`, which
@@ -181,7 +191,7 @@ alone does not establish a working hook or all of its semantics.
 | Movement/order completed or failed | Actual completion/failure transition | `MouvementFinished` token exists. It does not establish a universal order-completed or order-failed signal. | Order acknowledgements and tactical feedback. Usually opt-in due to volume. |
 | Economy/score milestones | Cross a configured useful threshold, not every tick/payment | Owner/currency-type/value tokens exist; score and income meanings need tracing. | Currency/score UI. No map target unless tied to a known objective. |
 | Team surrendered/eliminated; match started/ended | Explicit team/match lifecycle transition | `SurrenderedTeam` token found; elimination/outcome callbacks not mapped here. | Match/result UI and announcements. Result screens still serve a distinct interaction. |
-| Player disconnected/reconnected; chat/system messages | Actual network/chat notification | Separate UI/network research required; no producer mapped here. | Chat/connectivity UI. Optional history integration, normally no location. |
+| Player disconnected/reconnected; chat/system messages | Actual network/chat notification | Departures implemented (see "Player departures" above). Reconnects and chat: no producer mapped here. | Chat/connectivity UI. Optional history integration, normally no location. |
 
 The shipped critical-effect classes provide the following effect families:
 reduced speed; fuel loss; limited vision; reduced identification; firing in

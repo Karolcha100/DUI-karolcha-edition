@@ -9,21 +9,21 @@ enum {
     EQ_OBJECTIVE_LOST, EQ_OBJECTIVE_ENEMY, EQ_FOB_CAPTURED, EQ_FOB_LOST,
     EQ_SUPPLY_CAPTURED, EQ_SUPPLY_LOST, EQ_AIR_SECURED, EQ_AIR_LOST,
     EQ_NAVAL_SECURED, EQ_NAVAL_LOST, EQ_BOAT_CAPTURED, EQ_BOAT_LOST,
-    EQ_DAMAGED, EQ_SUPPRESSED, EQ_KINDS
+    EQ_DAMAGED, EQ_SUPPRESSED, EQ_PLAYER_LEFT, EQ_PLAYER_SURRENDERED, EQ_KINDS
 };
 static const char *const eq_keys[EQ_KINDS] = {
     "beacon_placed", "time_half_elapsed", "time_quarter_remaining", "unit_destroyed",
     "objective_secured", "objective_lost", "objective_secured_by_enemy", "fob_captured", "fob_lost",
     "supply_vehicle_captured", "supply_vehicle_lost", "air_corridor_secured", "air_corridor_lost",
     "naval_corridor_secured", "naval_corridor_lost", "supply_boat_captured", "supply_boat_lost",
-    "unit_damaged", "unit_suppressed"
+    "unit_damaged", "unit_suppressed", "player_left", "player_surrendered"
 };
 static const char *const eq_labels[EQ_KINDS] = {
     "Beacon placed", "Half of battle time elapsed", "Quarter of battle time remaining", "Unit destroyed",
     "Objective secured", "Objective lost", "Objective secured by enemy", "FOB captured", "FOB lost",
     "Supply vehicle captured", "Supply vehicle lost", "Air corridor secured", "Air corridor lost",
     "Naval corridor secured", "Naval corridor lost", "Supply boat captured", "Supply boat lost",
-    "Unit damaged", "Unit suppressed"
+    "Unit damaged", "Unit suppressed", "Player left", "Player surrendered"
 };
 typedef struct {
     u32 revision, time_ms, count, kind, subject;

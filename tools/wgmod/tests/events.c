@@ -32,7 +32,7 @@ int main(void)
     assert(q.count == 20 && !strcmp(q.row[0].text,"Unique event 99"));
     assert(!strcmp(q.row[19].text,"Unique event 80"));
     assert(!eq_find(&q,pressed));
-    assert(eq_push(&q,EQ_DAMAGED,"Unique event 80",b,8200,3000) == 1); /* different kind */
+    assert(eq_push(&q,(80%EQ_KINDS+1)%EQ_KINDS,"Unique event 80",b,8200,3000) == 1); /* different kind */
     char text[500]; memset(text,'x',sizeof text); text[499] = 0;
     eq_push(&q,EQ_BEACON,text,a,9000,3000); text[0] = 'z';
     assert(q.row[0].text[0] == 'x' && strlen(q.row[0].text) == EQ_TEXT-1);
@@ -45,6 +45,6 @@ int main(void)
     eq_queue wrapped = {0};
     eq_push(&wrapped,EQ_DAMAGED,"wrap",a,~0u-10,3000);
     assert(eq_push(&wrapped,EQ_DAMAGED,"wrap",b,20,3000) == 2);
-    assert(EQ_KINDS == 19);
+    assert(EQ_KINDS == 21);
     puts("events: bounded history, burst merging, latest location, text ownership and stale clicks pass");
 }

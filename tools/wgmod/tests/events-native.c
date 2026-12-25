@@ -215,6 +215,9 @@ static void __attribute__((naked,noinline)) capture_call(void *mgr, float *pos, 
 static int popup_calls, death_calls, objective_calls, capture_calls;
 static void THISCALL show_popup(void *mgr, const u32 *kind, const u32 *ref)
 { assert(!g_events_lock && mgr && kind && ref); popup_calls++; }
+static int hint_calls;
+static void THISCALL show_hint(void *mgr, const u32 *token, float duration, const u32 *name, u32 flag)
+{ assert(!g_events_lock && mgr && token && duration == 5 && name && flag == 1); hint_calls++; }
 static void THISCALL native_death(void *mgr, void *event) { assert(!g_events_lock && mgr && event); death_calls++; }
 static void THISCALL native_objective(void *mgr, void *event) { assert(!g_events_lock && mgr && event); objective_calls++; }
 static void THISCALL native_capture(void *mgr, const float *pos, const u32 *kind, const u32 *ref)
@@ -266,6 +269,7 @@ static void fixture(void)
     *(void **)(hud+0x70) = sound_manager;
     events_batch_original = apply_batch; events_flare_original = place_flare;
     events_popup_original = show_popup; events_death_original = native_death;
+    events_hint_original = show_hint;
     events_objective_original = native_objective;
     g_events_active = 1;
 }
@@ -412,7 +416,7 @@ static void sound_checks(void)
         ES_BEACON, ES_ALARM, ES_ALARM, ES_DESTROYED, ES_OBJECTIVE_SECURED,
         ES_OBJECTIVE_LOST, ES_OBJECTIVE_ENEMY, ES_ALARM, ES_SUPPLY_LOST,
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_AIR_LOST, ES_ALARM, ES_NAVAL_LOST,
-        ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_ALARM
+        ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM
     };
     es_sound s;
     for (u32 i = 0; i < EQ_KINDS; i++) {
@@ -732,6 +736,21 @@ int main(void)
     events_death(manager,event); seen |= 1u<<EQ_DESTROYED;
     next_damage = 2; increase = 0; events_batch(module,&increase,0); seen |= 1u<<EQ_DAMAGED;
     increase = 5; events_batch(module,&increase,0); seen |= 1u<<EQ_SUPPRESSED;
+    { /* the departure banner: only the two departure tokens, and the game still gets every hint */
+        u32 left[2] = {0xA544B5CFu,0x00163D07u}, surrender[2] = {0x0F60E3DCu,0x001D7DC7u}, other[2] = {1,2};
+        static const unsigned short n[] = {'[','D','E',']',' ','H','a','n','s',0};
+        static u8 player[0x24]; wstring_ref(player,n);
+        u32 who = (u32)player;
+        int shown = hint_calls;
+        events_hint(manager,left,5,&who,1);
+        assert(g_events.row[0].kind == EQ_PLAYER_LEFT && !g_events.row[0].located);
+        assert(!strcmp(g_events.row[0].text,"Player left: [DE] Hans")); seen |= 1u<<EQ_PLAYER_LEFT;
+        events_hint(manager,surrender,5,&who,1);
+        assert(g_events.row[0].kind == EQ_PLAYER_SURRENDERED);
+        assert(!strcmp(g_events.row[0].text,"Player surrendered: [DE] Hans")); seen |= 1u<<EQ_PLAYER_SURRENDERED;
+        serial = g_events.serial; events_hint(manager,other,5,&who,1);
+        assert(g_events.serial == serial && hint_calls == shown+3);
+    }
     /* State categories are tested through their complete producers below. */
     u32 kind = EQ_HALF; serial = g_events.serial;
     *(float *)(world+0x98) += 60; events_popup(manager,&kind,&ref); assert(g_events.serial == serial);
@@ -798,6 +817,6 @@ int main(void)
     for (int i = 0; i < 4; i++) assert(!pthread_join(threads[i],0));
     assert(g_events.count == 4);
     for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].count == 1000);
-    puts("events native boundary: thresholds/config, screen filters, 19 native/selected/custom cues, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
+    puts("events native boundary: thresholds/config, screen filters, 21 native/selected/custom cues, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
     return 0;
 }

@@ -38,7 +38,7 @@ assert raw(0x9AAC47,3) == bytes.fromhex('8b4670')
 for address, data in [(0xBFC930,'83ec085657'),(0xA95120,'558bec6aff'),(0xA951A0,'558bec6aff'),
                       (0xBFEDE0,'558bec6aff'),(0xC95040,'558d6c249c'),
                       (0xAA6650,'538bdc83ec08'),(0xA953F0,'83ec0c5556'),(0xBAE530,'568b714485f6'),
-                      (0x99E5B0,'83ec38a11817dd01')]:
+                      (0x99E5B0,'83ec38a11817dd01'),(0xAD4C30,'558bec6aff')]:
     assert raw(address,len(data)//2) == bytes.fromhex(data), hex(address)
 # Camera descriptor is the concrete modern-warfare descriptor, native return optional<float>.
 assert pe.u32(0x19873E8+0x28) == 0x9AABD0
@@ -48,16 +48,28 @@ assert struct.unpack('<4f',raw(0x193D820,16)) == (-1.,-1.,-1.,1.)
 assert struct.unpack('<4f',raw(0x193D4E0,16)) == (1.,1.,1.,1.)
 call(0xAD6673,0x6C15B0)
 call(0xAD6684,0x6D3390)
-# All nineteen documented baseline types must have an explicit sound setting.
+# Departure banners: the script binding calls the hooked hint function, which takes four stack arguments.
+call(0xA262A1,0xAD4C30)
+assert raw(0xAD4D37,3) == bytes.fromhex('c21000')
+# The tokens are the strings packed six bits a character by 0x502770 (digits from 1, A from 11, _ 37, a from 38).
+def token(name):
+    value = 0
+    for ch in name:
+        value = value<<6 | (37 if ch == '_' else ord(ch)-(0x2F if ch.isdigit() else 0x36 if ch.isupper() else 0x3B))
+    return value
+for name, symbol in (('LEFT_GAME','LEFT'),('SURRENDER','SURRENDER')):
+    written = re.search(rf'EVENTS_TOKEN_{symbol} (0x[0-9A-F]+)ull',source).group(1)
+    assert int(written,16) == token(name), name
+# All documented types must have an explicit sound setting.
 queue = (root / 'src/event_queue.h').read_text()
 keys = re.search(r'eq_keys\[EQ_KINDS\] = \{(.*?)\};',queue,re.S).group(1)
 keys = re.findall(r'"([a-z_]+)"',keys)
 ini = configparser.ConfigParser()
 ini.read(root / 'wgmod.ini')
-assert len(keys) == 19 and set(keys) == set(ini['event_sounds'])
+assert len(keys) == 21 and set(keys) == set(ini['event_sounds'])
 # String-valued cues and their parser are exercised by events-native.c.
 assert ini.getint('events','enabled') == 1
 for key, expected in {'merge_ms':15000, 'damage_threshold':2, 'suppression_threshold':200,
                       'threshold_window_ms':6000, 'offscreen_only':1}.items():
     assert ini.getint('events',key) == expected
-print(f'events: {len(guards)} executable fingerprints, hook/camera/audio ABI sites and all 19 sound keys match')
+print(f'events: {len(guards)} executable fingerprints, hook/camera/audio ABI sites and all 21 sound keys match')

@@ -730,10 +730,13 @@ not expire and visiting them does not erase them. A `>` marks a row with a saved
 to move the camera there, including after the unit is destroyed. Space visits the most recent
 located row in this same queue. Modal windows retain priority over log clicks.
 
-The initial scope covers the 19 baseline categories in the [notification inventory](../re/notification-notes.md):
+The log covers the 19 baseline categories in the [notification inventory](../re/notification-notes.md):
 own-unit surviving physical damage, suppression increases and combat deaths; player beacons;
 half-time and quarter-time announcements; secured/lost/enemy-secured objectives; captured/lost
-FOBs, supply vehicles and supply boats; and secured/lost air and naval corridors. Objective and
+FOBs, supply vehicles and supply boats; and secured/lost air and naval corridors, plus two player departures: **Player left** and
+**Player surrendered**, taken from the game's own "left the game" and "surrenders" banners (which
+still show). They name the player and have no map target; a player who surrenders and then quits gets
+both rows. Objective and
 corridor locations use the zone's representative XY. Timer rows have no map target. Beacon creation
 includes own and unnamed markers when the native placement requests notification; initialization
 rebuilds are ignored. Extensions such as ammo/fuel thresholds, enemy contacts and critical effects
@@ -769,6 +772,7 @@ replaced or evicted entry invalidates an already-held click. Match teardown, vie
 backwards replay seeks clear the queue and hit totals; time announcements occur once per threshold
 between resets.
 
+Departures are silent unless `player_left` or `player_surrendered` is set under `[event_sounds]`.
 The shipped INI enables generic alarms for damage, suppression, destruction, FOB loss and corridor
 loss, and original cues for beacons and objective changes. Other categories are silent.
 Each category in `[event_sounds]` accepts:
@@ -836,7 +840,7 @@ Built-in choices and `native` use the game's existing audio engine and these ori
 | `beacon_placed` | `Fumigene.wav` |
 | `air_corridor_lost`, `naval_corridor_lost` | `placeholder_perte_aeroport.wav` |
 
-The remaining categories (`unit_suppressed`, both time announcements, FOB/supply captures, and
+The remaining categories (`unit_suppressed`, both departures, both time announcements, FOB/supply captures, and
 secured air/naval corridors) fall back to `Alerte.wav`. `native` selects a cue only: the event log
 continues to own notifications and scheduling, and death/time HQ speech stays suppressed.
 
@@ -883,7 +887,7 @@ by executable fingerprints before installation, alongside the rail's existing ch
 
 Validation: `sh tests/run-events.sh` checks the executable and all INI categories, bounded history,
 merging and latest-state replacement, rolling threshold boundaries, copied text/positions, stale
-navigation, the 19 producer categories, ownership and on-screen filters, configuration overrides,
+navigation, the 21 producer categories, ownership and on-screen filters, configuration overrides,
 objective/corridor relationships, beacon initialization, timer latches, camera/audio calling
 conventions against 32-bit stubs, per-event native/named/custom sound configuration, WAV API failures,
 per-zone captions/cues and fallback/size limits, sound priority/cooldowns, lifecycle resets and concurrent producers.

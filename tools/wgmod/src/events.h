@@ -349,6 +349,26 @@ static void THISCALL events_popup(void *manager, const u32 *type, const u32 *par
     WG_GUARD(WF_EVENTS) { events_popup_run(manager,type,parameter); }
     events_popup_original(manager,type,parameter);
 }
+/* The banner for a departure: the world script (eugen/game/world, PlayerSurrender) raises it through the level-design
+ * hint manager with a LEFT_GAME or SURRENDER token and the player's name. A token packs its characters six bits each
+ * (0x502770). Every other hint passes through untouched, and these two still show. */
+#define EVENTS_TOKEN_LEFT 0x00163D07A544B5CFull      /* "LEFT_GAME" */
+#define EVENTS_TOKEN_SURRENDER 0x001D7DC70F60E3DCull /* "SURRENDER" */
+typedef void (THISCALL *events_hint_fn)(void *, const u32 *, float, const u32 *, u32);
+static events_hint_fn events_hint_original;
+static void events_hint_run(const u32 *token, const u32 *name)
+{
+    if (!readable(token,8)) return;
+    unsigned long long key = token[0] | (unsigned long long)token[1]<<32;
+    if (key != EVENTS_TOKEN_LEFT && key != EVENTS_TOKEN_SURRENDER) return;
+    char player[128]; events_wstring(name,player,sizeof player);
+    events_message(key == EVENTS_TOKEN_LEFT ? EQ_PLAYER_LEFT : EQ_PLAYER_SURRENDERED,player,0);
+}
+static void THISCALL events_hint(void *manager, const u32 *token, float duration, const u32 *name, u32 flag)
+{
+    WG_GUARD(WF_EVENTS) { events_hint_run(token,name); }
+    events_hint_original(manager,token,duration,name,flag);
+}
 /* Objective ownership callback contains notification output only. Mirror its native relation/mode
  * predicates, and copy the zone's representative XY (constructor BBD9D0 from geometry 958970).
  * Camera navigation resolves terrain height; no live zone pointer reaches the UI. */
@@ -582,6 +602,7 @@ static int install_events(void)
         {0xAD65A0,0x10C,0x259A8F5Au},
         {0x520290,0x19,0x0EB2264Eu},
         {0x19873E8,0x2C,0x80C2781Au},
+        {0xAD4C30,0x10A,0x383EBF5Du},
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
@@ -590,7 +611,7 @@ static int install_events(void)
     /* Allocate trampoline storage BEFORE mutating anything. All hook prefixes below are
      * whole position-independent instructions, including the unusual aligned flare prologue. */
     if (!g_tramp_mem) g_tramp_mem = VirtualAlloc(0,4096,0x3000,0x40);
-    if (!g_tramp_mem || g_tramp_used+10*32 > 4096) return 0;
+    if (!g_tramp_mem || g_tramp_used+11*32 > 4096) return 0;
     static const u8 popup[] = {0x83,0xEC,0x08,0x56,0x57};
     static const u8 callback[] = {0x55,0x8B,0xEC,0x6A,0xFF};
     static const u8 batch[] = {0x55,0x8D,0x6C,0x24,0x9C};
@@ -605,6 +626,7 @@ static int install_events(void)
     events_batch_original = hook(0xC95040,batch,sizeof batch,events_batch);
     events_call(0xC3EBBE,events_capture); events_call(0xC3EBEF,events_capture);
     events_flare_original = hook(0xAA6650,flare,sizeof flare,events_flare);
+    events_hint_original = hook(0xAD4C30,callback,sizeof callback,events_hint);
     hook(0xA953F0,sound,sizeof sound,events_silent_key);
     hook(0xBAE530,position,sizeof position,events_no_position);
     hook(0x99E5B0,space,sizeof space,events_space);
@@ -615,6 +637,6 @@ static int install_events(void)
     events_call(0xA94C6A,events_no_hq);
     events_call(0xA94F0A,events_no_hq);
     g_events_active = 1;
-    log_s("wgmod: event log enabled (20 rows, 19 event types, configurable alarms)\n");
+    log_s("wgmod: event log enabled (20 rows, 21 event types, configurable alarms)\n");
     return 1;
 }
