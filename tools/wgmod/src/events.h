@@ -51,6 +51,18 @@ static void events_config(const char *path)
         if (n >= ES_PATH || !es_parse(&g_events_sound[i],i,value,g_dir)) {
             log_s("wgmod: invalid event sound (silent): "); log_s(eq_keys[i]); log_s("\n");
         }
+        /* Optional <key>_red: absent leaves one cue for both sides, empty silences PACT. */
+        char key[64];
+        eq_copy(key,eq_keys[i],sizeof key);
+        u32 suffix = slen(key);
+        eq_copy(key+suffix,"_red",sizeof key-suffix);
+        n = GetPrivateProfileStringA("event_sounds",key,"\1",value,sizeof value,path);
+        memset(&g_events_sound_red[i],0,sizeof g_events_sound_red[i]);
+        if (eq_equal(value,"\1")) continue;
+        if (n >= ES_PATH || !es_parse(&g_events_sound_red[i],i,value,g_dir)) {
+            log_s("wgmod: invalid event sound (silent): "); log_s(key); log_s("\n");
+        }
+        g_events_sound[i].red = &g_events_sound_red[i];
     }
     eo_config(path);
 }
@@ -143,7 +155,7 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
     int result = eq_push_subject(&g_events,kind,text,position,now,g_events_merge_ms,subject);
     if (kind == EQ_DESTROYED) events_diag(7,"a unit destruction was logged");
     /* Every ping is a fresh placement, so a merged beacon row still sounds. */
-    if ((result == 1 || (result && kind == EQ_BEACON)) && sound->cue) {
+    if ((result == 1 || (result && kind == EQ_BEACON)) && (sound->cue || sound->red)) {
         g_events_pending |= 1u<<kind;
         g_events_pending_sound[kind] = sound; /* Latest audible occurrence of this kind wins. */
     }
@@ -550,6 +562,14 @@ static void events_play_sound(u32 kind, const es_sound *sound)
         log_s("\n");
     }
 }
+/* The game's own camp lookup, the one it picks a side's objective names by (zone_names.h): 1 = PACT. */
+#define EVENTS_CAMP 0xB7B160u
+static int events_pact(void)
+{
+    typedef int (THISCALL *camp_fn)(void *);
+    u8 *local = events_local(), *data = *(u8 **)0x201E6A0;
+    return readable(local,0x60) && readable(data,0xE0) && ((camp_fn)EVENTS_CAMP)(local) == 1;
+}
 /* Match start/end and pings are one-offs: they neither wait for nor restart the cooldown. */
 #define EVENTS_ALWAYS_SOUND ((1u<<EQ_BEACON)|(1u<<EQ_MATCH_STARTED)|(1u<<EQ_MATCH_ENDED))
 static void events_audio(void)
@@ -560,16 +580,27 @@ static void events_audio(void)
     u32 pending = g_events_pending;
     g_events_pending = 0; /* cooldown drops cues, never rows; no delayed alarm backlog */
     /* Pings and match start/end always sound: outside the cooldown and priority choice, without restarting it. */
-    const es_sound *always[EQ_KINDS];
+    const es_sound *sounds[EQ_KINDS];
+    for (u32 i = 0; i < EQ_KINDS; i++) sounds[i] = pending & (1u<<i) ? g_events_pending_sound[i] : 0;
+    events_unlock();
+    /* Settle the side before choosing, so a cue silent for this side takes neither priority nor cooldown.
+     * The game is only asked when a waiting cue has a PACT voice, and never under the lock. */
+    int pact = -1;
+    for (u32 i = 0; i < EQ_KINDS; i++) if (sounds[i]) {
+        if (sounds[i]->red) {
+            if (pact < 0) pact = events_pact();
+            if (pact) sounds[i] = sounds[i]->red;
+        }
+        if (!sounds[i]->cue) pending &= ~(1u<<i);
+    }
     u32 forced = pending & EVENTS_ALWAYS_SOUND;
-    for (u32 i = 0; i < EQ_KINDS; i++) always[i] = forced & (1u<<i) ? g_events_pending_sound[i] : 0;
     u32 kind = es_choose(pending & ~EVENTS_ALWAYS_SOUND);
-    const es_sound *sound = kind < EQ_KINDS ? g_events_pending_sound[kind] : 0;
+    events_lock();
     int play = kind < EQ_KINDS && (!g_events_sounded || now-g_events_sound_tick >= g_events_sound_ms);
     if (play) { g_events_sound_tick = now; g_events_sounded = 1; }
     events_unlock();
-    for (u32 i = 0; i < EQ_KINDS; i++) if (always[i]) events_play_sound(i,always[i]);
-    if (play) events_play_sound(kind,sound);
+    for (u32 i = 0; i < EQ_KINDS; i++) if (forced & (1u<<i)) events_play_sound(i,sounds[i]);
+    if (play) events_play_sound(kind,sounds[kind]);
 }
 
 /* The lead that wins under the running match's rules, as a fraction; 0 when the score ratio does not decide it. */
@@ -677,6 +708,7 @@ static int install_events(void)
         {0xC15750,0x12A,0x72E1C979u},
         {0xC17840,0x244,0x70AA7A31u},
         {0xB91E40,0x3C,0x8AAE45DEu},
+        {0xB7B160,0xCC,0xDB571687u}, /* local camp, for the PACT voice */
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {

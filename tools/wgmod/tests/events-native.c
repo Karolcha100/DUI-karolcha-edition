@@ -39,7 +39,7 @@ static void patch_bytes(u32 at, const u8 *v, u32 n) { memcpy((void *)at,v,n); }
 static void patch_u32(u32 at, u32 v) { *(u32 *)at = v; }
 static void *hook(u32 at, const u8 *b, u32 n, void *to) { (void)at; (void)b; (void)n; return to; }
 static int config_mode;
-static const char *sound_values[EQ_KINDS];
+static const char *sound_values[EQ_KINDS], *red_values[EQ_KINDS];
 static struct { const char *section, *key, *value; } objective_values[256];
 static u32 objective_value_count;
 static int sections_truncated;
@@ -65,8 +65,13 @@ static u32 GetPrivateProfileStringA(const char *section, const char *key, const 
     }
     const char *value = fallback;
     if (!strcmp(section,"event_sounds")) {
-        for (u32 i = 0; i < EQ_KINDS; i++) if (!strcmp(key,eq_keys[i]))
-            value = sound_values[i] ? sound_values[i] : (i == EQ_DESTROYED ? "1" : "0");
+        for (u32 i = 0; i < EQ_KINDS; i++) {
+            u32 len = strlen(eq_keys[i]);
+            if (!strcmp(key,eq_keys[i]))
+                value = sound_values[i] ? sound_values[i] : (i == EQ_DESTROYED ? "1" : "0");
+            else if (!strncmp(key,eq_keys[i],len) && !strcmp(key+len,"_red") && red_values[i])
+                value = red_values[i];
+        }
     } else for (u32 i = 0; i < objective_value_count; i++) {
         if (!strcmp(section,objective_values[i].section) && !strcmp(key,objective_values[i].key))
             value = objective_values[i].value;
@@ -169,6 +174,8 @@ static void map_function(u32 address, void *target)
     *(u32 *)(address+1) = (u32)target-address-5;
 }
 static void *THISCALL local_player(void *game) { (void)game; return current_local; }
+static int camp, camp_calls;
+static int THISCALL local_camp(void *team) { assert(!g_events_lock && team == current_local); camp_calls++; return camp; }
 static void *THISCALL deref(void *ref) { return *(void **)ref; }
 static void *THISCALL module_unit(void *m) { return *(void **)((u8 *)m+8); }
 static void *THISCALL unit_descriptor(void *u) { assert(u == unit+0x58); return descriptor; }
@@ -238,6 +245,8 @@ static void fixture(void)
     map_function(0xBB7F70,get_hud); map_function(0x9AABD0,camera); map_function(0xAB0120,get_zones);
     map_function(0xC173D0,get_zone); map_function(0xA635E0,hostile);
     map_function(0x6C15B0,audio_instance); map_function(0x6D3390,audio_play);
+    map_function(EVENTS_CAMP,local_camp);
+    static u8 camp_data[0xE0]; *(void **)0x201E6A0 = camp_data;
     map_function(0xA93410,native_capture);
     *(void **)0x201D318 = world; *(void **)0x201D31C = world;
     *(int *)(local+0x5C) = 1;
@@ -618,6 +627,59 @@ static void sound_checks(void)
     events_message(EQ_DAMAGED,"with ping",0); events_message(EQ_BEACON,"with ping",0);
     events_audio(); assert(audio_calls == before+5 && last_cue == ES_ALARM);
 }
+static void red_voice_checks(void)
+{
+    g_events_sound_warned = 0; g_events_wav_loaded = 0; g_events_play_wav = 0;
+    sound_values[EQ_BEACON] = "sounds/beacon.wav"; red_values[EQ_BEACON] = "sounds/beacon-red.wav";
+    sound_values[EQ_DAMAGED] = "alarm"; red_values[EQ_DAMAGED] = "";   /* muted for PACT */
+    red_values[EQ_SUPPRESSED] = "alarm";                              /* PACT only */
+    red_values[EQ_HALF] = "invalid";
+    sound_values[EQ_OBJECTIVE_SECURED] = "native"; red_values[EQ_OBJECTIVE_SECURED] = "objective_lost";
+    sound_values[EQ_OBJECTIVE_LOST] = "native";
+    events_config("mock.ini");
+    assert(g_events_sound[EQ_BEACON].red == &g_events_sound_red[EQ_BEACON]);
+    assert(!g_events_sound[EQ_DESTROYED].red && !g_events_sound[EQ_OBJECTIVE_LOST].red);
+    assert(strstr(log_output,"invalid event sound (silent): time_half_elapsed_red"));
+    events_reset(); g_events_sound_ms = 0;
+    for (camp = 0; camp < 2; camp++) {
+        events_message(EQ_BEACON,camp ? "pact ping" : "otan ping",0); events_audio();
+        assert(strstr(last_wav,camp ? "beacon-red.wav" : "beacon.wav"));
+    }
+    camp = 1;
+    /* A key without a PACT voice never asks the game. */
+    int asked = camp_calls, before = audio_calls;
+    events_message(EQ_OBJECTIVE_LOST,"one",0); events_audio();
+    assert(camp_calls == asked && audio_calls == before+1 && last_cue == ES_OBJECTIVE_LOST);
+    events_message(EQ_OBJECTIVE_SECURED,"two",0); events_audio(); assert(last_cue == ES_OBJECTIVE_LOST);
+    camp = 0;
+    events_message(EQ_OBJECTIVE_SECURED,"three",0); events_audio(); assert(last_cue == ES_OBJECTIVE_SECURED);
+    /* A cue silent for this side takes neither priority nor cooldown. */
+    events_reset(); g_events_sound_ms = 60000; before = audio_calls;
+    events_message(EQ_SUPPRESSED,"otan",0); events_audio(); assert(audio_calls == before);
+    camp = 1;
+    events_message(EQ_DAMAGED,"pact",0); events_message(EQ_OBJECTIVE_LOST,"four",0); events_audio();
+    assert(audio_calls == before+1 && last_cue == ES_OBJECTIVE_LOST);
+    events_reset(); before = audio_calls;
+    events_message(EQ_SUPPRESSED,"pact",0); events_audio(); assert(audio_calls == before+1 && last_cue == ES_ALARM);
+
+    /* Zone sections: _sound alone plays for both sides; _sound_red alone keeps OTAN on the category. */
+    objective_value_count = 0;
+    objective_setting("objective:ALPHA","objective_secured_sound","sounds/alpha.wav");
+    objective_setting("objective:BRAVO","objective_secured_sound_red","sounds/bravo-red.wav");
+    objective_setting("objective:CHARLIE","objective_lost_sound","sounds/charlie.wav");
+    objective_setting("objective:CHARLIE","objective_lost_sound_red","sounds/charlie-red.wav");
+    eo_config("mock.ini");
+    events_reset(); g_events_sound_ms = 0;
+    events_message(EQ_OBJECTIVE_SECURED,"ALPHA",0); events_audio(); assert(strstr(last_wav,"alpha.wav"));
+    events_message(EQ_OBJECTIVE_SECURED,"BRAVO",0); events_audio(); assert(strstr(last_wav,"bravo-red.wav"));
+    events_message(EQ_OBJECTIVE_LOST,"CHARLIE",0); events_audio(); assert(strstr(last_wav,"charlie-red.wav"));
+    camp = 0; events_reset();
+    events_message(EQ_OBJECTIVE_SECURED,"BRAVO",0); events_audio(); assert(last_cue == ES_OBJECTIVE_SECURED);
+    events_message(EQ_OBJECTIVE_LOST,"CHARLIE",0); events_audio(); assert(strstr(last_wav,"charlie.wav"));
+
+    objective_value_count = 0; eo_config("mock.ini");
+    memset(sound_values,0,sizeof sound_values); memset(red_values,0,sizeof red_values);
+}
 static void filter_checks(void)
 {
     clear(); g_events_damage_min = 2; g_events_suppression_min = 200; g_events_offscreen = 1;
@@ -863,6 +925,7 @@ int main(void)
     sound_checks();
     match_checks();
     objective_checks();
+    red_voice_checks();
     filter_checks();
     death_filter_checks();
     clear();

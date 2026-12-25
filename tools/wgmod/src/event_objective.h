@@ -8,7 +8,7 @@ typedef struct {
     u32 kind;
     char name[EO_NAME], text[EQ_TEXT];
     int has_sound;
-    es_sound sound;
+    es_sound sound, red;
 } eo_override;
 static eo_override g_objective_overrides[EO_CAPACITY];
 static u32 g_objective_override_count;
@@ -67,12 +67,27 @@ static void eo_config(const char *path)
                 log_s("wgmod: invalid objective sound (silent): ");
                 log_s(section); log_s(" / "); log_s(key); log_s("\n");
             }
+            eq_copy(key+suffix,"_sound_red",sizeof key-suffix);
+            n = GetPrivateProfileStringA(section,key,"\1",value,sizeof value,path);
+            int has_red = !eq_equal(value,"\1");
+            if (has_red) {
+                if (n >= ES_PATH || !es_parse(&o.red,kind,value,g_dir)) {
+                    memset(&o.red,0,sizeof o.red);
+                    log_s("wgmod: invalid objective sound (silent): ");
+                    log_s(section); log_s(" / "); log_s(key); log_s("\n");
+                }
+                /* A PACT voice alone leaves OTAN on the category's cue. */
+                if (!o.has_sound) o.sound = g_events_sound[kind];
+                o.has_sound = 1;
+            }
             if (!*o.text && !o.has_sound) continue;
             if (g_objective_override_count == EO_CAPACITY) {
                 log_s("wgmod: objective override limit reached (128 event/zone pairs)\n"); return;
             }
             o.kind = kind; eq_copy(o.name,name,sizeof o.name);
-            g_objective_overrides[g_objective_override_count++] = o;
+            eo_override *stored = &g_objective_overrides[g_objective_override_count++];
+            *stored = o;
+            if (has_red) stored->sound.red = &stored->red; /* must point at the stored copy */
         }
     }
 }

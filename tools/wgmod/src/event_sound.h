@@ -13,11 +13,13 @@ static const char *const es_descriptors[] = {
     "fumigene", "acknow_aerialcorridor_lost", "acknow_maritimecorridor_lost"
 };
 #define ES_PATH 256 /* PlaySound's limit includes the terminating NUL. */
-typedef struct {
+typedef struct es_sound es_sound;
+struct es_sound {
     u32 cue;
+    const es_sound *red; /* PACT players hear this instead; 0 = one cue for both sides. */
     char path[ES_PATH];
-} es_sound;
-static es_sound g_events_sound[EQ_KINDS];
+};
+static es_sound g_events_sound[EQ_KINDS], g_events_sound_red[EQ_KINDS];
 
 static u32 es_native(u32 kind)
 {

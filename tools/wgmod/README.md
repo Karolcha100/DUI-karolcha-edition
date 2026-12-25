@@ -814,6 +814,19 @@ unit_suppressed=objective_lost
 beacon_placed=sounds/beacon.wav
 ```
 
+For a red voice line, add `<key>_red` beside a category. PACT players hear it; OTAN players hear
+the plain key. Without a `_red` key, the plain key plays for both sides.
+
+```ini
+[event_sounds]
+unit_destroyed=sounds/unit-destroyed.wav
+unit_destroyed_red=sounds/unit-destroyed-red.wav
+```
+
+A `_red` value takes the same forms as the plain one; `0` or empty mutes the category for PACT only.
+The side is the local player's, read when the cue plays by the lookup that picks ALPHA or ANNA zone
+names. A cue that is silent for your side takes no priority or cooldown.
+
 To give individual objectives their own messages and cues, add a section for each zone:
 
 ```ini
@@ -834,7 +847,9 @@ Use the zone name shown in the default log message; matching ignores ASCII lette
 applies to that name on every map. `objective_secured` means your team captured the zone;
 `objective_lost` means your team's zone became neutral; `objective_secured_by_enemy` means a
 hostile team captured it. The same section also accepts `air_corridor_secured`, `air_corridor_lost`,
-`naval_corridor_secured` and `naval_corridor_lost`, each with `_text` and/or `_sound` appended.
+`naval_corridor_secured` and `naval_corridor_lost`, each with `_text`, `_sound` and/or `_sound_red`
+appended. A zone's `_sound` without `_sound_red` plays for both sides; its `_sound_red` without
+`_sound` leaves OTAN on the `[event_sounds]` cue.
 Parent-objective and corridor entries remain separate, with the existing sound priority.
 
 Text replaces the entire log message, including the zone name; use ASCII and at most 191 bytes.
