@@ -530,6 +530,38 @@ static void root_input_dependency_checks(void)
     fixture();
 }
 
+static int zn_camp;
+static void *THISCALL zn_mock(void *dico, void *out, u32 zone, int camp, int letter)
+{
+    assert(dico == (void *)1 && zone == 3 && letter == -1);
+    zn_camp = camp;
+    return out;
+}
+
+static void zone_name_checks(void)
+{
+    fixture(); g_zone_names = -1;
+    patch_begin("names off"); install_zone_names(); assert(!g_patch_count && patch_commit());
+    for (int camp = 0; camp < 2; camp++) {
+        fixture(); g_zone_names = camp;
+        patch_begin("names"); install_zone_names(); assert(g_patch_count == 1 && patch_commit());
+        u32 target = ZN_CALL+5+*(u32 *)(ZN_CALL+1);
+        assert(target == (u32)zn_name);
+        assert(!mprotect((void *)(0xCBBA30&~4095u),4096,PROT_READ|PROT_WRITE|PROT_EXEC));
+        *(u8 *)0xCBBA30 = 0xE9;
+        *(u32 *)(0xCBBA30+1) = (u32)zn_mock-0xCBBA30-5;
+        int out;
+        assert(((zn_name_fn)target)((void *)1,&out,3,!camp,-1) == &out && zn_camp == camp);
+    }
+    fixture();
+    assert(!mprotect((void *)(0xCBBA30&~4095u),4096,PROT_READ|PROT_WRITE));
+    *(u8 *)0xCBBA30 ^= 1;
+    patch_begin("names dependency"); install_zone_names(); assert(!g_patch_count && patch_commit());
+    g_zone_names = -1;
+    fixture();
+    puts("objective names: off by default, either camp forced, dependency rejection passes");
+}
+
 static void executable_checks(void)
 {
     /* Install the real feature groups against the shipped PE, without executing
@@ -1067,7 +1099,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks();
+    panel_texture_dependency_checks(); zone_name_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

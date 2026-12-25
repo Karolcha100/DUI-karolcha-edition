@@ -23,6 +23,7 @@ static void events_config(const char *path);
 #include "rail.h"
 #include "minimap.h"
 #include "labels.h"
+#include "zone_names.h"
 
 /* The settings that stop a feature's hooks acting, for the guards (fault_guard.h) and wgmod.fault. Before the
  * installers that is a plain "off"; after them the hooks read these flags on every call and forward to the game. */
@@ -59,6 +60,7 @@ static void install_game_features(void)
         log_s("wgmod: panel clicks disabled (no panel destructor hook)\n");
     }
     patch_begin("minimap"); install_minimap(); patch_commit();
+    patch_begin("objective names"); install_zone_names(); patch_commit();
     patch_begin("rail/events"); install_rail();
     if (!patch_commit()) { g_rail_redraw = 0; g_events_active = 0; g_rh_input_ok = 0; }
     if (g_wb_actions_enabled && !g_rh_input_ok) {

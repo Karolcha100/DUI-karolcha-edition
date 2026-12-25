@@ -23,6 +23,10 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   If the sim-side capture's dependencies do not match, the income shows the game's whole share with `.0`.
   Enabled by default; `[income] decimals=0` restores integer counters after restarting.
   Native Windows appearance validation is pending.
+- **Objective names**: the game names command zones by your side, ALPHA, BRAVO... for NATO and ANNA, BORIS... for
+  PACT. `[objectives] names=blue` always uses the NATO list and `names=red` the PACT list, on either side. Only your
+  own screen changes. `[objective:NAME]` event overrides match the name shown. Off by default (`names=0`).
+  Native Windows validation is pending.
 
 Each feature checks its own patch sites, so a mismatch disables only that feature.
 Before those checks, wgmod validates the executable's PE layout, load address, and
@@ -417,6 +421,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `rail.h` / `rail_layout.h` | Native rail integration, drawing and hit geometry |
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
 | `labels.h` | Unit-label hooks and status rendering |
+| `zone_names.h` | Objective names from a chosen camp's list |
 
 Panel lifecycle integration follows `panel.h`, so teardown can clear its click bindings;
 weapon prediction follows that lifecycle integration. All feature hooks use `patch.h` for executable
