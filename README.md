@@ -35,6 +35,12 @@ Preserve complete patch transactions and panel teardown ordering. Simulation que
 producer thread; render callbacks consume copied data. Host mocks and fingerprint checks do not
 replace native Windows playtesting.
 
+## Releasing
+
+Pushing a tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds the DLLs on
+Ubuntu 24.04 with clang 18 and publishes a GitHub release named after the tag, with `version.dll`, `dui.dll` and
+`dui.ini` attached. The workflow does not run the tests, so run them before tagging.
+
 ## Working on the data tool
 
 ```sh
