@@ -70,7 +70,7 @@ Redfor uses a really stupid adaptation of the Russian phonetic alphabet for obje
 Self-explanatory. Movement orders, unload, resupply, reverse, attack, etc. are all visible on the map when you make them. No more wondering if your Tunguska is about to travel through an ATGM killzone unintentionally.
 
 ## Installation and configuration
-Take the files from the releases section on this page and put them in your game's install folder. To update, overwrite the previous files. That's it.
+Please navigate to the [releases section](https://github.com/fmdostoyevskiy/dui/releases) and download the latest version of `dui.zip`. Copy all the files into your game's installation folder. To update, repeat the process overwriting the existing files. To uninstall, delete the files.
 
 Due to legal restrictions, I am not allowed to redistribute the game's font with this mod. A placeholder (Noto) is used by default. If you want the mod's fonts to match the game's, also download the Bombardier font from [this link](https://www.dafont.com/bombardier.font) and place BOMBARD_.ttf into the game's folder.
 
