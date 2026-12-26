@@ -25,6 +25,16 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: sh tools/wgmod/package.sh
 
+      - name: Write release notes
+        run: |
+          {
+            echo "Download dui.zip and follow INSTALL.txt inside (Proton needs a launch option). dui.map is only for reading crash reports."
+            echo
+            awk '/^## /{found = ($0 == "## Installation and configuration")} found' README.md > install.md
+            test -s install.md  # fail the release if the README heading is renamed
+            cat install.md
+          } > notes.md
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,5 +44,5 @@ jobs:
           tools/wgmod/build/dui.map
           --verify-tag
           --title "Dostoyevsky UI $GITHUB_REF_NAME"
-          --notes "Download dui.zip and follow INSTALL.txt inside (Proton needs a launch option). dui.map is only for reading crash reports."
+          --notes-file notes.md
           --generate-notes

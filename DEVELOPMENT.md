@@ -39,7 +39,8 @@ replace native Windows playtesting.
 
 Pushing a tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds the DLLs on
 Ubuntu 24.04 with clang 20 and publishes a GitHub release named after the tag, with `dui.zip` (the DLLs, `dui.ini`,
-`INSTALL.txt` and the licences) and `dui.map`, which maps the addresses in that build's crash reports. The workflow does not run the tests, so run them before tagging.
+`INSTALL.txt` and the licences) and `dui.map`, which maps the addresses in that build's crash reports. The release description includes the
+README's "Installation and configuration" section, so keep that heading. The workflow does not run the tests, so run them before tagging.
 
 ## Working on the data tool
 
