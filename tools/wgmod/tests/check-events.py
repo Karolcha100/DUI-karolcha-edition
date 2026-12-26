@@ -74,7 +74,7 @@ keys = re.search(r'eq_keys\[EQ_KINDS\] = \{(.*?)\};',queue,re.S).group(1)
 keys = re.findall(r'"([a-z_]+)"',keys)
 ini = configparser.ConfigParser()
 ini.read(root / 'wgmod.ini')
-assert len(keys) == 31 and set(keys) == set(ini['event_sounds'])
+assert len(keys) == 33 and set(keys) == set(ini['event_sounds'])
 # String-valued cues and their parser are exercised by events-native.c.
 assert ini.getint('events','enabled') == 1
 assert ini.getint('events','match_start') == 0 and ini.getint('events','match_end') == 0
@@ -82,4 +82,4 @@ assert ini.getint('events','score_margin') == 1
 for key, expected in {'merge_ms':15000, 'damage_threshold':2, 'suppression_threshold':200,
                       'threshold_window_ms':6000, 'offscreen_only':1}.items():
     assert ini.getint('events',key) == expected
-print(f'events: {len(guards)} executable fingerprints, hook/camera/audio ABI sites and all 31 sound keys match')
+print(f'events: {len(guards)} executable fingerprints, hook/camera/audio ABI sites and all 33 sound keys match')

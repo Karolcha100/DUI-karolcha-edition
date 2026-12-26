@@ -486,7 +486,7 @@ static void sound_checks(void)
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_AIR_LOST, ES_ALARM, ES_NAVAL_LOST,
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM,
         ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM,
-        ES_OBJECTIVE_LOST, ES_ALARM
+        ES_OBJECTIVE_LOST, ES_ALARM, ES_ALARM, ES_ALARM
     };
     es_sound s;
     for (u32 i = 0; i < EQ_KINDS; i++) {
@@ -561,10 +561,10 @@ static void sound_checks(void)
     assert(audio_calls == before+2 && last_cue == ES_DESTROYED && !g_events_pending);
     events_message(EQ_DAMAGED,"priority",0); events_message(EQ_OBJECTIVE_SECURED,"priority",0);
     events_audio(); assert(last_cue == ES_ALARM);
-    u32 pending = (1u<<EQ_KINDS)-1;
+    eq_mask pending = EQ_BIT(EQ_KINDS)-1;
     for (u32 i = 0; i < EQ_KINDS; i++) {
-        u32 choice = es_choose(pending); assert(choice < EQ_KINDS && (pending & (1u<<choice)));
-        pending &= ~(1u<<choice);
+        u32 choice = es_choose(pending); assert(choice < EQ_KINDS && (pending & EQ_BIT(choice)));
+        pending &= ~EQ_BIT(choice);
     }
     assert(es_choose(0) == EQ_KINDS);
     /* Missing stock descriptors/assets must fail silently, without another cue. */
@@ -824,7 +824,8 @@ static void contest_checks(u8 *event, u8 *team, u8 *prev)
     events_objective(manager,event);
     assert(g_events.count == 3);
     for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].kind != EQ_OBJECTIVE_LOST);
-    clear(); *(int *)(prev+8) = 2; events_objective(manager,event); assert(!g_events.count);
+    clear(); *(int *)(prev+8) = 2; events_objective(manager,event);
+    assert(g_events.count == 1 && g_events.row[0].kind == EQ_SPAWN_LOST_ENEMY);
     zone[0xA4] = 0; *(u8 **)(zone+0xD0) = 0; *(u32 *)(zones+0xC) = 0;
 }
 int main(void)
@@ -875,18 +876,18 @@ int main(void)
     events_death(manager,event); assert(!events_navigate(death)); /* stale revision after merge */
     events_space(history); assert(camera_calls == 2);
 
-    clear(); u32 seen = 0;
+    clear(); eq_mask seen = 0;
     u32 ref = (u32)zone_node;
     for (u32 kind = 0; kind < 17; kind++) {
         if (kind == EQ_BEACON || kind == EQ_DESTROYED || eq_family(kind)) continue;
         events_popup(manager,&kind,&ref);
-        assert(g_events.row[0].kind == kind); seen |= 1u<<kind;
+        assert(g_events.row[0].kind == kind); seen |= EQ_BIT(kind);
     }
     u8 flare[0x28] = {0};
     *(u32 *)(flare+0x20) = (u32)beacon_node;
     memcpy(flare+0xC,spatial+0x30,12);
     events_flare(flare,1); assert(g_events.row[0].kind == EQ_BEACON && g_events.row[0].located);
-    assert(!strcmp(g_events.row[0].text,"Beacon placed: Ivan")); seen |= 1u<<EQ_BEACON;
+    assert(!strcmp(g_events.row[0].text,"Beacon placed: Ivan")); seen |= EQ_BIT(EQ_BEACON);
     serial = g_events.serial; events_flare(flare,1); assert(g_events.serial == serial);
     *(u32 *)(flare+0x24) = 0; events_flare(flare,0); assert(g_events.serial == serial);
     assert(flare_calls == 3);
@@ -896,9 +897,9 @@ int main(void)
         assert(!strcmp(g_events.row[0].text,"Beacon placed: Dostoyevskiy??"));
         wstring_ref(beacon_node,(const unsigned short []){'I','v','a','n',0});
     }
-    events_death(manager,event); seen |= 1u<<EQ_DESTROYED;
-    next_damage = 2; increase = 0; events_batch(module,&increase,0); seen |= 1u<<EQ_DAMAGED;
-    increase = 5; events_batch(module,&increase,0); seen |= 1u<<EQ_SUPPRESSED;
+    events_death(manager,event); seen |= EQ_BIT(EQ_DESTROYED);
+    next_damage = 2; increase = 0; events_batch(module,&increase,0); seen |= EQ_BIT(EQ_DAMAGED);
+    increase = 5; events_batch(module,&increase,0); seen |= EQ_BIT(EQ_SUPPRESSED);
     { /* the departure banner: only the two departure tokens, and the game still gets every hint */
         u32 left[2] = {0xA544B5CFu,0x00163D07u}, surrender[2] = {0x0F60E3DCu,0x001D7DC7u}, other[2] = {1,2};
         static const unsigned short n[] = {'[','D','E',']',' ','H','a','n','s',0};
@@ -907,10 +908,10 @@ int main(void)
         int shown = hint_calls;
         events_hint(manager,left,5,&who,1);
         assert(g_events.row[0].kind == EQ_PLAYER_LEFT && !g_events.row[0].located);
-        assert(!strcmp(g_events.row[0].text,"Player left: [DE] Hans")); seen |= 1u<<EQ_PLAYER_LEFT;
+        assert(!strcmp(g_events.row[0].text,"Player left: [DE] Hans")); seen |= EQ_BIT(EQ_PLAYER_LEFT);
         events_hint(manager,surrender,5,&who,1);
         assert(g_events.row[0].kind == EQ_PLAYER_SURRENDERED);
-        assert(!strcmp(g_events.row[0].text,"Player surrendered: [DE] Hans")); seen |= 1u<<EQ_PLAYER_SURRENDERED;
+        assert(!strcmp(g_events.row[0].text,"Player surrendered: [DE] Hans")); seen |= EQ_BIT(EQ_PLAYER_SURRENDERED);
         serial = g_events.serial; events_hint(manager,other,5,&who,1);
         assert(g_events.serial == serial && hint_calls == shown+3);
     }
@@ -923,7 +924,7 @@ int main(void)
     float location[3] = {400,500,40};
     for (u32 i = 0; i < 6; i++) {
         static const u32 kinds[] = {EQ_FOB_CAPTURED,EQ_FOB_LOST,EQ_SUPPLY_CAPTURED,EQ_SUPPLY_LOST,EQ_BOAT_CAPTURED,EQ_BOAT_LOST};
-        kind = kinds[i]; capture_call(manager,location,&kind,0,unit); seen |= 1u<<kind;
+        kind = kinds[i]; capture_call(manager,location,&kind,0,unit); seen |= EQ_BIT(kind);
         assert(g_events.row[0].kind == kind && g_events.row[0].position[0] == 400);
         assert(capture_calls == (int)i+1);
     }
@@ -942,19 +943,21 @@ int main(void)
     events_objective(manager,event); assert(g_events.count == 4 && g_events.row[0].kind == EQ_NAVAL_LOST);
     assert(g_events.row[2].kind == EQ_SPAWN_LOST);
     *(int *)(team+8) = 2; events_objective(manager,event);
-    assert(g_events.count == 4 && g_events.row[0].kind == EQ_OBJECTIVE_ENEMY);
+    assert(g_events.count == 4 && g_events.row[0].kind == EQ_SPAWN_ENEMY && g_events.row[1].kind == EQ_OBJECTIVE_ENEMY);
+    assert(!strcmp(g_events.row[0].text,"Spawn point secured by enemy: ALPHA"));
     *(int *)(team+8) = -1; *(int *)(prev+8) = 2;
     events_objective(manager,event); assert(g_events.count == 4); /* the hostile team's neutralization */
-    assert(g_events.row[0].kind == EQ_OBJECTIVE_LOST_ENEMY);
-    assert(!strcmp(g_events.row[0].text,"Objective lost by enemy: ALPHA"));
+    assert(g_events.row[0].kind == EQ_SPAWN_LOST_ENEMY && g_events.row[1].kind == EQ_OBJECTIVE_LOST_ENEMY);
+    assert(!strcmp(g_events.row[0].text,"Spawn point lost by enemy: ALPHA"));
+    assert(!strcmp(g_events.row[1].text,"Objective lost by enemy: ALPHA"));
     assert(objective_calls == 4);
     contest_checks(event,team,prev);
-    seen |= (1u<<EQ_OBJECTIVE_CONTESTED)|(1u<<EQ_OBJECTIVE_LOST_ENEMY);
+    seen |= EQ_BIT(EQ_OBJECTIVE_CONTESTED)|EQ_BIT(EQ_OBJECTIVE_LOST_ENEMY)|EQ_BIT(EQ_SPAWN_ENEMY)|EQ_BIT(EQ_SPAWN_LOST_ENEMY);
 
-    seen |= (1u<<EQ_OBJECTIVE_SECURED)|(1u<<EQ_OBJECTIVE_LOST)|(1u<<EQ_OBJECTIVE_ENEMY)|
-        (1u<<EQ_AIR_SECURED)|(1u<<EQ_AIR_LOST)|(1u<<EQ_NAVAL_SECURED)|(1u<<EQ_NAVAL_LOST)|(1u<<EQ_SPAWN_SECURED)|(1u<<EQ_SPAWN_LOST);
-    for (u32 kind = EQ_MATCH_STARTED; kind <= EQ_ENEMY_WINNING_LOST; kind++) seen |= 1u<<kind; /* match_checks */
-    assert(seen == (1u<<EQ_KINDS)-1);
+    seen |= EQ_BIT(EQ_OBJECTIVE_SECURED)|EQ_BIT(EQ_OBJECTIVE_LOST)|EQ_BIT(EQ_OBJECTIVE_ENEMY)|
+        EQ_BIT(EQ_AIR_SECURED)|EQ_BIT(EQ_AIR_LOST)|EQ_BIT(EQ_NAVAL_SECURED)|EQ_BIT(EQ_NAVAL_LOST)|EQ_BIT(EQ_SPAWN_SECURED)|EQ_BIT(EQ_SPAWN_LOST);
+    for (u32 kind = EQ_MATCH_STARTED; kind <= EQ_ENEMY_WINNING_LOST; kind++) seen |= EQ_BIT(kind); /* match_checks */
+    assert(seen == EQ_BIT(EQ_KINDS)-1);
     /* Every popup is shown, whether or not the log takes its row from this path. */
     int shown = popup_calls;
     for (kind = 0; kind < 17; kind++) events_popup(manager,&kind,&ref);
@@ -989,6 +992,6 @@ int main(void)
     for (int i = 0; i < 4; i++) assert(!pthread_join(threads[i],0));
     assert(g_events.count == 4);
     for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].count == 1000);
-    puts("events native boundary: thresholds/config, screen filters, 31 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
+    puts("events native boundary: thresholds/config, screen filters, 33 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
     return 0;
 }

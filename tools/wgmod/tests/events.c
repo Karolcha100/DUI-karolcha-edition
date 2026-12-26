@@ -45,6 +45,6 @@ int main(void)
     eq_queue wrapped = {0};
     eq_push(&wrapped,EQ_DAMAGED,"wrap",a,~0u-10,3000);
     assert(eq_push(&wrapped,EQ_DAMAGED,"wrap",b,20,3000) == 2);
-    assert(EQ_KINDS == 31);
+    assert(EQ_KINDS == 33);
     puts("events: bounded history, burst merging, latest location, text ownership and stale clicks pass");
 }

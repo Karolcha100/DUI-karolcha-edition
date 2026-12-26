@@ -12,8 +12,12 @@ enum {
     EQ_DAMAGED, EQ_SUPPRESSED, EQ_PLAYER_LEFT, EQ_PLAYER_SURRENDERED,
     EQ_MATCH_STARTED, EQ_MATCH_ENDED, EQ_TEAM_WINNING, EQ_TEAM_WINNING_LOST, EQ_ENEMY_WINNING,
     EQ_ENEMY_WINNING_LOST, EQ_SPAWN_SECURED, EQ_SPAWN_LOST,
-    EQ_OBJECTIVE_CONTESTED, EQ_OBJECTIVE_LOST_ENEMY, EQ_KINDS
+    EQ_OBJECTIVE_CONTESTED, EQ_OBJECTIVE_LOST_ENEMY, EQ_SPAWN_ENEMY, EQ_SPAWN_LOST_ENEMY, EQ_KINDS
 };
+/* A set of kinds. */
+typedef unsigned long long eq_mask;
+#define EQ_BIT(kind) ((eq_mask)1 << (kind))
+_Static_assert(EQ_KINDS <= 64, "eq_mask holds one bit per kind");
 static const char *const eq_keys[EQ_KINDS] = {
     "beacon_placed", "time_half_elapsed", "time_quarter_remaining", "unit_destroyed",
     "objective_secured", "objective_lost", "objective_secured_by_enemy", "fob_captured", "fob_lost",
@@ -22,7 +26,8 @@ static const char *const eq_keys[EQ_KINDS] = {
     "unit_damaged", "unit_suppressed", "player_left", "player_surrendered",
     "match_started", "match_ended", "team_winning", "team_winning_lost", "enemy_winning", "enemy_winning_lost",
     "spawn_point_secured", "spawn_point_lost",
-    "objective_contested", "objective_lost_by_enemy"
+    "objective_contested", "objective_lost_by_enemy",
+    "spawn_point_secured_by_enemy", "spawn_point_lost_by_enemy"
 };
 static const char *const eq_labels[EQ_KINDS] = {
     "Beacon placed", "Half of battle time elapsed", "Quarter of battle time remaining", "Unit destroyed",
@@ -32,7 +37,8 @@ static const char *const eq_labels[EQ_KINDS] = {
     "Unit damaged", "Unit suppressed", "Player left", "Player surrendered",
     "Match started", "Match ended", "Your team is winning", "Your team is no longer winning",
     "Enemy team is winning", "Enemy team is no longer winning", "Spawn point secured", "Spawn point lost",
-    "Objective contested", "Objective lost by enemy"
+    "Objective contested", "Objective lost by enemy",
+    "Spawn point secured by enemy", "Spawn point lost by enemy"
 };
 typedef struct {
     u32 revision, time_ms, count, kind, subject;
@@ -77,7 +83,8 @@ static u32 eq_family(u32 kind)
     case EQ_BOAT_CAPTURED: case EQ_BOAT_LOST: return 4;
     case EQ_AIR_SECURED: case EQ_AIR_LOST: return 5;
     case EQ_NAVAL_SECURED: case EQ_NAVAL_LOST: return 6;
-    case EQ_SPAWN_SECURED: case EQ_SPAWN_LOST: return 7;
+    case EQ_SPAWN_SECURED: case EQ_SPAWN_LOST:
+    case EQ_SPAWN_ENEMY: case EQ_SPAWN_LOST_ENEMY: return 7;
     default: return 0;
     }
 }

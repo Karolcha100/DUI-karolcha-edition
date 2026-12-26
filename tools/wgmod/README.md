@@ -736,7 +736,7 @@ The log covers the 19 baseline categories in the [notification inventory](../re/
 own-unit surviving physical damage, suppression increases and combat deaths; player beacons;
 half-time and quarter-time announcements; secured/lost/enemy-secured objectives; contested objectives and objectives the
 enemy lost; captured/lost
-FOBs, supply vehicles and supply boats; secured/lost land spawn points and air and naval corridors, plus two player departures: **Player left** and
+FOBs, supply vehicles and supply boats; secured/lost land spawn points (yours and the enemy's) and air and naval corridors, plus two player departures: **Player left** and
 **Player surrendered**, taken from the game's own "left the game" and "surrenders" banners (which
 still show). They name the player and have no map target; a player who surrenders and then quits gets
 both rows. Objective and
@@ -800,7 +800,7 @@ Departures are silent unless `player_left` or `player_surrendered` is set under 
 The shipped INI enables generic alarms for damage, suppression, destruction, FOB loss and corridor
 loss, plus original cues for beacons and objective changes (a contest uses the objective lost cue).
 Other categories are silent, including an enemy losing an objective, match start/end, spawn points and the score alerts. The spawn point keys are `spawn_point_secured` and
-`spawn_point_lost`; their rows follow the objective's row for a zone with a land entry point, under the
+`spawn_point_lost`, plus `spawn_point_secured_by_enemy` and `spawn_point_lost_by_enemy` for the enemy's; their rows follow the objective's row for a zone with a land entry point, under the
 same game rule as corridors. The sound keys for the score and match rows
 are `match_started`, `match_ended`, `team_winning`, `team_winning_lost`, `enemy_winning` and
 `enemy_winning_lost`; match start/end sounds ignore the cooldown, as beacons do.
@@ -859,7 +859,7 @@ applies to that name on every map. `objective_secured` means your team captured 
 `objective_lost` means your team's zone became neutral; `objective_secured_by_enemy` means a
 hostile team captured it; `objective_contested` means command units of both sides are in it;
 `objective_lost_by_enemy` means a hostile team's zone became neutral. The same section also accepts `air_corridor_secured`, `air_corridor_lost`,
-`naval_corridor_secured`, `naval_corridor_lost`, `spawn_point_secured` and `spawn_point_lost`, each with `_text`, `_sound` and/or `_sound_red`
+`naval_corridor_secured`, `naval_corridor_lost`, `spawn_point_secured`, `spawn_point_lost`, `spawn_point_secured_by_enemy` and `spawn_point_lost_by_enemy`, each with `_text`, `_sound` and/or `_sound_red`
 appended. A zone's `_sound` without `_sound_red` plays for both sides; its `_sound_red` without
 `_sound` leaves OTAN on the `[event_sounds]` cue.
 Parent-objective, spawn point and corridor entries remain separate, with the existing sound priority.
@@ -886,7 +886,7 @@ Built-in choices and `native` use the game's existing audio engine and these ori
 | `air_corridor_lost`, `naval_corridor_lost` | `placeholder_perte_aeroport.wav` |
 
 The remaining categories (`unit_suppressed`, both departures, both time announcements, FOB/supply captures,
-objectives the enemy lost, secured air/naval corridors and both spawn point events) fall back to `Alerte.wav`. `native` selects a cue only: the event log
+objectives the enemy lost, secured air/naval corridors and all spawn point events) fall back to `Alerte.wav`. `native` selects a cue only: the event log
 continues to own notifications and scheduling, and death/time HQ speech stays suppressed.
 
 Custom files resolve relative to the folder containing `version.dll`; fully qualified drive paths
@@ -905,10 +905,10 @@ A merged row does not replay its cue, except for beacons: every ping sounds, eve
 into an earlier row. `[events] sound_cooldown_ms=1500` sets a shared wall-clock interval (0–60000)
 for built-in and custom cues other than beacons. Beacon cues ignore the cooldown, do not start it,
 and play alongside any other cue in the same frame. Other simultaneous enabled events produce one
-cue in this priority order: unit destruction; spawn point lost, objective lost, contested, enemy-secured, FOB lost, supply vehicle
+cue in this priority order: unit destruction; spawn point lost, spawn point secured by enemy, objective lost, contested, enemy-secured, FOB lost, supply vehicle
 lost, supply boat lost, air corridor lost, naval corridor lost; damage then suppression; spawn point
 secured, objective secured, FOB captured, supply vehicle captured, supply boat captured, air corridor secured, naval
-corridor secured, objective lost by enemy; half-time then quarter-time. Silent events do not compete. Unchosen requests and
+corridor secured, spawn point lost by enemy, objective lost by enemy; half-time then quarter-time. Silent events do not compete. Unchosen requests and
 requests inside the cooldown are discarded without dropping history or leaving a backlog of stale
 sounds. If several audible occurrences share a category in one frame, its latest new occurrence
 supplies that category's cue, including per-objective overrides. Change INI settings before restarting the game.

@@ -19,8 +19,8 @@ static u32 g_events_view_tick;
 static int g_events_view_valid;
 static eq_queue g_events;
 static volatile u32 g_events_lock;
-static u32 g_events_once;
-static u32 g_events_pending, g_events_sound_tick, g_events_epoch, g_events_viewer, g_events_time;
+static eq_mask g_events_once, g_events_pending;
+static u32 g_events_sound_tick, g_events_epoch, g_events_viewer, g_events_time;
 static int g_events_sounded;
 /* Pointers refer only to immutable startup configuration, never to engine/stack data. */
 static const es_sound *g_events_pending_sound[EQ_KINDS];
@@ -150,15 +150,15 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
         events_unlock(); events_diag_drop(16,"unit destruction",reason); return;
     }
     int single = kind == EQ_HALF || kind == EQ_QUARTER || kind == EQ_MATCH_STARTED || kind == EQ_MATCH_ENDED;
-    if (single && (g_events_once & (1u<<kind))) {
+    if (single && (g_events_once & EQ_BIT(kind))) {
         events_unlock(); return;
     }
-    if (single) g_events_once |= 1u<<kind;
+    if (single) g_events_once |= EQ_BIT(kind);
     int result = eq_push_subject(&g_events,kind,text,position,now,g_events_merge_ms,subject);
     if (kind == EQ_DESTROYED) events_diag(7,"a unit destruction was logged");
     /* Every ping is a fresh placement, so a merged beacon row still sounds. */
     if ((result == 1 || (result && kind == EQ_BEACON)) && (sound->cue || sound->red)) {
-        g_events_pending |= 1u<<kind;
+        g_events_pending |= EQ_BIT(kind);
         g_events_pending_sound[kind] = sound; /* Latest audible occurrence of this kind wins. */
     }
     events_unlock();
@@ -446,15 +446,19 @@ static void events_objective_run(void *manager, void *event)
         /* A contested zone has no owner either; events_contest reports that instead of a loss. The entry points
          * are lost all the same. */
         int was = *(int *)previous, contested = links && zone[0xA4];
-        if (!contested && was != ours && was != -1 && events_hostile(ours,was))
-            events_message_subject(EQ_OBJECTIVE_LOST_ENEMY,name,position,*(u32 *)zone_id+1);
-        if (was != ours) return;
+        if (was != ours) {
+            if (was == -1 || !events_hostile(ours,was)) return;
+            if (!contested) events_message_subject(EQ_OBJECTIVE_LOST_ENEMY,name,position,*(u32 *)zone_id+1);
+            if (land) events_message_subject(EQ_SPAWN_LOST_ENEMY,name,position,*(u32 *)zone_id+1);
+            return;
+        }
         if (!contested) events_message_subject(EQ_OBJECTIVE_LOST,name,position,*(u32 *)zone_id+1);
         if (land) events_message_subject(EQ_SPAWN_LOST,name,position,*(u32 *)zone_id+1);
         if (air) events_message_subject(EQ_AIR_LOST,name,position,*(u32 *)zone_id+1);
         if (naval) events_message_subject(EQ_NAVAL_LOST,name,position,*(u32 *)zone_id+1);
     } else if (events_hostile(ours,owner)) {
         events_message_subject(EQ_OBJECTIVE_ENEMY,name,position,*(u32 *)zone_id+1);
+        if (land) events_message_subject(EQ_SPAWN_ENEMY,name,position,*(u32 *)zone_id+1);
     }
 }
 static void THISCALL events_objective(void *manager, void *event)
@@ -618,8 +622,8 @@ static int events_stock_sound(u32 cue)
 static void events_play_sound(u32 kind, const es_sound *sound)
 {
     int played = sound->cue == ES_WAV ? es_play_wav(sound->path) : events_stock_sound(sound->cue);
-    if (!played && !(g_events_sound_warned & (1u<<kind))) {
-        g_events_sound_warned |= 1u<<kind;
+    if (!played && !(g_events_sound_warned & EQ_BIT(kind))) {
+        g_events_sound_warned |= EQ_BIT(kind);
         log_s("wgmod: could not play event sound: "); log_s(eq_keys[kind]);
         if (sound->cue == ES_WAV) { log_s(" -> "); log_s(sound->path); }
         log_s("\n");
@@ -634,17 +638,17 @@ static int events_pact(void)
     return readable(local,0x60) && readable(data,0xE0) && ((camp_fn)EVENTS_CAMP)(local) == 1;
 }
 /* Match start/end and pings are one-offs: they neither wait for nor restart the cooldown. */
-#define EVENTS_ALWAYS_SOUND ((1u<<EQ_BEACON)|(1u<<EQ_MATCH_STARTED)|(1u<<EQ_MATCH_ENDED))
+#define EVENTS_ALWAYS_SOUND (EQ_BIT(EQ_BEACON)|EQ_BIT(EQ_MATCH_STARTED)|EQ_BIT(EQ_MATCH_ENDED))
 static void events_audio(void)
 {
     if (!g_events_active) return;
     u32 now = GetTickCount();
     events_lock();
-    u32 pending = g_events_pending;
+    eq_mask pending = g_events_pending;
     g_events_pending = 0; /* cooldown drops cues, never rows; no delayed alarm backlog */
     /* Pings and match start/end always sound: outside the cooldown and priority choice, without restarting it. */
     const es_sound *sounds[EQ_KINDS];
-    for (u32 i = 0; i < EQ_KINDS; i++) sounds[i] = pending & (1u<<i) ? g_events_pending_sound[i] : 0;
+    for (u32 i = 0; i < EQ_KINDS; i++) sounds[i] = pending & EQ_BIT(i) ? g_events_pending_sound[i] : 0;
     events_unlock();
     /* Settle the side before choosing, so a cue silent for this side takes neither priority nor cooldown.
      * The game is only asked when a waiting cue has a PACT voice, and never under the lock. */
@@ -654,15 +658,15 @@ static void events_audio(void)
             if (pact < 0) pact = events_pact();
             if (pact) sounds[i] = sounds[i]->red;
         }
-        if (!sounds[i]->cue) pending &= ~(1u<<i);
+        if (!sounds[i]->cue) pending &= ~EQ_BIT(i);
     }
-    u32 forced = pending & EVENTS_ALWAYS_SOUND;
+    eq_mask forced = pending & EVENTS_ALWAYS_SOUND;
     u32 kind = es_choose(pending & ~EVENTS_ALWAYS_SOUND);
     events_lock();
     int play = kind < EQ_KINDS && (!g_events_sounded || now-g_events_sound_tick >= g_events_sound_ms);
     if (play) { g_events_sound_tick = now; g_events_sounded = 1; }
     events_unlock();
-    for (u32 i = 0; i < EQ_KINDS; i++) if (forced & (1u<<i)) events_play_sound(i,sounds[i]);
+    for (u32 i = 0; i < EQ_KINDS; i++) if (forced & EQ_BIT(i)) events_play_sound(i,sounds[i]);
     if (play) events_play_sound(kind,sounds[kind]);
 }
 
@@ -812,6 +816,6 @@ static int install_events(void)
     events_call(0xA94C6A,events_no_hq);
     events_call(0xA94F0A,events_no_hq);
     g_events_active = 1;
-    log_s("wgmod: event log enabled (20 rows, 31 event types, configurable alarms)\n");
+    log_s("wgmod: event log enabled (20 rows, 33 event types, configurable alarms)\n");
     return 1;
 }

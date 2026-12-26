@@ -78,18 +78,18 @@ static int es_parse(es_sound *out, u32 kind, const char *value, const char *dir)
 }
 /* First pending kind wins: match, score, death, losses, hits, gains, players, beacon, timers.
  * A spawn point outranks its parent objective, so its own cue is the one heard when it has one. */
-static u32 es_choose(u32 pending)
+static u32 es_choose(eq_mask pending)
 {
     static const u32 order[EQ_KINDS] = {
         EQ_MATCH_ENDED, EQ_MATCH_STARTED, EQ_ENEMY_WINNING, EQ_TEAM_WINNING_LOST, EQ_TEAM_WINNING,
-        EQ_ENEMY_WINNING_LOST, EQ_DESTROYED, EQ_SPAWN_LOST, EQ_OBJECTIVE_LOST, EQ_OBJECTIVE_CONTESTED,
+        EQ_ENEMY_WINNING_LOST, EQ_DESTROYED, EQ_SPAWN_LOST, EQ_SPAWN_ENEMY, EQ_OBJECTIVE_LOST, EQ_OBJECTIVE_CONTESTED,
         EQ_OBJECTIVE_ENEMY, EQ_FOB_LOST, EQ_SUPPLY_LOST,
         EQ_BOAT_LOST, EQ_AIR_LOST, EQ_NAVAL_LOST, EQ_DAMAGED, EQ_SUPPRESSED,
         EQ_SPAWN_SECURED, EQ_OBJECTIVE_SECURED, EQ_FOB_CAPTURED, EQ_SUPPLY_CAPTURED, EQ_BOAT_CAPTURED,
-        EQ_AIR_SECURED, EQ_NAVAL_SECURED, EQ_OBJECTIVE_LOST_ENEMY, EQ_PLAYER_LEFT, EQ_PLAYER_SURRENDERED, EQ_BEACON, EQ_HALF,
+        EQ_AIR_SECURED, EQ_NAVAL_SECURED, EQ_SPAWN_LOST_ENEMY, EQ_OBJECTIVE_LOST_ENEMY, EQ_PLAYER_LEFT, EQ_PLAYER_SURRENDERED, EQ_BEACON, EQ_HALF,
         EQ_QUARTER
     };
-    for (u32 i = 0; i < EQ_KINDS; i++) if (pending & (1u<<order[i])) return order[i];
+    for (u32 i = 0; i < EQ_KINDS; i++) if (pending & EQ_BIT(order[i])) return order[i];
     return EQ_KINDS;
 }
 
@@ -97,7 +97,7 @@ static u32 es_choose(u32 pending)
 typedef int (WINAPI *es_play_wav_fn)(const char *, void *, u32);
 static es_play_wav_fn g_events_play_wav;
 static int g_events_wav_loaded;
-static u32 g_events_sound_warned;
+static eq_mask g_events_sound_warned;
 static int es_play_wav(const char *path)
 {
     if (!g_events_wav_loaded) {
