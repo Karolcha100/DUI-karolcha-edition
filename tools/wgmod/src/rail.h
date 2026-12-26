@@ -439,7 +439,6 @@ static void rh_draw_ours(void *root, void *ctx)
         if (memcmp(to,r,sizeof to)) RH_SET_RECT(edit,to);
         ((fn_panel_draw)(*(void ***)edit)[2])(edit,ctx);
     }
-    events_audio();
     g_rh_replacing = 0; g_rh_visible = 1; g_rh_tick = GetTickCount();
 }
 

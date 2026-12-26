@@ -700,11 +700,15 @@ static void events_score(int own, const int *score)
 }
 /* TUIWargame2CheckerModuleGamePhase's per-frame update (vtable 0x19FF30C slot 1), UI thread. It copies the game phase
  * (1 deployment, 2 battle) to +0x14 and drives the Launch Battle button, so the 1 -> 2 step is the end of deployment.
- * It also plays pending cues: the end screen hides the rail, which otherwise does that. */
+ * Pending cues play from here and nowhere else: until the battle starts both sides' starting objectives would
+ * announce themselves, so every cue but a ping is dropped. */
 static void events_phase_run(u8 *module, u32 before)
 {
     if (!readable(module,0x1C)) return;
     if (g_events_match_start && before == 1 && *(u32 *)(module+0x14) == 2) events_message(EQ_MATCH_STARTED,0,0);
+    if (*(u32 *)(module+0x14) < 2) {
+        events_lock(); g_events_pending &= EQ_BIT(EQ_BEACON); events_unlock();
+    }
     events_audio();
 }
 static void THISCALL events_phase(void *module)

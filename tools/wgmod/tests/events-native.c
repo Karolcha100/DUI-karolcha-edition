@@ -454,6 +454,15 @@ static void match_checks(void)
     events_phase(phase); assert(audio_calls == before+2); /* sounds without the rail, inside the cooldown */
     g_events_match_start = g_events_match_end = 0;
 
+    /* Deployment keeps the row and drops its cue for good; pings still sound. */
+    clear(); g_events_sound[EQ_OBJECTIVE_SECURED].cue = g_events_sound[EQ_BEACON].cue = ES_ALARM;
+    before = audio_calls; next_phase = 1;
+    events_message(EQ_OBJECTIVE_SECURED,"ALPHA",0); events_phase(phase);
+    assert(g_events.count == 1 && audio_calls == before);
+    events_message(EQ_BEACON,"ping",0); events_phase(phase); assert(audio_calls == before+1);
+    next_phase = 2; events_phase(phase); assert(audio_calls == before+1); /* no backlog */
+    events_message(EQ_OBJECTIVE_SECURED,"BRAVO",0); events_phase(phase); assert(audio_calls == before+2);
+
     clear();
     *(void **)(world+0x3C) = rules; *(u32 *)(rules+4) = 1;
     *(float *)EVENTS_MARGIN = .1f;

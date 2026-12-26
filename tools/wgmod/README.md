@@ -901,7 +901,8 @@ are silent and reported in `wgmod.log` at startup. Missing/unplayable files or u
 descriptors are skipped and reported once per event category, without substituting a system beep;
 later occurrences can retry playback. Names and the `.wav` suffix are case-insensitive.
 
-A merged row does not replay its cue, except for beacons: every ping sounds, even when it merges
+Until deployment ends only beacons sound: other events are still logged, but their cues are dropped, so
+the starting objectives are not announced. A merged row does not replay its cue, except for beacons: every ping sounds, even when it merges
 into an earlier row. `[events] sound_cooldown_ms=1500` sets a shared wall-clock interval (0–60000)
 for built-in and custom cues other than beacons. Beacon cues ignore the cooldown, do not start it,
 and play alongside any other cue in the same frame. Other simultaneous enabled events produce one
