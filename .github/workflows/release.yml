@@ -25,24 +25,6 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: sh tools/wgmod/package.sh
 
-      - name: Write release notes
-        run: |
-          {
-            awk '/^## /{found = ($0 == "## Installation and configuration")} found' README.md > install.md
-            test -s install.md  # fail the release if the README heading is renamed
-            cat install.md
-            cat <<'EOF'
-
-          **Linux (Steam + Proton):** after copying the files, open Wargame: Red Dragon > Properties > Launch Options in Steam and enter the line below. The mod does not load without it.
-
-          ```
-          WINEDLLOVERRIDES="version=n,b" %command%
-          ```
-
-          `dui.map` is only for reading crash reports. You don't need to download it.
-          EOF
-          } > notes.md
-
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,5 +34,5 @@ jobs:
           tools/wgmod/build/dui.map
           --verify-tag
           --title "Dostoyevsky UI $GITHUB_REF_NAME"
-          --notes-file notes.md
+          --notes-file .github/release-notes.md
           --generate-notes
