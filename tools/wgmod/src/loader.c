@@ -4,12 +4,20 @@
 #include "runtime.h"
 #include "version_proxy.h"
 
-IMPORT u32 WINAPI GetFileAttributesA(const char *);
+IMPORT u32 WINAPI GetFileAttributesW(const unsigned short *);
+IMPORT HANDLE WINAPI LoadLibraryW(const unsigned short *);
 IMPORT void WINAPI FatalAppExitA(u32, const char *);
 
 /* The settings file every old install has beside the exe. The old version.dll itself is this file's name, so
  * installing has already replaced it. */
 #define LEGACY_FILE "wgmod.ini"
+
+/* This folder's file `name` in path, whose folder part is n long. */
+static const unsigned short *beside(unsigned short *path, u32 n, const char *name)
+{
+    do path[n++] = (u8)*name; while (*name++);
+    return path;
+}
 
 BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
 {
@@ -17,19 +25,17 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
     if (reason != 1 /*DLL_PROCESS_ATTACH*/) return 1;
     DisableThreadLibraryCalls(self);
     if (!load_real_version()) return 0;
-    char dir[260], path[300];
-    u32 n = GetModuleFileNameA(self, dir, sizeof dir);
-    if (!n || n >= sizeof dir) return 1;
-    while (n && dir[n-1] != '\\' && dir[n-1] != '/') n--;
-    dir[n] = 0;
-    path[0] = 0; scat(path, dir); scat(path, LEGACY_FILE);
-    if (GetFileAttributesA(path) != 0xFFFFFFFFu) {
+    /* Wide: the game's folder may have a name the system's ANSI code page cannot spell. */
+    unsigned short path[300];
+    u32 n = GetModuleFileNameW(self, path, 260);
+    if (!n || n >= 260) return 1;
+    while (n && path[n-1] != '\\' && path[n-1] != '/') n--;
+    if (GetFileAttributesW(beside(path, n, LEGACY_FILE)) != 0xFFFFFFFFu) {
         FatalAppExitA(0, "Dostoyevsky UI: files from the old version of the mod are still installed.\n\n"
                          "Delete " LEGACY_FILE " from the game folder and start the game again. Copy any settings "
                          "you changed into dui.ini first. wgmod.log and wgmod.fault can be deleted too.");
         return 0;
     }
-    path[0] = 0; scat(path, dir); scat(path, "dui.dll");
-    if (!LoadLibraryA(path)) log_s("dui: could not load dui.dll\n");
+    if (!LoadLibraryW(beside(path, n, "dui.dll"))) log_s("dui: could not load dui.dll\n");
     return 1;
 }

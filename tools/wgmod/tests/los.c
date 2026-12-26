@@ -75,7 +75,7 @@ static u32 module_tables[4], table[1], table_vtable[16], optics_array[32];
 static u8 relief_enabled = 1, obstacles_enabled = 1;
 static u8 terrain_types[3][0x60];
 static float run_lengths[16];
-static u32 run_types[16], run_count, ground_queries, snapshot_calls;
+static u32 run_types[16], run_count, ground_queries, snapshot_calls, render_in_snapshot, rendered_in_snapshot;
 static int terrain_hit, use_heap_vectors, frees, allocator_frees, map_cleanups, endpoint_oracle;
 static float terrain_distance = 100, optics_range = 13000;
 static u32 shooter_kind = 2;
@@ -211,6 +211,7 @@ static void THISCALL overlay_commit(void *b, u32 handle)
 static void *THISCALL ground_snapshot(void *out, void *sp)
 {
     CHECK(sp == shooter_spatial); snapshot_calls++;
+    if (render_in_snapshot) { emitted = 0; los_render_overlay(batch); rendered_in_snapshot += emitted != 0; }
     memset(out,0,52); memcpy(out,(u8 *)sp+0x30,12);
     *(u32 *)((u8 *)out+0x28) = *(u32 *)((u8 *)sp+0xE4);
     *(float *)((u8 *)out+0x2C) = *(float *)((u8 *)sp+0x7C);
@@ -1087,6 +1088,43 @@ static void check_obstacle_watch(void)
     CHECK(seen);
     for (u32 i = 0; i < 1400 && (published->header.adaptive || !published->header.complete); i++) update_cursor();
     CHECK(published->header.complete && hidden_points(published) == clear_hidden);
+    /* Smoke, then a change while the dense sweep that followed it is still filling. */
+    run_count = 3; terrain_types[1][0x56] = 1;
+    for (u32 i = 0; i < 40 && !published->header.adaptive; i++) update_cursor();
+    for (u32 i = 0; i < 200 && (published->header.adaptive || published->header.complete); i++) update_cursor();
+    CHECK(!published->header.adaptive && !published->header.complete && hidden_points(published) > clear_hidden);
+    run_count = 0; terrain_types[1][0x56] = 0; seen = 0;
+    for (u32 i = 0; i < 40 && !seen; i++) {
+        update_cursor();
+        if (published->header.adaptive && published->header.complete && hidden_points(published) == 0) seen = 1;
+    }
+    CHECK(seen);
+    for (u32 i = 0; i < 1400 && (published->header.adaptive || !published->header.complete); i++) update_cursor();
+    CHECK(published->header.complete && hidden_points(published) == clear_hidden);
+}
+
+/* The renderer runs on another thread: what it may draw must not lapse while a callback is still deciding. And a
+ * moving sweep whose publication met a busy exchange is shown by the next callback, not thrown away. */
+static void check_render_races(void)
+{
+    const los_overlay_frame *published = &g_los_overlay_published;
+    hold_mode(1);
+    for (u32 i = 0; i < 1400 && !(published->header.active && published->header.complete && published->header.mesh); i++) update_cursor();
+    render_in_snapshot = 1; rendered_in_snapshot = 0;
+    for (u32 i = 0; i < 5; i++) update_cursor();
+    render_in_snapshot = 0;
+    CHECK(rendered_in_snapshot >= 5);
+    g_los_motion_tick = tick;
+    u32 missed = 0;
+    for (u32 i = 0; i < 200 && !missed; i++) {
+        g_los_motion_tick = tick;
+        g_los_overlay_exchange = 1; update_cursor(); g_los_overlay_exchange = 0;
+        missed = g_los_final_missed;
+    }
+    CHECK(missed);
+    u32 sequence = published->header.sequence, started = g_los_overlay_work.header.started_tick;
+    g_los_motion_tick = tick; update_cursor();
+    CHECK(published->header.sequence != sequence && published->header.complete && published->header.started_tick == started);
 }
 
 /* A holding unit whose weapons fire in turn: each shot changes its noise, and with it every exposure ring. The
@@ -2349,6 +2387,7 @@ static int los_test_main(void)
     CHECK(los_close(g_los_overlay_work.header.origin[0],200,0.1f));
     check_stationary_refresh();
     check_obstacle_watch();
+    check_render_races();
     check_firing_rings();
     check_mesh_off();
     alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);

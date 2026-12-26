@@ -132,6 +132,19 @@ static u32 site_count;
 static unsigned long call_sites[8]; static u32 call_hits[8], call_site_count;
 static u32 drawn, bad_calls, hangs, writes, writes_example_seed, hang_seed, runs_ok, runs_faulted;
 
+/* Whether a collection's virtual slot now holds some other address inside the image range. A junk call usually faults
+ * at its target; this test binary lies in that range too, so one can also land in the middle of real code and fault
+ * there, which says nothing about the mod's own reads. */
+static int junk_method(void)
+{
+    for (u32 i = 0; i < sizeof tables/sizeof *tables; i++) {
+        u32 vt, fn;
+        if (tables[i] && probe_copy(&vt,(const void *)(unsigned long)tables[i],4) && code_ptr(vt) &&
+            probe_copy(&fn,(const u8 *)(unsigned long)vt+0x40,4) && code_ptr(fn) && fn != (u32)(unsigned long)spans) return 1;
+    }
+    return 0;
+}
+
 static int fuzz_main(int argc, char **argv)
 {
     u32 iterations = argc > 1 ? (u32)strtol(argv[1],0,10) : 4000, first = argc > 2 ? (u32)strtol(argv[2],0,10) : 1;
@@ -190,6 +203,7 @@ static int fuzz_main(int argc, char **argv)
         runs_faulted++;
         if (outcome == HANG) { if (!hangs++) hang_seed = seed; continue; }
         if (outcome == FAULT_WRITE) { if (!writes++) writes_example_seed = seed; continue; }
+        if (fault_addr != fault_rip && junk_method()) { bad_calls++; continue; }
         if (fault_addr == fault_rip) {
             bad_calls++;
             u32 c = 0;

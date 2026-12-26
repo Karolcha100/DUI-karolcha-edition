@@ -1,5 +1,6 @@
 /* Selected-unit panel: copied suppression values keyed by the native damage bridge's buffers.
- * The sim hooks run after state recomputation and initial publication, including for unarmed units.
+ * The sim hooks run after state recomputation, initial publication and every damage tick (damage_tick.h: a unit
+ * that has never been suppressed gets no other call), including for unarmed units.
  * Native snapshots keep their ordinary 0..3 state; the stock panel needs no label hook.
  * Requires game_api.h and patch.h. Installed in the panel's patch transaction only.
  */

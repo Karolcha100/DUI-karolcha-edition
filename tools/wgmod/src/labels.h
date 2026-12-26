@@ -173,7 +173,6 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
 #define LR_TEXT_VT       0x019FF608u   /* CompanyLabel::TTextElement */
 #define LR_TEXT_DRAW     0x011BD870u
 #define LR_LABEL_DTOR    0x009B2DB0u   /* L vt[0] (L, flags), ret 4 */
-#define LR_STUN_TICK     0x00CA0620u   /* damage module regen + unstun (module, tick), ret 4 */
 #define LR_CRIT_BUILD    0x00C59AB0u   /* crit module -> active crits map (module, out), ret 4 */
 #define LR_DMG_UNIT      0x00BFE080u   /* one unit's damage into the label's record (cdecl) */
 #define LR_DMG_LABEL     0x00C01980u   /* the record into L's pending fields (label module, rec), ret 4 */
@@ -309,11 +308,12 @@ static void *THISCALL lr_label_dtor(void *l, int flags)
 
 static int lr_begin(u8 *k, void *ctx, pdraw *d)
 {
-    if (!ctx || g_pb_n || !readable(ctx, 0x44)) return 0;
+    if (!ctx || !readable(ctx, 0x44)) return 0;
     float s = 1;
     void *drawer = lp_drawer(k, &s);
     if (!drawer) return 0;
     d->drawer = drawer; d->ctx = ctx; d->s = s; d->rects = 0; d->texture_drawer = 0;
+    g_pb_n = 0;   /* as every other drawer: a draw that faulted before its flush leaves its rectangles behind */
     return 1;
 }
 static void lr_end(pdraw *d)
@@ -367,12 +367,11 @@ static float lr_stun_left(const u8 *l)
     return f < 0 ? 0 : f > 1 ? 1 : f;
 }
 
-static lr_fn_2 orig_stun_tick;
-static void THISCALL lr_stun_tick(void *mod, void *tick)
+/* From the shared damage tick (damage_tick.h), after the game's own. */
+static void lr_stun_tick(const void *tick)
 {
-    orig_stun_tick(mod, tick);
     if (!tick) return;
-    float now = ((float *)tick)[2];
+    float now = ((const float *)tick)[2];
     if (now != g_lr_last_now && g_pd_freq) {   /* sim clock rate, measured over a second or more */
         long long q;
         QueryPerformanceCounter(&q);
@@ -754,25 +753,44 @@ static u32 lr_keep_entries(const u8 *list, u32 n, u32 keep, u8 *out)
  * only the kept entries (restored after). Vanilla rebuilds its image widgets (F+0xF4, count F+0x114) from the list
  * only when F+0x13C is set (0x11B5A5A); every rebuild with the redesign on goes through here, and the kept subset only
  * changes when the full list does (which sets that flag), so a cache of the kept count is the kept one, and anything
- * else is marked for a rebuild. Returns the right edge of the last square, or 0 when none is drawn or it can't be
- * read. */
-static float lr_vanilla_squares(u8 *f, void *ctx, const float *plate, u32 keep)
+ * else is marked for a rebuild. The game's draw runs between two guarded steps, never inside one. */
+static struct { u8 saved[8 * 8]; u32 n, m; u8 *k; int ready; } g_lr_fb;   /* in memory: a step can be left from the middle */
+
+/* Finds F's label and leaves only the kept squares (m of them) in its list. Not ready: vanilla draws them all. */
+static void lr_feedback_before(u8 *f)
 {
-    u32 n = *(u32 *)(f + LR_FB_COUNT);
-    if (!n || n > 8) return 0;
-    u8 saved[8 * 8];
-    memcpy(saved, f + LR_FB_LIST, sizeof saved);
-    u32 m = lr_keep_entries(saved, n, keep, f + LR_FB_LIST);
-    if (!m) return 0;
-    *(u32 *)(f + LR_FB_COUNT) = m;
-    if (*(u32 *)(f + LR_FB_NCACHE) != m) f[LR_FB_DIRTY] = 1;
-    ((fn_panel_draw)LR_FEEDBACK_DRAW)(f, ctx);
-    memcpy(f + LR_FB_LIST, saved, sizeof saved);
-    *(u32 *)(f + LR_FB_COUNT) = n;
-    if (*(u32 *)(f + LR_FB_NCACHE) != m) return 0;
+    u8 *k = lr_elem_k(f);
+    if (!k) { g_lr_n[LR_TILE_MISS]++; lr_log_miss("tiles", f, 0); return; }
+    g_lr_fb.k = k;
+    g_lr_fb.n = *(u32 *)(f + LR_FB_COUNT);
+    if (g_lr_fb.n && g_lr_fb.n <= 8) {
+        u8 kept[8 * 8];
+        u32 keep = 1u << LR_FB_LOADED | (g_label_morale_ring ? 0 : 1u << LR_FB_PANIC);
+        memcpy(g_lr_fb.saved, f + LR_FB_LIST, sizeof g_lr_fb.saved);
+        u32 m = lr_keep_entries(g_lr_fb.saved, g_lr_fb.n, keep, kept);
+        if (m) {
+            if (*(u32 *)(f + LR_FB_NCACHE) != m) f[LR_FB_DIRTY] = 1;
+            g_lr_fb.m = m;
+            memcpy(f + LR_FB_LIST, kept, 8 * m);
+            *(u32 *)(f + LR_FB_COUNT) = m;
+        }
+    }
+    g_lr_fb.ready = 1;
+}
+static void lr_feedback_restore(u8 *f)
+{
+    memcpy(f + LR_FB_LIST, g_lr_fb.saved, sizeof g_lr_fb.saved);
+    *(u32 *)(f + LR_FB_COUNT) = g_lr_fb.n;
+}
+
+/* The right edge of the last square vanilla just drew, or 0 when it drew none or it can't be read. */
+static float lr_vanilla_edge(const u8 *f, const float *plate)
+{
+    u32 m = g_lr_fb.m;
+    if (!m || *(const u32 *)(f + LR_FB_NCACHE) != m) return 0;
     float h = plate[3] - plate[1], x1 = 0;
     for (u32 i = 0; i < m; i++) {
-        u8 *w = *(u8 **)(f + LR_FB_CACHE + 4 * i);
+        const u8 *w = *(const u8 *const *)(f + LR_FB_CACHE + 4 * i);
         if (!readable(w, LP_RECT + 16)) return 0;
         const float *wr = (const float *)(w + LP_RECT);
         /* Same screen space as the plate, just right of it; otherwise don't trust it. */
@@ -782,15 +800,13 @@ static float lr_vanilla_squares(u8 *f, void *ctx, const float *plate, u32 keep)
     return x1;
 }
 
-static void lr_feedback_redesigned(void *f, void *ctx)
+static void lr_feedback_tiles(void *f, void *ctx)
 {
-    u8 *k = lr_elem_k(f);
-    if (!k) { g_lr_n[LR_TILE_MISS]++; lr_log_miss("tiles", f, 0); return; }
+    u8 *k = g_lr_fb.k;
     int have[8] = {0}, refill[8] = {0};
     lr_feedback_state(f, have, refill);
     const float *r = lr_plate_rect(k);
-    u32 keep = 1u << LR_FB_LOADED | (g_label_morale_ring ? 0 : 1u << LR_FB_PANIC);
-    float vanilla_x1 = lr_vanilla_squares(f, ctx, r, keep);
+    float vanilla_x1 = lr_vanilla_edge(f, r);
     static const u32 row[2][3] = {{5, 4, 3}, {1, 0, 6}};   /* shells, missiles, bullets / repair, fuel, supply */
     int any = 0;
     for (int j = 0; j < 2; j++) for (int i = 0; i < 3; i++) any |= have[row[j][i]];
@@ -815,8 +831,19 @@ static void lr_feedback_redesigned(void *f, void *ctx)
 
 static void THISCALL lr_feedback_draw(void *f, void *ctx)
 {
-    if (g_label_redesign) { WG_GUARD(WF_LABELS) { lr_feedback_redesigned(f, ctx); return; } }
-    ((fn_panel_draw)LR_FEEDBACK_DRAW)(f, ctx);   /* off, or the redesign faulted: vanilla's squares this frame */
+    if (g_label_redesign) {
+        g_lr_fb.ready = 0; g_lr_fb.m = 0;
+        WG_GUARD(WF_LABELS) { lr_feedback_before(f); }
+        if (g_lr_fb.ready) {
+            if (g_lr_fb.m) { ((fn_panel_draw)LR_FEEDBACK_DRAW)(f, ctx); lr_feedback_restore(f); }
+            WG_GUARD(WF_LABELS) { lr_feedback_tiles(f, ctx); }
+            return;
+        }
+        if (g_lr_fb.m) lr_feedback_restore(f);
+    }
+    /* Off, an unknown label, or the redesign faulted: vanilla's squares. Their widgets may be the kept subset's. */
+    if (*(u32 *)((u8 *)f + LR_FB_NCACHE) != *(u32 *)((u8 *)f + LR_FB_COUNT)) ((u8 *)f)[LR_FB_DIRTY] = 1;
+    ((fn_panel_draw)LR_FEEDBACK_DRAW)(f, ctx);
 }
 
 /* ---- lock-on tile (from the unit icon's draw) ---- */
@@ -930,9 +957,7 @@ static void THISCALL lr_aim_draw(void *a, void *ctx)
 
 static float lr_text_w(const pf_size *f, const char *s)
 {
-    float w = 0;
-    for (; *s; s++) w += pf_glyph_for(f, *s)->adv16 / 16.0f;
-    return w;
+    return pl_text_w(f, s);
 }
 
 static const char *const lr_evac_word[5] = {0, "BINGO", "WINCHESTER", "CRIT", "EVAC"};
@@ -1191,11 +1216,9 @@ static void install_labels(void)
         log_s(orig_crit_build ? "dui: label redesign: crit words on\n" : "dui: label redesign: crit words off\n");
     }
     if (g_label_stun_stripes) {
-        static const u8 h_tick[6] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1};   /* sub esp,8; push esi; mov esi,ecx */
         static const u8 h_unit[7] = {0x8B, 0x4C, 0x24, 0x04, 0x83, 0x39, 0x00};   /* mov ecx,[esp+4]; cmp dword [ecx],0 */
         static const u8 h_lbl[6] = {0x57, 0x8B, 0xF9, 0x8B, 0x4F, 0x10};          /* push edi; mov edi,ecx; mov ecx,[edi+0x10] */
-        orig_stun_tick = (lr_fn_2)hook(LR_STUN_TICK, h_tick, 6, (void *)lr_stun_tick);
-        if (orig_stun_tick) {
+        if (orig_damage_tick) {
             orig_dmg_unit = (lr_fn_unit)hook(LR_DMG_UNIT, h_unit, 7, (void *)lr_dmg_unit);
             if (orig_dmg_unit) orig_dmg_label = (lr_fn_2)hook(LR_DMG_LABEL, h_lbl, 6, (void *)lr_dmg_label);
         }

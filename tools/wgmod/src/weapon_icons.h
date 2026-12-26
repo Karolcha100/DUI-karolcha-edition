@@ -80,12 +80,12 @@ static void predict_weapon_icons(const pair_vec *v, int off, u32 unit)
 static void __attribute__((cdecl)) hk_send_all_weapons(pair_vec *v, int off, u32 *unit_id)
 {
     SendWeaponsActive(v, off, unit_id);
-    if (unit_id) predict_weapon_icons(v, off, *unit_id);
+    if (unit_id) { u32 unit = *unit_id; WG_GUARD(WF_WEAPON_ICONS) { predict_weapon_icons(v, off, unit); } }
 }
 
 static void install_weapon_icons(void)
 {
-    if (!g_weapon_icons) { log_s("dui: instant weapon icons off in dui.ini\n"); return; }
+    if (!g_weapon_icons) { if (!WG_FEATURE_OFF(WF_WEAPON_ICONS)) log_s("dui: instant weapon icons off in dui.ini\n"); return; }
 
     static const u8 b_update[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};   /* panel update: push ebp; mov ebp,esp; push -1 */
     static const u8 c_site[13] = {0x50, 0x8D, 0x45, 0xAC, 0x50, 0xE8, 0xF6, 0x0E, 0xB3, 0xFF, 0x83, 0xC4, 0x0C};

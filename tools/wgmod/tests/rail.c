@@ -56,10 +56,26 @@ static int g_panel_detail_always;
 static int test_spill(void);
 #define PB_SPILL(d) test_spill()
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
+#define PW_RENDER test_wide_glyph
 #include "../src/fault_guard.h"
 #include "../src/panel.h"
 
 static int fails;
+
+/* Stands in for GDI: a hollow box a pixel size square for Chinese characters and kana, nothing for the rest. */
+static u32 wide_renders;
+static int test_wide_glyph(u32 c, int px, pf_glyph *g, u8 *data, u32 cap)
+{
+    if (c < 0x3040 || c >= 0xA000) return 0;
+    u32 stride = (u32)(px+1)/2, n = 0;
+    if (stride*px > cap) return 0;
+    memset(g,0,sizeof *g);
+    g->adv16 = (unsigned short)(px*16); g->y = (signed char)(1-px); g->w = g->h = (u8)px;
+    for (int y = 0; y < px; y++) for (u32 x = 0; x < stride; x++)
+        data[n++] = y == 1 || y == px-2 ? 0xFF : x == 0 ? 0x0F : x == stride-1 ? 0xF0 : 0;
+    wide_renders++;
+    return 1;
+}
 
 static int inside(const float *a, const float *b, const float *c, float px, float py)
 {
@@ -241,6 +257,38 @@ static void test_minimap(void)
     puts("minimap: rotated bearings, HUD scales, rectangular rims and both batch index widths pass");
 }
 
+/* Names outside the font's ASCII: conversion, measuring, cutting, drawing and the glyph cache. */
+static void test_wide_text(void)
+{
+    static const unsigned short name[] = {'[','K',']',0x6B66,0x5668,0xE9,0x416,0xD83D,0xDE00,0x3042,' '};
+    static const char utf8[] = "[K]\xE6\xAD\xA6\xE5\x99\xA8" "e" "\xD0\x96" "?" "\xE3\x81\x82";
+    char out[64];
+    CHECK(wg_text(name,11,out,sizeof out) == strlen(utf8) && !strcmp(out,utf8));
+    CHECK(wg_text(name,11,out,8) == 6 && !strcmp(out,"[K]\xE6\xAD\xA6"));   /* never half a character */
+    const pf_size *f = pf_pick(14);
+    float bracket = pl_text_w(f,"[K]");
+    CHECK(pl_text_w(f,"[K]\xE6\xAD\xA6\xE5\x99\xA8") == bracket+28);
+    CHECK(pl_text_w(f,"\xD0\x96") == pl_text_w(f,"?"));                       /* no font has it */
+    CHECK(pl_text_w(f,"[K]\xE6\xAD") == bracket && pl_text_w(f,"\xAD[K]") == bracket);   /* broken: nothing */
+    u32 renders = wide_renders;
+    for (int i = 0; i < 100; i++) pl_text_w(f,utf8);
+    CHECK(wide_renders-renders <= 1);
+    /* Cut between characters, with the dots inside the width; both renderers agree in render_rail. */
+    pdraw d = {0,0,1,0,0};
+    g_panel_batch = 1; g_pb_n = 0;
+    float dots = pl_text_w(f,"...");
+    float end = pl_text_fit(&d,f,10,40,"\xE6\xAD\xA6\xE5\x99\xA8\xE3\x81\x82\xE3\x81\x82\xE3\x81\x82",28+dots+1,PL_TEXT);
+    CHECK(end == 10+28+dots && g_pb_n > 0);
+    g_pb_n = 0;
+    /* More characters than the cache holds: it starts over and stays right. */
+    for (u32 c = 0x4E00; c < 0x4E00+3*PW_SLOTS; c++) {
+        char s[4] = {(char)(0xE0|c>>12),(char)(0x80|(c>>6&63)),(char)(0x80|(c&63)),0};
+        CHECK(pl_text_w(f,s) == 14);
+        CHECK(g_pw_n <= PW_SLOTS*3/4+1 && g_pw_used <= PW_DATA);
+    }
+    CHECK(pl_text_w(f,"[K]\xE6\xAD\xA6") == bracket+14);
+}
+
 /* Game clock: derivation from the raw rules fields, layout and click geometry. */
 static void test_clock(void)
 {
@@ -252,6 +300,11 @@ static void test_clock(void)
     CHECK(m.timer_left == 2700 && m.timer_spent == 900);
     rh_clock_derive(&m,1,0.0f,2,hq);
     CHECK(m.timer_left == 0 && m.timer_spent == 3600);
+    /* The tick leaves the finished countdown below zero: 0:00, but only once it has run. */
+    int ran = 0;
+    CHECK(rh_clock_floor(&ran,1,-1) == -1 && !ran);
+    CHECK(rh_clock_floor(&ran,1,12.5f) == 12.5f && ran);
+    CHECK(rh_clock_floor(&ran,1,-0.1f) == 0 && rh_clock_floor(&ran,2,-1) == -1);
     const int odd[4] = {12,30,6,15};   /* 25 minutes: half 12:30, quarter 6:15 */
     rh_clock_derive(&m,1,600.0f,2,odd);
     CHECK(m.timer_left == 600 && m.timer_spent == 900);
@@ -370,6 +423,21 @@ int main(void)
         g.player[0][9].state = RH_TEAM_PLAYING;
         rh_roster_update(&r2,&g,300+RH_GONE_MS);
         CHECK(!g.player[0][9].gone);
+        /* Two players of one name: only the one whose ping stopped is gone. */
+        static rh_roster r3;
+        static rh_model twins;
+        twins = m;
+        memcpy(twins.player[0][4].name,twins.player[0][1].name,sizeof twins.player[0][1].name);
+        twins.player[0][1].ping = 40; twins.player[0][4].ping = 50;
+        g = twins; rh_roster_update(&r3,&g,100);
+        g = twins; g.player[0][4].ping = -1; rh_roster_update(&r3,&g,200);
+        g = twins; g.player[0][4].ping = -1; rh_roster_update(&r3,&g,200+RH_GONE_MS);
+        CHECK(!g.player[0][1].gone && g.player[0][9].gone && !strcmp(g.player[0][9].name,twins.player[0][4].name));
+        /* Chinese names: in both renderers, and in the picture. */
+        g = m; g.open = 1;
+        strcpy(g.player[0][0].name,"\xE6\xAD\xA6\xE5\x99\xA8 Ivan");
+        strcpy(g.player[1][3].name,"[\xE6\xAD\xA6]\xE5\x99\xA8\xE6\xAD\xA6\xE5\x99\xA8\xE6\xAD\xA6\xE5\x99\xA8\xE6\xAD\xA6\xE5\x99\xA8\xE6\xAD\xA6\xE5\x99\xA8\xE6\xAD\xA6");
+        render_rail(&g,1.25f,"roster-wide");
     }
     render_rail(&m,1,"collapsed-s100");
     m.dim[1] = 1; render_rail(&m,1.5f,"score-leading"); m.dim[0] = 1; render_rail(&m,1.5f,"score-draw");
@@ -441,6 +509,14 @@ int main(void)
     CHECK(rh_event_hit(&log_layout,log_layout.players[0]+5,log_layout.players[1]+5) == -1);
     CHECK(rh_cycle(0,1) == 1 && rh_cycle(1,1) == 2 && rh_cycle(2,1) == 0);
     test_clock();
+    test_wide_text();
+    {
+        /* A new event row moves no control: the press under way survives it. A tool opening does not. */
+        rh_layout a = log_layout, b = log_layout;
+        b.event_count++; b.navigable = 0; b.players[3] += 17;
+        CHECK(rh_same_controls(&a,&b));
+        b.los = !b.los; CHECK(!rh_same_controls(&a,&b));
+    }
     CHECK(rh_cycle(0,0) == 1 && rh_cycle(1,0) == 0);
     rh_layout l;
     CHECK(rh_arrange(&l,1280,200,480,1.5f,&m));

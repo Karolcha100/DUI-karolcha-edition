@@ -6,6 +6,7 @@ static float g_los_sweep_forest, g_los_sweep_range;
 static los_garrison g_los_sweep_garrison;
 static u32 g_los_motion_id = 0xFFFFFFFFu, g_los_motion_tick;
 static int g_los_retain_detail;
+static int g_los_final_missed;   /* the work frame finished, but the renderer held the exchange when it was published */
 
 /* A stationary rescan resamples the whole fine grid, which takes many seconds
  * at 512 cells, and keeps the previous mesh on screen until it finishes. Smoke
@@ -14,22 +15,25 @@ static int g_los_retain_detail;
  * While the unit holds still, recheck a fixed subset of the published lattice
  * (the 65x65 level for 512 cells) a few points per callback. Two changed points
  * mean something moved in or out of the way: re-sweep like a moving unit, which
- * publishes a boundary-refined result within about 100ms, then refines again. */
+ * publishes a boundary-refined result within about 100ms, then refines again.
+ * The points a dense sweep has published so far are watched too: it takes seconds,
+ * and a second shell would otherwise go unseen until it finished. */
 #define LOS_WATCH_PER_CALL 24
-static u32 g_los_watch_next, g_los_watch_sequence, g_los_watch_changes;
+static u32 g_los_watch_next, g_los_watch_sweep, g_los_watch_changes;
 static int los_watch_changed(const los_overlay_frame *frame, const los_ground_context *ground, long long start)
 {
     const los_overlay_frame *published = &g_los_overlay_published;
     const los_overlay_header *h = &published->header;
     /* Only the producer writes the published frame, so reading it here is safe. */
-    if (!h->active || !h->complete || !h->mesh || h->shooter_id != frame->header.shooter_id ||
+    if (!h->active || !h->mesh || h->shooter_id != frame->header.shooter_id ||
         h->cells != frame->header.cells || h->step != frame->header.step ||
         h->grid[0] != frame->header.grid[0] || h->grid[1] != frame->header.grid[1] ||
         h->radius != frame->header.radius || h->detection.mode != frame->header.detection.mode) return 0;
     /* Same sight point to the engine unit: a re-test then differs only if the world did. */
     for (u32 i = 0; i < 3; i++) if (!los_close(h->eye[i],ground->eye[i],1)) return 0;
-    if (g_los_watch_sequence != h->sequence) {
-        g_los_watch_sequence = h->sequence; g_los_watch_changes = 0;
+    /* Per sweep, not per publication: a sweep in progress publishes ten times a second. */
+    if (g_los_watch_sweep != h->started_tick) {
+        g_los_watch_sweep = h->started_tick; g_los_watch_changes = 0;
     }
     u32 cells = h->cells, stride = los_overlay_coarse_stride(cells), n = cells/stride;
     u32 watched = stride >= 2 ? (2*n+1)*(2*n+1) : (n+1)*(n+1);
@@ -77,29 +81,35 @@ static void los_overlay_follow_view(los_overlay_frame *frame)
     __sync_lock_release(&g_los_overlay_exchange);
 }
 
-/* Nothing to show: takes the overlay down and forgets the unit, so the next one counts as new. */
+/* No overlay: takes it down and forgets the unit, so the next one counts as new. */
 static void los_update_stop(void)
 {
     los_overlay_clear();
     g_los_motion_id = 0xFFFFFFFFu;
 }
+/* Nothing at all to show, the weapon, armor and supply extras included. */
+static void los_update_none(void)
+{
+    g_los_extras_authorized_id = 0xFFFFFFFFu;
+    los_update_stop();
+}
 
 static void los_update(void *cursor, const float *position)
 {
-    g_los_authorized_id = 0xFFFFFFFFu;
-    g_los_extras_authorized_id = 0xFFFFFFFFu;
+    /* The ids the renderer may draw keep their last values until this callback has decided: clearing them first
+     * blinked the overlay whenever a render landed in between. Every path without a unit must clear both. */
     u8 *c = cursor;
     u8 *selected = (u8 *)*(u32 *)(c+0x3C);
     u32 mode = los_input_mode();
     if (!los_input_active()) {
-        los_update_stop(); return;
+        los_update_none(); return;
     }
     los_log_once(LOS_DIAG_ALT,"dui: LOS Alt detected on query thread\n");
     if (!c[0x70]) {
         los_log_once(LOS_DIAG_INACTIVE,"dui: LOS waiting: cursor active flag is zero while Alt held\n");
-        los_update_stop(); return;
+        los_update_none(); return;
     }
-    if (!mapped_ptr(selected,0x34)) { los_update_stop(); return; }
+    if (!mapped_ptr(selected,0x34)) { los_update_none(); return; }
     u32 selected_count = *(u32 *)(selected+0x30);
     int detached = los_follow_detached(c,selected);
     void *shooter = 0;
@@ -107,28 +117,28 @@ static void los_update(void *cursor, const float *position)
     los_unit unit;
     long long start = 0, end = 0;
     QueryPerformanceCounter(&start);
-    if (!(los_units_per_metre() > 0)) { los_overlay_clear(); return; }
+    if (!(los_units_per_metre() > 0)) { los_update_none(); return; }
     if (detached) {
         if (!los_ground_prepare_cursor(&ground,&unit,position)) {
-            los_update_stop(); return;
+            los_update_none(); return;
         }
         los_log_once(LOS_DIAG_CURSOR_OBSERVER,"dui: LOS cursor observer accepted\n");
     } else {
         if (selected_count != 1 || !mapped_ptr((void *)*(u32 *)(selected+0x2C),4)) {
             los_log_once(LOS_DIAG_SELECTION,"dui: LOS waiting: single selection has no unit list\n");
-            los_update_stop(); return;
+            los_update_none(); return;
         }
         shooter = (void *)*(u32 *)*(u32 *)(selected+0x2C);
-        if (!mapped_ptr(shooter,0x144)) { los_overlay_clear(); return; }
+        if (!mapped_ptr(shooter,0x144)) { los_update_none(); return; }
         if (!los_selection_identified(shooter)) {
             los_log_once(LOS_DIAG_IDENTIFICATION,"dui: LOS unavailable: selected unit is not identified by the viewing team\n");
-            los_update_stop(); return;
+            los_update_none(); return;
         }
         los_capture_unit(&unit,shooter,0);
         int blind = unit.spatial_kind <= 4 && !(los_ground_optical_strength(unit.id) > 0);
         if (blind && !los_supply_module(unit.id)) {
             los_log_once(LOS_DIAG_NO_OPTICS,"dui: LOS unavailable: selected non-supply unit has no ground optics\n");
-            los_update_stop(); return;
+            los_update_none(); return;
         }
         g_los_extras_authorized_id = unit.id;
         /* Suppliers with optics (trucks) get the normal tool. Blind ones (FOBs,
@@ -222,6 +232,11 @@ static void los_update(void *cursor, const float *position)
             g_los_retain_detail = 0;
         } else restart = 1;
     }
+    /* A moving sweep restarts as soon as it is finished, which would throw away a result not shown yet. */
+    if (g_los_final_missed && moving && frame->header.active && frame->header.complete &&
+        frame->header.shooter_id == unit.id && frame->header.detection.mode == detection.mode &&
+        frame->header.mesh == mesh) los_overlay_publish(tick,1);
+    g_los_final_missed = 0;
     int refresh = !restart && frame->header.complete && !moving &&
         tick-g_los_overlay_done_tick >= 2000;
     if (frame->header.complete && (moving || refresh)) restart = 1;
@@ -331,8 +346,10 @@ static void los_update(void *cursor, const float *position)
     if (frame->header.complete) g_los_overlay_done_tick = tick;
     /* Stationary refreshes retain finished detail; a stopped snapshot continues
      * its existing refinement. Moving sweeps retain the last finished result. */
-    if (frame->header.complete || (!g_los_retain_detail && frame->header.next >= coarse_end))
-        los_overlay_publish(tick,frame->header.complete || (moving && !had_preview));
+    if (frame->header.complete || (!g_los_retain_detail && frame->header.next >= coarse_end)) {
+        int shown = los_overlay_publish(tick,frame->header.complete || (moving && !had_preview));
+        g_los_final_missed = frame->header.complete && !shown;
+    }
     else los_overlay_keep_alive(tick);
     if (frame->header.next >= coarse_end)
         los_profile_report(frame->header.complete ? "query-complete" : "query-preview",&g_los_profile_query,

@@ -118,7 +118,12 @@ static void lr_arc(pdraw *d, float cx, float cy, float ri, float ro, float a, fl
 typedef struct { u32 start, flash_end; u8 on; } lr_pulse;
 static int lr_pulse_update(lr_pulse *p, u32 now_ms, int firing)
 {
-    if (!firing) { p->on = 0; return (int)(p->flash_end - now_ms) > 0; }
+    if (!firing) {
+        p->on = 0;
+        /* 0: no flash. An ended one is forgotten, or the clock's wrap would bring it back after 25 days. */
+        if (p->flash_end && (int)(p->flash_end - now_ms) <= 0) p->flash_end = 0;
+        return p->flash_end != 0;
+    }
     if (!p->on) { p->on = 1; p->start = now_ms; }
     u32 phase = (now_ms - p->start) / LR_PHASE_MS;
     if (phase & 1) return 0;

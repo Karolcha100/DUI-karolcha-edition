@@ -34,7 +34,7 @@ static int camera_matrix(float *matrix)
 static void camera_follow(void)
 {
     if (!g_view_camera_ok) return;
-    WG_GUARD(WF_EVENTS) {
+    WG_GUARD(WF_CAMERA) {
         float matrix[16];
         if (camera_matrix(matrix)) view_set_camera(matrix,GetTickCount());
     }

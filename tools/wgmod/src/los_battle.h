@@ -19,7 +19,8 @@ static void *THISCALL hk_los_battle_ctor(void *root, void *resource)
 static void THISCALL hk_los_battle_dtor(void *root)
 {
     /* A new match's root may be up before the old one goes. */
-    __sync_bool_compare_and_swap(&g_los_battle,root,(void *)0);
+    if (__sync_bool_compare_and_swap(&g_los_battle,root,(void *)0))
+        los_controls_end();   /* a new match starts unlatched, also without the rail */
     orig_los_battle_dtor(root);
 }
 

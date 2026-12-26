@@ -143,11 +143,15 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
     int *state = (int *)(icon + ICON_STATE);
     int *slot = refit_slot(icon, 0);
     if (*state != STATE_REFITTING) {
-        if (slot) *slot = -1;     /* the next refit starts without a number until its first update */
+        /* The next refit starts without a number until its first update. The bar outlives the refit (its animation
+         * finishes on the UI clock): not drawn for a plane whose countdown has just ended. */
+        u8 stopped = icon[ICON_BAR_STOPPED];
+        if (slot) { *slot = -1; icon[ICON_BAR_STOPPED] = 1; }
         orig_icon_draw(icon8, ctx, a2, a3);
+        if (slot) icon[ICON_BAR_STOPPED] = stopped;
         return;
     }
-    if (!slot || *slot < 0) { orig_icon_draw(icon8, ctx, a2, a3); return; }
+    if (!slot || *slot < 0 || WG_FEATURE_OFF(WF_AIRPORT)) { orig_icon_draw(icon8, ctx, a2, a3); return; }
 
     /* The game publishes whole seconds rounded down, but the panel never shows a refitting 0: its update
      * (0x11D0288) drops the icon out of state 3 the moment the published value reaches 0, so the published 1
@@ -161,12 +165,12 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
     *state = STATE_REFITTING;
     icon[ICON_BAR_STOPPED] = stopped;
 
-    draw_countdown(icon, ctx, secs);
+    WG_GUARD(WF_AIRPORT) { draw_countdown(icon, ctx, secs); }
 }
 
 static void install_airport(void)
 {
-    if (!g_countdown) { log_s("dui: airport countdown off in dui.ini\n"); return; }
+    if (!g_countdown) { if (!WG_FEATURE_OFF(WF_AIRPORT)) log_s("dui: airport countdown off in dui.ini\n"); return; }
 
     static const u8 b_setbar[7] = {0x80, 0xB9, 0x54, 0x06, 0x00, 0x00, 0x00};       /* cmp byte [ecx+0x654],0 */
     static const u8 b_draw[8] = {0x83, 0xEC, 0x48, 0xA1, 0x18, 0x17, 0xDD, 0x01};   /* sub esp,0x48; mov eax,[cookie] */

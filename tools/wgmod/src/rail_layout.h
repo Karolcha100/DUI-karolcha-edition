@@ -8,7 +8,8 @@
 enum { RH_NONE, RH_FASTER, RH_SLOWER, RH_MARK0, RH_MARK1, RH_MARK2, RH_MARK3,
        RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_MESH, RH_TIMER, RH_EVENT0 };
 /* state: the player's TTeam+0x13C (RH_TEAM_*), or -1 when the rail could not link the row to its team. */
-typedef struct { char name[64]; int score, ping, state, gone; } rh_player;
+#define RH_NAME 100   /* bytes: 32 characters of three */
+typedef struct { char name[RH_NAME]; int score, ping, state, gone; } rh_player;
 typedef struct {
     int score[2], target[2], count[2];
     char gain[2][24];
@@ -40,7 +41,7 @@ typedef struct {
 #define RH_TEAM_SURRENDERED 3
 #define RH_TEAM_LEFT        7
 #define RH_GONE_MS 3000u
-typedef struct { char name[64]; u32 silent_since; int heard, silent; } rh_seen;
+typedef struct { char name[RH_NAME]; u32 silent_since; int heard, silent; } rh_seen;
 typedef struct { rh_seen p[2][RH_PLAYERS]; int n[2]; } rh_roster;
 
 static void rh_roster_update(rh_roster *r, rh_model *m, u32 now)
@@ -51,7 +52,10 @@ static void rh_roster_update(rh_roster *r, rh_model *m, u32 now)
         for (int i = 0; i < n; i++) {
             rh_player *p = &m->player[t][i];
             rh_seen *e = 0;
-            for (int k = 0; k < r->n[t] && !e; k++) if (!memcmp(r->p[t][k].name,p->name,sizeof p->name)) e = &r->p[t][k];
+            int nth = 0;   /* players may share a name: the second of it is not the first */
+            for (int k = 0; k < i; k++) nth += !memcmp(m->player[t][k].name,p->name,sizeof p->name);
+            for (int k = 0; k < r->n[t] && !e; k++)
+                if (!memcmp(r->p[t][k].name,p->name,sizeof p->name) && !nth--) e = &r->p[t][k];
             if (!e && r->n[t] < RH_PLAYERS) {
                 e = &r->p[t][r->n[t]++];
                 memset(e,0,sizeof *e);
@@ -117,6 +121,15 @@ static void rh_clock_derive(rh_model *m, int mode, float value, int pairs, const
         m->has_spent = 1;
         m->timer_spent = (float)total > value ? (int)((float)total-value) : 0;
     }
+}
+
+/* The tick can leave a finished countdown a little below zero, which rh_clock_derive takes for "no clock". ran: a
+ * countdown has shown in this match, so it stands at 0:00 from then on. */
+static float rh_clock_floor(int *ran, int mode, float value)
+{
+    if (mode != 1) return value;
+    if (value > 0 && value < 360000.0f) *ran = 1;
+    return *ran && value < 0 ? 0 : value;
 }
 
 static int rh_clock_shows_spent(const rh_model *m)
@@ -198,6 +211,13 @@ static int rh_hit(const rh_layout *l, float x, float y)
         if (rh_contains(l->button[i],x,y)) return i;
     int row = rh_event_hit(l,x,y);
     return row >= 0 ? RH_EVENT0+row : RH_NONE;
+}
+
+/* Whether a press in one layout still means the same control in the other. The event list may have grown meanwhile. */
+static int rh_same_controls(const rh_layout *a, const rh_layout *b)
+{
+    return a->los == b->los && a->open == b->open && !memcmp(a->rect,b->rect,sizeof a->rect) &&
+        !memcmp(a->button,b->button,sizeof a->button);
 }
 
 /* Only a press and release on the same live control constitute a click. */

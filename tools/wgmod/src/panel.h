@@ -244,6 +244,8 @@ static const pf_glyph *pf_glyph_for(const pf_size *f, char ch)
     return &f->g[c - PF_FIRST];
 }
 
+#include "panel_glyphs.h"
+
 /* Tabular figures: f with every digit as wide as its widest digit, each glyph centred in that width. Bombardier's
  * digits are proportional (a '1' is under half a '0'), so a live number drawn in f changes width as it counts and
  * jitters when centred or right-aligned; drawn in pf_num(f) its width depends on its digit count alone. Words are
@@ -281,12 +283,12 @@ static float pd_text(pdraw *d, const pf_size *f, float x, float y, const char *s
 {
     u32 a = rgba & 0xFF, rgb = rgba & 0xFFFFFF00u;
     float base = snap(y);
-    for (; *s; s++) {
-        const pf_glyph *g = pf_glyph_for(f, *s);
+    while (*s) {
+        const u8 *row;
+        const pf_glyph *g = pf_next(f, &s, &row);
         if (g->w && g->h) {
             float gx = snap(x) + g->x, gy = base + g->y;
             u32 stride = (g->w + 1u) / 2u;
-            const u8 *row = g_pf_data + g->off;
             for (u32 j = 0; j < g->h; j++, row += stride) {
                 u32 i, e = 0, q;
                 while ((q = glyph_run(row, g->w, &i, &e)))
@@ -403,7 +405,8 @@ static float pd_center_x(const float *rect)
         if (w && wpid(w, &p) && p == pid) g_pd_hwnd = w;
     }
     int r[4];
-    if (g_pd_hwnd && client(g_pd_hwnd, r) && r[2] > r[0]) {
+    if (g_pd_hwnd && !client(g_pd_hwnd, r)) { g_pd_hwnd = 0; g_pd_hwnd_tries = 0; }   /* the window was remade */
+    if (g_pd_hwnd && r[2] > r[0]) {
         float cx = (float)(r[0] + r[2]) / 2;
         if (cx > rect[0] - 2000 && cx < rect[2] + 2000) return cx;
     }
@@ -428,6 +431,7 @@ static void pd_draw_frame(void *panel, void *ctx)
     QueryPerformanceCounter(&t0);
     pdraw d = {drawer, ctx, s, 0, texture_drawer};
     g_pb_n = 0;
+    g_pi_n = 0;
     g_pl_hits.shown = 0;
     if (pm_collect(p, &g_pm)) pd_panel(&d, pd_center_x(rect), rect[3], &g_pm);
     wb_relocate(p);
@@ -453,7 +457,13 @@ static void pd_draw_frame(void *panel, void *ctx)
  * draw takes over; a frame in which it faults is left empty. */
 static void THISCALL hk_panel_draw(void *panel, void *ctx)
 {
-    if (WG_FEATURE_OFF(WF_PANEL)) { orig_panel_draw(panel, ctx); return; }
+    if (WG_FEATURE_OFF(WF_PANEL)) {
+#ifndef PANEL_NO_GAME
+        wb_release();
+#endif
+        orig_panel_draw(panel, ctx);
+        return;
+    }
     PanelUpdateFn(panel);
     camera_follow();
     WG_GUARD(WF_PANEL) { pd_draw_frame(panel, ctx); }
@@ -461,7 +471,7 @@ static void THISCALL hk_panel_draw(void *panel, void *ctx)
 
 static void install_panel_redraw(void)
 {
-    if (!g_panel_redraw) log_s("dui: panel redraw off in dui.ini\n");
+    if (!g_panel_redraw && !WG_FEATURE_OFF(WF_PANEL)) log_s("dui: panel redraw off in dui.ini\n");
     if (g_panel_redraw && !install_panel_model()) {
         log_s("dui: panel redraw disabled (no unit data)\n");
         g_panel_redraw = 0;

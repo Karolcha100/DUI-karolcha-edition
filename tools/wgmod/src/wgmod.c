@@ -22,6 +22,7 @@ static void events_config(const char *path);
 #include "events.h"
 #include "rail.h"
 #include "minimap.h"
+#include "damage_tick.h"
 #include "labels.h"
 #include "zone_names.h"
 
@@ -38,6 +39,9 @@ static void feature_disable(u32 feature)
     case WF_RAIL: g_rail_redraw = 0; g_events_active = 0; break;           /* the event log is drawn by the rail */
     case WF_EVENTS: g_events_enabled = 0; g_events_active = 0; break;
     case WF_MINIMAP: g_minimap_compass = 0; break;
+    case WF_CAMERA: g_view_camera_ok = 0; break;       /* lines and captions are no longer pulled toward the eye */
+    case WF_AIRPORT: g_countdown = 0; break;
+    case WF_WEAPON_ICONS: g_weapon_icons = 0; break;
     default: break;
     }
 }
@@ -58,6 +62,8 @@ static void install_game_features(void)
     if (!patch_commit()) g_weapon_icons = 0;
     patch_begin("LOS"); install_los();
     if (!patch_commit()) g_los_overlay = 0;
+    patch_begin("damage tick"); install_damage_tick();
+    if (!patch_commit()) orig_damage_tick = 0;
     patch_begin("panel"); install_panel_redraw();
     if (!patch_commit()) { g_panel_redraw = 0; g_wb_actions_enabled = 0; }
     if (g_wb_actions_enabled && !g_panel_dtor_ok) {

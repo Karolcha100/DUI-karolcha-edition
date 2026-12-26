@@ -569,8 +569,9 @@ static void sound_checks(void)
     events_message(EQ_DESTROYED,"priority",0);
     events_message(EQ_OBJECTIVE_LOST,"priority",0);
     events_message(EQ_BEACON,"priority",0);
+    /* The beacon (its cue is objective_lost here) comes last: a sound file cuts off the one before it. */
     int before = audio_calls; events_audio();
-    assert(audio_calls == before+2 && last_cue == ES_DESTROYED && !g_events_pending);
+    assert(audio_calls == before+2 && last_cue == ES_OBJECTIVE_LOST && !g_events_pending);
     events_message(EQ_DAMAGED,"priority",0); events_message(EQ_OBJECTIVE_SECURED,"priority",0);
     events_audio(); assert(last_cue == ES_ALARM);
     eq_mask pending = EQ_BIT(EQ_KINDS)-1;
@@ -646,7 +647,7 @@ static void sound_checks(void)
     events_message(EQ_DAMAGED,"still cooling",0); events_audio(); assert(audio_calls == before+3);
     g_events_sound_ms = 0;
     events_message(EQ_DAMAGED,"with ping",0); events_message(EQ_BEACON,"with ping",0);
-    events_audio(); assert(audio_calls == before+5 && last_cue == ES_ALARM);
+    events_audio(); assert(audio_calls == before+5 && last_cue == ES_BEACON);
 }
 static void red_voice_checks(void)
 {
@@ -909,7 +910,7 @@ int main(void)
     { /* heap-stored wide name, with a Cyrillic letter and a surrogate pair */
         static const unsigned short n[] = {'D','o','s','t','o','y','e','v','s','k','i','y',0x0416,0xD83D,0xDE00,0};
         wstring_ref(beacon_node,n); *(u32 *)(flare+0x24) = 0; events_flare(flare,1);
-        assert(!strcmp(g_events.row[0].text,"Beacon placed: Dostoyevskiy??"));
+        assert(!strcmp(g_events.row[0].text,"Beacon placed: Dostoyevskiy\xD0\x96?"));
         wstring_ref(beacon_node,(const unsigned short []){'I','v','a','n',0});
     }
     events_death(manager,event); seen |= EQ_BIT(EQ_DESTROYED);

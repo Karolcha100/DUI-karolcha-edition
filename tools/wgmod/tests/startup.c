@@ -54,6 +54,10 @@ static short WINAPI fake_key(int key) { (void)key; return 0; }
 void *WINAPI GetProcAddress(HANDLE h, const char *name) { (void)h; (void)name; return fake_key; }
 HANDLE WINAPI LoadLibraryA(const char *name) { (void)name; return (HANDLE)1; }
 u32 WINAPI GetSystemDirectoryA(char *path, u32 cap) { (void)path; (void)cap; return 0; }
+u32 WINAPI GetModuleFileNameW(HANDLE h, unsigned short *path, u32 cap) { (void)h; (void)path; (void)cap; return 0; }
+u32 WINAPI GetShortPathNameW(const unsigned short *a, unsigned short *b, u32 n) { (void)a; (void)b; (void)n; return 0; }
+int WINAPI WideCharToMultiByte(u32 cp, u32 flags, const unsigned short *s, int n, char *out, int cap, const char *def, BOOL *used)
+{ (void)cp; (void)flags; (void)s; (void)n; (void)out; (void)cap; (void)def; (void)used; return 0; }
 u32 WINAPI GetTickCount(void) { return 1000; }
 BOOL WINAPI QueryPerformanceCounter(long long *t) { *t = 1000000; return 1; }
 BOOL WINAPI QueryPerformanceFrequency(long long *t) { *t = 1000000; return 1; }
@@ -588,6 +592,7 @@ static void executable_checks(void)
     g_los_overlay = g_label_redesign = g_label_lock_tile = 1;
     install_game_features();
     assert(orig_pm_damage_update && orig_pm_damage_publish);
+    assert(orig_damage_tick && *(u8 *)DAMAGE_TICK == 0xE9);
     assert(g_panel_dtor_ok && orig_icon_dtor && orig_set_refit_bar && orig_icon_draw);
     assert(g_los_overlay && orig_cursor_input && orig_cursor_feedback && orig_los_proxy_update && orig_los_proxy_destroy);
     assert(*(u8 *)0xBDFEF0 == 0xE9 && *(u8 *)0xBDE0D0 == 0xE9);
@@ -743,6 +748,15 @@ static void panel_damage_snapshot_checks(void)
     model.enemy = 0;
     pm_unit_read(&model,0,unit,keys,0,1);
     assert(model.u[0].morale == 1 && model.u[0].supp == -1);
+    /* Calm and never suppressed: zero, not "unknown". The damage tick then supplies the copy. */
+    *(u32 *)(damage_ui[0]+0x20) = 0;
+    pm_unit_read(&model,0,unit,keys,0,1);
+    assert(!model.u[0].morale && !model.u[0].supp && model.u[0].supp_max == 1);
+    *(u32 *)(damage_ui[0]+0x20) = 1;
+    orig_damage_tick = damage_publish_mock; g_label_redesign = 0; g_panel_redraw = 1;
+    hk_damage_tick(mod,mod);
+    assert(damage_publishes == 2 && record_find(&g_pm_damage,damage_ui[0],&d) && d.supp == 42);
+    memset(g_pm_damage_heads,0,sizeof g_pm_damage_heads);
 
     /* Full probe runs evict the oldest entry and never inherit its values. */
     u32 h = pointer_hash(bridge2) & (PM_DAMAGE_SLOTS-1);
@@ -915,26 +929,26 @@ static void income_checks(void)
 static void label_option_checks(void)
 {
     fixture();
-    orig_crit_build = orig_stun_tick = orig_dmg_label = 0; orig_dmg_unit = 0;
+    orig_crit_build = orig_dmg_label = 0; orig_dmg_unit = 0;
     g_label_redesign = g_label_stun_stripes = 1;
     g_label_tiles = g_label_lock_tile = g_label_crit_line = g_label_morale_ring = 0;
     patch_begin("labels"); install_labels(); assert(patch_commit());
     assert(g_label_redesign && !g_label_stun_stripes);
-    assert(!orig_crit_build && !orig_stun_tick && !orig_dmg_unit && !orig_dmg_label);
+    assert(!orig_crit_build && !orig_dmg_unit && !orig_dmg_label);
     assert(*(u32 *)(LR_FEEDBACK_VT + 8) == LR_FEEDBACK_DRAW && *(u32 *)(LR_AIM_VT + 8) == LR_AIM_DRAW);
     assert(*(u32 *)(LP_ICON_VT + 8) == LP_ICON_DRAW && *(u32 *)(LR_CRITS_VT + 8) == LR_CRITS_DRAW);
     assert(*(u32 *)(LR_TEXT_VT + 8) == LR_TEXT_DRAW);
-    assert(!memcmp((void *)LR_STUN_TICK, executable_image() + LR_STUN_TICK - WG_IMAGE_BASE, 6));
+    assert(!memcmp((void *)DAMAGE_TICK, executable_image() + DAMAGE_TICK - WG_IMAGE_BASE, 6));
     assert(!memcmp((void *)LR_CRIT_BUILD, executable_image() + LR_CRIT_BUILD - WG_IMAGE_BASE, 5));
     assert(*(u32 *)LP_LABEL_VT == (u32)lr_label_dtor && *(u32 *)(LP_LABEL_VT + 0x14) == (u32)lp_update);
     assert(LP_PLATE_CALL1 + 5 + *(u32 *)(LP_PLATE_CALL1 + 1) == (u32)lp_plate_draw);
 
     /* The crit line alone: its hook, not the stun ones. */
     fixture();
-    orig_crit_build = orig_stun_tick = orig_dmg_label = 0; orig_dmg_unit = 0;
+    orig_crit_build = orig_dmg_label = 0; orig_dmg_unit = 0;
     g_label_crit_line = 1;
     patch_begin("labels"); install_labels(); assert(patch_commit());
-    assert(orig_crit_build && !orig_stun_tick && *(u32 *)(LR_CRITS_VT + 8) == (u32)lr_crits_draw);
+    assert(orig_crit_build && !orig_dmg_unit && *(u32 *)(LR_CRITS_VT + 8) == (u32)lr_crits_draw);
     assert(*(u32 *)(LR_TEXT_VT + 8) == (u32)lr_text_draw);   /* ROUT and evacuation move to the line */
 
     g_label_tiles = g_label_lock_tile = g_label_crit_line = g_label_morale_ring = g_label_stun_stripes = 1;

@@ -31,11 +31,37 @@ static int g_zone_names = -1;     /* [objectives] names: -1 by side, 0 blue (NAT
 static char g_panel_font[64];   /* [panel] font: TTF next to dui.dll for the panel text ("" = built-in) */
 static char g_panel_font_face[64]; /* [panel] font_face: its family name, checked against what GDI picks */
 
+IMPORT u32 WINAPI GetShortPathNameW(const unsigned short *, unsigned short *, u32);
+IMPORT int WINAPI WideCharToMultiByte(u32, u32, const unsigned short *, int, char *, int, const char *, BOOL *);
+
+/* A folder in the system's ANSI code page; 0 when that cannot spell it. */
+static int folder_ansi(const unsigned short *folder, char *out, int cap)
+{
+    BOOL lost = 0;
+    return WideCharToMultiByte(0 /* CP_ACP */, 0x400 /* WC_NO_BEST_FIT_CHARS */, folder, -1, out, cap, 0, &lost) > 0 && !lost;
+}
+
+/* g_dir, this DLL's folder. The mod's file calls take ANSI paths, so a folder that code page cannot spell goes by its
+ * short (8.3) name. A drive without short names leaves the lossy path: no settings, log or font file then. */
+static void find_folder(HANDLE self)
+{
+    GetModuleFileNameA(self, g_dir, sizeof g_dir);
+    for (int i = (int)slen(g_dir) - 1; i >= 0 && g_dir[i] != '\\' && g_dir[i] != '/'; i--) g_dir[i] = 0;
+    unsigned short folder[260], brief[260];
+    char ansi[sizeof g_dir];
+    u32 n = GetModuleFileNameW(self, folder, 260);
+    if (!n || n >= 260) return;
+    while (n && folder[n-1] != '\\' && folder[n-1] != '/') n--;
+    folder[n] = 0;
+    if (folder_ansi(folder, ansi, sizeof ansi)) return;
+    n = GetShortPathNameW(folder, brief, 260);
+    if (n && n < 260 && folder_ansi(brief, ansi, sizeof ansi)) { g_dir[0] = 0; scat(g_dir, ansi); }
+}
+
 static void load_config(HANDLE self)
 {
     char path[300];
-    GetModuleFileNameA(self, g_dir, sizeof g_dir);
-    for (int i = (int)slen(g_dir) - 1; i >= 0 && g_dir[i] != '\\' && g_dir[i] != '/'; i--) g_dir[i] = 0;
+    find_folder(self);
 
     path[0] = 0; scat(path, g_dir); scat(path, "dui.log");
     g_log = CreateFileA(path, 0x40000000 /*GENERIC_WRITE*/, 1 /*SHARE_READ*/, 0, 2 /*CREATE_ALWAYS*/, 0x80, 0);
@@ -66,7 +92,8 @@ static void load_config(HANDLE self)
     g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 1, path);
     g_panel_detail_always = (int)GetPrivateProfileIntA("panel", "fire_detail", 0, path) == 1;
     g_panel_scale = GetPrivateProfileIntA("panel", "scale", 125, path);
-    if (g_panel_scale < 50 || g_panel_scale > 200) g_panel_scale = 125;
+    if (g_panel_scale > 200) g_panel_scale = 125;
+    if (g_panel_scale < 75) g_panel_scale = 75;   /* smaller, the text can't shrink any more and overlaps */
     g_rail_redraw = (int)GetPrivateProfileIntA("rail", "redraw", 1, path);
     g_rail_timer = (int)GetPrivateProfileIntA("rail", "timer", 1, path);
     g_minimap_compass = (int)GetPrivateProfileIntA("minimap", "compass", 1, path);
@@ -75,13 +102,15 @@ static void load_config(HANDLE self)
     GetPrivateProfileStringA("objectives", "names", "0", names, sizeof names, path);
     for (char *c = names; *c; c++) *c |= 0x20; /* BLUE = blue */
     g_zone_names = !memcmp(names, "blue", 5) ? 0 : !memcmp(names, "red", 4) ? 1 : -1;
-    GetPrivateProfileStringA("panel", "font", "bombard.ttf", g_panel_font, sizeof g_panel_font, path);
+    GetPrivateProfileStringA("panel", "font", "BOMBARD_.ttf", g_panel_font, sizeof g_panel_font, path);
     GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
     if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))
         g_los_overlay_cells = 512;
     if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 3000;
     if (g_los_overlay_opacity < 1 || g_los_overlay_opacity > 100) g_los_overlay_opacity = 100;
     if (g_los_overlay_grid_metres > 1000) g_los_overlay_grid_metres = 100;
+    /* A closer grid is a white sheet on screen, and takes millions of quads. */
+    if (g_los_overlay_grid_metres && g_los_overlay_grid_metres < 25) g_los_overlay_grid_metres = 25;
 }
 
 #endif

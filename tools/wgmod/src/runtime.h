@@ -19,6 +19,7 @@ IMPORT void *WINAPI VirtualAlloc(void *, u32, u32, u32);
 IMPORT BOOL WINAPI FlushInstructionCache(HANDLE, const void *, u32);
 IMPORT HANDLE WINAPI GetCurrentProcess(void);
 IMPORT u32 WINAPI GetModuleFileNameA(HANDLE, char *, u32);
+IMPORT u32 WINAPI GetModuleFileNameW(HANDLE, unsigned short *, u32);
 IMPORT u32 WINAPI GetPrivateProfileIntA(const char *, const char *, int, const char *);
 IMPORT u32 WINAPI GetPrivateProfileStringA(const char *, const char *, const char *, char *, u32, const char *);
 IMPORT HANDLE WINAPI CreateFileA(const char *, u32, u32, void *, u32, u32, HANDLE);

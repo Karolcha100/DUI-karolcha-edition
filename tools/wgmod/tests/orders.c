@@ -326,6 +326,42 @@ static int orders_test_main(void)
     visibility[1][0x28+3*16] = 1;
     refresh();
     CHECK(published()->h.strips == 4);
+    /* A fire position in the fog is an object without a team: the player's own click, always drawn. */
+    visibility[1][0x28+3*16] = 0;
+    *(u32 *)link[1] = 0;
+    refresh();
+    CHECK(published()->h.strips == 4);
+    *(u32 *)link[1] = OD_VT_LINK_TEAM; visibility[1][0x28+3*16] = 1;
+
+    /* The route's last waypoint 5 m short of its end: the arrowhead still fits, its tip at the end. */
+    memcpy(waypoints+3*0x34+4,(const float [2]){404,103},8);
+    *(u32 *)(handler+0x260) = 4;
+    refresh();
+    f = published();
+    CHECK(f->h.strips == 4 && f->strip[1].pairs == 2 && los_close(f->p[f->strip[1].start+2].position[0],404,.01f));
+    *(u32 *)(handler+0x260) = 3;
+
+    /* A leg longer than the samples reach at their spacing ends where it should (over water at the ground's height). */
+    {
+        static od_frame big;
+        static float far_path[2][2];
+        far_path[0][0] = 100; far_path[0][1] = 100; far_path[1][0] = 40000; far_path[1][1] = 100;
+        memset(&big,0,sizeof big);
+        for (u32 i = 0; i < 12; i++) {
+            far_path[1][0] = 40000; g_od_queries = 0; big.h.strips = big.h.next = 0;
+            od_emit_path(&big,far_path,2,1000,0xFFFFFFFF,&g_od_looks[OD_ATTACK],0,0);
+        }
+        CHECK(big.h.strips == 1 && big.strip[0].pairs <= OD_MAX_SAMPLES);
+        CHECK(los_close(centre(&big,&big.strip[0],big.strip[0].pairs-1,0),40000,.1f));
+        /* A circle at the shore: the half over water stays level with the ground beside it. */
+        g_od_queries = 0; big.h.strips = big.h.next = 0;
+        od_emit_ring(&big,5000,100,0,OD_RING_M,0xFFFFFFFF);
+        for (u32 i = 0; i < big.strip[0].pairs; i++) CHECK(los_close(centre(&big,&big.strip[0],i,2),terrain(5000,100),5));
+        /* All water: the height it was given. */
+        g_od_queries = 0; big.h.strips = big.h.next = 0;
+        od_emit_ring(&big,9000,100,777,OD_RING_M,0xFFFFFFFF);
+        for (u32 i = 0; i < big.strip[0].pairs; i++) CHECK(centre(&big,&big.strip[0],i,2) == 777);
+    }
 
     /* A route that ends far from the order's goal is another order's: a straight line to the goal instead. */
     *(u32 *)(handler+0x260) = 2;
@@ -693,6 +729,27 @@ static int orders_test_main(void)
     CHECK(quads_submitted == 1 && submitted_colour(0xFF445566u));
 
     if (failed) { printf("orders regression tests FAILED at line %d\n",failed); return 1; }
+    /* The next match can have its world at the same address: a sim clock that went back forgets the old one. */
+    {
+        static u8 clock[0xD4];
+        g_ar_test_clock = clock;
+        *(int *)(clock+0xD0) = 5000;
+        refresh();
+        g_od_track[0].seen = tick; g_od_track[0].id = 0x1234; g_od_tracked = 1; g_ar_world = world;
+        g_od_heights[7].key = 99;
+        *(int *)(clock+0xD0) = 3;
+        g_od_round.player = 0; od_round_begin();
+        CHECK(g_od_round.player && !g_od_tracked && !g_ar_world && !g_od_heights[7].key && g_od_world == world);
+        g_ar_test_clock = 0;
+        /* A full marker table: the player's order takes an ally's place, a smoke countdown's first, never an own one's. */
+        for (u32 i = 0; i < AR_MAX_MARKERS; i++) { g_ar_markers[i].used = 1; g_ar_markers[i].mine = 1; }
+        CHECK(ar_evict() == AR_MAX_MARKERS);
+        g_ar_markers[2].mine = g_ar_markers[5].mine = 0;
+        CHECK(ar_evict() == 5);
+        g_ar_markers[2].lingering = 1;
+        CHECK(ar_evict() == 2);
+        memset(g_ar_markers,0,sizeof g_ar_markers);
+    }
     puts("orders: route, WARNO looks per order, Shift queue, ownership, target sight, height cache, fade and submission pass");
     return 0;
 }

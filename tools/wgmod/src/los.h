@@ -83,8 +83,7 @@ static u32 los_controls_sync(void)
         u32 before = los_controls_raw(), after = before;
         int held = key || (battle && (before & LOS_CONTROL_LATCHED));
         if (!held)
-            after = before & LOS_CONTROL_HELD ?
-                (before & LOS_CONTROL_TOGGLES) << LOS_CONTROL_SAVED_SHIFT : before & LOS_CONTROL_SAVED;
+            after = los_controls_ended(before);
         else if (!(before & LOS_CONTROL_HELD))
             after = (before & (LOS_CONTROL_SAVED | LOS_CONTROL_LATCHED)) | LOS_CONTROL_HELD |
                 (before & LOS_CONTROL_SAVED) >> LOS_CONTROL_SAVED_SHIFT;
@@ -229,7 +228,7 @@ static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *u
 static void install_los(void)
 {
     if (!g_los_overlay) {
-        log_s("dui: LOS off in dui.ini\n");
+        if (!WG_FEATURE_OFF(WF_LOS)) log_s("dui: LOS off in dui.ini\n");
         if (g_orders) { g_orders = 0; log_s("dui: orders off (they need the LoS hooks: [los] enabled=1)\n"); }
         return;
     }

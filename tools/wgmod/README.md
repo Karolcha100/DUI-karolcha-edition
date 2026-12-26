@@ -52,7 +52,7 @@ green, shaken orange, panicked red. The redrawn selected-unit panel uses normal 
 morale instead of cyan, so the calm label and bar blend into the rest of the panel.
 
 The **selected-unit panel redesign** is in progress. `[panel] redraw=1` replaces the panel with the new layout
-(see *Panel redraw* below); set it to 0 to keep the game's panel. For the game's own HUD font, put `bombard.ttf`
+(see *Panel redraw* below); set it to 0 to keep the game's panel. For the game's own HUD font, put `BOMBARD_.ttf`
 next to `dui.dll` (see *Panel font*); without it the panel uses its built-in font.
 
 The **ground line-of-sight overlay** is available with `[los] enabled=1`. Hold left Alt: with no units
@@ -198,7 +198,7 @@ and border colour are independent. All sampled interior islands survive the comp
 between probes can still be missed. This is a Wargame implementation informed by the WARNO notes,
 with Wargame terrain/forest rules; it does not establish WARNO-equivalent calculations or speed.
 
-`[los]` exposes `enabled`, `cells` (even 16..512), `opacity` (1..100), `grid_m` (0..1000),
+`[los]` exposes `enabled`, `cells` (even 16..512), `opacity` (1..100), `grid_m` (0, or 25..1000),
 `budget_us` (1000..10000), and optional `profile` (0/1). Opacity scales the white wash's
 alpha 48 and grid lines' alpha 160; strokes and detection rings retain their own colours.
 `grid_m=0` hides the grid lines while keeping the wash.
@@ -245,8 +245,8 @@ that line's end in place of its arrowhead; an unload with no line before it keep
 and an evacuate with none shows nothing (the game gives it no destination). Each line fades in from the unit (WARNO's start alpha 50 of 160) over its first 177 m. A target is followed only
 while your team sees it. A deselected unit keeps its lines for one second, then they fade over two (WARNO's
 timings). Enemy and allied units never show orders: every client holds them (lockstep), so drawing them would leak
-them. Fast move is a move whose road policy is "may use roads" (inferred from the game's road enum; to confirm in
-game). `dui.log` records each distinct order the game sends (type, parameter class, road policy, how it is drawn).
+them. Fast move is a move whose group has a zero in byte +1 of its order options, the test the game's own click effect
+uses; the road policy does not tell the two apart. `dui.log` records each distinct order the game sends (type, parameter class, road policy, how it is drawn).
 Native Windows validation is pending.
 
 **Artillery salvo marker** (`[artillery] enabled=1`, the default; needs `[los] enabled=1`). When your stack, or
@@ -285,10 +285,11 @@ modes have been removed.
 ## Faults
 
 The mod reads game objects that other threads own, so a read can now and then land on memory the game just freed.
-Each place where a hook runs our code over such objects is guarded (`src/fault_guard.h`). If the code faults, the
+Each place where a hook runs our code over such objects is guarded (`src/fault_guard.h`), except the income
+counter, which only repeats what the game's own code around it reads. If the code faults, the
 frame is cut short instead of the game crashing: a label tile, a panel frame or an order line is missing for a
 moment. `dui.log` starts with the mod's version and build stamp, and gets a `dui: FAULT ...` line either way, naming the feature (labels, los, orders, artillery,
-panel, rail, events, minimap) and whether it was recovered; map its address against `dui.map` of the same
+panel, rail, events, minimap, camera, airport, weapon icons) and whether it was recovered; map its address against `dui.map` of the same
 build (attached to each release).
 
 Three faults of one feature within five seconds switch that feature off for the rest of the session (the game's own
@@ -430,6 +431,8 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `artillery.h` / `artillery_ring.h` | Artillery salvo marker: stack orders, guns and rounds; the ring's layout |
 | `panel*.h` | Selected-unit model, simulation snapshots, input, layout and rendering |
 | `events.h` / `event_queue.h` / `event_policy.h` | Native event collection, admission filters and bounded copied-data history |
+| `panel_glyphs.h` | Characters the panel font lacks (Chinese, Japanese, Korean, Cyrillic...), rendered through GDI from the installed fonts |
+| `damage_tick.h` | The sim-side damage tick shared by the panel's suppression and the labels' stun stripes |
 | `event_sound.h` / `event_objective.h` | Event cues and per-objective text/sound configuration |
 | `rail.h` / `rail_layout.h` | Native rail integration, drawing and hit geometry |
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
@@ -515,13 +518,13 @@ order does neither, so its icons wait for the simulation to report back.
 
 The new panel follows the "hierarchy revision" mockup (`Unit overview panel – hierarchy revision.html`, drawn at
 1.52× the game's size): 750 px wide by default (`[panel] scale=125`, 25% larger than the original redesign),
-multiplied by the game's HUD scale. `scale=100` restores the original 600 px width; the setting accepts 50–200 percent
+multiplied by the game's HUD scale. `scale=100` restores the original 600 px width; the setting accepts 75–200 percent
 and takes effect after restarting the game. The panel is centred on the game window at the bottom of the game's panel (whose own
 rectangle is off centre), flat opaque olive blocks with 3 px gaps and no outer frame. Bottom up: a 150 px identity
 block (type name, ×N) and one chip per unit (index in a stack, veterancy tag filled by the XP progress, exact
 health, muted green at 95 % and up; health segments coloured by health; a morale bar split into four quarters at the 25%, 50%
 and 75% thresholds, coloured by the morale state, with the suppression number, blank at 0; under it, built the same
-way, a fuel level bar with the remaining movement time in minutes:seconds, amber at 40 % or less (the game's own rule) and a red dashed track
+way, a fuel level bar with the remaining movement time in seconds, over that of a full tank where there is room, amber at 40 % or less (the game's own rule) and a red dashed track
 once the tank is empty). A unit below 40 % health is critical: red top edge, warm
 background and red index, in its chip and its fire-detail rows. Above that, three weapon blocks: the native weapon
 icon to the left of the name, and **real**
@@ -630,12 +633,12 @@ one rectangle. The built-in font is Noto Sans SemiCondensed SemiBold (OFL), bake
 #### Panel font
 
 The game's HUD font is Bombardier (Apostrophic Labs), `assets\fonts\bombard.ttf` in the game's `Data.dat`. Its
-licence doesn't allow re-releasing it modified, so the mod doesn't ship it. With `bombard.ttf` next to `dui.dll`
+licence doesn't allow re-releasing it modified, so the mod doesn't ship it. With `BOMBARD_.ttf` next to `dui.dll`
 (`[panel] font`, `font_face`), the first panel draw renders it at every size through GDI (`AddFontResourceExA` with
 `FR_PRIVATE`, `GetGlyphOutlineA` with `GGO_GRAY4_BITMAP`; `src/panel_gdifont.h`) and uses it instead; if the file is
 missing or GDI picks another face, the built-in font stays and `dui.log` says why. To get the file:
 
-    tools/wgtool/wgtool extract "<game>/Data/WarGame/PC/48574/Data.dat::assets/fonts/bombard.ttf" bombard.ttf
+    tools/wgtool/wgtool extract "<game>/Data/WarGame/PC/48574/Data.dat::assets/fonts/bombard.ttf" BOMBARD_.ttf
 
 (or download Bombardier from its author's site).
 
@@ -880,7 +883,7 @@ appended. A zone's `_sound` without `_sound_red` plays for both sides; its `_sou
 `_sound` leaves OTAN on the `[event_sounds]` cue.
 Parent-objective, spawn point and corridor entries remain separate, with the existing sound priority.
 
-Text replaces the entire log message, including the zone name; use ASCII and at most 191 bytes.
+Text replaces the entire log message, including the zone name; at most 191 bytes (UTF-8).
 Missing or empty text keeps the default message. A missing sound inherits `[event_sounds]` for
 that category; an explicit empty value or `0` makes that objective/category silent. All other
 sound values follow the table above. Custom recordings must be supplied as WAV files; selecting
@@ -921,7 +924,7 @@ Until deployment ends only beacons sound: other events are still logged, but the
 the starting objectives are not announced. A merged row does not replay its cue, except for beacons: every ping sounds, even when it merges
 into an earlier row. `[events] sound_cooldown_ms=1500` sets a shared wall-clock interval (0–60000)
 for built-in and custom cues other than beacons. Beacon cues ignore the cooldown, do not start it,
-and play alongside any other cue in the same frame. Other simultaneous enabled events produce one
+and play alongside any other cue in the same frame. They come last: a `.wav` file cuts off the `.wav` before it. Other simultaneous enabled events produce one
 cue in this priority order: unit destruction; spawn point lost, spawn point secured by enemy, objective lost, contested, enemy-secured, FOB lost, supply vehicle
 lost, supply boat lost, air corridor lost, naval corridor lost; damage then suppression; spawn point
 secured, objective secured, FOB captured, supply vehicle captured, supply boat captured, air corridor secured, naval
@@ -960,5 +963,6 @@ These are host regressions: **live Windows validation remains pending**, particu
 payloads, camera/audio integration, on-screen exclusion during camera movement/zoom,
 replay/observer transitions, minimap suppression, and actual built-in/custom audio playback and volume
 on Windows. Event labels
-are English and use the shared HUD font's ASCII repertoire; unsupported characters in native names
-currently display as `?`.
+are English. Characters of a player or unit name outside the HUD font (Chinese, Japanese, Korean, Cyrillic...)
+are rendered from the installed system fonts (`src/panel_glyphs.h`); `?` stands for one that no font has, and for emoji.
+Text you set in the INI is read as UTF-8.

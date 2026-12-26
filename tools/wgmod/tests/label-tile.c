@@ -240,6 +240,11 @@ int main(void)
         CHECK(lr_pulse_update(&q, 5000, 1) && lr_pulse_update(&q, 5000, 0));   /* a lone shot gets a whole flash */
         CHECK(lr_pulse_update(&q, 5399, 0) && !lr_pulse_update(&q, 5400, 0));
         CHECK(!lr_pulse_update(&q, 5600, 0));                                   /* stopped in a dim phase: stays dim */
+        /* 25 days after the system started the clock passes 2^31: a label that never fired does not flash. */
+        lr_pulse old = {0, 0, 0};
+        CHECK(!lr_pulse_update(&old, 0x90000000u, 0));
+        CHECK(lr_pulse_update(&old, 0x90000000u, 1) && lr_pulse_update(&old, 0x90000001u, 0));
+        CHECK(!lr_pulse_update(&old, 0x90000200u, 0) && !lr_pulse_update(&old, 0x20000000u, 0));
     }
 
     state_tests();

@@ -120,7 +120,8 @@ static u32 events_position_reason_locked(const float *position, u32 tick)
     if (!g_events_offscreen) return 0;
     if (!position) return 1;
     if (!g_events_view_valid) return 2;
-    if (tick-g_events_view_tick > 1000) return 3;
+    if ((int)(tick-g_events_view_tick) > 1000)   /* the snapshot can be newer than tick */
+        return 3;
     return ep_on_screen(g_events_view_matrix,position) ? 4 : 0;
 }
 /* Each milestone or drop reason of the unit-event producers is logged once per session, so a quiet log can be told
@@ -200,14 +201,13 @@ static void events_string_as(const u32 *ref, char *out, u32 cap, int wide)
     if (len > 4096 || capacity < len) return;
     const u8 *s = capacity >= 16/unit ? *(const u8 **)(node+0xC) : node+0xC;
     if (!readable(s,len*unit)) return;
+    if (wide) { wg_text((const unsigned short *)s,len,out,cap); return; }
     u32 n = 0;
     for (u32 i = 0; i < len && n+1 < cap; i++) {
-        u32 c = wide ? ((const unsigned short *)s)[i] : s[i];
+        u32 c = s[i];
         if (c >= 32 && c < 127) out[n++] = (char)c;
         else if (c == '\n' || c == '\r' || c == '\t') out[n++] = ' ';
-        /* one glyph per UTF-16 code point (low surrogates skipped) / UTF-8 sequence */
-        else if (wide && c >= 0x80 && !(c >= 0xDC00 && c < 0xE000)) out[n++] = wg_ascii(c);
-        else if (!wide && c >= 0xC0) out[n++] = '?';
+        else if (c >= 0xC0) out[n++] = '?';   /* one per UTF-8 sequence */
     }
     while (n && out[n-1] == ' ') n--;
     out[n] = 0;
@@ -663,8 +663,9 @@ static void events_audio(void)
     int play = kind < EQ_KINDS && (!g_events_sounded || now-g_events_sound_tick >= g_events_sound_ms);
     if (play) { g_events_sound_tick = now; g_events_sounded = 1; }
     events_unlock();
-    for (u32 i = 0; i < EQ_KINDS; i++) if (forced & EQ_BIT(i)) events_play_sound(i,sounds[i]);
+    /* A sound file cuts off the one before it: those that must be heard come last. */
     if (play) events_play_sound(kind,sounds[kind]);
+    for (u32 i = 0; i < EQ_KINDS; i++) if (forced & EQ_BIT(i)) events_play_sound(i,sounds[i]);
 }
 
 /* The lead that wins under the running match's rules, as a fraction; 0 when the score ratio does not decide it. */
@@ -726,7 +727,7 @@ static void THISCALL events_end(void *world)
 
 static int install_events(void)
 {
-    if (!g_events_enabled) { log_s("dui: event log off in dui.ini\n"); return 0; }
+    if (!g_events_enabled) { if (!WG_FEATURE_OFF(WF_EVENTS)) log_s("dui: event log off in dui.ini\n"); return 0; }
     /* EVENTS_GUARDS: generated from the unmodified executable; checked by check-events.py. */
     static const wg_fingerprint guards[] = {
         {0xC3E6D0,0x530,0x7EE4E959u}, /* capture frame +10 and both notification call sites */

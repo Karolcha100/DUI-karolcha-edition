@@ -147,16 +147,14 @@ static void pm_wstr(u32 handle, char *out, u32 cap)
         const unsigned short *s = wcap >= 8 ? *(const unsigned short *const *)(node + 0xC)
                                             : (const unsigned short *)(node + 0xC);
         if (len > 200) len = 200;
-        if (readable(s, 2 * len))
-            for (u32 i = 0; i < len && n + 1 < cap; i++) out[n++] = wg_ascii(s[i]);
+        if (readable(s, 2 * len)) n = wg_text(s, len, out, cap);
     }
-    while (n && out[n - 1] == ' ') n--;
     out[n] = 0;
 }
 
 /* A unit name's token -> text, cached per use (resolving goes through the game's localisation dictionary):
  * cache 0 is the selection's type, 1..4 the passengers of the selected units. */
-typedef struct { u32 tok[2]; char s[48]; } pm_name_cache;
+typedef struct { u32 tok[2]; char s[96]; } pm_name_cache;
 static pm_name_cache g_pm_names[5] = {{{~0u, ~0u}, ""}, {{~0u, ~0u}, ""}, {{~0u, ~0u}, ""}, {{~0u, ~0u}, ""},
                                       {{~0u, ~0u}, ""}};
 
@@ -225,6 +223,7 @@ static float pm_f(const u8 *p, u32 o) { float f; memcpy(&f, p + o, 4); return f;
  * shot (sim time, < 0 unknown), the start of the reload. */
 static void pm_real(pm_wpn *o, const pm_sim_wpn *W, float last, float now)
 {
+    o->reload = -1;   /* also for a weapon with nothing to load, which showed a full reload bar */
     if (!W || !W->stock) return;
     int res = W->res, cur = W->loaded, per = W->per, shots = W->shots, cap = W->cap;
     if (per <= 0 || shots <= 0 || res < 0 || cur < 0) return;
@@ -233,7 +232,6 @@ static void pm_real(pm_wpn *o, const pm_sim_wpn *W, float last, float now)
     o->cap = cap / per;
     o->salvo_n = shots;
     o->salvo_left = cur / per;
-    o->reload = -1;
     o->reload_s = 0;
     o->shot_reload = 0;
     o->wait = W->guid_wait ? PM_WAIT_GUID : PM_WAIT_NONE;
@@ -363,6 +361,9 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
         if (!pm->enemy && record_find(&g_pm_damage, dm, &damage)) {
             u->supp = damage.supp;
             u->supp_max = damage.max;
+        } else if (!pm->enemy && u->morale == 0) {   /* no copy yet: calm is all there is to say */
+            u->supp = 0;
+            u->supp_max = 1;
         }
     }
 

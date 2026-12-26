@@ -25,6 +25,20 @@ static u32 los_controls_raw(void)
 static u32 los_controls_state(void)
 { return los_controls_raw() & (LOS_CONTROL_HELD | LOS_CONTROL_TOGGLES); }
 
+/* The word once the session in it is over: its toggles saved, HELD and LATCHED gone. */
+static u32 los_controls_ended(u32 before)
+{
+    return before & LOS_CONTROL_HELD ? (before & LOS_CONTROL_TOGGLES) << LOS_CONTROL_SAVED_SHIFT :
+        before & LOS_CONTROL_SAVED;
+}
+/* Ends the session whatever the key says, as when a match ends. */
+static void los_controls_end(void)
+{
+    u32 before;
+    do before = los_controls_raw();
+    while (!__sync_bool_compare_and_swap(&g_los_controls,before,los_controls_ended(before)));
+}
+
 static void los_control_toggle(u32 control)
 {
     if (control != LOS_CONTROL_STEALTH && control != LOS_CONTROL_OPTICS &&

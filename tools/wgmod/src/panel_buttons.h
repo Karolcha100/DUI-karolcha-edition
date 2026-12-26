@@ -61,6 +61,13 @@ static u32 g_wb_press_ids[4], g_wb_press_n;
 static int g_wb_input_logged, g_wb_action_logged;
 static int g_wb_actions_enabled;
 
+/* Mouse events the HUD's root has received (rail.h counts them). */
+static u32 g_ui_events, g_wb_events;
+/* Whether what was drawn at tick, when the count was events, may still take the mouse. By the clock a hidden HUD lets
+ * go after a quarter of a second; by the count one that merely had a slow frame keeps the click queued behind it. */
+static int ui_fresh(u32 tick, u32 events)
+{ return GetTickCount() - tick <= 250 || g_ui_events - events <= 16; }
+
 static void wb_controls_clear(void)
 {
     g_wb_panel = 0; g_wb_ncontrol = g_wb_nspot = 0; g_wb_pressed.button = 0;
@@ -94,7 +101,7 @@ static int wb_control_hit(float x, float y)
 static void wb_controls_input(void *root, void *in, u8 *event)
 {
     (void)root; (void)in;
-    if (!g_wb_actions_enabled || !g_wb_panel || !g_pl_hits.shown || GetTickCount() - g_wb_tick > 250 ||
+    if (!g_wb_actions_enabled || !g_wb_panel || !g_pl_hits.shown || !ui_fresh(g_wb_tick, g_wb_events) ||
         !readable(g_wb_panel, P_SHOWN + 1) || !g_wb_panel[P_SHOWN] || !readable(event, 0x40)) {
         g_wb_pressed.button = 0;
         return;
@@ -213,6 +220,18 @@ static void wb_place(u8 *w, const float *r)
     memcpy(s->r, r, 16);
 }
 
+/* The redraw was switched off: the moved buttons lay themselves out again, in the game's own places. */
+static void wb_release(void)
+{
+    u32 n = g_wb_nspot;
+    wb_controls_clear();
+    g_pl_hits.shown = 0;
+    for (u32 i = 0; i < n && i < WB_SPOTS; i++) {
+        u8 *w = g_wb_spot[i].w;
+        if (readable(w, WB_HIT + 0x10) && *(const u32 *)w == g_wb_spot[i].vt) w[0x26] &= (u8)~8;
+    }
+}
+
 /* Bind the drawn cells for root input/hover, and relocate the native info/passenger buttons. */
 static void wb_relocate(u8 *panel)
 {
@@ -237,6 +256,7 @@ static void wb_relocate(u8 *panel)
     wb_walk(panel, 0, 0, 1);
     if (!g_pl_hits.shown) return;
     g_wb_tick = GetTickCount();
+    g_wb_events = g_ui_events;
 
     /* Lay out whatever is dirty first, parents before children, as the skipped DrawChildren would have: a button
      * still dirty when the mouse arrives lays itself out again from its vanilla parent (0x1169D00 -> 0x10C4250),
@@ -338,7 +358,7 @@ static void wb_panel_input_ours(void *panel, void *in, u8 *event)
 static void THISCALL hk_panel_input(void *panel, void *in, u8 *event)
 {
     u8 *p = panel;
-    if (p == g_wb_panel && g_pl_hits.shown && p[P_SHOWN] && GetTickCount() - g_wb_tick <= 250 &&
+    if (p == g_wb_panel && g_pl_hits.shown && p[P_SHOWN] && ui_fresh(g_wb_tick, g_wb_events) &&
         readable(event, 0x40)) {
         WG_GUARD(WF_PANEL) { wb_panel_input_ours(panel, in, event); return; }
     }

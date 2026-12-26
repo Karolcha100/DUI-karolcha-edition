@@ -42,7 +42,8 @@
 #define AR_FINISHED      64        /* guns whose finished salvo's order is still up */
 #define AR_FINISHED_MS   5000      /* a finished order not seen this long is forgotten */
 #define AR_MOVED         50.0f     /* a ground target this far from its marker's aim is a new order's */
-#define AR_STALE_MS      600000    /* a marker that never progresses is dropped after this */
+#define AR_STALE_TICKS   3000      /* a marker that never progresses is dropped after this much match time (10 min) */
+#define AR_AIM_MAX_S     600       /* longest aim shown; also keeps a junk float out of the integer conversions */
 #define AR_MAX_RECORDS   16384
 #define AR_SEGMENT_DEG   3.0f
 #define AR_LONG_RANGE_M  10000.0f  /* displayed metres of ground range from which the ring's band is AR_LONG_THICK x */
@@ -230,7 +231,7 @@ static int ar_weapon_of(u32 id, ar_weapon *out)
         const u8 *mounted = (const u8 *)*(const u32 *)(W+0x14);
         if (!mapped_ptr(mounted,0x10)) continue;
         const u8 *ammo = (const u8 *)*(const u32 *)(mounted+0xC);
-        if (!mapped_ptr(ammo,0xF2) || !ammo[0xF1]) continue;
+        if (!mapped_ptr(ammo,0x110) || !ammo[0xF1]) continue;   /* the last field read: SmokeDescriptor +10C */
         const u8 *S = (const u8 *)*(const u32 *)(W+0x6C);
         if (!mapped_ptr(S,0x18)) continue;   /* every later read of the weapon is inside what was checked here */
         out->T = T; out->W = W; out->ammo = ammo; out->S = S;
@@ -296,7 +297,9 @@ typedef struct {
 typedef struct {
     u32 used, company, target, token, mine, team, guns, he, ap, smoke, unit_target;
     u32 long_range;                       /* a gun reaches AR_LONG_RANGE_M or more: the ring is drawn thicker */
-    u32 created_ms, changed_ms, logged, last_remaining;
+    u32 logged, last_remaining;
+    int changed_tick;                     /* the sim clock when it last progressed */
+    u32 hidden;                           /* a unit target out of the local team's sight: the aim is where it was last seen */
     int corrected;                        /* the target's shots now: 1 corrected, 0 not, -1 not known yet */
     u32 puffed, lingering;                /* a smoke round matched; the salvo landed and the ring counts down */
     int first_puff;                       /* the earliest impact tick of the smoke salvo's rounds */
@@ -359,16 +362,6 @@ static void ar_finish(const ar_marker *m, u32 ms)
         g_ar_finished[n].unit_target = m->unit_target; g_ar_finished[n].seen_ms = ms;
         memcpy(g_ar_finished[n].aim,m->aim,sizeof m->aim);
     }
-}
-
-/* The aim point of target id: a ground fake's position, or a unit's while the local team sees it. */
-static int ar_aim_point(u32 target, u32 team, float out[3], u32 *unit_target)
-{
-    const u8 *o = od_object(target);
-    *unit_target = 0;
-    if (!o || !od_unit_position(o,target,out)) return 0;
-    if (sim_module(0,0x98,target,OD_VT_LINK_TEAM)) { *unit_target = 1; return od_target_position(target,team,out); }
-    return 1;
 }
 
 static void ar_log_marker(const ar_marker *m, const ar_weapon *w)
@@ -468,6 +461,19 @@ static void ar_log_salvo(const ar_marker *m)
     sb_log(&b);
 }
 
+/* A slot for the player's own order in a full table: an ally's marker goes, one only counting its smoke down first.
+ * AR_MAX_MARKERS when all are the player's. */
+static u32 ar_evict(void)
+{
+    u32 slot = AR_MAX_MARKERS;
+    for (u32 i = 0; i < AR_MAX_MARKERS; i++) {
+        if (g_ar_markers[i].mine) continue;
+        if (g_ar_markers[i].lingering) return i;
+        slot = i;
+    }
+    return slot;
+}
+
 /* Look for stacks starting an indirect-fire attack: own and allied units only. */
 static void ar_scan(const u8 *player, u32 team, u32 ms)
 {
@@ -497,7 +503,7 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
             if (!ar_weapon_of(id,&w)) continue;
             float aim[3];
             u32 unit_target;
-            int aimed = ar_aim_point(target,team,aim,&unit_target);
+            int aimed = od_aim_point(target,team,aim,&unit_target);
             if (ar_finished(id,target,unit_target,aimed ? aim : 0,ms)) continue;
             ar_marker *m = ar_find(company,target,id);
             if (m) {
@@ -516,6 +522,7 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
                 }
                 u32 slot = 0;
                 while (slot < AR_MAX_MARKERS && g_ar_markers[slot].used) slot++;
+                if (slot == AR_MAX_MARKERS && mine) slot = ar_evict();
                 if (slot == AR_MAX_MARKERS) {
                     if (ar_once(AR_DIAG_FULL)) log_s("dui: artillery: marker table full; a stack's order not shown\n");
                     continue;
@@ -535,7 +542,7 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
                 if (m->ap) m->he = 0;
                 m->smoke = *(const u32 *)(w.ammo+0x10C) != 0;
                 if (!mine) ar_team_name_get(owner_team,m->tag);
-                m->created_ms = m->changed_ms = ms;
+                m->changed_tick = ar_ticks();
                 m->corrected = -1;
                 if (ar_once(AR_DIAG_ORDER)) log_s("dui: artillery: a stack's indirect-fire order found\n");
                 for (u32 k = 0; k < AR_MAX_MARKERS; k++)
@@ -555,7 +562,7 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
             g->id = id; g->total = ar_salvo_rounds(&w); g->start_serial = serial;
             g->last_left = heap_ptr(w.S) ? *(const int *)(w.S+8) : -1;
             float t = *(const float *)(w.ammo+0x58);
-            g->aim_units = los_finite(t) && t >= 1 ? (u32)(t+.5f) : 1;
+            g->aim_units = los_finite(t) && t >= 1 ? (u32)((t < AR_AIM_MAX_S ? t : AR_AIM_MAX_S)+.5f) : 1;
             if (m->guns == 1) ar_log_marker(m,&w);
         }
     }
@@ -564,24 +571,30 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
 /* Every refresh: each gun's aim, rounds and order. */
 static void ar_refresh_marker(ar_marker *m, u32 team, int ticks, u32 ms)
 {
-    ar_correction c = ar_corrected(m->target,m->team);
-    if (c.corrected >= 0 && c.corrected != m->corrected) {
-        m->corrected = c.corrected;
-        ar_log_correction(m,&c);
-    }
-    if (c.relation == AR_NO_RELATION && ar_once(AR_DIAG_NO_RELATION))
-        log_hex("dui: artillery: a target owner's relation is outside the relation table; ring assumes uncorrected. Owner team ",
-                c.owner_team);
     if (!m->unit_target) {   /* the game moves or recycles a ground target for a new order */
         float at[3];
         u32 unit;
-        if (ar_aim_point(m->target,team,at,&unit) && (unit || ar_moved(at,m->aim))) {
+        if (od_aim_point(m->target,team,at,&unit) && (unit || ar_moved(at,m->aim))) {
             u32 any = 0;
             for (u32 i = 0; i < m->guns; i++)
                 if (!m->gun[i].left) { m->gun[i].left = m->gun[i].cut = 1; any = 1; }
             if (any && ar_once(AR_DIAG_MOVED))
                 log_hex("dui: artillery: a marker's ground target moved (a new order on the same id); target ",m->target);
         }
+    }
+    /* Asked only while a gun is still on the order: its rounds in the air keep what they were fired with, and the
+     * target's id may have become another target's by then. */
+    u32 on_order = 0;
+    for (u32 i = 0; i < m->guns; i++) on_order |= !m->gun[i].left;
+    if (on_order || m->corrected < 0) {
+        ar_correction c = ar_corrected(m->target,m->team);
+        if (c.corrected >= 0 && c.corrected != m->corrected) {
+            m->corrected = c.corrected;
+            ar_log_correction(m,&c);
+        }
+        if (c.relation == AR_NO_RELATION && ar_once(AR_DIAG_NO_RELATION))
+            log_hex("dui: artillery: a target owner's relation is outside the relation table; ring assumes uncorrected. Owner team ",
+                    c.owner_team);
     }
     for (u32 i = 0; i < m->guns; i++) {
         ar_gun *g = &m->gun[i];
@@ -594,18 +607,20 @@ static void ar_refresh_marker(ar_marker *m, u32 team, int ticks, u32 ms)
             g->cut = 1; g->lost = 1; g->left = 1; continue;
         }
         od_unit_position(unit,g->id,g->position);
-        float dx = m->aim[0]-g->position[0], dy = m->aim[1]-g->position[1], dz = m->aim[2]-g->position[2];
-        g->radius_predicted = ar_predicted_radius(w.ammo,ar_sqrt(dx*dx+dy*dy+dz*dz),m->corrected == 1);
-        float reach = *(const float *)(w.ammo+0x6C);   /* PorteeMaximale, native units; /units = the card's metres */
-        if (g_od_units > 0 && los_finite(reach) && reach >= AR_LONG_RANGE_M*g_od_units) m->long_range = 1;
         if (!g->left) {   /* after its last round too: off the order now, any order later is a new one */
             u32 token;
             if (ar_order_target(g->id,&token) != m->target) g->cut = g->left = 1;
         }
+        if (!g->left || !(g->radius_predicted > 0)) {   /* a gun driving off does not change where its rounds land */
+            float dx = m->aim[0]-g->position[0], dy = m->aim[1]-g->position[1], dz = m->aim[2]-g->position[2];
+            g->radius_predicted = ar_predicted_radius(w.ammo,ar_sqrt(dx*dx+dy*dy+dz*dz),m->corrected == 1);
+        }
+        float reach = *(const float *)(w.ammo+0x6C);   /* PorteeMaximale, native units; /units = the card's metres */
+        if (g_od_units > 0 && los_finite(reach) && reach >= AR_LONG_RANGE_M*g_od_units) m->long_range = 1;
         int state = *(const int *)(w.T+0x84);
         float start = *(const float *)(w.T+0x2C), end = *(const float *)(w.T+0x28);
         if (state == 2 && los_finite(start) && los_finite(end) && end > start) {
-            u32 u = (u32)(end-start+.5f);
+            u32 u = (u32)((end-start < AR_AIM_MAX_S ? end-start : AR_AIM_MAX_S)+.5f);
             g->aim_units = u ? u : 1;
             g->aim_start = start; g->aim_span = end-start;
             g->aim_phase = 1;
@@ -960,10 +975,11 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         if (!m->used) continue;
         if (m->lingering) { ar_countdown(f,m,ticks,&layout); continue; }
         ar_refresh_marker(m,team,ticks,ms);
-        if (m->unit_target) {   /* a unit target is followed only while the local team sees it */
+        m->hidden = 0;
+        if (m->unit_target) {   /* a unit target is followed only while the local team sees it; the guns may fire on */
             float at[3];
             if (od_target_position(m->target,team,at)) memcpy(m->aim,at,sizeof at);
-            else { for (u32 g = 0; g < m->guns; g++) m->gun[g].cut = 1; }
+            else m->hidden = 1;
         }
         float radius = 0;
         for (u32 g = 0; g < m->guns; g++) {
@@ -978,9 +994,9 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         memset(pieces,0,sizeof pieces);
         ar_pieces(m,ticks,smooth,pieces);
         ar_layout_ring(pieces,m->guns,ar_ring_room(radius > g_od_units*15 ? radius : g_od_units*15,g_od_units),&layout);
-        if (layout.remaining != m->last_remaining || layout.aiming) { m->last_remaining = layout.remaining; m->changed_ms = ms; }
+        if (layout.remaining != m->last_remaining || layout.aiming) { m->last_remaining = layout.remaining; m->changed_tick = ticks; }
         m->radius = radius;
-        if (layout.done || ms-m->changed_ms > AR_STALE_MS) {
+        if (layout.done || ticks-m->changed_tick > AR_STALE_TICKS) {
             int smoke = layout.done && m->smoke && m->puffed && ticks-m->first_puff < AR_SMOKE_TICKS;
             if (layout.done && !smoke && ar_once(AR_DIAG_DONE)) log_s("dui: artillery: a salvo landed; its marker removed\n");
             if (smoke && ar_once(AR_DIAG_SMOKE)) log_s("dui: artillery: a smoke salvo landed; its ring counts down its first cloud\n");
@@ -995,6 +1011,7 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
             ar_team_name_get(m->team,m->tag);
             if (!m->tag[0] && ar_once(AR_DIAG_NAME)) log_s("dui: artillery: an ally's name is not known yet (roster); tag shows ALLY\n");
         }
+        if (m->hidden && !layout.in_air) continue;   /* nothing of ours is on its way to where it was last seen */
         ar_emit(f,m,&layout,radius,0);
         if (ar_once(AR_DIAG_DRAWN)) log_s("dui: artillery: marker drawn\n");
     }

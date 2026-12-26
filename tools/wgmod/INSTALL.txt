@@ -22,8 +22,8 @@ SETTINGS
   Edit dui.ini with the game closed. Every setting is explained there.
 
 FONT (optional)
-  The mod uses a built-in font unless bombard.ttf, the game's Bombardier font, is
-  next to dui.dll. It is not included. "bombard.ttf not found" in dui.log is
+  The mod uses a built-in font unless BOMBARD_.ttf, the Bombardier font, is next
+  to dui.dll. It is not included. "BOMBARD_.ttf not found" in dui.log is
   harmless.
 
 UNINSTALL

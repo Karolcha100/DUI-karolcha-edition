@@ -26,10 +26,12 @@ static void los_render_extras(void *batch)
 {
     if (!los_input_active()) return;
     if (!los_render_enter()) return;
-    if (!__sync_bool_compare_and_swap(&g_los_extras_exchange,0,1)) goto done;
     los_extras_frame *frame = &g_los_extras_render;
-    los_extras_copy_frame(frame,&g_los_extras_published);
-    __sync_lock_release(&g_los_extras_exchange);
+    /* A busy exchange keeps this thread's previous copy, as los_render_overlay; a stale one is rejected below. */
+    if (__sync_bool_compare_and_swap(&g_los_extras_exchange,0,1)) {
+        los_extras_copy_frame(frame,&g_los_extras_published);
+        __sync_lock_release(&g_los_extras_exchange);
+    }
     const los_extras_header *h = &frame->header;
     u32 controls = los_controls_state();
     u32 flags = controls & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);

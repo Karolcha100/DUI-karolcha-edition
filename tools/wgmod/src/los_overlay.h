@@ -133,10 +133,11 @@ static void los_overlay_copy_frame(los_overlay_frame *to, const los_overlay_fram
     memcpy(to->edge_hash,from->edge_hash,sizeof from->edge_hash);
 }
 
-static void los_overlay_publish(u32 tick, int force)
+/* 0 when it was not published: too soon after the last time (unless forced), or the renderer is copying. */
+static int los_overlay_publish(u32 tick, int force)
 {
-    if (!force && tick - g_los_overlay_publish_tick < 100) return;
-    if (!__sync_bool_compare_and_swap(&g_los_overlay_exchange, 0, 1)) return;
+    if (!force && tick - g_los_overlay_publish_tick < 100) return 0;
+    if (!__sync_bool_compare_and_swap(&g_los_overlay_exchange, 0, 1)) return 0;
     los_overlay_frame *work = &g_los_overlay_work;
     work->header.tick = tick;
     if (!force && work->header.complete && g_los_overlay_published.header.complete &&
@@ -147,7 +148,7 @@ static void los_overlay_publish(u32 tick, int force)
         g_los_overlay_published.header.tick = tick;
         g_los_overlay_publish_tick = tick;
         __sync_lock_release(&g_los_overlay_exchange);
-        return;
+        return 1;
     }
     work->header.sequence = ++g_los_overlay_sequence;
     long long copy_start = los_profile_begin();
@@ -157,6 +158,7 @@ static void los_overlay_publish(u32 tick, int force)
     los_profile_end(copy_start,&g_los_profile_query.copy_us,0);
     if (work->header.active && work->header.next > los_overlay_ring_points(work))
         los_log_once(LOS_DIAG_PUBLISHED,"dui: LOS sampled frame published\n");
+    return 1;
 }
 
 static void los_overlay_clear(void)

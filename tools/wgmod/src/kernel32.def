@@ -28,4 +28,9 @@ EXPORTS
     ReadFile@20
     DeleteFileA@4
     GetFileAttributesA@4
+    GetFileAttributesW@4
+    LoadLibraryW@4
+    GetModuleFileNameW@12
+    GetShortPathNameW@12
+    WideCharToMultiByte@32
     FatalAppExitA@8

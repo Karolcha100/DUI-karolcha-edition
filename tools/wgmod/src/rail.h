@@ -26,7 +26,8 @@ static fn_dtor rh_main_dtor = (fn_dtor)0x011EBA30;
 static u8 *g_rh_root, *g_rh_score, *g_rh_flare, *g_rh_speed, *g_rh_minimap, *g_rh_orders;
 static int g_rh_replacing, g_rh_visible, g_rh_open, g_rh_pressed, g_rh_hover, g_rh_custom_placing, g_rh_timer_view;
 static int g_rh_los_open;   /* the LoS tool was open on the last frame */
-static u32 g_rh_tick, g_rh_nodes;
+static u32 g_rh_tick, g_rh_drawn_events, g_rh_nodes;
+static int g_rh_clock_ran;
 static eq_queue g_rh_events;
 static u32 g_rh_event_press;
 static rh_model g_rh_model;
@@ -101,7 +102,7 @@ static void rh_clock_read(rh_model *m)
         if (ms[0] < 0 || ms[1] < 0 || ms[2] < 0 || ms[3] < 0 || ms[0] > 100000 || ms[2] > 100000) pairs = 0;
     }
     int timer_mode = *(int *)(mode+8);
-    float seconds = *(float *)(r+8);
+    float seconds = rh_clock_floor(&g_rh_clock_ran,timer_mode,*(float *)(r+8));
     rh_clock_derive(m,timer_mode,seconds,pairs,ms);
     if (m->has_left || m->has_spent)
         rh_clock_note(RH_CLOCK_SHOWN,(u32)r,(u32)timer_mode,(u32)(int)seconds,pairs ? (u32)(ms[0]*60+ms[1]) : 0);
@@ -353,12 +354,14 @@ static void rh_reset(void)
     g_rh_event_press = 0;
     g_rh_visible = g_rh_replacing = g_rh_open = g_rh_pressed = g_rh_hover = g_rh_custom_placing = 0;
     g_rh_los_open = 0;
+    g_rh_clock_ran = 0;
+    for (int i = 0; i < 20; i++) ar_team_name_put(i,"");   /* artillery tags: not the last match's players */
     g_rh_timer_view = 0;   /* a new match starts on the countdown */
     memset(&g_rh_roster,0,sizeof g_rh_roster);
     for (int i = 0; i < 20; i++) g_rh_team_seen[i] = -2;
     g_rh_team_unlinked = 0;
     g_rh_root = g_rh_score = g_rh_flare = g_rh_speed = g_rh_minimap = g_rh_orders = 0;
-    __sync_fetch_and_and(&g_los_controls,LOS_CONTROL_SAVED); /* end any session, keep the choice */
+    los_controls_end();   /* keeps the choice */
 }
 
 static void view_follow_minimap(u8 *w); /* minimap.h */
@@ -388,7 +391,7 @@ static void rh_draw_before(void *root, void *ctx)
     float bottom = g_rh_orders ? ((float *)(g_rh_orders+0x14))[1]-6*s : screen[3]-190*s;
     float rs = s * (g_panel_scale / 100.0f);   /* same [panel] scale multiplier as the selected-unit panel */
     if (g_events_active) { events_update_view(); events_snapshot(&g_rh_events); }
-    rh_model preliminary;
+    static rh_model preliminary;   /* over a page: not for the stack */
     g_rh_frame.previous = g_rh_layout;
     g_rh_frame.screen = screen; g_rh_frame.top = top; g_rh_frame.bottom = bottom; g_rh_frame.scale = rs;
     g_rh_replacing = ctx && s > 0 && s <= 8 && rh_collect(&preliminary) &&
@@ -422,7 +425,7 @@ static void rh_draw_after(void *ctx)
     rh_layout next;
     if (!collected || !rh_arrange(&next,g_rh_frame.screen[2],g_rh_frame.top,g_rh_frame.bottom,g_rh_frame.scale,
                                   &g_rh_model)) return;
-    if (memcmp(&next,&g_rh_frame.previous,sizeof next)) g_rh_pressed = g_rh_hover = 0;
+    if (!rh_same_controls(&next,&g_rh_frame.previous)) g_rh_pressed = g_rh_hover = 0;
     g_rh_layout = next;
     pf_load_once();
     pdraw d = {g_rh_frame.drawer,ctx,g_rh_layout.s,0,0};
@@ -443,7 +446,7 @@ static void rh_draw_after(void *ctx)
         g_rh_frame.move = memcmp(to,r,sizeof to) != 0;
         g_rh_frame.edit = edit;
     }
-    g_rh_visible = 1; g_rh_tick = GetTickCount();
+    g_rh_visible = 1; g_rh_tick = GetTickCount(); g_rh_drawn_events = g_ui_events;
     g_rh_frame.done = 1;
 }
 
@@ -526,7 +529,7 @@ static void rh_input_panel(void *root, void *input, u8 *event)
 
 static void rh_input_ours(void *root, u8 *event)
 {
-    if (g_rh_visible && root == g_rh_root && GetTickCount()-g_rh_tick < 250 && readable(event,0x40)) {
+    if (g_rh_visible && root == g_rh_root && ui_fresh(g_rh_tick,g_rh_drawn_events) && readable(event,0x40)) {
         u32 owner = *(u32 *)(event+0x34);
         int blocked = event[0x2C] || ((event[0x33] || owner) && owner != 2);
         float x = *(float *)(event+0x20), y = *(float *)(event+0x24);
@@ -566,6 +569,7 @@ static void THISCALL rh_input_main(void *root, void *input, u8 *event)
     /* Give native modal windows and the message editor first refusal. The old
      * score/speed/flare targets are suppressed below; consume our area before
      * returning to the outer battlefield input layer. */
+    g_ui_events++;
     rh_main_input(root,input,event);
     WG_GUARD(WF_PANEL) { rh_input_panel(root,input,event); }
     WG_GUARD(WF_RAIL) { rh_input_ours(root,event); }
@@ -604,7 +608,7 @@ static void *THISCALL rh_destroy_main(void *root, int flags)
 static void install_rail(void)
 {
     /* Root input also feeds panel hover and LoS tracking, even without a HUD redraw. */
-    if (!g_rail_redraw) log_s("dui: right HUD off in dui.ini\n");
+    if (!g_rail_redraw && !WG_FEATURE_OFF(WF_RAIL)) log_s("dui: right HUD off in dui.ini\n");
     if (!g_rail_redraw && !g_panel_redraw && !g_los_overlay) return;
     /* Hash whole reader/input routines as well as the three call sites before any
      * patch. Shared rendering is guarded by install_panel_redraw's renderer checks. */

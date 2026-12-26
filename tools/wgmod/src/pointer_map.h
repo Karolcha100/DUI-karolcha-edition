@@ -6,7 +6,7 @@
 
 #include "util.h"
 
-#define POINTER_MAP_SLOTS  4096
+#define POINTER_MAP_SLOTS  16384   /* three per label ever drawn and still alive: 1000 labels overran 4096 */
 #define POINTER_MAP_PROBES 16
 typedef struct { struct { const void *key; void *value; } e[POINTER_MAP_SLOTS]; } pointer_map;
 

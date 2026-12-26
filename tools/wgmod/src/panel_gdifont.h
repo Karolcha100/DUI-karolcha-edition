@@ -2,7 +2,7 @@
 /* Panel font from a TTF in the game folder, baked at run time through GDI                           */
 /*
  * The game's HUD font is Bombardier (Apostrophic Labs, assets\fonts\bombard.ttf inside the game's Data.dat). Its
- * licence forbids re-releasing it modified, so the mod doesn't ship it: with [panel] font=bombard.ttf (the default)
+ * licence forbids re-releasing it modified, so the mod doesn't ship it: with [panel] font=BOMBARD_.ttf (the default)
  * and that file next to dui.dll, the first panel draw registers it privately (AddFontResourceExA,
  * FR_PRIVATE), renders printable ASCII at every size the built-in font has (GetGlyphOutlineA, GGO_GRAY4_BITMAP:
  * 0..16 coverage, rows padded to 4 bytes) into the built-in font's format (4-bit coverage, two pixels per byte),
@@ -41,6 +41,36 @@ static int pf_same(const char *a, const char *b)
     return *a == *b;
 }
 
+/* Renders character c of dc's font through outline into data, in the font tables' packing. tmp: scratch. g->off is
+ * left to the caller. Returns 0, or 8 the outline call failed, 9 it needs more scratch, 10 data is full. */
+static int pf_outline(fn_outline outline, void *dc, u32 c, pf_glyph *o, u8 *data, u32 cap, u8 *tmp, u32 tmp_cap)
+{
+    static const pf_mat2 id = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+    pf_gm gm;
+    memset(o, 0, sizeof *o);
+    memset(&gm, 0, sizeof gm);
+    u32 need = outline(dc, c, 5 /* GGO_GRAY4_BITMAP */, &gm, 0, 0, &id), n = 0;
+    if (need == 0xFFFFFFFFu) return 8;
+    if (need > tmp_cap) return 9;
+    if (need && outline(dc, c, 5, &gm, need, tmp, &id) == 0xFFFFFFFFu) return 8;
+    o->adv16 = (unsigned short)(gm.incx * 16);
+    if (!need || !gm.bx || !gm.by || gm.bx > 120 || gm.by > 120) return 0;   /* space and the like */
+    u32 pitch = (gm.bx + 3) & ~3u, stride = (gm.bx + 1) / 2;
+    if (pitch * gm.by > tmp_cap) return 9;
+    if (stride * gm.by > cap) return 10;
+    o->x = (signed char)gm.ox;
+    o->y = (signed char)-gm.oy;                       /* top of the glyph relative to the baseline */
+    o->w = (unsigned char)gm.bx;
+    o->h = (unsigned char)gm.by;
+    for (u32 y = 0; y < gm.by; y++)
+        for (u32 x = 0; x < stride * 2; x += 2) {
+            u32 a = x < gm.bx ? tmp[y * pitch + x] : 0, b = x + 1 < gm.bx ? tmp[y * pitch + x + 1] : 0;
+            a = (a * 15 + 8) / 16; b = (b * 15 + 8) / 16;   /* 0..16 -> 0..15 */
+            data[n++] = (u8)(a << 4 | b);
+        }
+    return 0;
+}
+
 /* Returns 0 on success, else the number of the step that failed (logged). */
 static int pf_bake(const char *path, const char *face, u32 *bytes)
 {
@@ -69,7 +99,6 @@ static int pf_bake(const char *path, const char *face, u32 *bytes)
     pf_glyph *glyphs = (pf_glyph *)(sizes + PF_NSIZES);
     u32 n = 0;
     static u8 tmp[16384];
-    static const pf_mat2 id = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
 
     for (int px = PF_MIN_PX; px <= PF_MAX_PX && !fail; px++) {
         void *font = cf(-px, 0, 0, 0, 400, 0, 0, 0, 1 /* DEFAULT_CHARSET */, 7 /* OUT_TT_ONLY_PRECIS */, 0,
@@ -88,28 +117,9 @@ static int pf_bake(const char *path, const char *face, u32 *bytes)
         s->g = gl;
         for (int c = PF_FIRST; c <= PF_LAST && !fail; c++) {
             pf_glyph *o = &gl[c - PF_FIRST];
-            pf_gm gm;
-            memset(o, 0, sizeof *o);
-            memset(&gm, 0, sizeof gm);
-            u32 need = outline(dc, (u32)c, 5 /* GGO_GRAY4_BITMAP */, &gm, 0, 0, &id);
-            if (need == 0xFFFFFFFFu) { fail = 8; break; }
-            if (need > sizeof tmp) { fail = 9; break; }
-            if (need && outline(dc, (u32)c, 5, &gm, need, tmp, &id) == 0xFFFFFFFFu) { fail = 8; break; }
-            o->adv16 = (unsigned short)(gm.incx * 16);
+            fail = pf_outline(outline, dc, (u32)c, o, data + n, PF_DATA_CAP - n, tmp, sizeof tmp);
             o->off = n;
-            if (!need || !gm.bx || !gm.by || gm.bx > 120 || gm.by > 120) continue;   /* space and the like */
-            u32 pitch = (gm.bx + 3) & ~3u, stride = (gm.bx + 1) / 2;
-            if (n + stride * gm.by > PF_DATA_CAP) { fail = 10; break; }
-            o->x = (signed char)gm.ox;
-            o->y = (signed char)-gm.oy;                       /* top of the glyph relative to the baseline */
-            o->w = (unsigned char)gm.bx;
-            o->h = (unsigned char)gm.by;
-            for (u32 y = 0; y < gm.by; y++)
-                for (u32 x = 0; x < stride * 2; x += 2) {
-                    u32 a = x < gm.bx ? tmp[y * pitch + x] : 0, b = x + 1 < gm.bx ? tmp[y * pitch + x + 1] : 0;
-                    a = (a * 15 + 8) / 16; b = (b * 15 + 8) / 16;   /* 0..16 -> 0..15 */
-                    data[n++] = (u8)(a << 4 | b);
-                }
+            n += (o->w + 1u) / 2u * o->h;
         }
         sel(dc, old);
         delobj(font);

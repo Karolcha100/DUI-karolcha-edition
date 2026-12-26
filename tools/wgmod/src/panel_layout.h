@@ -64,16 +64,16 @@ typedef struct {
     float autonomy_s, autonomy_max_s;  /* base-rate movement time left / on a full tank, seconds; < 0 unknown */
     int fuel_crit;                     /* a fuel crit is active: higher consumption or a leak */
     int has_supply; float supply, supply_max;   /* supply < 0: hidden (an enemy's: the max alone) */
-    char passenger[40];                /* name of the unit it carries, "" for none */
+    char passenger[80];                /* name of the unit it carries, "" for none */
     pm_wpn w[PM_COLS];
 } pm_unit;
 
 typedef struct {
     u32 n;
     u32 id[4];
-    char name[48];
+    char name[96];   /* bytes, up to three a character (text_ascii.h) */
     int command;              /* the name carried the game's #command tag */
-    char wname[PM_COLS][32];
+    char wname[PM_COLS][64];
     u32 wicon[PM_COLS];       /* borrowed native UI textures, used only during this panel Draw */
     pm_unit u[4];
     int enemy;                /* not own or allied: rounds left, salvo, countdowns and suppression are hidden */
@@ -181,7 +181,8 @@ static int g_ui_mouse_ok;
 static float pl_text_w(const pf_size *f, const char *s)
 {
     float w = 0;
-    for (; *s; s++) w += pf_glyph_for(f, *s)->adv16 / 16.0f;
+    const u8 *rows;
+    while (*s) w += pf_next(f, &s, &rows)->adv16 / 16.0f;
     return w;
 }
 
@@ -192,11 +193,13 @@ static float pl_text_fit(pdraw *d, const pf_size *f, float x, float y, const cha
     char b[256];
     float dots = pl_text_w(f, "..."), w = 0;
     u32 n = 0;
-    for (; s[n] && n < sizeof b - 4; n++) {
-        float a = pf_glyph_for(f, s[n])->adv16 / 16.0f;
-        if (w + a + dots > max_w) break;
+    while (s[n]) {
+        const u8 *rows;
+        const char *next = s + n;
+        float a = pf_next(f, &next, &rows)->adv16 / 16.0f;
+        if (w + a + dots > max_w || (u32)(next - s) > sizeof b - 4) break;
         w += a;
-        b[n] = s[n];
+        for (; s + n < next; n++) b[n] = s[n];
     }
     while (n && b[n - 1] == ' ') n--;
     b[n] = '.'; b[n + 1] = '.'; b[n + 2] = '.'; b[n + 3] = 0;
@@ -381,7 +384,7 @@ static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int
         right = pd_text_r(d, c->ammo, right - pl_px(c, 1), base, "-", mute);
     }
 
-    char nm[32];
+    char nm[64];
     float gap = pl_px(c, 6), name_x = x0 + pad;
     float icon_w = pd_weapon_icon(m->wicon[col], name_x, y0, y1, pl_px(c, 24), pl_px(c, 16),
                                  off ? PX_OFF_T : PX_TEXT);
@@ -606,7 +609,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     if (cargo) {
         float lh = pl_px(c, PL_C_CARGO), l1y = y + lh + pl_px(c, PL_C_GAP);
         if (u->passenger[0]) {
-            char nm[40];
+            char nm[80];
             float base = pl_base(c->tiny, y0, l1y), mk = pl_px1(c, 4), my = snap((y0 + l1y - mk) / 2);
             pd_rect(d, x, my, x + mk, my + mk, PX_TEXT);     /* marker, like vanilla's icon */
             pl_text_fit(d, c->tiny, x + mk + pl_px(c, 4), base, pl_up(nm, sizeof nm, u->passenger),
@@ -676,6 +679,10 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
         sb_autonomy_max(&fb, u->autonomy_max_s);
     }
     float nw = pl_px(c, 18), tw = pl_text_w(c->num, b.b), fw = pl_text_w(c->num, fb.b);
+    if (fw > (r - x) * 0.6f && fuel && u->has_fuel && u->autonomy_s >= 0 && !m->enemy) {
+        sb_clear(&fb); sb_autonomy(&fb, u->autonomy_s);     /* no room for the maximum: what is left alone */
+        fw = pl_text_w(c->num, fb.b);
+    }
     if (fw > tw) tw = fw;
     if (tw > (r - x) * 0.5f) tw = (r - x) * 0.5f;
     if (tw > nw) nw = tw;
@@ -837,7 +844,7 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
     pl_set(g_pl_hits.name, x0, uy, idx1, y1);
     {
         float pad = pl_px(&c, 9), base = pl_base(c.name, uy, y1);
-        char xn[8] = {0}, nm[48];
+        char xn[8] = {0}, nm[96];
         if (m->n > 1) { xn[0] = 'x'; xn[1] = (char)('0' + m->n); }
         float xw = m->n > 1 ? pl_text_w(c.small, xn) + pl_px(&c, 5) : 0;
         float nx0 = x0 + pad;
