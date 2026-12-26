@@ -1,68 +1,80 @@
-# DEUM
+# DUI (Dostoyevsky UI)
+tldr: A mod for Wargame: Red Dragon to improve the UI and port features from Warno.
+- Fully compatible with vanilla multiplayer
+- Line of sight tool, like in Warno
+- Visible orders, like in Warno
+- Scrollable event log with configurable audio notifications
+- Much more intuitive unit view UI
+- Clearer unit labels
+- Compact side UI
+- Planes show exact repair times
+- Artillery salvos from you or your teammates leave a clear marker
+- See exact decimal income in team games
+- Wanted to be able to see the morale effect of an artillery strike without clicking on each unit individually?
 
-Wargame: Red Dragon HUD modifications and data inspection tools for executable build 131544.
+Slopcode warning: vibe coded with Claude.
 
-| Directory | Purpose | Entry point |
-| --- | --- | --- |
-| [`tools/wgmod`](tools/wgmod/README.md) | Dostoyevsky UI, the freestanding 32-bit Windows HUD DLL | `src/wgmod.c` |
-| [`tools/wgtool`](tools/wgtool/README.md) | .NET command-line tool for `.dat` and `.ndfbin` data | `src/Program.cs` |
-| [`tools/re`](tools/re/) | Reverse-engineering notes and PE inspection helpers | `pe.py` |
+## Features
+### Line of Sight Tool
 
-The local `Wargame Red Dragon/` game copy and generated build output are excluded from version control.
-Builds write to the tools' output directories; installing the DLL in the game is a separate step.
+Hold down Alt to see a mesh showing the unit's exact line of sight. Double tap to toggle, or left click on the ground to freely move it around. If you additionally use the sidebar redesign (see below) you also get access to rings showing your unit's stealth/optics thresholds, weapons range, supply units' supply, and a cone showing the direction of armored units' front armor.
 
-## Working on the HUD
+Note: only works when a single unit is selected; having stacks or multiple units selected will not show any of the above.
 
-```sh
-sh tools/wgmod/build.sh
-sh tools/wgmod/tests/run-all.sh
-```
+### Visible orders
 
-The DLL needs clang and LLVM's `llvm-dlltool` and `lld-link`; `LLVM` selects the LLVM binary directory
-(default `/usr/lib/llvm/20/bin`). Host tests need Python 3, clang, 32-bit libc, and permission to run
-32-bit executables. Startup, panel, rail and event fingerprint checks also need the unmodified local
-`Wargame Red Dragon/WarGame3.exe`. Render previews go under `tools/wgmod/build/`.
-See the [HUD README](tools/wgmod/README.md) for individual suites and native Windows validation limits.
+Move/unload/attack/whatever orders will now visibly show on the ground, including queued orders. Styles/logic ported from Warno.
 
-`wgmod.c` assembles one translation unit and installs feature patch transactions. Implementation
-headers keep internal symbols static; they are included in dependency order rather than compiled
-independently. Shared Windows support belongs in `runtime.h`, settings in `config.h`, game ABI
-declarations in `game_api.h`, and patching/image validation in `patch.h`. Keep each feature's native
-layouts, hooks and executable fingerprints together. See the HUD README's source map for ownership.
+### Redesigned unit view UI
 
-When changing hooks or native layouts, update their fingerprints and boundary regressions together.
-Preserve complete patch transactions and panel teardown ordering. Simulation queries stay on the
-producer thread; render callbacks consume copied data. Host mocks and fingerprint checks do not
-replace native Windows playtesting.
+Wargame's HUD is actually really good out of the box (unlike Warno's) but there are still certain things that are either arbitrarily hidden from the player, unclear, or require you to have a pre-existing understanding of game mechanics to interpret correctly. All that's been fixed:
+- See a unit's exact morale numbers (only for your own team)
+- See exact second numbers when a unit is aiming/reloading (no more guessing how much of an ATACMS's 240 second reload you have left from the aiming squares)
+- See when a unit is aligning it's turret before aiming
+- See exact ammo/salvo counts that Eugen hides by default
+- Muted color palette with colors for low stats, so urgent things pop out immediately
+- It now takes the same amount of space regardless of how many units are selected
 
-## Releasing
+### Redesigned siderail
 
-Pushing a tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds the DLLs on
-Ubuntu 24.04 with clang 20 and publishes a GitHub release named after the tag, with `dui.zip` (the DLLs, `dui.ini`,
-`INSTALL.txt` and the licences) and `dui.map`, which maps the addresses in that build's crash reports. The workflow does not run the tests, so run them before tagging.
+The base game's right side of HUD is atrocious. It takes up an enormous amount of space and never goes away, despite that most of the space is functionally useless. That part has been replaced with a slim siderail with an optional collapsible player list. The player list also clearly separates surrendered players from ones in-game and highlights players with high ping.
 
-## Working on the data tool
+### Improved unit labels
 
-```sh
-tools/wgtool/wgtool --help
-```
+Base game's unit labels were done quite well, but certain things were inefficient.
+- Instead of the easily-missable panic indicator, units now have a morale ring surrounding the label.
+- The low ammo/health/fuel indicators have been slimmed down
+- The aiming indicator has been redesigned, and is much easier to make out now.
+- Crits now show a one-word description indicating exactly what the effect is instead of a lore-friendly-but-abstract effect
+- Stunned units now have a dashed label, with a timer indicating the duration of the stun
 
-The wrapper uses .NET 9 from `DOTNET_ROOT` (default `~/.dotnet`) and rebuilds when sources change.
-`Program.cs` handles dispatch, `CommandLine.cs` handles arguments, `GameFiles.cs` loads loose and
-packaged files, and `PackageCommands.cs` / `NdfCommands.cs` implement the command families.
-`NdfEditor.cs` and `NdfFormatter.cs` own value editing and readable output.
+### Artillery ring
+When either you or a player places down an artillery order, a ring is put on the map, showing the radius, exact number of shots, HE, and travel time for each round. No more having to remember where exactly you placed the order down.
 
-The `vendor/moddingSuite/` subtree is adapted third-party code with a pinned upstream commit.
-Prefer changes in `src/`; document necessary vendor changes in the
-[data tool README](tools/wgtool/README.md). Use `ndf-check` on representative data after changing
-readers or writers, and verify package replacement against a separate output copy.
+### Event log
+A fully configurable events/notification system that lets you see all important events at a glance and control if they make a sound. Custom sounds are supported, with a good deal of configurability. Yes, you can make exact voice-acted lines for when a specific objective is taken now.
 
-## Licence
+### Airport panel shows exact seconds until planes are resupplied
+Self-explanatory.
 
-The original work here is released into the public domain under the [Unlicense](LICENSE).
+### Point counter shows decimals points for income/stored points in team games
+Self-explanatory.
 
-**Wargame: Red Dragon is the intellectual property of Eugen Systems.** This is an unofficial, fan-made project, not
-made, endorsed or supported by Eugen Systems. It includes no game files, grants no rights in the game, and needs a
-legitimate copy of it. Third-party parts keep their own licences: the built-in Noto Sans glyphs are under the
-[SIL Open Font License 1.1](tools/wgmod/NotoSans-OFL.txt), and `tools/wgtool/vendor/moddingSuite` is under the
-[MIT License](tools/wgtool/vendor/moddingSuite/LICENSE).
+### Minimap shows NESW markers
+Self-explanatory.
+
+### Use consistent objective names on both blue and red
+Redfor uses a really stupid adaptation of the Russian phonetic alphabet for objective names. Not only does this complicate communication, it's not even immersive since the names are adapted however Eugen felt like it and the order of the letters is still based on the English alphabet. Use all-NATO objectives for both sides, or all-PACT if you hate yourself I suppose.
+
+### Visible orders
+Self-explanatory. Movement orders, unload, resupply, reverse, attack, etc. are all visible on the map when you make them. No more wondering if your Tunguska is about to travel through an ATGM killzone unintentionally.
+
+## Installation and configuration
+Take the files from the releases section on this page and put them in your game's install folder. To update, overwrite the previous files. That's it.
+
+Due to legal restrictions, I am not allowed to redistribute the game's font with this mod. A placeholder (Noto) is used by default. If you want the mod's fonts to match the game's, also download the Bombardier font from [this link](https://www.dafont.com/bombardier.font) and place BOMBARD_.ttf into the game's folder.
+
+All the features are configurable and can be enabled/disabled at will by editing the .ini file that comes with the mod. The default configuration comes with everything enabled. Edit to your liking.
+
+## Stability
+The mod has received fairly thorough testing from about a dozen individuals throughout its development. However, due to the intrusive nature of how it works, it may cause crashes. Please report any bug reports to me, either through Github or directly any other platform I'm on.
