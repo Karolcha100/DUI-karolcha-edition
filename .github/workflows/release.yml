@@ -28,11 +28,19 @@ jobs:
       - name: Write release notes
         run: |
           {
-            echo "Download dui.zip and follow INSTALL.txt inside (Proton needs a launch option). dui.map is only for reading crash reports."
-            echo
             awk '/^## /{found = ($0 == "## Installation and configuration")} found' README.md > install.md
             test -s install.md  # fail the release if the README heading is renamed
             cat install.md
+            cat <<'EOF'
+
+          **Linux (Steam + Proton):** after copying the files, open Wargame: Red Dragon > Properties > Launch Options in Steam and enter the line below. The mod does not load without it.
+
+          ```
+          WINEDLLOVERRIDES="version=n,b" %command%
+          ```
+
+          `dui.map` is only for reading crash reports. You don't need to download it.
+          EOF
           } > notes.md
 
       - name: Publish release
