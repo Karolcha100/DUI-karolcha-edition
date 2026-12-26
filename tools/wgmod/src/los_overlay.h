@@ -61,14 +61,11 @@ static const float *g_los_overlay_minimum_range = (const float *)0x202625C;
 /* Stock FakeTargetInGeoDB #114265 RelativeScanningPosition (engine units). */
 static const float g_los_ground_offset[3] = {0,0,520};
 
-static u32 los_elapsed_us(long long start, long long end)
-{
-    return end >= start && g_los_frequency > 0 ?
-        (u32)((double)(end - start) * 1000000.0 / (double)g_los_frequency) : 0;
-}
-
 static u32 los_overlay_point_count(const los_overlay_frame *frame)
 { return (frame->header.cells + 1) * (frame->header.cells + 1); }
+/* Lattice points the frame holds: none with MESH off, and points[] and edge_hash[] are then left stale. */
+static u32 los_overlay_mesh_points(const los_overlay_frame *frame)
+{ return frame->header.mesh ? los_overlay_point_count(frame) : 0; }
 static u32 los_overlay_ring_segments(const los_overlay_frame *frame)
 { return frame->header.adaptive ? 60 : LOS_OVERLAY_RING; }
 static u32 los_overlay_ring_points(const los_overlay_frame *frame)
@@ -122,13 +119,18 @@ static u32 los_overlay_grid_index_stride(u32 cells, u32 sequence, u32 stride)
     }
 }
 
-/* These frame copies are all word aligned and multiples of four bytes. Avoid a
- * byte loop over several MB while the exchange try-lock is held (no CRT). */
-static void los_overlay_copy(void *destination, const void *source, u32 bytes)
+/* Everything the header says is filled: up to 4 MB, with the exchange try-lock held. */
+static void los_overlay_copy_frame(los_overlay_frame *to, const los_overlay_frame *from)
 {
-    typedef u32 __attribute__((may_alias)) word;
-    word *out = destination; const word *in = source;
-    for (u32 i = 0; i < bytes/4; i++) out[i] = in[i];
+    const los_overlay_header *h = &from->header;
+    to->header = *h;
+    if (!h->active) return;
+    memcpy(to->points,from->points,los_overlay_mesh_points(from)*sizeof from->points[0]);
+    memcpy(to->ring,from->ring,sizeof from->ring);
+    memcpy(to->labels,from->labels,sizeof from->labels);
+    if (!h->mesh) return;
+    memcpy(to->edges,from->edges,h->edge_count*sizeof from->edges[0]);
+    memcpy(to->edge_hash,from->edge_hash,sizeof from->edge_hash);
 }
 
 static void los_overlay_publish(u32 tick, int force)
@@ -149,16 +151,7 @@ static void los_overlay_publish(u32 tick, int force)
     }
     work->header.sequence = ++g_los_overlay_sequence;
     long long copy_start = los_profile_begin();
-    los_overlay_copy(&g_los_overlay_published.header, &work->header, sizeof work->header);
-    if (work->header.active) {
-        los_overlay_copy(g_los_overlay_published.points, work->points,
-               los_overlay_point_count(work) * sizeof work->points[0]);
-        los_overlay_copy(g_los_overlay_published.ring, work->ring, sizeof work->ring);
-        los_overlay_copy(g_los_overlay_published.labels, work->labels, sizeof work->labels);
-        los_overlay_copy(g_los_overlay_published.edges, work->edges,
-                         work->header.edge_count * sizeof work->edges[0]);
-        los_overlay_copy(g_los_overlay_published.edge_hash, work->edge_hash, sizeof work->edge_hash);
-    }
+    los_overlay_copy_frame(&g_los_overlay_published,work);
     g_los_overlay_publish_tick = tick;
     __sync_lock_release(&g_los_overlay_exchange);
     los_profile_end(copy_start,&g_los_profile_query.copy_us,0);
@@ -212,13 +205,14 @@ static void los_overlay_sample_marker(los_overlay_frame *frame)
 }
 
 static void los_overlay_begin(const los_unit *unit, const float *origin, float sight_range, u32 cells,
-                              u32 tick, int clear_published, const los_detection_profile *detection)
+                              u32 tick, int clear_published, const los_detection_profile *detection,
+                              u32 mesh)
 {
     los_overlay_frame *frame = &g_los_overlay_work;
     memset(&g_los_profile_query,0,sizeof g_los_profile_query);
     memset(&frame->header, 0, sizeof frame->header);
     frame->header.active = 1;
-    frame->header.mesh = 1; /* Full geometry by default; producer can request rings only. */
+    frame->header.mesh = mesh; /* 0: rings only */
     frame->header.shooter_id = unit->id;
     frame->header.cells = cells;
     frame->header.units_per_metre = los_units_per_metre();
@@ -237,10 +231,10 @@ static void los_overlay_begin(const los_unit *unit, const float *origin, float s
         float cell = origin[i] / step;
         frame->header.grid[i] = (float)(int)(cell + (cell >= 0 ? .5f : -.5f)) * step;
     }
-    memset(frame->points, 0, los_overlay_point_count(frame) * sizeof frame->points[0]);
+    memset(frame->points, 0, los_overlay_mesh_points(frame) * sizeof frame->points[0]);
     memset(frame->ring, 0, sizeof frame->ring);
     memset(frame->labels, 0, sizeof frame->labels);
-    memset(frame->edge_hash, 0, sizeof frame->edge_hash);
+    if (mesh) memset(frame->edge_hash, 0, sizeof frame->edge_hash);
     if (unit->id == LOS_CURSOR_ID) los_overlay_sample_marker(frame);
     if (clear_published) los_overlay_publish(tick,1);
 }
@@ -276,8 +270,7 @@ static void los_overlay_ring_direction(u32 index, float *x, float *y)
         directions[ready][0] = ready ? dx*0.9998476952f-dy*0.0174524064f : dx;
         directions[ready][1] = ready ? dy*0.9998476952f+dx*0.0174524064f : dy;
         float squared = directions[ready][0]*directions[ready][0]+directions[ready][1]*directions[ready][1];
-        float length;
-        __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+        float length = wg_sqrt(squared);
         /* Keep rounding/recurrence drift inside the radius, including the
          * outer edge of the Poor-stealth ring. */
         directions[ready][0] *= 0.99999988f/length;
@@ -364,11 +357,11 @@ static void los_overlay_classify_disk(const los_overlay_header *h, los_overlay_p
                                       const los_ground_context *ground)
 {
     float x = point->position[0]-h->origin[0], y = point->position[1]-h->origin[1];
-    float squared = x*x+y*y, length;
+    float squared = x*x+y*y;
     if (!(squared > h->radius*h->radius)) { los_overlay_classify(point,ground); return; }
     point->state = 3;
     if (!los_ground_height(point->position[0],point->position[1],&point->position[2])) return;
-    __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+    float length = wg_sqrt(squared);
     los_overlay_point rim = *point;
     rim.position[0] = h->origin[0]+x*(h->radius*.99999988f/length);
     rim.position[1] = h->origin[1]+y*(h->radius*.99999988f/length);

@@ -14,7 +14,6 @@ typedef struct {
     los_garrison garrison;
 } los_ground_context;
 typedef void *(THISCALL *fn_los_snapshot)(void *, void *);
-typedef void (THISCALL *fn_los_table)(void *, u32 *, void *);
 typedef float (__attribute__((cdecl)) *fn_los_ground_range)(void *, void *, void *);
 typedef u32 (THISCALL *fn_los_kind)(void *);
 typedef float (__attribute__((cdecl)) *fn_los_altitude)(void *, float);
@@ -34,8 +33,6 @@ static fn_los_snapshot g_los_snapshot = (fn_los_snapshot)0xB97A20;
 static fn_los_ground_range g_los_ground_range = (fn_los_ground_range)0xBAF220;
 static fn_los_kind g_los_kind = (fn_los_kind)0xA72D10;
 static fn_los_altitude g_los_altitude = (fn_los_altitude)0xBB12B0;
-static void **g_los_module_descriptor = (void **)0x201E6A0;
-static u32 *g_los_module_tables = (u32 *)0x2026F10;
 static const u8 *g_los_relief_enabled = (const u8 *)0x20263CD;
 static const u8 *g_los_obstacles_enabled = (const u8 *)0x20263CE;
 static void **g_los_cells_manager = (void **)0x20266C0;
@@ -54,20 +51,7 @@ static fn_los_allocator_free g_los_allocator_free = (fn_los_allocator_free)0x52B
 static const float g_los_reference_ground_sight = 260000.0f;
 
 /* The registered unit's live scanner configuration (BB1CB0's lookup), or 0. */
-static u8 *los_ground_optics(u32 id)
-{
-    if (!mapped_ptr(*g_los_module_descriptor,0xB8)) return 0;
-    u32 module_index = *(u32 *)((u8 *)*g_los_module_descriptor + 0xB4);
-    if (module_index >= 4096) return 0;
-    void *table = (void *)g_los_module_tables[module_index];
-    if (!mapped_ptr(table,4)) return 0;
-    u32 view[2] = {0,0};
-    ((fn_los_table)((u32 *)*(u32 *)table)[0x3C/4])(table, view, 0);
-    u32 index = id & 0xFFFF;
-    if (index >= view[1] || !mapped_ptr((u32 *)view[0]+index,4)) return 0;
-    u8 *optics = (u8 *)((u32 *)view[0])[index];
-    return mapped_ptr(optics,0x40) ? optics : 0;
-}
+static const u8 *los_ground_optics(u32 id) { return module_view(0xB4,id,0x40); }
 
 /* Scanner configuration's live ground OpticalStrength, the value CAAAD0 uses
  * against ground targets (target kinds 2/3) for every observer, helicopters
@@ -106,12 +90,12 @@ static int los_ground_prepare(los_ground_context *out, void *shooter, const void
     if (!los_finite(out->forest)) return 0;
     /* Both detection modes need ground optics. Suppliers without them get only
      * their WPN resupply radius in los_update, without detection queries. */
-    u8 *optics = los_ground_optics(unit.id);
+    const u8 *optics = los_ground_optics(unit.id);
     out->optical_strength = los_ground_optical_strength(unit.id);
     if (!optics || !(out->optical_strength > 0)) return 0;
     /* Exposure depends on the selected unit's visibility, never its optics. */
     if (mode == LOS_MODE_EXPOSURE) { out->range = g_los_reference_ground_sight; return 1; }
-    out->range = g_los_ground_range(out->spatial, out->snapshot, optics);
+    out->range = g_los_ground_range(out->spatial, out->snapshot, (u8 *)optics);
     if (!los_finite(out->range)) return 0;
     if (*g_los_overlay_minimum_range > out->range) out->range = *g_los_overlay_minimum_range;
     return out->range > 0;
@@ -167,8 +151,7 @@ static float los_ground_test_from(const los_ground_context *context, const float
         if (g_los_terrain(*g_los_terrain_manager, eye, to, hit, 0)) {
             float squared = 0;
             for (u32 i = 0; i < 3; i++) { float d = hit[i]-eye[i]; squared += d*d; }
-            float distance;
-            __asm__("sqrtss %1, %0" : "=x"(distance) : "x"(squared));
+            float distance = wg_sqrt(squared);
             if (distance < cutoff) { cutoff = distance; *blocked = 1; }
         }
     }

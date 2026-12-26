@@ -62,7 +62,7 @@ static void eo_config(const char *path)
             } else eq_copy(o.text,value,sizeof o.text);
             eq_copy(key+suffix,"_sound",sizeof key-suffix);
             n = GetPrivateProfileStringA(section,key,"\1",value,sizeof value,path);
-            o.has_sound = !eq_equal(value,"\1"); /* Empty explicitly means silent; absent inherits. */
+            o.has_sound = !same_text(value,"\1"); /* Empty explicitly means silent; absent inherits. */
             if (o.has_sound && (n >= ES_PATH || !es_parse(&o.sound,kind,value,g_dir))) {
                 memset(&o.sound,0,sizeof o.sound);
                 log_s("dui: invalid objective sound (silent): ");
@@ -70,7 +70,7 @@ static void eo_config(const char *path)
             }
             eq_copy(key+suffix,"_sound_red",sizeof key-suffix);
             n = GetPrivateProfileStringA(section,key,"\1",value,sizeof value,path);
-            int has_red = !eq_equal(value,"\1");
+            int has_red = !same_text(value,"\1");
             if (has_red) {
                 if (n >= ES_PATH || !es_parse(&o.red,kind,value,g_dir)) {
                     memset(&o.red,0,sizeof o.red);

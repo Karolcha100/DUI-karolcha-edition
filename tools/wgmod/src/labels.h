@@ -28,9 +28,11 @@
  *
  * The label instance L (TGfxInstanceCompanyInfoLabel, vtable 0x1987B48, update 0x9B4930, vt[5]) pushes the applied
  * fields marked dirty in L+0xC / L+0x10 through the setters into the element queue. Its crit list at L+0x1A4 is
- * {count | flags, data}, 16-byte entries (0x11CC250). Our update wrapper records K -> L (xmap below).
+ * {count | flags, data}, 16-byte entries (0x11CC250). Our update wrapper records K -> L (g_lp_label).
  */
 
+#include "record_table.h"
+#include "pointer_map.h"
 #include "label_draw.h"
 
 #define LP_LABEL_VT     0x01987B48u   /* TGfxInstanceCompanyInfoLabel */
@@ -57,36 +59,6 @@ static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MA
 static void lr_icon(u8 *icon, void *ctx);
 static void lr_aim_forget(u8 *l);
 static void lr_scan(u8 *k);
-static void lr_emap_forget(u8 *k);
-
-typedef struct { char b[1400]; u32 n; } lp_buf;
-static void lp_s(lp_buf *s, const char *t) { while (*t && s->n < sizeof s->b - 2) s->b[s->n++] = *t++; s->b[s->n] = 0; }
-static void lp_x(lp_buf *s, u32 v, int digits)
-{
-    char t[9];
-    for (int i = digits - 1; i >= 0; i--, v >>= 4) t[i] = "0123456789abcdef"[v & 15];
-    t[digits] = 0;
-    lp_s(s, t);
-}
-static void lp_u(lp_buf *s, u32 v)
-{
-    char t[12], *q = t + 11;
-    *q = 0;
-    do *--q = (char)('0' + v % 10); while (v /= 10);
-    lp_s(s, q);
-}
-static void lp_f(lp_buf *s, float v)   /* fixed, 4 decimals; enough for matrices and rectangles */
-{
-    if (!(v == v)) { lp_s(s, "nan"); return; }
-    if (v < 0) { lp_s(s, "-"); v = -v; }
-    if (v > 4e9f) { lp_s(s, "big"); return; }
-    u32 i = (u32)v, f = (u32)((v - (float)i) * 10000.0f + 0.5f);
-    if (f >= 10000) { i++; f -= 10000; }
-    lp_u(s, i); lp_s(s, ".");
-    char t[5] = {(char)('0' + f / 1000), (char)('0' + f / 100 % 10), (char)('0' + f / 10 % 10), (char)('0' + f % 10), 0};
-    lp_s(s, t);
-}
-static void lp_end(lp_buf *s) { lp_s(s, "\n"); log_s(s->b); }
 
 /* ---- plate and drawer ---- */
 
@@ -112,65 +84,27 @@ static void *lp_drawer(u8 *k, float *scale)
 {
     u8 *desc = *(u8 **)(k + LP_ELEM_K);
     u8 *r = readable(desc, 0x34) ? *(u8 **)(desc + 0x30) : 0;
-    u8 *style = readable(r, 0x48) ? *(u8 **)(r + LP_R_STYLE) : 0;
-    u8 *r1 = readable(style, 8) ? *(u8 **)(style + 4) : 0;
-    u8 *r2 = readable(r1, 0x10) ? *(u8 **)(r1 + 0xC) : 0;
-    void *drawer = readable(r2, 0x14) ? *(void **)(r2 + 0x10) : 0;
-    if (!readable(drawer, 0x10)) return 0;
-    void *so = StyleObject(style);
-    float s = readable(so, 4) ? ((fn_float)(**(void ***)so))(so) : 0;
+    float s;
+    void *drawer = pd_drawer(readable(r, 0x48) ? *(u8 **)(r + LP_R_STYLE) : 0, &s, 0);
     *scale = s > 0 && s <= 8 ? s : 1;
     return drawer;
 }
 
 /* K -> L: the label container's root K (what the draws get) to the label instance L, filled by the update wrapper
- * below and cleared by L's destructor hook. Open addressing keyed by K; an entry whose lbl is 0 is reusable. */
-#define XMAP_SIZE 4096
-static struct { void *x; void *lbl; } g_xmap[XMAP_SIZE];
+ * below and cleared by L's destructor hook. */
+static pointer_map g_lp_label;
 
-static u32 id_hash(u32 id) { return (id ^ (id >> 16)) * 2654435761u; }
-
-static void xmap_put(void *x, void *lbl)
-{
-    u32 h = ((u32)x >> 4) * 2654435761u, spare = XMAP_SIZE;
-    for (u32 i = 0; i < 16; i++) {
-        u32 k = (h + i) & (XMAP_SIZE - 1);
-        if (g_xmap[k].x == x) { g_xmap[k].lbl = lbl; return; }
-        if (!g_xmap[k].lbl && spare == XMAP_SIZE) spare = k;
-        if (!g_xmap[k].x) break;
-    }
-    /* Search past deleted slots before reusing one: a duplicate key could
-     * survive destruction and later resurrect the freed label pointer. */
-    u32 k = spare != XMAP_SIZE ? spare : h & (XMAP_SIZE - 1);
-    g_xmap[k].x = x;
-    g_xmap[k].lbl = lbl;
-}
-
-static u8 *xmap_get(void *x)
-{
-    u32 h = ((u32)x >> 4) * 2654435761u;
-    for (u32 i = 0; i < 16; i++) {
-        u32 k = (h + i) & (XMAP_SIZE - 1);
-        if (g_xmap[k].x == x) return g_xmap[k].lbl;
-        if (g_xmap[k].x == 0) return 0;
-    }
-    return 0;
-}
-
-static void xmap_drop(void *x, void *lbl)
-{
-    u32 h = ((u32)x >> 4) * 2654435761u;
-    for (u32 i = 0; i < 16; i++) {
-        u32 k = (h + i) & (XMAP_SIZE - 1);
-        if (g_xmap[k].x == x) { if (g_xmap[k].lbl == lbl) g_xmap[k].lbl = 0; return; }   /* keeps the probe chain */
-        if (g_xmap[k].x == 0) return;
-    }
-}
+/* Element -> K for the elements that keep no owner at +0xB0 (seen in game: TFeedbackIcons has 0 there,
+ * TMinorCritsList a code address). The first plate draw of each K scans K's fields for them (lr_scan); an entry
+ * K -> K marks K as scanned. L's destructor drops that mark and every element mapped to K, so an element allocated
+ * later at a dead one's address can't resolve to the freed K. */
+static pointer_map g_lr_elem;
+static u32 g_lr_scan_logs;
 
 static void lp_update_map(void *l)
 {
     u8 *c = *(u8 **)((u8 *)l + LP_L_K);
-    if (heap_ptr(c) && *(void **)c) xmap_put(*(void **)c, l);
+    if (heap_ptr(c) && *(void **)c) pointer_map_put(&g_lp_label, *(void **)c, l);
 }
 static void THISCALL lp_update(void *l)
 {
@@ -227,7 +161,7 @@ static void THISCALL lp_icon_draw(void *icon, void *ctx)
  * leaves vanilla's element alone and installs nothing of its own. Stun stripes need the crit line. With the morale
  * ring off, the tiles leave the panic square (2) to vanilla, like the loaded-passenger square.
  *
- * K -> L comes from the update hook (xmap); L's destructor drops the entry.
+ * K -> L comes from the update hook (g_lp_label); L's destructor drops the entry.
  */
 
 #define LR_FEEDBACK_VT   0x019FF5BCu   /* CompanyLabel::TFeedbackIcons */
@@ -305,11 +239,11 @@ static void lr_diag(void)
     if (t - g_lr_period < 10000) return;
     static const char *const nm[LR_N] = {"plates", "no-label", "rings", "stunned", "timed", "tile-draws", "tile-miss",
                                          "lock-tiles", "shots", "crit-lines", "crit-miss", "stunned-text-hidden"};
-    lp_buf b = {{0}, 0};
-    lp_s(&b, "dui: label redesign over 10 s:");
-    for (int i = 0; i < LR_N; i++) { lp_s(&b, " "); lp_s(&b, nm[i]); lp_s(&b, "="); lp_u(&b, g_lr_n[i]); g_lr_n[i] = 0; }
-    lp_s(&b, " rate="); lp_f(&b, g_lr_rate);
-    lp_end(&b);
+    sbuf b = SBUF(400);
+    sb_s(&b, "dui: label redesign over 10 s:");
+    for (int i = 0; i < LR_N; i++) { sb_s(&b, " "); sb_s(&b, nm[i]); sb_s(&b, "="); sb_u(&b, g_lr_n[i]); g_lr_n[i] = 0; }
+    sb_s(&b, " rate="); sb_f(&b, g_lr_rate, 4);
+    sb_log(&b);
     g_lr_period = t;
 }
 
@@ -340,22 +274,22 @@ static void lr_log_miss(const char *what, void *elem, u8 *k)
 {
     if (g_lr_miss_logs >= 8) return;
     g_lr_miss_logs++;
-    lp_buf b = {{0}, 0};
-    lp_s(&b, "dui: label redesign: "); lp_s(&b, what); lp_s(&b, " owner ");
-    lp_s(&b, k ? "found" : "not found:");
+    sbuf b = SBUF(400);
+    sb_s(&b, "dui: label redesign: "); sb_s(&b, what); sb_s(&b, " owner ");
+    sb_s(&b, k ? "found" : "not found:");
     u8 *e = elem;
     for (int i = 0; i < 4 && !k; i++) {
         u8 *o = readable(e + LP_ELEM_K, 4) ? *(u8 **)(e + LP_ELEM_K) : 0;
-        lp_s(&b, " -> "); lp_x(&b, readable(o, 4) ? *(u32 *)o : 0, 8);
+        sb_s(&b, " -> "); sb_hex(&b, readable(o, 4) ? *(u32 *)o : 0, 8);
         if (!readable(o, LP_ELEM_K + 4)) break;
         e = o;
     }
-    lp_end(&b);
+    sb_log(&b);
 }
 
 static u8 *lr_label(u8 *k)
 {
-    u8 *l = xmap_get(k);
+    u8 *l = pointer_map_get(&g_lp_label, k);
     if (!heap_ptr(l) || *(u32 *)l != LP_LABEL_VT) return 0;
     u8 *c = *(u8 **)(l + LP_L_K);
     return heap_ptr(c) && *(u8 **)c == k ? l : 0;
@@ -364,7 +298,7 @@ static u8 *lr_label(u8 *k)
 static void lr_label_forget(void *l)
 {
     u8 *c = *(u8 **)((u8 *)l + LP_L_K);
-    if (heap_ptr(c)) { xmap_drop(*(void **)c, l); lr_emap_forget(*(u8 **)c); }
+    if (heap_ptr(c)) { pointer_map_drop(&g_lp_label, *(void **)c, l); pointer_map_drop_value(&g_lr_elem, *(void **)c); }
     if (g_label_lock_tile) lr_aim_forget(l);
 }
 static void *THISCALL lr_label_dtor(void *l, int flags)
@@ -387,20 +321,19 @@ static void lr_end(pdraw *d)
     int fail = g_panel_batch ? pb_flush(d) : 0;
     g_pb_n = 0;
     if (fail && !g_lr_fail++) {
-        lp_buf b = {{0}, 0};
-        lp_s(&b, "dui: label redesign: batch check "); lp_u(&b, (u32)fail); lp_s(&b, " failed");
-        lp_end(&b);
+        sbuf b = SBUF(400);
+        sb_s(&b, "dui: label redesign: batch check "); sb_u(&b, (u32)fail); sb_s(&b, " failed");
+        sb_log(&b);
     }
 }
 
 /* ---- stun timer (sim side writes, UI reads) ---- */
 
-#define LR_STUN_SLOTS 4096
-typedef struct { volatile u32 key, seq; volatile float start, dur, now; volatile long long qpc; } lr_stun_slot;
-static lr_stun_slot g_lr_stun[LR_STUN_SLOTS];   /* key = the label L */
+/* Per label L: the longest stun left among its units at the sim time `now`, reached at qpc on the wall clock. */
+typedef struct { float start, dur, now; long long qpc; } lr_stun;
+RECORD_TABLE(g_lr_stun, lr_stun, 4096);
 static float g_lr_last_now, g_lr_now0;
 static long long g_lr_q0;
-#define LR_BARRIER() __asm__ volatile("" ::: "memory")
 
 static float lr_stun_duration(u8 *m)   /* as 0xCA0637 / 0xCA070F */
 {
@@ -420,63 +353,17 @@ static float lr_stun_duration(u8 *m)   /* as 0xCA0637 / 0xCA070F */
     return dur;
 }
 
-/* A record nobody can still be reading usefully: its stun ended over 5 s of sim time ago, or it was written in an
- * earlier match (the sim clock went backwards). Keys are never cleared, so lookups that stop at an empty slot stay
- * valid; finished slots are reused instead, which keeps the table from filling up over a long session. */
-static int lr_stun_dead(const lr_stun_slot *t, float now)
+/* Fraction of the stun left on label L, or -1 without a record. */
+static float lr_stun_left(const u8 *l)
 {
-    return now < t->now || now - t->start > t->dur + 5;
-}
-
-static void lr_stun_put(u32 key, float start, float dur, float now)
-{
-    u32 h = id_hash(key >> 3);
-    lr_stun_slot *s = 0, *spare = 0;
-    for (u32 i = 0; i < 32; i++) {
-        lr_stun_slot *t = &g_lr_stun[(h + i) & (LR_STUN_SLOTS - 1)];
-        if (t->key == key) { s = t; break; }
-        if (t->key == 0) { if (!spare) spare = t; break; }
-        if (!spare && lr_stun_dead(t, now)) spare = t;
-    }
-    if (!s) s = spare;
-    if (!s) return;
-    long long q;
-    QueryPerformanceCounter(&q);
-    s->seq++; LR_BARRIER();
-    s->key = key; s->start = start; s->dur = dur; s->now = now; s->qpc = q;
-    LR_BARRIER(); s->seq++;
-}
-
-/* Fraction of the stun left on label L (key), or -1 without a record. */
-static float lr_stun_left(u32 key)
-{
-    u32 h = id_hash(key >> 3);
-    lr_stun_slot *s = 0;
-    for (u32 i = 0; i < 32; i++) {
-        lr_stun_slot *t = &g_lr_stun[(h + i) & (LR_STUN_SLOTS - 1)];
-        if (t->key == key) { s = t; break; }
-        if (t->key == 0) return -1;
-    }
-    if (!s) return -1;
-    float start = 0, dur = 0, now = 0;
-    long long q = 0;
-    for (int tries = 0; tries < 4; tries++) {
-        u32 a = s->seq;
-        if (a & 1) continue;
-        LR_BARRIER();
-        start = s->start; dur = s->dur; now = s->now; q = s->qpc;
-        LR_BARRIER();
-        if (s->seq == a) break;
-        dur = 0;
-    }
-    if (s->key != key) return -1;   /* the slot was handed to another label meanwhile */
-    if (!(dur > 0) || !g_pd_freq) return -1;
+    lr_stun s;
+    if (!g_pd_freq || !record_get(&g_lr_stun, l, &s) || !(s.dur > 0)) return -1;
     long long t;
     QueryPerformanceCounter(&t);
-    float real = (float)((double)(t - q) / (double)g_pd_freq);
+    float real = (float)((double)(t - s.qpc) / (double)g_pd_freq);
     if (real < 0) real = 0;
     if (real > 0.5f) real = 0.5f;   /* paused or no tick since: stop at the last known value + half a second */
-    float f = (dur - (now - start) - real * g_lr_rate) / dur;
+    float f = (s.dur - (s.now - s.start) - real * g_lr_rate) / s.dur;
     return f < 0 ? 0 : f > 1 ? 1 : f;
 }
 
@@ -484,7 +371,6 @@ static lr_fn_2 orig_stun_tick;
 static void THISCALL lr_stun_tick(void *mod, void *tick)
 {
     orig_stun_tick(mod, tick);
-    u8 *m = mod;
     if (!tick) return;
     float now = ((float *)tick)[2];
     if (now != g_lr_last_now && g_pd_freq) {   /* sim clock rate, measured over a second or more */
@@ -498,7 +384,17 @@ static void THISCALL lr_stun_tick(void *mod, void *tick)
         }
         g_lr_last_now = now;
     }
-    (void)m;
+}
+
+/* The module of unit *id in a label's unit collection, or 0: the lookup at 0xBFE084 (damage) and 0xBFDF24 (weapons),
+ * by the id's low half in the collection's two spans. Sim thread only. */
+static u8 *lr_unit_module(const u32 *units, const void *id)
+{
+    if (!units || !units[0] || !id) return 0;
+    u32 i = *(const unsigned short *)id;
+    u8 *m = i < units[2] ? ((u8 **)units[1])[i] : 0;
+    if (!m && i < units[4]) m = ((u8 **)units[3])[i];
+    return heap_ptr(m) ? m : 0;
 }
 
 /* The label's damage record: 0xC02C20 calls 0xBFE080(units, &id, rec, ...) once per unit of the label (it ORs the
@@ -509,12 +405,8 @@ typedef void(__attribute__((cdecl)) *lr_fn_unit)(void *, void *, void *, void *,
 static lr_fn_unit orig_dmg_unit;
 static void lr_dmg_unit_note(void *units, void *id, void *rec)
 {
-    u32 *map = units;   /* the lookup at 0xBFE084 */
-    if (!map || !map[0] || !id) return;
-    u32 i = *(unsigned short *)id;
-    u8 *m = i < map[2] ? ((u8 **)map[1])[i] : 0;
-    if (!m && i < map[4]) m = ((u8 **)map[3])[i];
-    if (!heap_ptr(m) || !m[LR_DMG_STUNNED]) return;
+    u8 *m = lr_unit_module(units, id);
+    if (!m || !m[LR_DMG_STUNNED]) return;
     float start = *(float *)(m + LR_DMG_STUN_T0), dur = lr_stun_duration(m), left = dur - (g_lr_last_now - start);
     if (g_lr_acc.rec != rec || g_lr_acc.now != g_lr_last_now || left > g_lr_acc.left) {
         g_lr_acc.rec = rec; g_lr_acc.now = g_lr_last_now; g_lr_acc.start = start; g_lr_acc.dur = dur; g_lr_acc.left = left;
@@ -530,7 +422,11 @@ static void lr_dmg_label_note(void *mod, void *rec)
 {
     if (g_lr_acc.rec != rec || g_lr_acc.now != g_lr_last_now) return;
     u8 *l = *(u8 **)((u8 *)mod + 0x10);
-    if (heap_ptr(l)) lr_stun_put((u32)l, g_lr_acc.start, g_lr_acc.dur, g_lr_acc.now);
+    if (heap_ptr(l)) {
+        lr_stun s = {g_lr_acc.start, g_lr_acc.dur, g_lr_acc.now, 0};
+        QueryPerformanceCounter(&s.qpc);
+        record_store(&g_lr_stun, l, 0, &s);
+    }
     g_lr_acc.rec = 0;
 }
 static void THISCALL lr_dmg_label(void *mod, void *rec)
@@ -548,54 +444,12 @@ typedef struct {
     float aim_start, aim_end; /* T+0x2C / T+0x28 */
 } lr_wpn_data;
 typedef struct { lr_wpn_data d; float written; } lr_wpn_rec;
-
-#define LR_WPN_SLOTS 4096
-typedef struct { volatile u32 key, seq; volatile float written; lr_wpn_data d; } lr_wpn_slot;
-static lr_wpn_slot g_lr_wpn[LR_WPN_SLOTS];   /* key = the label L */
+RECORD_TABLE(g_lr_wpn, lr_wpn_rec, 4096);
 
 static float lr_sim_clock(void)   /* sim thread: the sim time, as 0xBB04D0 */
 {
-    const u8 *c = *(const u8 *const *)SIM_CLOCK;
-    return heap_ptr(c) ? (float)*(const int *)(c + 0xD0) * 0.2f : -1;
-}
-
-static void lr_wpn_put(u32 key, const lr_wpn_data *d, float now)
-{
-    u32 h = id_hash(key >> 3);
-    lr_wpn_slot *s = 0, *spare = 0;
-    for (u32 i = 0; i < 32; i++) {
-        lr_wpn_slot *t = &g_lr_wpn[(h + i) & (LR_WPN_SLOTS - 1)];
-        if (t->key == key) { s = t; break; }
-        if (t->key == 0) { if (!spare) spare = t; break; }
-        if (!spare && (now < t->written || now - t->written > 10)) spare = t;   /* dead label or an older match */
-    }
-    if (!s) s = spare;
-    if (!s) return;
-    s->seq++; LR_BARRIER();
-    s->key = key; s->written = now; s->d = *d;
-    LR_BARRIER(); s->seq++;
-}
-
-/* UI thread: label L's record; 0 without one. */
-static int lr_wpn_get(u32 key, lr_wpn_rec *r)
-{
-    u32 h = id_hash(key >> 3);
-    lr_wpn_slot *s = 0;
-    for (u32 i = 0; i < 32; i++) {
-        lr_wpn_slot *t = &g_lr_wpn[(h + i) & (LR_WPN_SLOTS - 1)];
-        if (t->key == key) { s = t; break; }
-        if (t->key == 0) return 0;
-    }
-    if (!s) return 0;
-    for (int tries = 0; tries < 4; tries++) {
-        u32 a = s->seq;
-        if (a & 1) continue;
-        LR_BARRIER();
-        r->d = s->d; r->written = s->written;
-        LR_BARRIER();
-        if (s->seq == a) return s->key == key;
-    }
-    return 0;
+    int ticks = sim_ticks();
+    return ticks >= 0 ? (float)ticks * 0.2f : -1;
 }
 
 /* 0xC02C20 resets a flag, calls 0xBFDF20(units, &id, rec, &flag) for each unit of the label, then 0xC017C0(label
@@ -630,12 +484,8 @@ static void lr_wpn_turret(u8 *T, lr_wpn_data *d)
 static void lr_wpn_unit_note(void *units, void *id, void *rec, void *flag, u8 before)
 {
     if (before || !flag || !*(u8 *)flag) return;   /* this unit gave the label its turret */
-    u32 *map = units;   /* the lookup at 0xBFDF24, as 0xBFE080's */
-    if (!map || !map[0] || !id) return;
-    u32 i = *(unsigned short *)id;
-    u8 *m = i < map[2] ? ((u8 **)map[1])[i] : 0;
-    if (!m && i < map[4]) m = ((u8 **)map[3])[i];
-    if (!heap_ptr(m)) return;
+    u8 *m = lr_unit_module(units, id);
+    if (!m) return;
     u8 **tur = *(u8 ***)(m + 0x20);
     u32 nt = *(u32 *)(m + 0x24);
     if (!heap_ptr(tur) || nt > 16) return;
@@ -662,12 +512,9 @@ static void lr_wpn_label_note(void *mod, void *rec)
     u8 *l = *(u8 **)((u8 *)mod + 0x10);
     float now = lr_sim_clock();
     if (!heap_ptr(l) || now < 0) { g_lr_wacc.rec = 0; return; }
-    if (g_lr_wacc.rec == rec && g_lr_wacc.now == now) {
-        lr_wpn_put((u32)l, &g_lr_wacc.d, now);
-    } else {
-        static const lr_wpn_data none = {LR_NO_TARGET, 0, 0, -1, 0, 0};   /* nothing engaged */
-        lr_wpn_put((u32)l, &none, now);
-    }
+    lr_wpn_rec w = {{LR_NO_TARGET, 0, 0, -1, 0, 0}, now};   /* nothing engaged */
+    if (g_lr_wacc.rec == rec && g_lr_wacc.now == now) w.d = g_lr_wacc.d;
+    record_store(&g_lr_wpn, l, 0, &w);
     g_lr_wacc.rec = 0;   /* rec is the writer's stack local, the same for every label */
 }
 static void THISCALL lr_wpn_label(void *mod, void *rec)
@@ -800,7 +647,7 @@ static void lr_plate(u8 *k, void *ctx, const float *r)
     int morale = *(int *)(l + LR_L_MORALE);
     float stun_f = 1;
     u32 stripe_col = 0;
-    int stunned = lr_stripes(l, l[LR_L_STUNNED] ? lr_stun_left((u32)l) : -1, &stun_f, &stripe_col);
+    int stunned = lr_stripes(l, l[LR_L_STUNNED] ? lr_stun_left(l) : -1, &stun_f, &stripe_col);
     int ring = g_label_morale_ring && morale >= 1 && morale <= 3;
     /* The crit line belongs to the full label; merged labels hide [K+0xB8] (0x11BE757) and show no crits. */
     u8 *full = *(u8 **)(k + LR_K_FULL);
@@ -825,65 +672,28 @@ static void lr_plate(u8 *k, void *ctx, const float *r)
     lr_end(&d);
 }
 
-/* Element -> K for the elements that keep no owner at +0xB0 (seen in game: TFeedbackIcons has 0 there,
- * TMinorCritsList a code address). The first plate draw of each K scans K's fields for them; an entry K -> K marks
- * K as scanned, and L's destructor clears that mark. */
-#define LR_EMAP 4096
-static struct { void *e; u8 *k; } g_lr_emap[LR_EMAP];
-static u32 g_lr_scan_logs;
-static void lr_emap_put(void *e, u8 *k)
-{
-    u32 h = ((u32)e >> 4) * 2654435761u, spare = LR_EMAP;
-    for (u32 i = 0; i < 16; i++) {
-        u32 j = (h + i) & (LR_EMAP - 1);
-        if (g_lr_emap[j].e == e) { g_lr_emap[j].k = k; return; }
-        if (!g_lr_emap[j].k && spare == LR_EMAP) spare = j;
-        if (!g_lr_emap[j].e) break;
-    }
-    u32 j = spare != LR_EMAP ? spare : h & (LR_EMAP - 1);
-    g_lr_emap[j].e = e;
-    g_lr_emap[j].k = k;
-}
-static u8 *lr_emap_get(void *e)
-{
-    u32 h = ((u32)e >> 4) * 2654435761u;
-    for (u32 i = 0; i < 16; i++) {
-        u32 j = (h + i) & (LR_EMAP - 1);
-        if (g_lr_emap[j].e == e) return g_lr_emap[j].k;
-        if (!g_lr_emap[j].e) return 0;
-    }
-    return 0;
-}
-/* L is going: drop K's scanned mark and every element mapped to K, so an element allocated later at a dead one's
- * address can't resolve to the freed K. Entries keep their key (lookups stop only at an empty slot) and are reused
- * by lr_emap_put. Compares pointers only, never dereferences K. */
-static void lr_emap_forget(u8 *k)
-{
-    if (!k) return;
-    for (u32 j = 0; j < LR_EMAP; j++) if (g_lr_emap[j].k == k) g_lr_emap[j].k = 0;
-}
 #define LR_SCAN_FROM 0x0B4
 #define LR_SCAN_TO   0x160
 static void lr_scan(u8 *k)
 {
-    if (lr_emap_get(k) == k) return;
+    if (pointer_map_get(&g_lr_elem, k) == k) return;
     int found = 0;
-    lp_buf b = {{0}, 0};
-    lp_s(&b, "dui: label redesign: K fields with label vtables:");
+    sbuf b = SBUF(700);
+    sb_s(&b, "dui: label redesign: K fields with label vtables:");
     for (u32 off = LR_SCAN_FROM; off < LR_SCAN_TO; off += 4) {
         u8 *v = *(u8 **)(k + off);
         if ((u32)v & 3) continue;   /* the children are aligned objects; K+0x11C holds a number that once hit a guard page */
         if (!heap_ptr(v) || !readable(v, 4)) continue;
         u32 vt = *(u32 *)v;
-        if (vt == LR_FEEDBACK_VT || vt == LR_CRITS_VT) { lr_emap_put(v, k); found++; }
-        if (vt >= 0x019FF300u && vt < 0x019FF800u) { lp_s(&b, " +"); lp_x(&b, off, 3); lp_s(&b, "="); lp_x(&b, vt, 8); }
+        if (vt == LR_FEEDBACK_VT || vt == LR_CRITS_VT) { pointer_map_put(&g_lr_elem, v, k); found++; }
+        if (vt >= 0x019FF300u && vt < 0x019FF800u) { sb_s(&b, " +"); sb_hex(&b, off, 3); sb_s(&b, "="); sb_hex(&b, vt, 8); }
     }
-    lr_emap_put(k, k);
-    if (found < 2 && g_lr_scan_logs < 4) { g_lr_scan_logs++; lp_end(&b); }
+    pointer_map_put(&g_lr_elem, k, k);
+    if (found < 2 && g_lr_scan_logs < 4) { g_lr_scan_logs++; sb_log(&b); }
 }
 static u8 *lr_elem_k(void *e)
 {
-    u8 *k = lr_emap_get(e);
+    u8 *k = pointer_map_get(&g_lr_elem, e);
     return k && k != e ? k : lp_owner(e);
 }
 
@@ -1022,7 +832,7 @@ static lr_aim_slot g_lr_aim[LR_AIM_SLOTS];
 
 static lr_aim_slot *lr_aim_slot_of(u8 *l, int add)
 {
-    u32 h = ((u32)l >> 4) * 2654435761u, spare = LR_AIM_SLOTS;
+    u32 h = pointer_hash(l), spare = LR_AIM_SLOTS;
     for (u32 i = 0; i < 8; i++) {
         u32 k = (h + i) & (LR_AIM_SLOTS - 1);
         if (g_lr_aim[k].l == l) return &g_lr_aim[k];
@@ -1066,7 +876,7 @@ static lr_aim_out lr_aim_state(u8 *l, float aim)
         s->ammo[i] = a[i];
     }
     lr_wpn_rec w;
-    if (lr_wpn_get((u32)l, &w) && in.now >= 0 && in.now - w.written < 2 && in.now + 1 >= w.written &&
+    if (record_get(&g_lr_wpn, l, &w) && in.now >= 0 && in.now - w.written < 2 && in.now + 1 >= w.written &&
         w.d.target != LR_NO_TARGET) {
         in.rec = 1;
         in.target = w.d.target; in.turret = w.d.turret; in.tstate = w.d.tstate; in.rounds = w.d.rounds;
@@ -1163,7 +973,7 @@ static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 col[LR_LINE
         else if (t > secs[j]) secs[j] = t;
     }
     for (u32 i = 0; i < nc; i++) {
-        sbuf b = {{0}, 0};
+        sbuf b = SBUF(160);
         sb_s(&b, lr_crit_word[kinds[i]]);
         if (secs[i] >= 0) {
             int t = (int)secs[i];
@@ -1343,8 +1153,8 @@ static void install_labels(void)
         log_s("dui: label redesign: stun stripes off (they need crit_line=1)\n");
     }
     /* Shared plumbing: the plate draw also maps each label's elements (lr_scan), which the tiles and crit line use. */
-    patch_u32(LP_PLATE_CALL1 + 1, (u32)lp_plate_draw - (LP_PLATE_CALL1 + 5));
-    patch_u32(LP_PLATE_CALL2 + 1, (u32)lp_plate_draw - (LP_PLATE_CALL2 + 5));
+    patch_call(LP_PLATE_CALL1, (void *)lp_plate_draw);
+    patch_call(LP_PLATE_CALL2, (void *)lp_plate_draw);
     patch_u32(LP_LABEL_VT + 0x14, (u32)lp_update);
     patch_u32(LP_LABEL_VT, (u32)lr_label_dtor);
     if (g_label_tiles) patch_u32(LR_FEEDBACK_VT + 8, (u32)lr_feedback_draw);
@@ -1392,12 +1202,12 @@ static void install_labels(void)
         log_s(orig_dmg_label ? "dui: label redesign: stun timer on\n" : "dui: label redesign: stun timer off (full stripes)\n");
         patch_u32(LR_CRITICON_VT + 8, (u32)lr_criticon_draw);
     }
-    lp_buf b = {{0}, 0};
-    lp_s(&b, g_panel_batch ? "dui: label redesign enabled:" : "dui: label redesign enabled (FillRect: no stripes or glyph slants):");
-    if (g_label_tiles) lp_s(&b, " tiles");
-    if (g_label_lock_tile) lp_s(&b, " lock_tile");
-    if (g_label_crit_line) lp_s(&b, " crit_line");
-    if (g_label_morale_ring) lp_s(&b, " morale_ring");
-    if (g_label_stun_stripes) lp_s(&b, " stun_stripes");
-    lp_end(&b);
+    sbuf b = SBUF(400);
+    sb_s(&b, g_panel_batch ? "dui: label redesign enabled:" : "dui: label redesign enabled (FillRect: no stripes or glyph slants):");
+    if (g_label_tiles) sb_s(&b, " tiles");
+    if (g_label_lock_tile) sb_s(&b, " lock_tile");
+    if (g_label_crit_line) sb_s(&b, " crit_line");
+    if (g_label_morale_ring) sb_s(&b, " morale_ring");
+    if (g_label_stun_stripes) sb_s(&b, " stun_stripes");
+    sb_log(&b);
 }

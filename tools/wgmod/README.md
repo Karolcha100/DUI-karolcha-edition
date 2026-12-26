@@ -300,7 +300,7 @@ game's own code, or with no guard around it) is still fatal, but a fault under a
 Pointers into sim objects are tested with `mapped_ptr` and `readable`, which touch the memory under a quiet guard
 (`guard_probe`) instead of calling `IsBadReadPtr`; a fault there just answers "not readable", with no log line and no
 strike. Chains the sim can free between hops are copied out with `probe_copy` and read from the copy
-(`ar_corrected`, the collection vtable in `od_module`). A call through a corrupt function pointer lands outside both
+(`ar_corrected`, the collection vtable in `sim_modules.h`). A call through a corrupt function pointer lands outside both
 images; it is contained too when our code made the call (the log line says "calling a bad address").
 
 `sh tests/run-fuzz-orders.sh [iterations [first seed]]` overwrites random words of the order display's mock sim
@@ -309,7 +309,7 @@ the render and the artillery correction chain over it. It fails on an unchecked 
 memory; `fuzz-orders 1 SEED` replays one run.
 
 `sh tests/run-lint-sim-reads.sh` is a static check for the same rule in new code: a pointer loaded out of sim memory
-(a pointer-typed read, `ProxyModule`/`UnitMapFind`/`od_module`/`od_object` results) must go through `mapped_ptr`,
+(a pointer-typed read, `ProxyModule`/`UnitMapFind`/`sim_module`/`module_view`/`od_object` results) must go through `mapped_ptr`,
 `readable` or `probe_copy` before it is dereferenced, and the probed size must cover the offset read. `heap_ptr`
 alone does not clear it. A pointer into memory we own, or one the game hands a hook on its own thread, takes a
 `/* lint: ok reason */` comment on the line that loads it; `labels.h`, `rail.h`, `panel.h`, `airport.h`, `income.h`
@@ -414,6 +414,11 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `version_proxy.h` | Forwarded system `version.dll` exports, used by the loader |
 | `patch.h` | Image validation, shared fingerprint checks and atomic patch transactions |
 | `game_api.h` | Shared game calling conventions, UI lookup and drawing primitives |
+| `util.h` / `text.h` | Small helpers with no game or Windows calls; the bounded text builder for log lines and captions |
+| `record_table.h` | Values the sim thread copies out for the UI, found by object or by bridge buffer |
+| `pointer_map.h` | Pointer-to-pointer map for one thread |
+| `sim_modules.h` | Checked lookup of a unit's sim modules by unit id |
+| `view.h` / `camera.h` | Map rotation, eye and clip matrix as copied values; reading them from the game's camera |
 | `panel_damage.h` | Copied suppression values for the redesigned panel and their guarded sim hooks |
 | `income.h` | One-decimal purchase-button points/income formatting and native text ownership |
 | `airport.h` | Refit countdown state, rendering and installation |

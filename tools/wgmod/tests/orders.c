@@ -18,6 +18,8 @@ static void *memset(void *d,int c,u32 n) { u8 *p=d; while(n--) *p++=(u8)c; retur
 static void *memcpy(void *d,const void *s,u32 n) { u8 *p=d; const u8 *q=s; while(n--) *p++=*q++; return d; }
 static void log_s(const char *s) { (void)s; }
 static void log_hex(const char *s,u32 v) { (void)s; (void)v; }
+#define IMAGE_LO 0x00400000u
+#define IMAGE_HI 0x02268000u
 static int heap_ptr(const void *p) { return (u32)p >= 0x10000; }
 #ifndef WG_FUZZ_PROBE   /* tests/fuzz-orders.c supplies probes that really test whether memory is readable */
 static int mapped_ptr(const void *p, u32 n) { (void)n; return heap_ptr(p); }
@@ -31,7 +33,7 @@ static void *WINAPI GetProcAddress(HANDLE h,const char *s) { (void)h; (void)s; r
 static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expect; (void)n; (void)to; return 0; }
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
-static int image_matches(const wg_fingerprint *guard) { (void)guard; return 1; }
+static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 1; }
 static int g_los_overlay = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_profile, g_los_alt_double_tap;
@@ -85,7 +87,7 @@ static u32 selected[2];
 /* One collection per key: its virtual +40 fills the first span with that key's modules, indexed by id & FFFF. */
 static u32 span_data[6][64];
 static struct { u32 vt; u32 key; } collections[6];
-static void THISCALL spans(void *self, od_span *first, od_span *second)
+static void THISCALL spans(void *self, module_span *first, module_span *second)
 {
     u32 key = ((u32 *)self)[1];
     first->p = (u32)span_data[key]; first->n = 64; second->p = 0; second->n = 0;
@@ -121,8 +123,8 @@ static void setup(void)
     g_los_distance_multiplier = &multiplier;
     g_los_terrain_manager = &world_ptr;
     g_los_terrain = mock_terrain;
-    g_los_module_descriptor = &keys_ptr;
-    g_los_module_tables = tables;
+    g_module_keys = &keys_ptr;
+    g_module_tables = tables;
     *(u32 *)(keys+0xC8) = K_STATE; *(u32 *)(keys+0x80) = K_GROUPABLE; *(u32 *)(keys+0x88) = K_GROUP;
     *(u32 *)(keys+0xA8) = K_HANDLER; *(u32 *)(keys+0x98) = K_LINK;
     collection_vt[0x10] = (u32)spans;

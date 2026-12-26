@@ -22,14 +22,11 @@ static const wg_fingerprint g_zn_guards[] = {
 static void install_zone_names(void)
 {
     if (g_zone_names < 0) return;
-    for (u32 i = 0; i < sizeof g_zn_guards / sizeof g_zn_guards[0]; i++)
-        if (!image_matches(&g_zn_guards[i])) {
-            log_s("dui: objective names disabled (build/layout fingerprint mismatch)\n");
-            return;
-        }
-    u8 call[5] = {0xE8};
-    *(u32 *)(call + 1) = (u32)zn_name - ZN_CALL - 5;
-    patch_bytes(ZN_CALL, call, sizeof call);
+    if (!images_match(g_zn_guards,sizeof g_zn_guards/sizeof g_zn_guards[0])) {
+        log_s("dui: objective names disabled (build/layout fingerprint mismatch)\n");
+        return;
+    }
+    patch_call(ZN_CALL, (void *)zn_name);
 }
 
 #endif

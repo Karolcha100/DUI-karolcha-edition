@@ -107,12 +107,15 @@ static void rh_clock_read(rh_model *m)
     else rh_clock_note(RH_CLOCK_VALUE,(u32)r,(u32)timer_mode,*(u32 *)(r+8),0);   /* raw float bits: NaN/inf show as such */
 }
 
+/* The LoS tool is open, so the rail shows and serves its buttons. */
+static int rh_los_active(void) { return g_los_overlay && g_los_key_state && los_input_active(); }
+
 /* The stock manager computes +A6 before creating/attaching its speed dropdown
  * (1206F9D..1206FC4, 120A3EA..120A412). Respect that capability AND the native
  * widget's visibility; a speed-table resource alone does not permit speed controls. */
 static int rh_speed_available(void)
 {
-    if (!rh_widget(g_rh_speed,RH_SPEED_VT,0xC5) || !(g_rh_speed[0x26]&1) || (g_rh_speed[0x27]&1)) return 0;
+    if (!rh_widget(g_rh_speed,RH_SPEED_VT,0xC5) || !widget_shown(g_rh_speed)) return 0;
     u8 *manager = *(u8 **)(g_rh_speed+0xB4);
     return readable(manager,0xA7) && manager[0xA6] && *(u8 **)(manager+0x5C) == g_rh_speed;
 }
@@ -128,7 +131,7 @@ static void rh_find(u8 *w, int depth, int visible)
 {
     if (++g_rh_nodes > 1024 || depth > 12 || !readable(w,0x60)) return;
     u32 vt = *(u32 *)w;
-    visible = visible && (w[0x26]&1) && !(w[0x27]&1);
+    visible = visible && widget_shown(w);
     if (visible) {
         if (vt == RH_SCORE_VT) g_rh_score = w;
         if (vt == RH_FLARE_VT) g_rh_flare = w;
@@ -206,8 +209,7 @@ static int g_rh_team_unlinked;
 static void rh_team_log(const rh_player *p, int number)
 {
     if (number < 0 ? g_rh_team_unlinked : g_rh_team_seen[number] == p->state) return;
-    sbuf b;
-    b.n = 0; b.b[0] = 0;
+    sbuf b = SBUF(160);
     sb_s(&b,"dui: roster: "); sb_s(&b,p->name[0] ? p->name : "?");
     if (number < 0) { g_rh_team_unlinked = 1; sb_s(&b," not linked to a team, using its ping\n"); log_s(b.b); return; }
     g_rh_team_seen[number] = p->state;
@@ -215,7 +217,7 @@ static void rh_team_log(const rh_player *p, int number)
     sb_s(&b,p->state == RH_TEAM_PLAYING ? " playing" : p->state == RH_TEAM_SURRENDERED ? " surrendered" :
             p->state == RH_TEAM_LEFT ? " left" : " state ");
     if (p->state != RH_TEAM_PLAYING && p->state != RH_TEAM_SURRENDERED && p->state != RH_TEAM_LEFT) sb_i(&b,p->state);
-    sb_s(&b,"\n"); log_s(b.b);
+    sb_log(&b);
 }
 
 /* Values the native score panel just refreshed, including its own score/target bar.
@@ -250,7 +252,7 @@ static int rh_collect(rh_model *m)
         if (n > RH_PLAYERS || !readable(items,n*4)) continue;
         for (u32 i = 0; i < n; i++) {
             u8 *item = items[i];
-            if (!rh_widget(item,0x19FC294,0xF4) || !(item[0x26]&1) || (item[0x27]&1)) continue;
+            if (!rh_widget(item,0x19FC294,0xF4) || !widget_shown(item)) continue;
             rh_player *p = &m->player[t][m->count[t]++];
             rh_resolve(item+0xDC,p->name,sizeof p->name);
             p->score = *(int *)(item+0xEC); p->ping = *(int *)(item+0xF0);
@@ -272,7 +274,7 @@ static int rh_collect(rh_model *m)
     rh_clock_read(m);
     m->events_enabled = g_events_active;
     m->events = &g_rh_events;
-    m->los = g_los_overlay && g_los_key_state && los_input_active();
+    m->los = rh_los_active();
     m->controls = los_controls_state() & LOS_CONTROL_TOGGLES;
     if (rh_widget(g_rh_flare,RH_FLARE_VT,0xE5)) {
         m->markers = 1;
@@ -316,7 +318,7 @@ static u8 *rh_editor(void)
     if (!rh_widget(g_rh_flare,RH_FLARE_VT,0xE5) || g_rh_model.los) return 0;
     if (*(int *)(g_rh_flare+0xDC) != 3 || rh_placing()) return 0;
     u8 *w = *(u8 **)(g_rh_flare+0xD8);
-    return readable(w,0x60) && (w[0x26]&1) && !(w[0x27]&1) && rh_attached(w,g_rh_flare) ? w : 0;
+    return readable(w,0x60) && widget_shown(w) && rh_attached(w,g_rh_flare) ? w : 0;
 }
 
 /* SetState and detaching the editor do not release its focus node. A hidden editor can therefore consume every
@@ -362,19 +364,15 @@ static void view_follow_minimap(u8 *w); /* minimap.h */
 static void rh_draw_ours(void *root, void *ctx)
 {
     if (g_rh_root != root) { rh_reset(); g_rh_root = root; }
-    events_follow_camera();
+    camera_follow();
     g_rh_visible = 0; g_rh_nodes = 0;
     g_rh_score = g_rh_flare = g_rh_speed = g_rh_minimap = g_rh_orders = 0;
     rh_find(root,0,1);
     /* Without the compass hook the rail is the minimap's only reader; with it this repeats the same value. */
     if (g_rh_minimap) view_follow_minimap(g_rh_minimap);
     u8 *visual = rh_widget(g_rh_score,RH_SCORE_VT,0xC4) ? *(u8 **)(g_rh_score+0xC0) : 0;
-    u8 *style = rh_widget(visual,0x1A00DCC,0xB4) ? *(u8 **)(visual+0xB0) : 0;
-    u8 *r1 = readable(style,8) ? *(u8 **)(style+4) : 0;
-    u8 *r2 = readable(r1,0x10) ? *(u8 **)(r1+0xC) : 0;
-    void *drawer = readable(r2,0x14) ? *(void **)(r2+0x10) : 0;
-    void *so = drawer ? StyleObject(style) : 0;
-    float s = heap_ptr(so) ? ((fn_float)(**(void ***)so))(so) : 0;
+    float s;
+    void *drawer = pd_drawer(rh_widget(visual,0x1A00DCC,0xB4) ? *(u8 **)(visual+0xB0) : 0,&s,0);
     const float *screen = (const float *)((u8 *)root+0x14);
     view_set_screen(screen[2]-screen[0],screen[3]-screen[1]);
     float top = g_rh_minimap ? ((float *)(g_rh_minimap+0x14))[3]+6*s
@@ -421,11 +419,7 @@ static void rh_draw_ours(void *root, void *ctx)
     pdraw d = {drawer,ctx,g_rh_layout.s,0,0};
     g_pb_n = 0;
     rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
-    if (g_panel_batch && pb_flush(&d)) {
-        g_panel_batch = 0; g_pb_n = 0;
-        log_s("dui: right HUD batch failed; using FillRect\n");
-        rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
-    }
+    if (pd_submit(&d,"rail")) rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
     u8 *edit = rh_editor();
     if (edit) {
         /* Left of MSG, top-aligned with it. SetRect re-lays out the editor's children (frame, clipped text field,
@@ -454,7 +448,7 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
 static void rh_action(int action)
 {
     if (action == RH_MESH) {
-        if (g_los_overlay && g_los_key_state && los_input_active()) los_toggle_mesh();
+        if (rh_los_active()) los_toggle_mesh();
         return;
     }
     if (action == RH_PLAYERS_TOGGLE) {
@@ -466,7 +460,7 @@ static void rh_action(int action)
         return;
     }
     if (action >= RH_LOS0 && action <= RH_LOS3) {
-        if (g_los_overlay && g_los_key_state && los_input_active()) los_control_toggle(1u<<(action-RH_LOS0));
+        if (rh_los_active()) los_control_toggle(1u<<(action-RH_LOS0));
         return;
     }
     if (action == RH_FASTER || action == RH_SLOWER) {
@@ -504,7 +498,7 @@ static void rh_input_ours(void *root, void *input, u8 *event)
         u32 owner = *(u32 *)(event+0x34);
         int blocked = event[0x2C] || ((event[0x33] || owner) && owner != 2);
         float x = *(float *)(event+0x20), y = *(float *)(event+0x24);
-        int current_los = g_los_overlay && g_los_key_state && los_input_active();
+        int current_los = rh_los_active();
         int hit = current_los == g_rh_layout.los ? rh_hit(&g_rh_layout,x,y) : 0;
         int left = *(int *)(event+0x38);
         int row = rh_event_hit(&g_rh_layout,x,y);
@@ -662,10 +656,9 @@ static void install_rail(void)
         {0x1993D9C,0x10,0xB934D086u},
         {0x1A00DBC,0xC,0x33209152u},
     };
-    for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
-        if (!image_matches(&guards[i])) {
-            log_s("dui: right HUD disabled (build/layout fingerprint mismatch)\n"); return;
-        }
+    if (!images_match(guards,sizeof guards/sizeof guards[0])) {
+        log_s("dui: right HUD disabled (build/layout fingerprint mismatch)\n"); return;
+    }
     patch_u32(RH_MAIN_VT+12,(u32)rh_input_main);
     g_rh_input_ok = 1;
     if (!g_rail_redraw) { log_s("dui: root input enabled for panel hover / LOS tracking\n"); return; }
@@ -676,6 +669,6 @@ static void install_rail(void)
     patch_u32(RH_FLARE_VT+12,(u32)rh_input_flare);
     patch_u32(RH_SPEED_VT+12,(u32)rh_input_speed);
     static const u32 calls[] = {0x11E48F1,0x11E38F4,0x120FD4B};
-    for (u32 i = 0; i < 3; i++) patch_u32(calls[i]+1,(u32)rh_score_children-(calls[i]+5));
+    for (u32 i = 0; i < 3; i++) patch_call(calls[i],(void *)rh_score_children);
     log_s("dui: right HUD enabled (icon rail, game clock, collapsible roster, LoS controls)\n");
 }

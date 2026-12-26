@@ -28,8 +28,7 @@ static void view_axes(float *axes)
     float x = g_view_right[0], y = g_view_right[1], squared = x*x+y*y;
     /* The two words are written apart: renormalise a torn pair, fall back on a bad one. */
     if (!(squared > .25f && squared < 4)) { x = 1; y = 0; squared = 1; }
-    float length;
-    __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+    float length = wg_sqrt(squared);
     x /= length; y /= length;
     /* Screen down is right turned a quarter toward +y: at the world frame, (1,0) gives (0,1). A camera turn
      * is a rotation, so the same turn holds at every heading. */
@@ -41,7 +40,7 @@ static int view_axes_moved(const float *a, const float *b)
 { return a[0]*b[0]+a[1]*b[1] < .99996f; }
 
 /* The camera's eye in world coordinates, for ground ribbons that pull toward it (orders.h). The UI thread
- * writes it from the camera's world-to-clip matrix (events_follow_camera); the render thread reads it. Three
+ * writes it from the camera's world-to-clip matrix (camera.h); the render thread reads it. Three
  * words written apart: a torn read mixes two nearby frames' eyes, which only moves a ribbon by its pull's share
  * of the camera's step. */
 static volatile float g_view_eye[3];
@@ -103,9 +102,9 @@ static float view_screen_distance(const float *a, const float *b, u32 now)
         if (!(c[3] > 1e-6f)) return 0;
         s[k][0] = c[0]/c[3]*g_view_screen[0]/2; s[k][1] = c[1]/c[3]*g_view_screen[1]/2;
     }
-    float dx = s[1][0]-s[0][0], dy = s[1][1]-s[0][1], squared = dx*dx+dy*dy, length;
+    float dx = s[1][0]-s[0][0], dy = s[1][1]-s[0][1], squared = dx*dx+dy*dy;
     if (!(squared < 1e12f)) return 0;
-    __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+    float length = wg_sqrt(squared);
     return length;
 }
 

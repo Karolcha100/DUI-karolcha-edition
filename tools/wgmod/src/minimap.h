@@ -21,19 +21,15 @@ static void view_follow_minimap(u8 *w)
 static void mm_draw_compass(void *widget, void *ctx)
 {
     u8 *w = widget;
-    if (!ctx || !readable(w,0xD4) || !(w[0x26]&1) || (w[0x27]&1) || !w[0x98]) return;
+    if (!ctx || !readable(w,0xD4) || !widget_shown(w) || !w[0x98]) return;
     float size = *(float *)(w+0xC4);
     if (!(size > 0 && size <= 8)) return;  /* native minimap size option 0 hides it */
     u8 *world = *(u8 **)0x204E280;
     u8 *resource = *(u8 **)(w+0x90), *style_ref = *(u8 **)(w+0x8C);
     if (!readable(world,0x20) || !readable(resource,0x59) || !readable(style_ref,0x48)) return;
-    u8 *style = *(u8 **)(style_ref+0x44);
-    u8 *r1 = readable(style,8) ? *(u8 **)(style+4) : 0;
-    u8 *r2 = readable(r1,0x10) ? *(u8 **)(r1+0xC) : 0;
-    void *drawer = readable(r2,0x14) ? *(void **)(r2+0x10) : 0;
-    void *so = drawer ? StyleObject(style) : 0;
-    float scale = heap_ptr(so) ? ((fn_float)(**(void ***)so))(so) : 0;
-    if (!(scale > 0 && scale <= 8)) return;
+    float scale;
+    void *drawer = pd_drawer(*(u8 **)(style_ref+0x44),&scale,0);
+    if (!drawer || !(scale > 0 && scale <= 8)) return;
     float angle = *(float *)(world+0x1C)*0.017453292519943295f;
     if (resource[0x58]) angle += *(float *)(w+0xD0);
     if (!(angle > -1000 && angle < 1000)) return;
@@ -47,18 +43,14 @@ static void mm_draw_compass(void *widget, void *ctx)
     pdraw d = {drawer,ctx,scale,0,0};
     g_pb_n = 0;
     mm_draw(&d,font,label);
-    if (g_panel_batch && pb_flush(&d)) {
-        g_panel_batch = 0; g_pb_n = 0;
-        log_s("dui: minimap batch failed; using FillRect\n");
-        mm_draw(&d,font,label);
-    }
+    if (pd_submit(&d,"minimap")) mm_draw(&d,font,label);
 }
 
 static void THISCALL mm_draw_minimap(void *widget, void *ctx)
 {
     mm_native_draw(widget,ctx);
     WG_GUARD(WF_MINIMAP) { view_follow_minimap(widget); }
-    events_follow_camera();
+    camera_follow();
     WG_GUARD(WF_MINIMAP) { mm_draw_compass(widget,ctx); }
 }
 
@@ -80,10 +72,9 @@ static void install_minimap(void)
         {0x10E3370,0x40,0x59C96E6Du},
         {0x96DDF0,0x20,0x127275CAu},
     };
-    for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
-        if (!image_matches(&guards[i])) {
-            log_s("dui: minimap compass disabled (build/layout fingerprint mismatch)\n"); return;
-        }
+    if (!images_match(guards,sizeof guards/sizeof guards[0])) {
+        log_s("dui: minimap compass disabled (build/layout fingerprint mismatch)\n"); return;
+    }
     patch_u32(MM_VT+8,(u32)mm_draw_minimap);
     log_s("dui: minimap compass enabled (N/E/S/W)\n");
 }

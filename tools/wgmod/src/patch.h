@@ -56,6 +56,13 @@ static int image_matches(const wg_fingerprint *guard)
     return 0;
 }
 
+/* Every fingerprint of a table; stops at (and logs) the first that differs. */
+static int images_match(const wg_fingerprint *guards, u32 n)
+{
+    for (u32 i = 0; i < n; i++) if (!image_matches(&guards[i])) return 0;
+    return 1;
+}
+
 static u8 *g_tramp_mem;
 static u32 g_tramp_used;
 #define PATCH_MAX 128
@@ -93,6 +100,9 @@ static void patch_bytes(u32 at, const u8 *bytes, u32 n)
 }
 
 static void patch_u32(u32 at, u32 value) { patch_bytes(at,(const u8 *)&value,4); }
+
+/* Points the 5-byte call at `at` (E8, checked by the caller's fingerprints) at another function. */
+static void patch_call(u32 at, void *to) { patch_u32(at+1,(u32)to-at-5); }
 
 static void patch_restore_pages(u32 count)
 {

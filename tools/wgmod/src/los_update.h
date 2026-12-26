@@ -22,7 +22,7 @@ static int los_watch_changed(const los_overlay_frame *frame, const los_ground_co
     const los_overlay_frame *published = &g_los_overlay_published;
     const los_overlay_header *h = &published->header;
     /* Only the producer writes the published frame, so reading it here is safe. */
-    if (!h->active || !h->complete || h->shooter_id != frame->header.shooter_id ||
+    if (!h->active || !h->complete || !h->mesh || h->shooter_id != frame->header.shooter_id ||
         h->cells != frame->header.cells || h->step != frame->header.step ||
         h->grid[0] != frame->header.grid[0] || h->grid[1] != frame->header.grid[1] ||
         h->radius != frame->header.radius || h->detection.mode != frame->header.detection.mode) return 0;
@@ -77,6 +77,13 @@ static void los_overlay_follow_view(los_overlay_frame *frame)
     __sync_lock_release(&g_los_overlay_exchange);
 }
 
+/* Nothing to show: takes the overlay down and forgets the unit, so the next one counts as new. */
+static void los_update_stop(void)
+{
+    los_overlay_clear();
+    g_los_motion_id = 0xFFFFFFFFu;
+}
+
 static void los_update(void *cursor, const float *position)
 {
     g_los_authorized_id = 0xFFFFFFFFu;
@@ -85,14 +92,14 @@ static void los_update(void *cursor, const float *position)
     u8 *selected = (u8 *)*(u32 *)(c+0x3C);
     u32 mode = los_input_mode();
     if (!los_input_active()) {
-        los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+        los_update_stop(); return;
     }
     los_log_once(LOS_DIAG_ALT,"dui: LOS Alt detected on query thread\n");
     if (!c[0x70]) {
         los_log_once(LOS_DIAG_INACTIVE,"dui: LOS waiting: cursor active flag is zero while Alt held\n");
-        los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+        los_update_stop(); return;
     }
-    if (!mapped_ptr(selected,0x34)) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
+    if (!mapped_ptr(selected,0x34)) { los_update_stop(); return; }
     u32 selected_count = *(u32 *)(selected+0x30);
     int detached = los_follow_detached(c,selected);
     void *shooter = 0;
@@ -103,32 +110,32 @@ static void los_update(void *cursor, const float *position)
     if (!(los_units_per_metre() > 0)) { los_overlay_clear(); return; }
     if (detached) {
         if (!los_ground_prepare_cursor(&ground,&unit,position)) {
-            los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+            los_update_stop(); return;
         }
         los_log_once(LOS_DIAG_CURSOR_OBSERVER,"dui: LOS cursor observer accepted\n");
     } else {
         if (selected_count != 1 || !mapped_ptr((void *)*(u32 *)(selected+0x2C),4)) {
             los_log_once(LOS_DIAG_SELECTION,"dui: LOS waiting: single selection has no unit list\n");
-            los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+            los_update_stop(); return;
         }
         shooter = (void *)*(u32 *)*(u32 *)(selected+0x2C);
         if (!mapped_ptr(shooter,0x144)) { los_overlay_clear(); return; }
         if (!los_selection_identified(shooter)) {
             los_log_once(LOS_DIAG_IDENTIFICATION,"dui: LOS unavailable: selected unit is not identified by the viewing team\n");
-            los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+            los_update_stop(); return;
         }
         los_capture_unit(&unit,shooter,0);
         int blind = unit.spatial_kind <= 4 && !(los_ground_optical_strength(unit.id) > 0);
         if (blind && !los_supply_module(unit.id)) {
             los_log_once(LOS_DIAG_NO_OPTICS,"dui: LOS unavailable: selected non-supply unit has no ground optics\n");
-            los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+            los_update_stop(); return;
         }
         g_los_extras_authorized_id = unit.id;
         /* Suppliers with optics (trucks) get the normal tool. Blind ones (FOBs,
          * supply helicopters) and planes keep only their range overlays. */
         if (blind || !mode) {
             los_extras_update(shooter,start);
-            los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
+            los_update_stop(); return;
         }
         if (!los_ground_prepare(&ground,shooter,0,mode)) {
             los_extras_update(shooter,start);
@@ -144,7 +151,7 @@ static void los_update(void *cursor, const float *position)
     g_los_extras_authorized_id = detached ? 0xFFFFFFFFu : unit.id;
     u32 extra_slots = detached ? 0 : los_extras_update(shooter,start);
     if (detached) mode = los_controls_state() & LOS_CONTROL_MESH ? LOS_MODE_SPOTTING : LOS_MODE_NONE;
-    if (!mode) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
+    if (!mode) { los_update_stop(); return; }
     los_detection_profile detection;
     if (!los_detection_prepare(&detection,mode,shooter,&ground)) {
         los_overlay_reject("no valid ground optics/stealth values"); return;
@@ -233,8 +240,8 @@ static void los_update(void *cursor, const float *position)
         if (moving) g_los_retain_detail = retain && published->active && published->complete &&
             published->shooter_id == unit.id && published->detection.mode == detection.mode &&
             published->units_per_metre == units;
-        los_overlay_begin(&unit,ground.snapshot,radius,cells,tick,!retain,&detection);
-        frame->header.adaptive = moving; frame->header.mesh = mesh;
+        los_overlay_begin(&unit,ground.snapshot,radius,cells,tick,!retain,&detection,mesh);
+        frame->header.adaptive = moving;
         if (moving) los_adaptive_begin(frame);
         memcpy(g_los_sweep_snapshot,ground.snapshot,sizeof g_los_sweep_snapshot);
         g_los_sweep_forest = ground.forest;

@@ -21,6 +21,22 @@ static int los_overlay_label_rect(void *batch, const los_overlay_point *corners,
     return los_overlay_add_quad(batch,&points[0],&points[1],&points[2],&points[3],colour,quads);
 }
 
+/* One glyph with the pen and baseline in the caption's layout units, k of them to a pixel of its font. */
+static int los_overlay_label_glyph(void *batch, const los_overlay_point *corners, float width,
+                                   const pf_glyph *glyph, const u8 *data, float pen, float baseline, float k,
+                                   u32 rgb, float lift, u32 *quads)
+{
+    float left = pen+glyph->x*k, top = baseline+glyph->y*k;
+    for (u32 y = 0; y < glyph->h; y++) {
+        const u8 *row = data+glyph->off+y*((glyph->w+1u)/2);
+        u32 from, to = 0, coverage;
+        while ((coverage = glyph_run(row,glyph->w,&from,&to)))
+            if (!los_overlay_label_rect(batch,corners,width,left+from*k,top+y*k,left+to*k,top+(y+1)*k,
+                    ((coverage*17) << 24) | rgb,lift,quads)) return 0;
+    }
+    return 1;
+}
+
 /* One caption on its four ground corners: the dark plate, then the text in rgb. */
 static int los_overlay_draw_label(void *batch, const los_overlay_point *corners, const char *text,
                                   u32 rgb, u32 *quads)
@@ -32,20 +48,7 @@ static int los_overlay_draw_label(void *batch, const los_overlay_point *corners,
     rgb &= 0xFFFFFF;
     for (; *text; text++) {
         const pf_glyph *glyph = &font->g[(u8)*text-PF_FIRST];
-        u32 stride = (glyph->w+1u)/2;
-        for (u32 y = 0; y < glyph->h; y++) {
-            const u8 *row = pf_data+glyph->off+y*stride;
-            for (u32 x = 0; x < glyph->w;) {
-                u32 coverage = (row[x/2] >> (x & 1 ? 0 : 4)) & 15;
-                if (!coverage) { x++; continue; }
-                u32 end = x+1;
-                while (end < glyph->w && ((row[end/2] >> (end & 1 ? 0 : 4)) & 15) == coverage) end++;
-                float left = pen+glyph->x, top = 3+font->ascent+glyph->y;
-                if (!los_overlay_label_rect(batch,corners,width,left+x,top+y,left+end,top+y+1,
-                        ((coverage*17) << 24) | rgb,26,quads)) return 0;
-                x = end;
-            }
-        }
+        if (!los_overlay_label_glyph(batch,corners,width,glyph,pf_data,pen,3+font->ascent,1,rgb,26,quads)) return 0;
         pen += glyph->adv16/16.0f;
     }
     return 1;

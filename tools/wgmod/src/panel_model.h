@@ -116,13 +116,17 @@ typedef void *(THISCALL *fn_token)(void *token, const char *s);
  * Between ticks it runs on with the wall clock, by at most one tick (so a paused game stops within 0.2 s), which
  * keeps the bars and countdowns smooth instead of stepping 5 times a second. */
 #define SIM_CLOCK 0x0201D318
+static int sim_ticks(void)
+{
+    const u8 *c = *(const u8 *const *)SIM_CLOCK;
+    return readable(c, 0xD4) ? *(const int *)(c + 0xD0) : -1;
+}
 static float sim_now(void)
 {
     static int last_tick = -1;
     static u32 last_ms;
-    const u8 *c = *(const u8 *const *)SIM_CLOCK;
-    if (!readable(c, 0xD4)) return -1;
-    int tick = *(const int *)(c + 0xD0);
+    int tick = sim_ticks();
+    if (tick < 0) return -1;
     u32 ms = GetTickCount();
     if (tick != last_tick) { last_tick = tick; last_ms = ms; }
     u32 dt = ms - last_ms;
@@ -293,8 +297,10 @@ static void pm_wpn_capture(const void *mod)
     const u8 *b = *(const u8 *const *)(m + 0xC);
     if (!readable(b, 0x24) || *(const u32 *)b != VT_IATO3D_WPN) return;
     pm_sim_unit snap;            /* on this thread's stack: about 0.9 KB */
-    pm_sim_capture(m, b, &snap);
-    pm_sim_store(b, &snap);
+    const void *buf[3];
+    bridge_buffers(b, buf);
+    pm_sim_capture(m, &snap);
+    record_store(&g_psim, b, buf, &snap);
 }
 static void THISCALL hk_wpn_publish(void *mod)   /* sim thread: every weapon manager Update, and unit init */
 {
@@ -309,7 +315,7 @@ static const pm_sim_unit *pm_sim_view(u32 slot, const u8 *data)
 {
     u32 now = GetTickCount();
     pm_sim_unit fresh;           /* a failed find leaves a torn copy: never in the kept one */
-    if (pm_sim_find(data, &fresh)) {
+    if (record_find(&g_psim, data, &fresh)) {
         g_psim_view[slot].u = fresh;
         g_psim_view[slot].data = data;
         g_psim_view[slot].ms = now;
@@ -354,7 +360,7 @@ static void pm_unit_read(pm_model *pm, u32 slot, void *unit, const u8 *keys, flo
         u32 p = *(const u32 *)(dm + 0x20);
         if (p <= 3) u->morale = (int)p;
         pm_damage_data damage;
-        if (!pm->enemy && pm_damage_find(dm, &damage)) {
+        if (!pm->enemy && record_find(&g_pm_damage, dm, &damage)) {
             u->supp = damage.supp;
             u->supp_max = damage.max;
         }

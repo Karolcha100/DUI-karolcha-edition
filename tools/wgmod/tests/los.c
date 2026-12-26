@@ -24,6 +24,8 @@ static void *memset(void *d,int c,u32 n) { u8 *p=d; while(n--) *p++=(u8)c; retur
 static void *memcpy(void *d,const void *s,u32 n) { u8 *p=d; const u8 *q=s; while(n--) *p++=*q++; return d; }
 static void log_s(const char *s) { (void)s; }
 static void log_hex(const char *s,u32 v) { (void)s; (void)v; }
+#define IMAGE_LO 0x00400000u
+#define IMAGE_HI 0x02268000u
 static int heap_ptr(const void *p) { return (u32)p >= 0x10000; }
 static int mapped_ptr(const void *p, u32 n) { (void)n; return heap_ptr(p); }
 static int probe_copy(void *dst, const void *src, u32 n) { if (!heap_ptr(src)) return 0; memcpy(dst,src,n); return 1; }
@@ -35,7 +37,7 @@ static void *WINAPI GetProcAddress(HANDLE h,const char *s) { (void)h; (void)s; r
 static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expect; (void)n; (void)to; return 0; }
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
-static int image_matches(const wg_fingerprint *guard) { (void)guard; return 0; }
+static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 0; }
 static int g_los_overlay;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_profile, g_los_alt_double_tap;
@@ -110,7 +112,8 @@ static void check_mesh_reduction(void)
 {
     los_overlay_frame *frame = &g_los_overlay_work;
     frame->header.detection.count = LOS_OVERLAY_MAX_RINGS;
-    frame->header.cells = 512; frame->header.active = 1; frame->header.next = los_overlay_decoration_points(frame)+513*513;
+    frame->header.cells = 512; frame->header.active = frame->header.mesh = 1;
+    frame->header.next = los_overlay_decoration_points(frame)+513*513;
     memset(frame->ring,0,sizeof frame->ring);
     for (u32 y = 0; y <= 512; y++) for (u32 x = 0; x <= 512; x++) {
         los_overlay_point *p = &frame->points[y*513+x];
@@ -431,7 +434,7 @@ static void check_transition_refinement(void)
     optics_range = 13000; distance_multiplier = 1;
     CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
-    los_overlay_begin(&unit,ground.snapshot,224,16,tick,0,0); /* 32-unit lattice step */
+    los_overlay_begin(&unit,ground.snapshot,224,16,tick,0,0,1); /* 32-unit lattice step */
     los_overlay_frame *frame = &g_los_overlay_work;
     frame->header.units_per_metre = 1;
     endpoint_oracle = contour_oracle = 1; bumpy_terrain = 1;
@@ -456,7 +459,7 @@ static void check_transition_refinement(void)
     CHECK(refined.position[2] > coarse.position[2]+99); /* Height was queried. */
     /* A missing transition height invalidates the edge, rather than connecting
      * geometry across a known gap. Restarting clears records from the old sweep. */
-    los_overlay_begin(&unit,ground.snapshot,224,16,tick,0,0); /* 32-unit lattice step */
+    los_overlay_begin(&unit,ground.snapshot,224,16,tick,0,0,1); /* 32-unit lattice step */
     CHECK(!frame->header.edge_count && !frame->header.edge_next);
     los_overlay_sample(frame,a,&ground); los_overlay_sample(frame,b,&ground);
     missing_terrain = 1; los_contour_sample(frame,&ground); missing_terrain = 0;
@@ -478,7 +481,7 @@ static void check_coarse_transitions(void)
     for (u32 adaptive = 0; adaptive <= 1; adaptive++)
     for (u32 diagonal = 0; diagonal <= 1; diagonal++)
     for (u32 reverse = 0; reverse <= 1; reverse++) {
-        los_overlay_begin(&unit,ground.snapshot,504,128,tick,0,0);
+        los_overlay_begin(&unit,ground.snapshot,504,128,tick,0,0,1);
         frame->header.adaptive = adaptive; frame->header.units_per_metre = 1;
         u32 step = los_overlay_frame_stride(frame), a = 64*129+64;
         u32 b = a+step-(diagonal ? step*129 : 0);
@@ -506,7 +509,7 @@ static void check_dense_continuation(void)
     CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
     los_detection_profile detection = {LOS_MODE_SPOTTING,2,{128,224}};
-    los_overlay_begin(&unit,ground.snapshot,224,128,tick,0,&detection);
+    los_overlay_begin(&unit,ground.snapshot,224,128,tick,0,&detection,1);
     los_overlay_frame *frame = &g_los_overlay_work;
     frame->header.adaptive = 1;
     u32 count = los_overlay_point_count(frame), segments = los_overlay_ring_segments(frame);
@@ -546,7 +549,7 @@ static void check_moving_ring_outline(void)
     CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
     los_detection_profile detection = {LOS_MODE_SPOTTING,1,{224}};
-    los_overlay_begin(&unit,ground.snapshot,224,128,tick,0,&detection);
+    los_overlay_begin(&unit,ground.snapshot,224,128,tick,0,&detection,1);
     los_overlay_frame *frame = &g_los_overlay_work;
     frame->header.adaptive = 1;
     u32 count = los_overlay_point_count(frame);
@@ -589,7 +592,7 @@ static void check_world_lattice_and_grid(void)
     /* Two sweeps from positions 7.3 cells apart sample the same world points. */
     for (u32 sweep = 0; sweep < 2; sweep++) {
         if (sweep) origin[0] += step*7.3f, origin[1] -= step*2.6f;
-        los_overlay_begin(&unit,origin,3000,64,tick,0,0);
+        los_overlay_begin(&unit,origin,3000,64,tick,0,0,1);
         step = frame->header.step;
         CHECK(los_close(step,6000.0f/62,.001f));
         float *out = sweep ? second : first;
@@ -659,7 +662,7 @@ static void check_terrain_reuse_and_profile(void)
     CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
     los_detection_profile detection = {LOS_MODE_SPOTTING,2,{128,128}};
-    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection);
+    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection,1);
     los_overlay_frame *frame = &g_los_overlay_work;
     u32 count = los_overlay_point_count(frame), segments = los_overlay_ring_segments(frame);
     u32 calls = ground_queries;
@@ -673,11 +676,11 @@ static void check_terrain_reuse_and_profile(void)
             CHECK(frame->ring[i].position[axis] == frame->ring[i+segments*2].position[axis]);
     }
     /* Invalid terrain is also reusable, and cannot leak between sweeps. */
-    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection);
+    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection,1);
     missing_terrain = 1; los_overlay_sample(frame,count,&ground);
     before = counter; los_overlay_sample(frame,count+segments*2,&ground);
     CHECK(frame->ring[segments*2].state == 3 && before == counter); missing_terrain = 0;
-    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection);
+    los_overlay_begin(&unit,ground.snapshot,256,16,tick,0,&detection,1);
     los_overlay_sample(frame,count+segments*2,&ground);
     CHECK(frame->ring[segments*2].state == 1);
     /* Guard-band endpoints keep their real XY and terrain height past the
@@ -718,7 +721,7 @@ static void check_contour_islands(void)
     CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,ground.snapshot);
     los_detection_profile detection = {LOS_MODE_SPOTTING,0,{0}};
-    los_overlay_begin(&unit,ground.snapshot,256,64,tick,0,&detection);
+    los_overlay_begin(&unit,ground.snapshot,256,64,tick,0,&detection,1);
     los_overlay_frame *frame = &g_los_overlay_work;
     frame->header.units_per_metre = 1;
     endpoint_oracle = 1; contour_oracle = 2;
@@ -1085,12 +1088,46 @@ static void check_obstacle_watch(void)
     CHECK(published->header.complete && hidden_points(published) == clear_hidden);
 }
 
+/* With MESH off a sweep neither clears nor copies the lattice, so points[] keeps the last mesh. Nothing may use it. */
+static void check_mesh_off(void)
+{
+    los_overlay_frame *frame = &g_los_overlay_work;
+    const los_overlay_frame *published = &g_los_overlay_published;
+    hold_mode(1); los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu;
+    for (u32 i = 0; i < 200 && !(published->header.complete && published->header.active); i++) update_cursor();
+    CHECK(published->header.complete && published->header.mesh);
+    u32 count = los_overlay_point_count(frame);
+    los_toggle_mesh(); update_cursor();
+    CHECK(!frame->header.mesh);
+    for (u32 i = 0; i < count; i++) frame->points[i].state = 2;
+    for (u32 i = 0; i < 200 && !frame->header.complete; i++) update_cursor();
+    CHECK(frame->header.complete && !frame->header.edge_count);
+    CHECK(published->header.complete && !published->header.mesh && published->points[0].state != 2);
+    for (u32 i = 0; i < count; i++) g_los_overlay_render.points[i].state = 2;
+    emitted = 0; los_render_overlay(batch);
+    CHECK(emitted >= LOS_OVERLAY_RING && g_los_overlay_quad_count == frame->header.detection.count*LOS_OVERLAY_RING);
+    /* The obstacle watch compares against published lattice points: not against a frame without any. */
+    los_ground_context ground;
+    CHECK(los_ground_prepare(&ground,shooter,0,LOS_MODE_SPOTTING));
+    for (u32 i = 0; i < count; i++) g_los_overlay_published.points[i].state = 1;
+    u32 queries = ground_queries;
+    g_los_watch_next = 0;
+    for (u32 i = 0; i < 20; i++) CHECK(!los_watch_changed(frame,&ground,counter));
+    CHECK(ground_queries == queries);
+    /* Back on: a new sweep, with every lattice point sampled again. */
+    los_toggle_mesh(); update_cursor();
+    CHECK(frame->header.mesh && !frame->header.complete);
+    u32 left = 0;
+    for (u32 i = 0; i < count; i++) left += frame->points[i].state == 2;
+    CHECK(left < count/2);
+}
+
 static void check_adaptive_boundaries(void)
 {
     los_ground_context context;
     CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING));
     los_unit unit; los_capture_unit(&unit,shooter,context.snapshot);
-    los_overlay_begin(&unit,context.snapshot,context.range,512,tick,1,0);
+    los_overlay_begin(&unit,context.snapshot,context.range,512,tick,1,0,1);
     los_overlay_frame *frame = &g_los_overlay_work;
     frame->header.adaptive = 1; los_adaptive_begin(frame);
     u32 coarse = 17*17, count = los_overlay_point_count(frame);
@@ -1760,17 +1797,17 @@ static void check_extra_features(void)
         static const unsigned short long_name[] = {'M','i','s','t','r','a','l',' ',0xC9,'t','e',0x2013,'2',0};
         set_weapon_name(0,gun); set_weapon_name(1,gun);
         CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 2 &&
-              invalid.weapons == 1 && los_same_text(invalid.names[0],"Gun"));
+              invalid.weapons == 1 && same_text(invalid.names[0],"Gun"));
         set_weapon_name(1,coax);
         CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) && invalid.count == 4 &&
-              invalid.weapons == 2 && los_same_text(invalid.names[1],"Coax") &&
+              invalid.weapons == 2 && same_text(invalid.names[1],"Coax") &&
               invalid.rings[2].weapon == 1 && invalid.rings[3].weapon == 1 && invalid.rings[3].minimum);
         CHECK(los_weapon_ring_colour(&invalid.rings[0]) == 0xFFFFFFFF &&
               los_weapon_ring_colour(&invalid.rings[1]) == 0xFFFFFFFF &&
               los_weapon_ring_colour(&invalid.rings[2]) == 0xFFBABABA);
         set_weapon_name(1,long_name);
         CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) &&
-              los_same_text(invalid.names[1],"Mistral Ete-2"));
+              same_text(invalid.names[1],"Mistral Ete-2"));
         set_weapon_name(0,0); set_weapon_name(1,0);
     }
     memset(&invalid,0,sizeof invalid);
@@ -1878,7 +1915,7 @@ static void check_extra_features(void)
         static const unsigned short gun[] = {'G','u','n',0};
         set_weapon_name(0,gun);
         for (u32 i = 0; i < 20; i++) { tick += 10; los_update(cursor,0); }
-        CHECK(f->header.next == f->header.total && los_same_text(f->header.names[0],"Gun"));
+        CHECK(f->header.next == f->header.total && same_text(f->header.names[0],"Gun"));
         emitted = 0; los_render_extras(batch); CHECK(emitted > 40+60+30+2*3);
         set_weapon_name(0,0);
         for (u32 i = 0; i < 20; i++) { tick += 10; los_update(cursor,0); }
@@ -2194,7 +2231,7 @@ static int los_test_main(void)
     module_tables[0] = (u32)table; table[0] = (u32)table_vtable;
     table_vtable[0x3C/4] = (u32)ground_table; optics_array[7] = (u32)optics;
     *(u32 *)(module_descriptor+0x1A4) = 4096;
-    g_los_module_descriptor = &module_descriptor_ptr; g_los_module_tables = module_tables;
+    g_module_keys = &module_descriptor_ptr; g_module_tables = module_tables;
     g_los_snapshot = ground_snapshot; g_los_ground_range = ground_range;
     g_los_kind = ground_kind; g_los_altitude = ground_altitude;
     g_los_relief_enabled = &relief_enabled; g_los_obstacles_enabled = &obstacles_enabled;
@@ -2278,6 +2315,7 @@ static int los_test_main(void)
     CHECK(los_close(g_los_overlay_work.header.origin[0],200,0.1f));
     check_stationary_refresh();
     check_obstacle_watch();
+    check_mesh_off();
     alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
     /* A stack's feedback samples the mouse (cursor+0C) for the cursor observer. */
     alt = 1; update_cursor(); *(u32 *)(selection+0x30) = 2;

@@ -1,26 +1,15 @@
 /* Read-only sim module access for the selected weapon status labels, on the sim thread (pm_sim_capture). */
-typedef struct { const u8 *const *p; u32 n; } pm_sim_span;
-typedef void (THISCALL *fn_sim_spans)(void *, pm_sim_span *, pm_sim_span *);
+#include "sim_modules.h"
 
-/* The native module accessor's two bounded spans (0xA73DE0 movement; 0xD89206 damage).
- * Its virtual +0x40 exposes current and pending arrays; it does not update the simulation. */
+/* The unit's module (0xA73DE0 movement; 0xD89206 damage), by its owner id: a stale current one gives way to the
+ * pending one. */
 static const u8 *pm_sim_module(const u8 *unit, u32 key_offset)
 {
-    if (!readable(unit, 0x24)) return 0;
-    const u8 *keys = *(const u8 *const *)0x0201E6A0;
-    if (!readable(keys, key_offset + 4)) return 0;
-    u32 key = *(const u32 *)(keys + key_offset);
-    if (key >= 256) return 0;
-    u8 *collection = ((u8 *const *)0x02026F10)[key];
-    if (!readable(collection, 4)) return 0;
-    const u32 *vt = *(const u32 *const *)collection;
-    if (!readable(vt, 0x44) || vt[0x40 / 4] < IMAGE_LO || vt[0x40 / 4] >= IMAGE_HI) return 0;
-    pm_sim_span spans[2] = {{0, 0}, {0, 0}};
-    ((fn_sim_spans)vt[0x40 / 4])(collection, &spans[0], &spans[1]);
-    u32 id = *(const u32 *)(unit + 0x20), index = id & 0xFFFF;
+    module_span spans[2];
+    if (!readable(unit, 0x24) || !module_spans(module_collection(0, key_offset), spans)) return 0;
+    u32 id = *(const u32 *)(unit + 0x20);
     for (u32 i = 0; i < 2; i++) {
-        if (spans[i].n > 65536 || index >= spans[i].n || !readable(spans[i].p, (index + 1) * 4)) continue;
-        const u8 *m = spans[i].p[index];
+        const u8 *m = module_slot(&spans[i], id);
         if (readable(m, 0xC) && *(const u32 *)(m + 8) == id) return m;
     }
     return 0;
@@ -55,12 +44,11 @@ static int pm_unit_block(const u8 *unit)
     return PM_BLOCK_NONE;
 }
 
-/* Sim thread: snapshot weapon manager m with bridge b (pm_sim_unit, panel_sim.h). */
-static void pm_sim_capture(const u8 *m, const u8 *b, pm_sim_unit *s)
+/* Sim thread: snapshot weapon manager m (pm_sim_unit, panel_sim.h). */
+static void pm_sim_capture(const u8 *m, pm_sim_unit *s)
 {
     memset(s, 0, sizeof *s);
     s->moving = s->block = -1;
-    for (u32 i = 0; i < 3; i++) s->buf[i] = *(const void *const *)(b + 0x18 + 4 * i);
     const u8 *const *tur = *(const u8 *const *const *)(m + 0x20);
     u32 nt = *(const u32 *)(m + 0x24), used = 0;
     if (nt > 16 || !readable(tur, 4 * nt)) nt = 0;

@@ -15,6 +15,8 @@ static long long g_los_frequency;
 /* Reserved identity for a value-only cursor observer; never used for module lookup. */
 #define LOS_CURSOR_ID 0xFFFFFFFEu
 enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
+#include "util.h"
+#include "sim_modules.h"
 #include "game_palette.h"
 #include "los_controls.h"
 #include "view.h"
@@ -117,9 +119,7 @@ enum {
 static volatile u32 g_los_diagnostics;
 static void los_log_once(u32 stage, const char *message)
 {
-    u32 bit = 1u << stage;
-    if (!(g_los_diagnostics & bit) && !(__sync_fetch_and_or(&g_los_diagnostics,bit) & bit))
-        log_s(message);
+    if (first_time(&g_los_diagnostics,stage)) log_s(message);
 }
 
 /* Cursor distances first divide by 26 (BDE937), then the tactical proxy applies
@@ -295,11 +295,10 @@ static void install_los(void)
         {0x11E8A60,0x38,0x8FCE7610u}, {0x11EA500,0x20,0x57559927u}, {0x12C9600,0x37,0x3096F354u},
         {0x11FF5B7,0x1F,0x2F95CC15u}, {0x12C9B10,0x10,0x8097C974u}
     };
-    for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
-        if (!image_matches(&guards[i])) {
-            log_s("dui: LOS disabled (query/task helper fingerprint mismatch)\n");
-            g_los_overlay = 0; return;
-        }
+    if (!images_match(guards,sizeof guards/sizeof guards[0])) {
+        log_s("dui: LOS disabled (query/task helper fingerprint mismatch)\n");
+        g_los_overlay = 0; return;
+    }
 
     g_los_key_state = los_game_key_state;
     if (!QueryPerformanceFrequency(&g_los_frequency) || g_los_frequency <= 0) {

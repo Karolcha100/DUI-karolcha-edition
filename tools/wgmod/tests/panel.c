@@ -61,7 +61,6 @@ static u32 g_panel_scale = 125;
 
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"
-static void events_follow_camera(void) {}
 #include "../src/panel.h"
 
 /* Exercise the real snapshot readers without the engine's unit/descriptor lookups. */
@@ -309,74 +308,86 @@ static volatile int g_sim_stop;
 static void *sim_writer(void *b)
 {
     static pm_sim_unit u;
+    static const void *buf[3];
     for (int n = 1; !g_sim_stop; n++) {
-        u.buf[0] = (void *)0x5000; u.buf[1] = (void *)0x5100; u.buf[2] = (void *)0x5200;
+        buf[0] = (void *)0x5000; buf[1] = (void *)0x5100; buf[2] = (void *)0x5200;
         u.nt = 1;
         for (u32 i = 0; i < PM_SIM_W; i++) u.w[i].res = n;
-        pm_sim_store(b, &u);
+        record_store(&g_psim, b, buf, &u);
     }
     return 0;
+}
+
+/* The nth address after from that hashes to from's slot. */
+static const void *same_slot(const void *from, u32 nth)
+{
+    const u8 *p = from;
+    u32 home = pointer_hash(from) & (PM_SIM_SLOTS - 1);
+    while (nth) if ((pointer_hash(p += 16) & (PM_SIM_SLOTS - 1)) == home) nth--;
+    return p;
 }
 
 static void check_sim_table(void)
 {
 #define CHECK(x) do { if (!(x)) { printf("FAIL sim table line %d: %s\n", __LINE__, #x); fails++; } } while (0)
     static pm_sim_unit u, out;
+    const void *buf[3];
     static u8 bridge_a[16], bridge_b[16], bridge_c[16];
     memset(&u, 0, sizeof u);
-    u.buf[0] = (void *)0x1000; u.buf[1] = (void *)0x1100; u.buf[2] = (void *)0x1200;
+    buf[0] = (void *)0x1000; buf[1] = (void *)0x1100; buf[2] = (void *)0x1200;
     u.nt = 1; u.nw[0] = 1; u.t[0].ok = 1; u.w[0].res = 7;
-    pm_sim_store(bridge_a, &u);
-    CHECK(pm_sim_find((void *)0x1100, &out) && out.w[0].res == 7);
-    CHECK(pm_sim_find((void *)0x1200, &out) && pm_sim_find((void *)0x1000, &out));
-    CHECK(!pm_sim_find((void *)0x1300, &out) && !pm_sim_find(0, &out));
+    record_store(&g_psim, bridge_a, buf, &u);
+    CHECK(record_find(&g_psim, (void *)0x1100, &out) && out.w[0].res == 7);
+    CHECK(record_find(&g_psim, (void *)0x1200, &out) && record_find(&g_psim, (void *)0x1000, &out));
+    CHECK(record_get(&g_psim, bridge_a, &out) && out.w[0].res == 7 && !record_get(&g_psim, bridge_b, &out));
+    CHECK(!record_find(&g_psim, (void *)0x1300, &out) && !record_find(&g_psim, 0, &out));
     CHECK(pm_sim_weapon(&out, 0, 0) == &out.w[0] && !pm_sim_weapon(&out, 0, 1) && !pm_sim_weapon(&out, 1, 0));
     CHECK(pm_sim_turret(&out, 0) && !pm_sim_turret(&out, 1) && !pm_sim_weapon(0, 0, 0));
 
     /* the UI rotating the buffers mid-read: a duplicate keeps the last complete set */
-    u.buf[0] = (void *)0x1100; u.buf[1] = (void *)0x1100; u.w[0].res = 8;
-    pm_sim_store(bridge_a, &u);
-    CHECK(pm_sim_find((void *)0x1000, &out) && out.w[0].res == 8);
-    u.buf[0] = (void *)0x1200; u.buf[1] = (void *)0x1000; u.buf[2] = (void *)0x1100; u.w[0].res = 9;
-    pm_sim_store(bridge_a, &u);
-    CHECK(pm_sim_find((void *)0x1000, &out) && out.w[0].res == 9);
+    buf[0] = (void *)0x1100; buf[1] = (void *)0x1100; u.w[0].res = 8;
+    record_store(&g_psim, bridge_a, buf, &u);
+    CHECK(record_find(&g_psim, (void *)0x1000, &out) && out.w[0].res == 8);
+    buf[0] = (void *)0x1200; buf[1] = (void *)0x1000; buf[2] = (void *)0x1100; u.w[0].res = 9;
+    record_store(&g_psim, bridge_a, buf, &u);
+    CHECK(record_find(&g_psim, (void *)0x1000, &out) && out.w[0].res == 9);
 
     /* a dead unit's buffer reused by another bridge: the newer snapshot wins */
-    u.buf[0] = (void *)0x1000; u.buf[1] = (void *)0x2100; u.buf[2] = (void *)0x2200; u.w[0].res = 20;
-    pm_sim_store(bridge_b, &u);
-    CHECK(pm_sim_find((void *)0x1000, &out) && out.w[0].res == 20);
-    CHECK(pm_sim_find((void *)0x1100, &out) && out.w[0].res == 9);
+    buf[0] = (void *)0x1000; buf[1] = (void *)0x2100; buf[2] = (void *)0x2200; u.w[0].res = 20;
+    record_store(&g_psim, bridge_b, buf, &u);
+    CHECK(record_find(&g_psim, (void *)0x1000, &out) && out.w[0].res == 20);
+    CHECK(record_find(&g_psim, (void *)0x1100, &out) && out.w[0].res == 9);
 
     /* a writer holding the slot: no copy, and a second writer skips instead of interleaving */
-    pm_sim_slot *e = 0;
-    for (u32 k = 0; k < PM_SIM_SLOTS; k++) if (g_psim[k].b == bridge_b) e = &g_psim[k];
+    record_head *e = 0;
+    for (u32 k = 0; k < PM_SIM_SLOTS; k++) if (g_psim.heads[k].key == bridge_b) e = &g_psim.heads[k];
     CHECK(e != 0);
     if (e) {
         e->seq++;
-        CHECK(!pm_sim_find((void *)0x2100, &out));
+        CHECK(!record_find(&g_psim, (void *)0x2100, &out));
         u.w[0].res = 21;
-        pm_sim_store(bridge_b, &u);
+        record_store(&g_psim, bridge_b, buf, &u);
         e->seq++;
-        CHECK(pm_sim_find((void *)0x2100, &out) && out.w[0].res == 20);
+        CHECK(record_find(&g_psim, (void *)0x2100, &out) && out.w[0].res == 20);
     }
 
     /* a full probe run evicts rather than failing */
     for (u32 i = 0; i < 64; i++) {
-        u.buf[0] = (void *)(__SIZE_TYPE__)(0x100000 + 16 * i); u.buf[1] = u.buf[2] = 0; u.w[0].res = (int)i;
-        pm_sim_store((u8 *)bridge_c + 16 * PM_SIM_SLOTS * i, &u);   /* same hash */
+        buf[0] = (void *)(__SIZE_TYPE__)(0x100000 + 16 * i); buf[1] = buf[2] = 0; u.w[0].res = (int)i;
+        record_store(&g_psim, same_slot(bridge_c, i), buf, &u);
     }
-    CHECK(pm_sim_find((void *)(0x100000 + 16 * 63), &out) && out.w[0].res == 63);
+    CHECK(record_find(&g_psim, (void *)(0x100000 + 16 * 63), &out) && out.w[0].res == 63);
 
     /* that run is now full of units that no longer store (dead ones, after a long session). Two live units hashing
      * into it store every tick: both must stay found, not evict each other in turn */
     for (u32 tick = 0; tick < 8; tick++) {
         for (u32 i = 0; i < 2; i++) {
-            u.buf[0] = (void *)(__SIZE_TYPE__)(0x200000 + 16 * i); u.buf[1] = u.buf[2] = 0;
+            buf[0] = (void *)(__SIZE_TYPE__)(0x200000 + 16 * i); buf[1] = buf[2] = 0;
             u.w[0].res = (int)(100 * i + tick);
-            pm_sim_store((u8 *)bridge_c + 16 * PM_SIM_SLOTS * (100 + i), &u);
+            record_store(&g_psim, same_slot(bridge_c, 100 + i), buf, &u);
         }
-        CHECK(pm_sim_find((void *)0x200000, &out) && out.w[0].res == (int)tick);
-        CHECK(pm_sim_find((void *)0x200010, &out) && out.w[0].res == (int)(100 + tick));
+        CHECK(record_find(&g_psim, (void *)0x200000, &out) && out.w[0].res == (int)tick);
+        CHECK(record_find(&g_psim, (void *)0x200010, &out) && out.w[0].res == (int)(100 + tick));
     }
 
     /* reader against a live writer */
@@ -386,7 +397,7 @@ static void check_sim_table(void)
     pthread_create(&th, 0, sim_writer, bridge_d);
     u32 copies = 0, mixed = 0;
     for (u32 i = 0; i < 200000; i++) {
-        if (!pm_sim_find((void *)0x5100, &out)) continue;
+        if (!record_find(&g_psim, (void *)0x5100, &out)) continue;
         copies++;
         for (u32 j = 1; j < PM_SIM_W; j++) if (out.w[j].res != out.w[0].res) { mixed++; break; }
     }
@@ -509,10 +520,10 @@ static void check_indicators(void)
     const float times[] = {0, 9.9f, 59.9f, 60, 900, 3601};
     const char *labels[] = {"0", "9", "59", "60", "900", "3601"};
     for (u32 k = 0; k < sizeof times / sizeof times[0]; k++) {
-        sbuf b = {{0}, 0}; sb_autonomy(&b, times[k]); CHECK(!strcmp(b.b, labels[k]));
+        sbuf b = SBUF(160); sb_autonomy(&b, times[k]); CHECK(!strcmp(b.b, labels[k]));
     }
     {   /* a full tank to the nearest second, though its float rate makes it 1799.99 s */
-        sbuf b = {{0}, 0}; sb_autonomy_max(&b, pm_autonomy(1000, 1000.f / 1800 * .2f, 0, 1)); CHECK(!strcmp(b.b, "1800"));
+        sbuf b = SBUF(160); sb_autonomy_max(&b, pm_autonomy(1000, 1000.f / 1800 * .2f, 0, 1)); CHECK(!strcmp(b.b, "1800"));
         sb_clear(&b); sb_autonomy_max(&b, 899.4f); CHECK(!strcmp(b.b, "899"));
     }
 

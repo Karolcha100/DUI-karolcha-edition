@@ -222,10 +222,8 @@ static void sb_secs(sbuf *s, float v)   /* countdown: 4.3s, 12s, 1:05 */
     if (v < 10) { sb_1(s, v); sb_s(s, "s"); return; }
     int t = (int)(v + 0.5f);
     if (t < 60) { sb_i(s, t); sb_s(s, "s"); return; }
-    sb_i(s, t / 60); sb_s(s, t % 60 < 10 ? ":0" : ":"); sb_i(s, t % 60);
+    sb_clock(s, (u32)t);
 }
-
-static void sb_clear(sbuf *s) { s->n = 0; s->b[0] = 0; }
 
 /* Movement autonomy in whole seconds, independent of weapon countdown formatting. */
 static void sb_autonomy(sbuf *s, float seconds)
@@ -354,7 +352,7 @@ static void pl_weapon(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, int
 
     float pad = pl_px(c, 8), base = pl_base(c->ammo, y0, y1), right = x1 - pad;
     u32 mute = off ? PX_OFF_T : PX_MUTE;
-    sbuf b = {{0}, 0};
+    sbuf b = SBUF(160);
     if (known) {
         sb_s(&b, "/"); sb_i(&b, cap);
         right = pd_text_r(d, c->small, right, base, b.b, mute);
@@ -402,7 +400,7 @@ static void pl_supply(pdraw *d, const pl_ctx *c, const pm_model *m, float x0, fl
     pd_rect(d, x0, y0, x1, y1, PX_BLOCK);
     float pad = pl_px(c, 8), base = pl_base(c->ammo, y0, y1);
     float x = pd_text(d, c->wname, x0 + pad, base, "SUPPLY", PX_MUTE) + pl_px(c, 8);
-    sbuf b = {{0}, 0};
+    sbuf b = SBUF(160);
     if (m->enemy) {     /* the game's panel gives an enemy's max alone (T_SLAMMO, 0x11DDE8C): ???/max */
         x = pd_text(d, c->ammo, x, base, PL_UNKNOWN, PX_MUTE) + pl_px(c, 1);
         sb_s(&b, "/"); sb_i(&b, (int)(max + 0.5f));
@@ -470,7 +468,7 @@ static void pl_detail(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, flo
             pd_rect(d, x0, ry, x1, ry1, PX_CRIT_BG);
             pd_rect(d, x0, ry, x0 + mark, ry1, PX_CRIT);
         }
-        sbuf b = {{0}, 0};
+        sbuf b = SBUF(160);
         float x = x0 + mark;
         if (n > 1) {
             sb_i(&b, (int)i + 1);
@@ -597,7 +595,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
     float edge = pl_px1(c, PL_C_EDGE);
     if (crit) pd_rect(d, x0, y0, x1, y0 + edge, PX_CRIT);
     float x = x0 + pl_px(c, PL_C_PADX), r = x1 - pl_px(c, PL_C_PADX), y = y0 + edge + pl_px(c, PL_C_PADT);
-    sbuf b = {{0}, 0};
+    sbuf b = SBUF(160);
 
     /* passenger: centred between the chip's top and line 1 (the critical edge's room above it included), not in its
      * own line, which sits below that room */
@@ -661,7 +659,7 @@ static void pl_chip(pdraw *d, const pl_ctx *c, const pm_model *m, u32 i, int car
      * rows, so the two bars start and end together. */
     float l3 = pl_px(c, PL_C_L3), bh = pl_px1(c, 3);
     u32 st = (u32)u->morale & 3;
-    sbuf fb = {{0}, 0};
+    sbuf fb = SBUF(160);
     if (u->has_morale) {
         if (u->supp > 0) sb_i(&b, u->supp);
         if (u->supp < 0 || one) { if (b.n) sb_s(&b, " "); sb_s(&b, pl_band_word[st]); }
@@ -755,7 +753,7 @@ static void pl_tooltip(pdraw *d, const pl_ctx *c, const pm_model *m, float mx, f
     const char *tip = pl_tip_text(m, mx, my);
     if (!tip) return;
     /* Native texture submissions must precede this overlay as well as follow the card backgrounds. */
-    if (g_pi_n && d->ctx && d->drawer) { pd_submit(d); pi_flush(d); }
+    if (g_pi_n && d->ctx && d->drawer) { pd_submit(d, "panel"); pi_flush(d); }
     float pad = pl_px(c, 5), w = snap(pl_text_w(c->small, tip) + 2 * pad), h = pl_px(c, 16);
     float tx = snap(mx - w / 2), ty1 = snap(my - pl_px(c, 10)), ty = ty1 - h;
     if (tx + w > px1) tx = px1 - w;

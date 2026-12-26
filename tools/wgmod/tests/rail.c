@@ -57,7 +57,6 @@ static int test_spill(void);
 #define PB_SPILL(d) test_spill()
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"
-static void events_follow_camera(void) {}
 #include "../src/panel.h"
 
 static int fails;
@@ -271,10 +270,10 @@ static void test_clock(void)
     CHECK(!m.has_left && !m.has_spent);
     rh_clock_derive(&m,1,-1.0f,2,hq);
     CHECK(!m.has_left && !m.has_spent);
-    sbuf b = {{0},0};
+    sbuf b = SBUF(160);
     rh_clock_text(&b,0); CHECK(!strcmp(b.b,"0:00"));
-    b.n = 0; b.b[0] = 0; rh_clock_text(&b,3605); CHECK(!strcmp(b.b,"60:05"));
-    b.n = 0; b.b[0] = 0; rh_clock_text(&b,754); CHECK(!strcmp(b.b,"12:34"));
+    sb_clear(&b); rh_clock_text(&b,3605); CHECK(!strcmp(b.b,"60:05"));
+    sb_clear(&b); rh_clock_text(&b,754); CHECK(!strcmp(b.b,"12:34"));
 
     /* The block sits above everything else and only a clock with both readings is a button. */
     rh_model plain = {0}; plain.speeds = 6; plain.speed = 3; plain.markers = 1; plain.marker = -1;

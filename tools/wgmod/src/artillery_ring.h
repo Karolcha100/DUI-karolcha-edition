@@ -20,6 +20,8 @@
 #ifndef WGMOD_ARTILLERY_RING_H
 #define WGMOD_ARTILLERY_RING_H
 
+#include "util.h"
+
 #define AR_MAX_PIECES   4
 #define AR_MAX_ROUNDS   64          /* per gun; stock salvos are 1..40 */
 #define AR_UNIT_LIMIT   20          /* group rounds up to which every round is its own unit, at room 1 */
@@ -35,13 +37,7 @@
 #define AR_ROOM_REF_M   60.0f
 #define AR_STROKE_DIV   115.0f      /* the design's stroke scale: radius / 115 */
 
-static float ar_sqrt(float v)
-{
-    float r;
-    if (!(v > 0)) return 0;
-    __asm__("sqrtss %1, %0" : "=x"(r) : "x"(v));
-    return r;
-}
+static float ar_sqrt(float v) { return v > 0 ? wg_sqrt(v) : 0; }
 static float ar_room(float radius_m) { return radius_m > AR_ROOM_REF_M ? ar_sqrt(radius_m/AR_ROOM_REF_M) : 1; }
 /* For a ring of radius r in any unit, u of that unit to the displayed metre (unknown: 0, room 1). */
 static float ar_ring_room(float r, float u) { return u > 0 ? ar_room(r/u) : 1; }

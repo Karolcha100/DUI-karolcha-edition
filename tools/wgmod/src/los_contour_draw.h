@@ -23,9 +23,9 @@ static int los_contour_strip(void *batch, const los_overlay_frame *frame,
                              float half_width, float lift, u32 colour, u32 *quads)
 {
     float dx = b->position[0]-a->position[0], dy = b->position[1]-a->position[1];
-    float squared = dx*dx+dy*dy, length;
+    float squared = dx*dx+dy*dy;
     if (!(squared > .0001f)) return 1;
-    __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+    float length = wg_sqrt(squared);
     float nx = -dy*half_width/length, ny = dx*half_width/length;
     los_overlay_point points[4];
     for (u32 i = 0; i < 4; i++) {
@@ -39,7 +39,7 @@ static int los_contour_strip(void *batch, const los_overlay_frame *frame,
         float radius = frame->header.radius;
         squared = x*x+y*y;
         if (radius > 0 && squared > radius*radius) {
-            __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+            length = wg_sqrt(squared);
             points[i].position[0] = frame->header.origin[0]+x*(radius*.99999988f/length);
             points[i].position[1] = frame->header.origin[1]+y*(radius*.99999988f/length);
         }
@@ -119,9 +119,9 @@ static int los_clip_roots(const los_overlay_frame *frame, const los_overlay_poin
     float fx = p->position[0]-frame->header.origin[0], fy = p->position[1]-frame->header.origin[1];
     float dx = q->position[0]-p->position[0], dy = q->position[1]-p->position[1];
     float a = dx*dx+dy*dy, b = fx*dx+fy*dy, r = frame->header.radius;
-    float c = fx*fx+fy*fy-r*r, disc = b*b-a*c, root;
+    float c = fx*fx+fy*fy-r*r, disc = b*b-a*c;
     if (!(a > 0) || !(disc > 0)) return 0;
-    __asm__("sqrtss %1, %0" : "=x"(root) : "x"(disc));
+    float root = wg_sqrt(disc);
     *t0 = (-b-root)/a; *t1 = (-b+root)/a;
     if (*t0 < 0) *t0 = 0;
     if (*t1 > 1) *t1 = 1;
@@ -156,15 +156,14 @@ static u32 los_clip_arc(const los_overlay_frame *frame, const los_overlay_point 
     float r = frame->header.radius, ox = frame->header.origin[0], oy = frame->header.origin[1];
     float ax = from->position[0]-ox, ay = from->position[1]-oy;
     float bx = to->position[0]-ox, by = to->position[1]-oy;
-    float dx = bx-ax, dy = by-ay, chord = dx*dx+dy*dy, length;
-    __asm__("sqrtss %1, %0" : "=x"(length) : "x"(chord));
+    float dx = bx-ax, dy = by-ay, length = wg_sqrt(dx*dx+dy*dy);
     /* One piece per degree of arc (chord/r radians for a minor arc). */
     u32 pieces = (u32)(length/r*57.29578f)+1, count = 0;
     if (pieces > LOS_CLIP_ARC_PIECES) pieces = LOS_CLIP_ARC_PIECES;
     for (u32 k = 1; k < pieces; k++) {
         float t = (float)k/(float)pieces, x = ax+dx*t, y = ay+dy*t, squared = x*x+y*y;
         if (!(squared > 0)) continue;
-        __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+        length = wg_sqrt(squared);
         los_overlay_point *p = &out[count++];
         p->position[0] = ox+x*(r*.99999988f/length);
         p->position[1] = oy+y*(r*.99999988f/length);

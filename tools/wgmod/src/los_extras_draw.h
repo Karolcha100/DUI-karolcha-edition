@@ -28,8 +28,7 @@ static void los_render_extras(void *batch)
     if (!los_render_enter()) return;
     if (!__sync_bool_compare_and_swap(&g_los_extras_exchange,0,1)) goto done;
     los_extras_frame *frame = &g_los_extras_render;
-    los_overlay_copy(&frame->header,&g_los_extras_published.header,sizeof frame->header);
-    los_overlay_copy(frame->points,g_los_extras_published.points,frame->header.next*sizeof frame->points[0]);
+    los_extras_copy_frame(frame,&g_los_extras_published);
     __sync_lock_release(&g_los_extras_exchange);
     const los_extras_header *h = &frame->header;
     u32 controls = los_controls_state();

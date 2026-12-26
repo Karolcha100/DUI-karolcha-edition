@@ -30,24 +30,6 @@ static volatile u32 g_los_extras_exchange;
 static volatile u32 g_los_extras_authorized_id = 0xFFFFFFFFu;
 static const float *g_los_front_threshold = (const float *)0x1DA7C50;
 
-/* A80670 registers WeaponManagerControllerName at +208. DA0225..25A
- * resolves that module table. The same +3C value view used for optics returns
- * the selected unit's manager, without depending on the custom panel's hook. */
-static const u8 *los_extra_module(u32 id, u32 offset)
-{
-    if (!mapped_ptr(*g_los_module_descriptor,offset+4)) return 0;
-    u32 key = *(const u32 *)((const u8 *)*g_los_module_descriptor+offset);
-    if (key >= 256) return 0;
-    void *table = (void *)g_los_module_tables[key];
-    if (!mapped_ptr(table,4)) return 0;
-    u32 view[2] = {0,0};
-    ((fn_los_table)((u32 *)*(u32 *)table)[0x3C/4])(table,view,0);
-    u32 index = id & 0xFFFF;
-    if (index >= view[1] || !mapped_ptr((const u32 *)view[0]+index,4)) return 0;
-    const u8 *module = (const u8 *)((const u32 *)view[0])[index];
-    return mapped_ptr(module,0x28) ? module : 0;
-}
-
 /* A80408 registers ModernWarfareSupplyControllerName at +1B0. The instance
  * constructor CF33B0 resolves descriptor SupplyRange (+24), falling back to
  * SupplyDescriptor->DefaultSupplyRange, into instance+24 in world units.
@@ -56,7 +38,7 @@ static const u8 *los_extra_module(u32 id, u32 offset)
 #define LOS_SUPPLY_MODULE_VT 0x19B9F60
 static const u8 *los_supply_module(u32 id)
 {
-    const u8 *module = los_extra_module(id,0x1B0);
+    const u8 *module = module_view(0x1B0,id,0x28);
     return module && *(const u32 *)module == LOS_SUPPLY_MODULE_VT ? module : 0;
 }
 
@@ -71,7 +53,7 @@ static const u8 *los_supply_module(u32 id)
 #define LOS_ARMOR_DISPLAY_OFFSET 4
 static int los_front_armor(u32 id)
 {
-    const u8 *module = los_extra_module(id,0x38);
+    const u8 *module = module_view(0x38,id,0x28);
     if (!module || *(const u32 *)module != LOS_DAMAGE_MODULE_VT) return -1;
     const u8 *descriptor = (const u8 *)*(const u32 *)(module+4);
     if (!mapped_ptr(descriptor,0x1C)) return -1;
@@ -127,18 +109,12 @@ static void los_weapon_name(const u8 *weapon, char *out)
     out[n] = 0;
 }
 
-static int los_same_text(const char *a, const char *b)
-{
-    while (*a && *a == *b) { a++; b++; }
-    return *a == *b;
-}
-
 /* One weapon: its maximum and, when it has one, its minimum. A second weapon
  * with the same name and maximum (twin mounts, a shared stock) adds nothing. */
 static void los_weapon_add(los_extras_header *out, const char *name, float max, float min)
 {
     for (u32 w = 0; w < out->weapons; w++) {
-        if (!los_same_text(out->names[w],name)) continue;
+        if (!same_text(out->names[w],name)) continue;
         for (u32 i = 0; i < out->count; i++)
             if (out->rings[i].weapon == w && !out->rings[i].minimum && out->rings[i].radius == max) return;
     }
@@ -247,11 +223,13 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
      * promise an active transfer. A bad radius draws nothing. */
     if (out->flags & LOS_CONTROL_WEAPONS) {
         const u8 *supply = los_supply_module(unit.id);
-        if (supply) {   /* los_extra_module checked it maps 0x28 bytes, the radius at +0x24 included */
+        if (supply) {   /* module_view checked it maps 0x28 bytes, the radius at +0x24 included */
             los_weapon_add_ring(out,*(const float *)(supply+0x24),LOS_SUPPLY_RING,0);
             out->supply = out->count;
         }
-        los_weapon_ranges(out,los_extra_module(unit.id,0x208));
+        /* A80670 registers WeaponManagerControllerName at +208, and DA0225..25A resolves that module table. Read
+         * there, it does not depend on the custom panel's hook. */
+        los_weapon_ranges(out,module_view(0x208,unit.id,0x28));
     }
     /* Below 2 front armor (unarmored, infantry, light vehicles) the facing
      * hardly matters, so no cone; also none if the armor can't be read. A
@@ -269,8 +247,7 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
         float squared = x*x+y*y, threshold = *g_los_front_threshold;
         if (los_finite(squared) && squared > .0001f && squared < 4 &&
             los_finite(threshold) && threshold > 0 && threshold <= 1) {
-            float length;
-            __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
+            float length = wg_sqrt(squared);
             out->forward[0] = x/length; out->forward[1] = y/length;
             out->threshold = threshold; out->armor = 1;
         }
@@ -289,8 +266,14 @@ static int los_extras_equal(const los_extras_header *a, const los_extras_header 
     for (u32 i = 0; i < a->count; i++)
         if (a->rings[i].radius != b->rings[i].radius || a->rings[i].weapon != b->rings[i].weapon ||
             a->rings[i].minimum != b->rings[i].minimum) return 0;
-    for (u32 i = 0; i < a->weapons; i++) if (!los_same_text(a->names[i],b->names[i])) return 0;
+    for (u32 i = 0; i < a->weapons; i++) if (!same_text(a->names[i],b->names[i])) return 0;
     return 1;
+}
+
+static void los_extras_copy_frame(los_extras_frame *to, const los_extras_frame *from)
+{
+    to->header = from->header;
+    memcpy(to->points,from->points,from->header.next*sizeof from->points[0]);
 }
 
 static void los_extras_sample(los_extras_frame *frame, u32 index)
@@ -310,14 +293,12 @@ static void los_extras_sample(los_extras_frame *frame, u32 index)
             u32 side = (index-50)/18, pair = (index-50)%18;
             s = side ? h->threshold : -h->threshold;
             r *= (float)(pair/2)/8;
-            float squared = 1-s*s;
-            __asm__("sqrtss %1, %0" : "=x"(c) : "x"(squared));
+            c = wg_sqrt(1-s*s);
             float offset = pair & 1 ? width : -width;
             x = c*r-s*offset; y = s*r+c*offset;
             goto rotate;
         }
-        float squared = 1-s*s;
-        __asm__("sqrtss %1, %0" : "=x"(c) : "x"(squared));
+        c = wg_sqrt(1-s*s);
         x = c*r; y = s*r;
 rotate:;
         float world_x = x*h->forward[0]-y*h->forward[1];
@@ -401,14 +382,10 @@ static u32 los_extras_update_candidate(los_extras_header candidate, long long st
             g_los_extras_published.header.tick = frame->header.tick;
             if (turn) {
                 memcpy(g_los_extras_published.header.axes,candidate.axes,sizeof candidate.axes);
-                los_overlay_copy(&g_los_extras_published.points[labels],&relabelled.points[labels],
+                memcpy(&g_los_extras_published.points[labels],&relabelled.points[labels],
                     (shown->next-labels)*sizeof relabelled.points[0]);
             }
-        } else {
-            los_overlay_copy(&g_los_extras_published.header,&frame->header,sizeof frame->header);
-            los_overlay_copy(g_los_extras_published.points,frame->points,
-                frame->header.next*sizeof frame->points[0]);
-        }
+        } else los_extras_copy_frame(&g_los_extras_published,frame);
         __sync_lock_release(&g_los_extras_exchange);
     }
     return frame->header.next-before;

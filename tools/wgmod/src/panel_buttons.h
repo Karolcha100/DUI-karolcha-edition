@@ -164,7 +164,7 @@ static void wb_walk(u8 *w, u8 *parent, u32 depth, int shown)
     u8 *end = w + 0x54, *node = *(u8 **)(w + 0x5C);
     for (u32 k = 0; node != end && k < 64 && readable(node, 0xC); k++) {
         u8 *c = node - 8;
-        int vis = readable(c, 0x28) && (c[0x26] & 1) && !(c[0x27] & 1);
+        int vis = readable(c, 0x28) && widget_shown(c);
         wb_walk(c, w, depth + 1, shown && vis);
         node = *(u8 **)(node + 8);
     }
@@ -193,14 +193,14 @@ static void wb_log_controls(void)
     }
     if (sig == last || budget >= 16) return;
     last = sig; budget++;
-    sbuf b = {{0}, 0};
+    sbuf b = SBUF(160);
     sb_s(&b, "dui: panel controls bound "); sb_i(&b, (int)g_wb_ncontrol);
     for (u32 i = 0; i < g_wb_ncontrol; i++) {
         const wb_control *c = &g_wb_control[i];
         sb_s(&b, " [own="); sb_i(&b, c->component[0x104]);
         sb_s(&b, " legacy-visible="); sb_i(&b, wb_shown(c->button)); sb_s(&b, "]");
     }
-    sb_s(&b, "\n"); log_s(b.b);
+    sb_log(&b);
 }
 
 static void wb_place(u8 *w, const float *r)

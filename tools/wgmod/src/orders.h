@@ -32,6 +32,9 @@
  * attack line never tracks a unit that has gone out of sight.
  */
 
+#include "text.h"
+#include "sim_modules.h"
+
 #define OD_MAX_UNITS      128     /* tracked units (selected or fading) */
 #define OD_MAX_QUEUED     8       /* Shift orders drawn after the current one */
 #define OD_MAX_PATH       130     /* route points per leg: the unit, then waypoints */
@@ -133,42 +136,7 @@ enum { OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROU
 static volatile u32 g_od_diagnostics;
 static void od_log_once(u32 stage, const char *message)
 {
-    u32 bit = 1u << stage;
-    if (!(g_od_diagnostics & bit) && !(__sync_fetch_and_or(&g_od_diagnostics,bit) & bit)) log_s(message);
-}
-
-static int od_code_ptr(u32 p) { return p >= 0x00400000u && p < 0x02268000u; }
-
-/* A module of object `id`, or 0: exactly 0xB36D10's lookup, then its class and owner. */
-typedef struct { u32 p, n; } od_span;
-typedef void (THISCALL *fn_od_spans)(void *, od_span *, od_span *);
-/* A collection's virtual +40 (it fills the module spans), or 0. The vtable and the slot are read where the sim
- * can have freed them, so each is copied out in one guarded read. */
-static fn_od_spans od_spans_fn(const void *collection)
-{
-    u32 vt, fn;
-    if (!probe_copy(&vt,collection,4) || !od_code_ptr(vt) || !probe_copy(&fn,(const u8 *)vt+0x40,4) || !od_code_ptr(fn)) return 0;
-    return (fn_od_spans)fn;
-}
-
-static const u8 *od_module(u32 bank, u32 key_offset, u32 id, u32 vtable)
-{
-    const u8 *keys = (const u8 *)*g_los_module_descriptor;
-    if (!mapped_ptr(keys,0x1A8) || id == 0xFFFFFFFFu) return 0;
-    u32 key = *(const u32 *)(keys+key_offset);
-    if (key >= 256) return 0;
-    void *collection = (void *)g_los_module_tables[bank*0x101+key];
-    fn_od_spans fill = od_spans_fn(collection);
-    if (!fill) return 0;
-    od_span spans[2] = {{0,0},{0,0}};
-    fill(collection,&spans[0],&spans[1]);
-    u32 index = id & 0xFFFF;
-    const u8 *m = 0;
-    for (u32 i = 0; i < 2 && !m; i++)
-        if (index < spans[i].n && spans[i].n <= 65536 && mapped_ptr((const u32 *)spans[i].p+index,4))
-            m = (const u8 *)((const u32 *)spans[i].p)[index];
-    if (!mapped_ptr(m,12) || *(const u32 *)m != vtable || *(const u32 *)(m+8) != id) return 0;
-    return m;
+    if (first_time(&g_od_diagnostics,stage)) log_s(message);
 }
 
 /* Object id -> object, as 0xB006D0. */
@@ -192,11 +160,11 @@ static int od_unit_position(const u8 *unit, u32 id, float out[3])
     return los_finite(out[0]) && los_finite(out[1]) && los_finite(out[2]);
 }
 
-/* The unit belongs to the viewing player (world+64). */
-static int od_owned(u32 id, const u8 *player)
+/* The team object of the player who owns unit id, or 0. */
+static const u8 *od_owner(u32 id)
 {
-    const u8 *link = od_module(0,0x98,id,OD_VT_LINK_TEAM);
-    return mapped_ptr(link,0x14) && od_object(*(const u32 *)(link+0x10)) == player;
+    const u8 *link = sim_module(0,0x98,id,OD_VT_LINK_TEAM);
+    return mapped_ptr(link,0x14) ? od_object(*(const u32 *)(link+0x10)) : 0;
 }
 
 /* A target's position while the local team sees it. */
@@ -323,14 +291,6 @@ static void od_read_params(const u8 *p, od_params *out)
  * once, so a test run shows what the game sends. */
 static struct { u32 token, look, vt; int road, fast; } g_od_seen[48];
 static u32 g_od_seen_count;
-static void od_cat(char *b, u32 *n, const char *s) { while (*s && *n < 223) b[(*n)++] = *s++; b[*n] = 0; }
-static void od_cat_hex(char *b, u32 *n, u32 v)
-{
-    char t[11] = "0x";
-    for (int i = 7; i >= 0; i--, v >>= 4) t[2+i] = "0123456789ABCDEF"[v & 15];
-    t[10] = 0;
-    od_cat(b,n,t);
-}
 /* look_name: the order a follower shows (its stack's), or 0 when it shows its own. options1: the group's options byte
  * +1, -1 when the order has no group. */
 static void od_log_order(u32 token, u32 look, const char *name, const char *look_name, const u8 *params, int road,
@@ -347,16 +307,14 @@ static void od_log_order(u32 token, u32 look, const char *name, const char *look
     static const char *const styles[OD_STYLES] = {"none","move","quick move","reverse","hunt","attack","unload",
                                                   "load","altitude","evacuate","supply",
                                                   "other (gray)"};
-    char b[224]; u32 n = 0;
-    b[0] = 0;
-    od_cat(b,&n,"dui: orders: "); od_cat(b,&n,queued ? "queued " : ""); od_cat(b,&n,name);
-    od_cat(b,&n," order (token "); od_cat_hex(b,&n,token); od_cat(b,&n,")");
-    if (look_name) { od_cat(b,&n," following its stack's "); od_cat(b,&n,look_name); }
-    od_cat(b,&n,", parameters "); od_cat_hex(b,&n,vt);
-    if (road >= 0) { char r[2] = {(char)('0'+(road & 7)),0}; od_cat(b,&n,", road policy "); od_cat(b,&n,r); }
-    if (options1 >= 0) { char r[2] = {(char)('0'+(options1 > 9 ? 9 : options1)),0}; od_cat(b,&n,", options +1 = "); od_cat(b,&n,r); }
-    od_cat(b,&n,", drawn as "); od_cat(b,&n,styles[style < OD_STYLES ? style : OD_OTHER]); od_cat(b,&n,"\n");
-    log_s(b);
+    sbuf b = SBUF(224);
+    sb_s(&b,"dui: orders: "); sb_s(&b,queued ? "queued " : ""); sb_s(&b,name);
+    sb_s(&b," order (token "); sb_x(&b,token); sb_s(&b,")");
+    if (look_name) { sb_s(&b," following its stack's "); sb_s(&b,look_name); }
+    sb_s(&b,", parameters "); sb_x(&b,vt);
+    if (road >= 0) { sb_s(&b,", road policy "); sb_i(&b,road & 7); }
+    if (options1 >= 0) { sb_s(&b,", options +1 = "); sb_i(&b,options1 > 9 ? 9 : options1); }
+    sb_s(&b,", drawn as "); sb_s(&b,styles[style < OD_STYLES ? style : OD_OTHER]); sb_log(&b);
 }
 
 /* Ground height at (x,y) through a cell cache: 1 terrain, 2 none, 0 not known yet (query budget spent). */
@@ -393,12 +351,7 @@ static int od_room(const od_frame *f, u32 pairs)
 static void od_point(los_overlay_point *p, float x, float y, float z, int known)
 { p->position[0] = x; p->position[1] = y; p->position[2] = z; p->state = known ? 1u : 0u; }
 
-static float od_length(float x, float y)
-{
-    float squared = x*x+y*y, length;
-    __asm__("sqrtss %1, %0" : "=x"(length) : "x"(squared));
-    return length;
-}
+static float od_length(float x, float y) { return wg_sqrt(x*x+y*y); }
 
 /* A circle of radius_m (centre of its stroke) around (x,y). */
 static void od_emit_ring(od_frame *f, float x, float y, float radius_m, u32 colour)
@@ -511,7 +464,7 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
 /* The remaining route of the unit's move towards goal: [start, waypoints being driven ... last]; 0 if none. */
 static u32 od_route(u32 id, const float start[2], const float goal[2], float (*path)[2])
 {
-    const u8 *h = od_module(0,0xA8,id,OD_VT_LAND_HANDLER);
+    const u8 *h = sim_module(0,0xA8,id,OD_VT_LAND_HANDLER);
     if (!mapped_ptr(h,0x268)) return 0;
     const u8 *wp = (const u8 *)*(const u32 *)(h+0x25C);
     u32 n = *(const u32 *)(h+0x260);
@@ -632,32 +585,20 @@ static void od_queue_why(const char *what, u32 id)
 {
     static u32 logged;
     if (logged >= 2) return;
-    const u8 *keys = (const u8 *)*g_los_module_descriptor;
-    u32 key = mapped_ptr(keys,0x84) ? *(const u32 *)(keys+0x80) : 0xFFFFFFFFu;
-    void *collection = key < 256 ? (void *)g_los_module_tables[key] : 0;
-    od_span spans[2] = {{0,0},{0,0}};
-    const u8 *m = 0;
-    fn_od_spans fill = od_spans_fn(collection);
-    if (fill) {
-        fill(collection,&spans[0],&spans[1]);
-        u32 index = id & 0xFFFF;
-        for (u32 i = 0; i < 2 && !m; i++)
-            if (index < spans[i].n && spans[i].n <= 65536 && mapped_ptr((const u32 *)spans[i].p+index,4))
-                m = (const u8 *)((const u32 *)spans[i].p)[index];
-    }
+    module_span spans[2];
+    module_spans(module_collection(0,0x80),spans);
+    const u8 *m = module_of(0,0x80,id);
     logged++;
-    char b[224]; u32 n = 0;
-    b[0] = 0;
-    od_cat(b,&n,"dui: orders: no queue module for "); od_cat(b,&n,what); od_cat(b,&n," "); od_cat_hex(b,&n,id);
-    od_cat(b,&n,": key "); od_cat_hex(b,&n,key);
-    od_cat(b,&n,", spans "); od_cat_hex(b,&n,spans[0].n); od_cat(b,&n,"/"); od_cat_hex(b,&n,spans[1].n);
-    od_cat(b,&n,", module "); od_cat_hex(b,&n,(u32)m);
+    sbuf b = SBUF(224);
+    sb_s(&b,"dui: orders: no queue module for "); sb_s(&b,what); sb_s(&b," "); sb_x(&b,id);
+    sb_s(&b,": key "); sb_x(&b,module_key(0x80));
+    sb_s(&b,", spans "); sb_x(&b,spans[0].n); sb_s(&b,"/"); sb_x(&b,spans[1].n);
+    sb_s(&b,", module "); sb_x(&b,(u32)m);
     if (mapped_ptr(m,12)) {
-        od_cat(b,&n," vtable "); od_cat_hex(b,&n,*(const u32 *)m);
-        od_cat(b,&n," owner "); od_cat_hex(b,&n,*(const u32 *)(m+8));
+        sb_s(&b," vtable "); sb_x(&b,*(const u32 *)m);
+        sb_s(&b," owner "); sb_x(&b,*(const u32 *)(m+8));
     }
-    od_cat(b,&n,"\n");
-    log_s(b);
+    sb_log(&b);
 }
 
 static void od_queue_log(u32 id, const u8 *queue, u32 current)
@@ -674,22 +615,19 @@ static void od_queue_log(u32 id, const u8 *queue, u32 current)
     if (i == units) { if (units == sizeof seen/sizeof seen[0]) return; seen[units++].id = id; }
     seen[i].count = count;
     lines++;
-    char b[224]; u32 n = 0;
-    b[0] = 0;
-    od_cat(b,&n,"dui: orders: unit "); od_cat_hex(b,&n,id); od_cat(b,&n," state "); od_cat_hex(b,&n,current);
-    od_cat(b,&n,", queue "); od_cat_hex(b,&n,count); od_cat(b,&n,":");
+    sbuf b = SBUF(224);
+    sb_s(&b,"dui: orders: unit "); sb_x(&b,id); sb_s(&b," state "); sb_x(&b,current);
+    sb_s(&b,", queue "); sb_x(&b,count); sb_s(&b,":");
     for (u32 k = 0; k < count && k < 4 && mapped_ptr(group+k,4); k++) {
-        const u8 *g = od_module(1,0x88,group[k],OD_VT_GROUP);
-        od_cat(b,&n," "); od_cat_hex(b,&n,group[k]);
-        od_cat(b,&n,g ? "=" : "=missing"); if (mapped_ptr(g,0x8C)) od_cat_hex(b,&n,*(const u32 *)(g+0x88));
+        const u8 *g = sim_module(1,0x88,group[k],OD_VT_GROUP);
+        sb_s(&b," "); sb_x(&b,group[k]);
+        sb_s(&b,g ? "=" : "=missing"); if (mapped_ptr(g,0x8C)) sb_x(&b,*(const u32 *)(g+0x88));
         if (mapped_ptr(g,OD_GROUP_OPTIONS+2)) {
-            char o[4] = {'/',(char)('0'+(g[OD_GROUP_OPTIONS+1] > 9 ? 9 : g[OD_GROUP_OPTIONS+1])),0,0};
-            od_cat(b,&n,o);
-            od_cat(b,&n,"/"); od_cat_hex(b,&n,*(const u32 *)(g+OD_GROUP_ORDER_ID));
+            sb_s(&b,"/"); sb_u(&b,g[OD_GROUP_OPTIONS+1] > 9 ? 9 : g[OD_GROUP_OPTIONS+1]);
+            sb_s(&b,"/"); sb_x(&b,*(const u32 *)(g+OD_GROUP_ORDER_ID));
         }
     }
-    od_cat(b,&n,"\n");
-    log_s(b);
+    sb_log(&b);
 }
 
 /* The order queue a unit's Shift orders go to. The 2026-12-12 test found no groupable module on a selected unit (its
@@ -699,11 +637,11 @@ static void od_queue_log(u32 id, const u8 *queue, u32 current)
 #define OD_KEY_COMPANY_UNIT 0x148
 static const u8 *od_queue(u32 id)
 {
-    const u8 *queue = od_module(0,0x80,id,OD_VT_GROUPABLE);
+    const u8 *queue = sim_module(0,0x80,id,OD_VT_GROUPABLE);
     if (queue) { od_log_once(OD_DIAG_QUEUE_UNIT,"dui: orders: the order queue is the unit's own\n"); return queue; }
-    const u8 *company = od_module(0,OD_KEY_COMPANY_UNIT,id,OD_VT_COMPANY_UNIT);
+    const u8 *company = sim_module(0,OD_KEY_COMPANY_UNIT,id,OD_VT_COMPANY_UNIT);
     u32 stack = mapped_ptr(company,0x14) ? *(const u32 *)(company+0x10) : 0xFFFFFFFFu;
-    queue = stack != 0xFFFFFFFFu ? od_module(0,0x80,stack,OD_VT_GROUPABLE) : 0;
+    queue = stack != 0xFFFFFFFFu ? sim_module(0,0x80,stack,OD_VT_GROUPABLE) : 0;
     if (queue) { od_log_once(OD_DIAG_QUEUE_STACK,"dui: orders: the order queue is the unit's stack's\n"); return queue; }
     od_queue_why("unit",id);
     if (stack != 0xFFFFFFFFu) od_queue_why("its stack",stack);
@@ -736,7 +674,7 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
     float end[2] = {position[0],position[1]};
     od_order orders[OD_MAX_QUEUED+1];
     u32 n = 0;
-    const u8 *se = od_module(0,0xC8,id,OD_VT_STATE_ENGINE);
+    const u8 *se = sim_module(0,0xC8,id,OD_VT_STATE_ENGINE);
     if (!mapped_ptr(se,0x1C)) se = 0;
     const u8 *queue = od_queue(id);
     if (!mapped_ptr(queue,0x24)) queue = 0;
@@ -748,7 +686,7 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
      * (2026-12-13 log: FollowFormation under a Move group and under a Reverse group), so it takes the look of that
      * order, its destination still its own slot. Only movement looks: an attack or load drawn to a formation slot
      * would point at the wrong place. */
-    const u8 *front = count ? od_module(1,0x88,group[0],OD_VT_GROUP) : 0;
+    const u8 *front = count ? sim_module(1,0x88,group[0],OD_VT_GROUP) : 0;
     if (!mapped_ptr(front,OD_GROUP_OPTIONS+2)) front = 0;
     if (se) {
         u32 token = *(const u32 *)(se+0x10), look = token, front_token = front ? od_group_token(front) : 0;
@@ -765,7 +703,7 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
         orders[n].current = 1; orders[n].has_place = 0; orders[n++].alpha = alpha*OD_ALPHA_CURRENT/255;
     }
     for (u32 i = 1; i < count && i <= OD_MAX_QUEUED; i++) {
-        const u8 *g = od_module(1,0x88,group[i],OD_VT_GROUP);
+        const u8 *g = sim_module(1,0x88,group[i],OD_VT_GROUP);
         if (!mapped_ptr(g,OD_GROUP_OPTIONS+2)) { od_log_once(OD_DIAG_QUEUE_MISSING,"dui: orders: a queued order's group was not found\n"); continue; }
         od_log_once(OD_DIAG_QUEUE,"dui: orders: drawing queued (Shift) orders\n");
         orders[n].token = orders[n].look = od_group_token(g);
@@ -788,7 +726,7 @@ static void od_track_unit(const u8 *unit, u32 tick, const u8 *player)
     u32 id = *(const u32 *)(unit+0x20);
     for (u32 i = 0; i < g_od_tracked; i++)
         if (g_od_track[i].id == id) { g_od_track[i].seen = tick; g_od_track[i].unit = unit; return; }
-    if (g_od_tracked == OD_MAX_UNITS || !od_owned(id,player)) return;
+    if (g_od_tracked == OD_MAX_UNITS || !player || od_owner(id) != player) return;
     od_log_once(OD_DIAG_OWN,"dui: orders: own unit selected\n");
     od_track *t = &g_od_track[g_od_tracked++];
     t->id = id; t->seen = tick; t->unit = unit;
@@ -796,16 +734,21 @@ static void od_track_unit(const u8 *unit, u32 tick, const u8 *player)
 
 #include "artillery.h"
 
+static void od_copy_frame(od_frame *to, const od_frame *from)
+{
+    to->h = from->h;
+    memcpy(to->strip,from->strip,from->h.strips*sizeof from->strip[0]);
+    memcpy(to->p,from->p,from->h.next*sizeof from->p[0]);
+    memcpy(to->text,from->text,from->h.texts*sizeof from->text[0]);
+}
+
 static void od_publish(u32 tick)
 {
     od_frame *f = &g_od_work;
     f->h.tick = tick;
     f->h.sequence = ++g_od_sequence;
     if (!__sync_bool_compare_and_swap(&g_od_exchange,0,1)) return;   /* the renderer is copying: next refresh */
-    los_overlay_copy(&g_od_published.h,&f->h,sizeof f->h);
-    los_overlay_copy(g_od_published.strip,f->strip,f->h.strips*sizeof f->strip[0]);
-    los_overlay_copy(g_od_published.p,f->p,f->h.next*sizeof f->p[0]);
-    los_overlay_copy(g_od_published.text,f->text,f->h.texts*sizeof f->text[0]);
+    od_copy_frame(&g_od_published,f);
     __sync_lock_release(&g_od_exchange);
 }
 
@@ -892,10 +835,7 @@ static int od_add_quad(void *batch, const los_overlay_point *p, const u32 *colou
         if (g_od_pull) for (u32 k = 0; k < 3; k++) v[k] += (g_od_eye[k]-v[k])*OD_PULL;
         los_mesh_point(&g_los_overlay_vertices[*quads*4+i],v[0],v[1],v[2],colour[i]);
     }
-    (*quads)++;
-    if (*quads < 64) return 1;
-    *quads = 0;
-    return los_overlay_flush(batch,64);
+    return los_overlay_quad_added(batch,quads);
 }
 
 static int od_draw_strip(void *batch, const od_frame *f, const od_strip *s, u32 *quads)
@@ -922,12 +862,7 @@ static void od_render(void *batch)
     od_frame *f = &g_od_render;
     /* A busy exchange keeps this thread's previous copy, as los_render_overlay. */
     if (__sync_bool_compare_and_swap(&g_od_exchange,0,1)) {
-        if (f->h.sequence != g_od_published.h.sequence) {
-            los_overlay_copy(&f->h,&g_od_published.h,sizeof f->h);
-            los_overlay_copy(f->strip,g_od_published.strip,f->h.strips*sizeof f->strip[0]);
-            los_overlay_copy(f->p,g_od_published.p,f->h.next*sizeof f->p[0]);
-            los_overlay_copy(f->text,g_od_published.text,f->h.texts*sizeof f->text[0]);
-        }
+        if (f->h.sequence != g_od_published.h.sequence) od_copy_frame(f,&g_od_published);
         __sync_lock_release(&g_od_exchange);
     }
     if ((f->h.strips || f->h.texts) && GetTickCount()-f->h.tick <= OD_EXPIRY_MS) {
@@ -978,23 +913,21 @@ static void install_orders(void)
         /* TMoveOrderParameters copy and default constructors. */
         {0xCFA509,0x26,0x40306C80u}, {0xCFA775,0x28,0x1AC635C6u}
     };
-    for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
-        if (!image_matches(&guards[i])) {
-            log_s("dui: orders disabled (order/route layout fingerprint mismatch)\n");
-            g_orders = g_artillery = 0; return;
-        }
-    if (g_artillery && !ar_guards_ok()) {
+    if (!images_match(guards,sizeof guards/sizeof guards[0])) {
+        log_s("dui: orders disabled (order/route layout fingerprint mismatch)\n");
+        g_orders = g_artillery = 0; return;
+    }
+    if (g_artillery && !images_match(g_ar_guards,sizeof g_ar_guards/sizeof g_ar_guards[0])) {
         log_s("dui: artillery markers disabled (ammunition/projectile layout fingerprint mismatch)\n");
         g_artillery = 0;
     }
-    /* Camera chain for the ribbons' pull toward the eye (events_read_camera): HUD getter, Space descriptor, camera
+    /* Camera chain for the ribbons' pull toward the eye (camera.h): HUD getter, Space descriptor, camera
      * layouts and the world-to-clip matrix at camera +10. Without them lines keep the fixed lift only. */
     static const wg_fingerprint camera[] = {
         {0xBB7F70,0x30,0x8EA9FF17u}, {0x19873E8,0x2C,0x80C2781Au}, {0x19444EC,0x40,0xA5958296u},
         {0x195A6F0,0x40,0x4B20B20Eu}, {0x5A4030,0x185,0x03BE612Bu}
     };
-    g_view_camera_ok = 1;
-    for (u32 i = 0; i < sizeof camera/sizeof camera[0]; i++) if (!image_matches(&camera[i])) g_view_camera_ok = 0;
+    g_view_camera_ok = images_match(camera,sizeof camera/sizeof camera[0]);
     if (!g_view_camera_ok) log_s("dui: orders: camera layout fingerprint mismatch, lines not pulled toward the eye\n");
     if (g_artillery) log_s("dui: artillery: own and allied stacks' salvo markers on\n");
     if (!g_orders) return;

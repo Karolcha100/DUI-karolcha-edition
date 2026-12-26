@@ -133,7 +133,7 @@ static void pf_load_once(void)
     path[0] = 0; scat(path, g_dir); scat(path, g_panel_font);
     u32 bytes = 0;
     int fail = pf_bake(path, g_panel_font_face, &bytes);
-    sbuf b = {{0}, 0};
+    sbuf b = SBUF(160);
     sb_s(&b, "dui: panel font ");
     if (!fail) {
         sb_s(&b, g_panel_font_face); sb_s(&b, " from "); sb_s(&b, g_panel_font); sb_s(&b, " (");

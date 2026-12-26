@@ -34,9 +34,10 @@ static int FlushInstructionCache(void *p, void *a, u32 n) { (void)p; (void)a; (v
 static u32 wall_tick = 1000;
 static u32 GetTickCount(void) { return wall_tick; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
-static int image_matches(const wg_fingerprint *guard) { (void)guard; return 0; }
+static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 0; }
 static void patch_bytes(u32 at, const u8 *v, u32 n) { memcpy((void *)at,v,n); }
 static void patch_u32(u32 at, u32 v) { *(u32 *)at = v; }
+static void patch_call(u32 at, void *to) { patch_u32(at+1,(u32)to-at-5); }
 static void *hook(u32 at, const u8 *b, u32 n, void *to) { (void)at; (void)b; (void)n; return to; }
 static int config_mode;
 static const char *sound_values[EQ_KINDS], *red_values[EQ_KINDS];

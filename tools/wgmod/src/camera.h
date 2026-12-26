@@ -1,0 +1,43 @@
+/* The game's camera, read on the UI thread for the event log (what is on screen, where to jump) and, through view.h,
+ * for ground ribbons and captions. Requires fn_ptr, readable, WG_GUARD and view.h. */
+#ifndef WGMOD_CAMERA_H
+#define WGMOD_CAMERA_H
+
+/* The Space descriptor (it moves the camera to an event), or 0. */
+static u8 *camera_space_descriptor(void)
+{
+    u8 *hud = ((fn_ptr)0xBB7F70)(0);
+    u8 *history = readable(hud,0x48) ? *(u8 **)(hud+0x44) : 0;
+    u8 *descriptor = readable(history,0x10) ? *(u8 **)(history+0xC) : 0;
+    return readable(descriptor,0x30) && *(u32 *)descriptor == 0x19873E8 ? descriptor : 0;
+}
+
+/* Camera chain is the native Space descriptor's 9AABD0 path: the camera is the controller's own
+ * +70 (esi is reloaded with the controller at 9AAC2D; 9AA8C0 reads both), a sibling of its scene at +60.
+ * 5A4030 builds camera+10 from view/projection and its frustum from that same matrix.
+ * Gameplay threads use the snapshots copied from it, never the live camera. */
+static int camera_matrix(float *matrix)
+{
+    u8 *descriptor = camera_space_descriptor();
+    u8 *controller = descriptor ? *(u8 **)(descriptor+0x2C) : 0;
+    u8 *camera = readable(controller,0x74) ? *(u8 **)(controller+0x70) : 0;
+    int valid = readable(camera,0x50) && (*(u32 *)camera == 0x19444EC || *(u32 *)camera == 0x195A6F0);
+    if (valid) for (u32 i = 0; i < 16; i++) {
+        matrix[i] = ((float *)(camera+0x10))[i];
+        if (!(matrix[i] >= -1e30f && matrix[i] <= 1e30f)) valid = 0;
+    }
+    return valid;
+}
+
+/* From every HUD Draw hook that runs in a match (rail, panel, minimap): the eye ground ribbons pull
+ * toward (view.h). Off unless install_orders found the chain's layouts. */
+static void camera_follow(void)
+{
+    if (!g_view_camera_ok) return;
+    WG_GUARD(WF_EVENTS) {
+        float matrix[16];
+        if (camera_matrix(matrix)) view_set_camera(matrix,GetTickCount());
+    }
+}
+
+#endif

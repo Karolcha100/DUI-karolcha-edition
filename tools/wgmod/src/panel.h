@@ -34,6 +34,8 @@
  */
 
 #include "game_palette.h"
+#include "util.h"
+#include "text.h"
 
 #ifndef PF_FIRST
 #include "panel_font.h"
@@ -56,25 +58,6 @@ static fn_panel_draw orig_panel_draw;
 /* The resource table supplies separate rectangle (+10) and texture (+28) drawers.
  * Their +C fields hold different material types; they are not interchangeable. */
 typedef struct { void *drawer, *ctx; float s; u32 rects; void *texture_drawer; } pdraw;
-
-/* Tiny string builder for labels and the log. */
-typedef struct { char b[160]; u32 n; } sbuf;
-static void sb_s(sbuf *s, const char *t) { while (*t && s->n < sizeof s->b - 1) s->b[s->n++] = *t++; s->b[s->n] = 0; }
-static void sb_i(sbuf *s, int v)
-{
-    char t[12]; int n = 0; u32 u = v < 0 ? (u32)-v : (u32)v;
-    do { t[n++] = (char)('0' + u % 10); u /= 10; } while (u && n < 11);
-    if (v < 0) sb_s(s, "-");
-    while (n) { char c[2] = {t[--n], 0}; sb_s(s, c); }
-}
-static void sb_f2(sbuf *s, float v)   /* two decimals */
-{
-    int c = (int)(v * 100 + (v < 0 ? -0.5f : 0.5f));
-    if (c < 0) { sb_s(s, "-"); c = -c; }
-    sb_i(s, c / 100); sb_s(s, ".");
-    if (c % 100 < 10) sb_s(s, "0");
-    sb_i(s, c % 100);
-}
 
 /* Rectangles queued for the batched path; colour is the vertex colour 0xAARRGGBB. */
 /* t0 / t1 shift the top corners (y0) right, so a quad can be a trapezoid or a slanted stripe; 0 for a rectangle. */
@@ -155,6 +138,8 @@ static u32 g_pb_log_count;
 
 static int obj_ptr(const void *p) { return (__SIZE_TYPE__)p >= 0x10000u; }
 static int vt_ptr(const void *p) { return (__SIZE_TYPE__)p >= IMAGE_LO && (__SIZE_TYPE__)p < IMAGE_HI; }
+/* A widget's own flags (+26: bit 0 shown, +27: bit 0 hidden by its parent), not those of its parents. */
+static int widget_shown(const u8 *w) { return (w[0x26] & 1) && !(w[0x27] & 1); }
 
 /* Clips the queued quads to the context's clip rectangle and sends them as one batch. Returns 0 when done, or the
  * number of the check that failed. */
@@ -215,7 +200,7 @@ static int pb_flush(pdraw *d)
         ((fn_pb_alloc)vt[0])(batch, &o, 4 * c, 6 * c, 2, layer);
         if (g_pb_log_count < 3) {
             g_pb_log_count++;
-            sbuf b = {{0}, 0};
+            sbuf b = SBUF(160);
             sb_s(&b, "dui: panel batch: "); sb_i(&b, (int)c); sb_s(&b, " quads, layer "); sb_i(&b, layer);
             sb_s(&b, ", base "); sb_i(&b, (int)o.base); sb_s(&b, o.idx16 ? ", 16-bit" : ", 32-bit");
             sb_s(&b, " indices, transform "); sb_s(&b, mp ? "yes" : "no");
@@ -303,15 +288,9 @@ static float pd_text(pdraw *d, const pf_size *f, float x, float y, const char *s
             u32 stride = (g->w + 1u) / 2u;
             const u8 *row = g_pf_data + g->off;
             for (u32 j = 0; j < g->h; j++, row += stride) {
-                u32 i = 0;
-                while (i < g->w) {
-                    u32 q = (row[i >> 1] >> ((i & 1) ? 0 : 4)) & 15;
-                    if (!q) { i++; continue; }
-                    u32 e = i + 1;
-                    while (e < g->w && ((row[e >> 1] >> ((e & 1) ? 0 : 4)) & 15) == q) e++;
+                u32 i, e = 0, q;
+                while ((q = glyph_run(row, g->w, &i, &e)))
                     pd_rect(d, gx + i, gy + j, gx + e, gy + j + 1, rgb | (a * q / 15));
-                    i = e;
-                }
             }
         }
         x += g->adv16 / 16.0f;
@@ -333,37 +312,56 @@ static void pd_log_geometry(const float *r, float s, const float *clip)
     for (int i = 0; i < 4; i++) g_pd_logged[i] = r[i];
     g_pd_logged[4] = s;
     g_pd_log_count++;
-    sbuf b = {{0}, 0};
-    sb_s(&b, "dui: panel rect "); sb_f2(&b, r[0]); sb_s(&b, ","); sb_f2(&b, r[1]); sb_s(&b, " - ");
-    sb_f2(&b, r[2]); sb_s(&b, ","); sb_f2(&b, r[3]); sb_s(&b, " scale "); sb_f2(&b, s);
+    sbuf b = SBUF(160);
+    sb_s(&b, "dui: panel rect "); sb_f(&b, r[0], 2); sb_s(&b, ","); sb_f(&b, r[1], 2); sb_s(&b, " - ");
+    sb_f(&b, r[2], 2); sb_s(&b, ","); sb_f(&b, r[3], 2); sb_s(&b, " scale "); sb_f(&b, s, 2);
     if (clip) {
-        sb_s(&b, " clip "); sb_f2(&b, clip[0]); sb_s(&b, ","); sb_f2(&b, clip[1]); sb_s(&b, " - ");
-        sb_f2(&b, clip[2]); sb_s(&b, ","); sb_f2(&b, clip[3]);
+        sb_s(&b, " clip "); sb_f(&b, clip[0], 2); sb_s(&b, ","); sb_f(&b, clip[1], 2); sb_s(&b, " - ");
+        sb_f(&b, clip[2], 2); sb_s(&b, ","); sb_f(&b, clip[3], 2);
     } else sb_s(&b, " clip none");
-    sb_s(&b, "\n");
-    log_s(b.b);
+    sb_log(&b);
 }
 
-static void pd_submit(pdraw *d)
+/* Sends what was queued. If a layout check fails, batching ends for the session, for every feature, and the result is 1:
+ * the caller can draw again, now with one FillRect per rectangle. */
+static int pd_submit(pdraw *d, const char *what)
 {
     int fail = g_panel_batch ? pb_flush(d) : 0;
-    if (fail) {
-        /* 1-2 layer manager/vtable, 3 material, 4 format, 5 manager, 6-8 batch entry/vtable, 9 allocation */
-        sbuf b = {{0}, 0};
-        sb_s(&b, "dui: panel batch check "); sb_i(&b, fail);
-        sb_s(&b, " failed, falling back to one FillRect per rectangle\n");
-        log_s(b.b);
-        g_panel_batch = 0;
-    }
+    if (!fail) return 0;
+    /* 1-2 layer manager/vtable, 3 material, 4 format, 5 manager, 6-8 batch entry/vtable, 9 allocation */
+    sbuf b = SBUF(160);
+    sb_s(&b, "dui: "); sb_s(&b, what); sb_s(&b, " batch check "); sb_i(&b, fail);
+    sb_s(&b, " failed, falling back to one FillRect per rectangle");
+    sb_log(&b);
+    g_panel_batch = 0; g_pb_n = 0;
+    return 1;
 }
 
 #include "panel_textures.h"
 #include "panel_layout.h"
 #ifndef PANEL_NO_GAME
 #include "panel_model.h"
+#include "camera.h"
+
+/* The 2D drawer behind a widget's style, and the style's UI scale (0 when it has none); 0 when either is unreadable.
+ * textures: also the style's texture drawer, or 0. */
+static void *pd_drawer(u8 *style, float *scale, void **textures)
+{
+    *scale = 0;
+    u8 *r1 = readable(style, 8) ? *(u8 **)(style + 4) : 0;
+    u8 *r2 = readable(r1, 0x10) ? *(u8 **)(r1 + 0xC) : 0;
+    void *drawer = readable(r2, textures ? 0x2C : 0x14) ? *(void **)(r2 + 0x10) : 0;
+    if (!readable(drawer, 0x10)) return 0;
+    if (textures) *textures = *(void **)(r2 + 0x28);
+    void *so = StyleObject(style);
+    if (heap_ptr(so) && readable(so, 4)) *scale = ((fn_float)(**(void ***)so))(so);
+    return drawer;
+}
 #else
 static int pm_collect(const u8 *panel, pm_model *pm) { (void)panel; (void)pm; return 0; }
+static void *pd_drawer(u8 *style, float *scale, void **textures) { (void)style; (void)textures; *scale = 0; return 0; }
 static int install_panel_model(void) { return 1; }
+static void camera_follow(void) {}
 #endif
 
 static pm_model g_pm;
@@ -412,22 +410,14 @@ static float pd_center_x(const float *rect)
     return (rect[0] + rect[2]) / 2;
 }
 
-static void events_follow_camera(void); /* events.h */
 static void pd_draw_frame(void *panel, void *ctx)
 {
     u8 *p = panel;
     if (!p[P_SHOWN] || !ctx) return;
     pf_load_once();
-    u8 *style = *(u8 **)(p + P_STYLE);
-    if (!heap_ptr(style)) return;
-    u8 *r1 = *(u8 **)(style + 4);
-    u8 *r2 = heap_ptr(r1) ? *(u8 **)(r1 + 0xC) : 0;
-    void *drawer = heap_ptr(r2) ? *(void **)(r2 + 0x10) : 0;
-    if (!heap_ptr(drawer)) return;
-    void *so = StyleObject(style);
-    if (!heap_ptr(so)) return;
-    float s = ((fn_float)(**(void ***)so))(so);
-    if (!(s > 0) || !(p[P_FLAGS] & 8)) return;
+    float s;
+    void *texture_drawer, *drawer = pd_drawer(*(u8 **)(p + P_STYLE), &s, &texture_drawer);
+    if (!drawer || !(s > 0) || !(p[P_FLAGS] & 8)) return;
     if (s > 8) s = 8;
 
     const float *rect = (const float *)(p + P_RECT);
@@ -436,13 +426,12 @@ static void pd_draw_frame(void *panel, void *ctx)
 
     long long t0, t1;
     QueryPerformanceCounter(&t0);
-    void *texture_drawer = *(void **)(r2 + 0x28);
     pdraw d = {drawer, ctx, s, 0, texture_drawer};
     g_pb_n = 0;
     g_pl_hits.shown = 0;
     if (pm_collect(p, &g_pm)) pd_panel(&d, pd_center_x(rect), rect[3], &g_pm);
     wb_relocate(p);
-    pd_submit(&d);
+    pd_submit(&d, "panel");
     pi_flush(&d);
     QueryPerformanceCounter(&t1);
 
@@ -450,13 +439,12 @@ static void pd_draw_frame(void *panel, void *ctx)
     g_pd_us_last = us; g_pd_rects_last = d.rects;
     g_pd_us_sum += us; if (us > g_pd_us_max) g_pd_us_max = us;
     if (++g_pd_frames == 600) {
-        sbuf b = {{0}, 0};
+        sbuf b = SBUF(160);
         sb_s(&b, "dui: panel draw over 600 frames: avg "); sb_i(&b, (int)(g_pd_us_sum / 600));
         sb_s(&b, " us, max "); sb_i(&b, (int)g_pd_us_max); sb_s(&b, " us, "); sb_i(&b, (int)d.rects);
         sb_s(&b, " rects per frame"); sb_s(&b, g_panel_batch ? " (batched)" : " (FillRect each)");
         if (g_pb_dropped) { sb_s(&b, ", "); sb_i(&b, (int)g_pb_dropped); sb_s(&b, " dropped"); g_pb_dropped = 0; }
-        sb_s(&b, "\n");
-        log_s(b.b);
+        sb_log(&b);
         g_pd_frames = g_pd_us_sum = g_pd_us_max = 0;
     }
 }
@@ -467,7 +455,7 @@ static void THISCALL hk_panel_draw(void *panel, void *ctx)
 {
     if (WG_FEATURE_OFF(WF_PANEL)) { orig_panel_draw(panel, ctx); return; }
     PanelUpdateFn(panel);
-    events_follow_camera();
+    camera_follow();
     WG_GUARD(WF_PANEL) { pd_draw_frame(panel, ctx); }
 }
 

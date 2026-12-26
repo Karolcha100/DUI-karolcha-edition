@@ -186,19 +186,36 @@ static void patch_checks(void)
 
 static void label_checks(void)
 {
-    void *a=(void *)0x10000000, *b=(void *)0x10010000, *c=(void *)0x10020000;
+    u8 *a=(u8 *)0x10000000, *b=a, *c;   /* three keys of one home slot */
+    const u32 mask = POINTER_MAP_SLOTS-1, home = pointer_hash(a) & mask;
+    do b += 16; while ((pointer_hash(b) & mask) != home);
+    c = b;
+    do c += 16; while ((pointer_hash(c) & mask) != home);
     void *la=(void *)0x30000000, *lb=(void *)0x30010000, *lc=(void *)0x30020000;
-    memset(g_xmap,0,sizeof g_xmap);
-    xmap_put(a,la); xmap_put(b,lb); xmap_drop(a,la);
-    for (u32 i = 0; i < 100; i++) xmap_put(b,lb);
-    xmap_drop(b,lb); xmap_put(c,lc);
-    assert(!xmap_get(b) && xmap_get(c) == lc);
+    static pointer_map map;
+    pointer_map_put(&map,a,la); pointer_map_put(&map,b,lb); pointer_map_drop(&map,a,la);
+    for (u32 i = 0; i < 100; i++) pointer_map_put(&map,b,lb);
+    pointer_map_drop(&map,b,lb); pointer_map_put(&map,c,lc);
+    assert(!pointer_map_get(&map,b) && pointer_map_get(&map,c) == lc);
     /* An older destructor must not clear a new label at the same key. */
-    xmap_put(b,lc); xmap_drop(b,lb); assert(xmap_get(b) == lc);
-    memset(g_lr_emap,0,sizeof g_lr_emap);
-    lr_emap_put(a,la); lr_emap_put(b,lb); lr_emap_forget(la);
-    lr_emap_put(b,lc); lr_emap_forget(lc); lr_emap_put(c,la);
-    assert(!lr_emap_get(b));
+    pointer_map_put(&map,b,lc); pointer_map_drop(&map,b,lb); assert(pointer_map_get(&map,b) == lc);
+    memset(&map,0,sizeof map);
+    pointer_map_put(&map,a,la); pointer_map_put(&map,b,lb); pointer_map_drop_value(&map,la);
+    pointer_map_put(&map,b,lc); pointer_map_drop_value(&map,lc); pointer_map_put(&map,c,la);
+    assert(!pointer_map_get(&map,b) && pointer_map_get(&map,c) == la);
+
+    /* The stun timer runs on with the wall clock between sim ticks, by at most half a second. */
+    long long saved = g_pd_freq, qpc;
+    g_pd_freq = 1LL << 62;   /* no wall time passes */
+    QueryPerformanceCounter(&qpc);
+    lr_stun stun = {10,8,12,qpc};
+    record_store(&g_lr_stun,la,0,&stun);
+    assert(lr_stun_left(la) == .75f && lr_stun_left(lb) == -1);
+    stun.qpc = qpc-(1LL << 62); record_store(&g_lr_stun,la,0,&stun);
+    assert(lr_stun_left(la) == (6-.5f*g_lr_rate)/8);
+    stun.now = 30; record_store(&g_lr_stun,la,0,&stun); assert(lr_stun_left(la) == 0);
+    stun.dur = 0; record_store(&g_lr_stun,la,0,&stun); assert(lr_stun_left(la) == -1);
+    g_pd_freq = saved;
 
     /* Low-fuel blinking is independent of resupply. The cached widget count may be stale. */
     union { u32 align; u8 bytes[0x140]; } feedback = {0};
@@ -670,7 +687,7 @@ static void panel_damage_snapshot_checks(void)
     income_mock_at(0xBFEA80, damage_max_mock);
     income_mock_at(0x131B2E0, damage_module_mock);
     assert(patch_commit());
-    memset(g_pm_damage,0,sizeof g_pm_damage); g_pm_damage_gen = 0;
+    memset(g_pm_damage_heads,0,sizeof g_pm_damage_heads); g_pm_damage.gen = 0;
     u8 mod[0x1B4] = {0}, bridge[0x24] = {0}, unit[8] = {0}, keys[0x1A4] = {0};
     *(void **)(mod+0xC) = bridge;
     for (u32 i = 0; i < 3; i++) {
@@ -680,13 +697,13 @@ static void panel_damage_snapshot_checks(void)
     *(int *)(mod+0x1B0) = 1;
     *(u32 *)(keys+PM_KEY_DAMAGE) = 1;
     pm_damage_data d;
-    assert(!pm_damage_find(damage_ui[0],&d) && !pm_damage_find(0,&d));
+    assert(!record_find(&g_pm_damage,damage_ui[0],&d) && !record_find(&g_pm_damage,0,&d));
     orig_pm_damage_update = damage_update_mock;
     orig_pm_damage_publish = damage_publish_mock;
     hk_pm_damage_update(mod);
     assert(damage_updates == 1);
     for (u32 i = 0; i < 3; i++) {
-        assert(pm_damage_find(damage_ui[i],&d) && d.supp == 201 && d.max == 800);
+        assert(record_find(&g_pm_damage,damage_ui[i],&d) && d.supp == 201 && d.max == 800);
         assert(*(u32 *)(damage_ui[i]+0x20) == 1); /* no packed game state */
     }
     pm_model model = {0};
@@ -698,21 +715,21 @@ static void panel_damage_snapshot_checks(void)
 
     *(float *)(mod+0x190) = 0;
     hk_pm_damage_publish(mod,mod);
-    assert(damage_publishes == 1 && pm_damage_find(damage_ui[0],&d) && !d.supp);
+    assert(damage_publishes == 1 && record_find(&g_pm_damage,damage_ui[0],&d) && !d.supp);
     /* In-flight bridge rotation preserves the prior complete buffer set. */
     *(void **)(bridge+0x18) = damage_ui[1];
     *(float *)(mod+0x190) = 0.01f;
     pm_damage_capture(mod);
-    assert(pm_damage_find(damage_ui[0],&d) && d.supp == 1);
+    assert(record_find(&g_pm_damage,damage_ui[0],&d) && d.supp == 1);
     damage_max = 4000.4f; *(float *)(mod+0x190) = 1133.5f;
     pm_damage_capture(mod);
-    assert(pm_damage_find(damage_ui[0],&d) && d.supp == 1134 && d.max == 4000);
+    assert(record_find(&g_pm_damage,damage_ui[0],&d) && d.supp == 1134 && d.max == 4000);
     damage_max = 10000; *(float *)(mod+0x190) = 40000;
     pm_damage_capture(mod);
-    assert(pm_damage_find(damage_ui[0],&d) && d.supp == 32767 && d.max == 8191);
+    assert(record_find(&g_pm_damage,damage_ui[0],&d) && d.supp == 32767 && d.max == 8191);
     damage_max = 0; *(float *)(mod+0x190) = -1;
     pm_damage_capture(mod);
-    assert(pm_damage_find(damage_ui[0],&d) && !d.supp && d.max == 1);
+    assert(record_find(&g_pm_damage,damage_ui[0],&d) && !d.supp && d.max == 1);
 
     /* A reused native buffer selects the newest copy; a busy slot is never read. */
     u8 bridge2[0x24] = {0};
@@ -720,25 +737,26 @@ static void panel_damage_snapshot_checks(void)
     *(void **)(mod+0xC) = bridge2;
     damage_max = 800; *(float *)(mod+0x190) = 42;
     pm_damage_capture(mod);
-    assert(pm_damage_find(damage_ui[0],&d) && d.supp == 42);
-    for (u32 i = 0; i < PM_DAMAGE_SLOTS; i++) if (g_pm_damage[i].bridge) g_pm_damage[i].seq |= 1;
-    assert(!pm_damage_find(damage_ui[0],&d));
-    memset(g_pm_damage,0,sizeof g_pm_damage);
+    assert(record_find(&g_pm_damage,damage_ui[0],&d) && d.supp == 42);
+    for (u32 i = 0; i < PM_DAMAGE_SLOTS; i++) if (g_pm_damage_heads[i].key) g_pm_damage_heads[i].seq |= 1;
+    assert(!record_find(&g_pm_damage,damage_ui[0],&d));
+    memset(g_pm_damage_heads,0,sizeof g_pm_damage_heads);
     model.enemy = 0;
     pm_unit_read(&model,0,unit,keys,0,1);
     assert(model.u[0].morale == 1 && model.u[0].supp == -1);
 
     /* Full probe runs evict the oldest entry and never inherit its values. */
-    u32 h = ((u32)bridge2 >> 4) * 2654435761u & (PM_DAMAGE_SLOTS-1);
-    g_pm_damage_gen = 100;
+    u32 h = pointer_hash(bridge2) & (PM_DAMAGE_SLOTS-1);
+    g_pm_damage.gen = 100;
     for (u32 i = 0; i < 16; i++) {
-        pm_damage_slot *e = &g_pm_damage[(h+i)&(PM_DAMAGE_SLOTS-1)];
-        e->bridge = (void *)(0x30000000+16*i); e->d.gen = 90+i;
-        e->d.buf[0] = (void *)(0x31000000+16*i); e->d.supp = 999;
+        u32 k = (h+i)&(PM_DAMAGE_SLOTS-1);
+        record_head *e = &g_pm_damage_heads[k];
+        e->key = (void *)(0x30000000+16*i); e->gen = 90+i;
+        e->alias[0] = (void *)(0x31000000+16*i); g_pm_damage_values[k].supp = 999;
     }
     pm_damage_capture(mod);
-    assert(g_pm_damage[h].bridge == bridge2 && pm_damage_find(damage_ui[0],&d) && d.supp == 42);
-    assert(!pm_damage_find((void *)0x31000000,&d));
+    assert(g_pm_damage_heads[h].key == bridge2 && record_find(&g_pm_damage,damage_ui[0],&d) && d.supp == 42);
+    assert(!record_find(&g_pm_damage,(void *)0x31000000,&d));
     fixture();
     puts("panel suppression: copied values, stock states, enemy filtering, bridge rotation, reuse and eviction pass");
 }
@@ -771,7 +789,7 @@ static void *THISCALL income_module_mock(void *proxy, u32 key)
 
 static void income_split_checks(void)
 {
-    memset(g_income_split, 0, sizeof g_income_split); g_income_split_gen = 0;
+    memset(g_income_split_heads, 0, sizeof g_income_split_heads); g_income_split.gen = 0;
     for (u32 i = 0; i < sizeof income_vtable/4; i++) income_vtable[i] = (u32)income_publish_mock;
     memset(income_mod, 0, sizeof income_mod);
     *(u32 **)income_mod = income_vtable;

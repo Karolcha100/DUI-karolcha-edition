@@ -28,6 +28,7 @@
  *    [[2025F94]+24][a*5+3][b] == 1, as 0xA635C0 (the label's relation test 0xC02320 -> 0xB3A060).
  */
 
+#include "text.h"
 #include "artillery_ring.h"
 #include "view.h"
 #ifndef PF_FIRST
@@ -112,44 +113,11 @@ static void ar_team_name_get(u32 number, char *out)
 
 /* ---- logging ---- */
 
-typedef struct { char b[400]; u32 n; } ar_buf;
-static void ar_s(ar_buf *s, const char *t) { while (*t && s->n < sizeof s->b-2) s->b[s->n++] = *t++; s->b[s->n] = 0; }
-static void ar_u(ar_buf *s, u32 v)
-{
-    char t[12], *q = t+11;
-    *q = 0;
-    do *--q = (char)('0'+v%10); while (v /= 10);
-    ar_s(s,q);
-}
-static void ar_x(ar_buf *s, u32 v)
-{
-    char t[11] = "0x";
-    for (int i = 7; i >= 0; i--, v >>= 4) t[2+i] = "0123456789ABCDEF"[v & 15];
-    t[10] = 0;
-    ar_s(s,t);
-}
-static void ar_f(ar_buf *s, float v)   /* two decimals */
-{
-    if (!(v == v)) { ar_s(s,"nan"); return; }
-    if (v < 0) { ar_s(s,"-"); v = -v; }
-    if (v > 4e9f) { ar_s(s,"big"); return; }
-    u32 i = (u32)v, f = (u32)((v-(float)i)*100.0f+.5f);
-    if (f >= 100) { i++; f -= 100; }
-    ar_u(s,i); ar_s(s,".");
-    char t[3] = {(char)('0'+f/10),(char)('0'+f%10),0};
-    ar_s(s,t);
-}
-static void ar_end(ar_buf *s) { ar_s(s,"\n"); log_s(s->b); }
-
 enum { AR_DIAG_SCAN, AR_DIAG_ORDER, AR_DIAG_NO_AIM, AR_DIAG_FULL, AR_DIAG_ROUND, AR_DIAG_UNMATCHED, AR_DIAG_LOST,
        AR_DIAG_DRAWN, AR_DIAG_DONE, AR_DIAG_MANY, AR_DIAG_NO_QUEUE, AR_DIAG_NAME, AR_DIAG_WIDER, AR_DIAG_REUSED,
        AR_DIAG_MOVED, AR_DIAG_SMOKE, AR_DIAG_SMOKE_GONE, AR_DIAG_NO_RELATION };
 static volatile u32 g_ar_diagnostics;
-static int ar_once(u32 stage)
-{
-    u32 bit = 1u << stage;
-    return !(g_ar_diagnostics & bit) && !(__sync_fetch_and_or(&g_ar_diagnostics,bit) & bit);
-}
+static int ar_once(u32 stage) { return first_time(&g_ar_diagnostics,stage); }
 static u32 g_ar_logged_markers, g_ar_logged_rounds, g_ar_logged_salvos;
 
 /* ---- maths ---- */
@@ -174,34 +142,6 @@ static void ar_sincos(float degrees, float *s, float *c)
 }
 
 /* ---- sim reads (IA thread) ---- */
-
-/* A module of unit id by key, checked by vtable only (the weapon manager keeps no owner id). */
-static const u8 *ar_module(u32 key_offset, u32 id, u32 vtable)
-{
-    const u8 *keys = (const u8 *)*g_los_module_descriptor;
-    if (!mapped_ptr(keys,0x1A8) || id == 0xFFFFFFFFu) return 0;
-    u32 key = *(const u32 *)(keys+key_offset);
-    if (key >= 256) return 0;
-    void *collection = (void *)g_los_module_tables[key];
-    if (!mapped_ptr(collection,4)) return 0;
-    u32 vt = *(const u32 *)collection;
-    if (!od_code_ptr(vt) || !od_code_ptr(((const u32 *)vt)[0x40/4])) return 0;
-    od_span spans[2] = {{0,0},{0,0}};
-    ((fn_od_spans)((const u32 *)vt)[0x40/4])(collection,&spans[0],&spans[1]);
-    u32 index = id & 0xFFFF;
-    const u8 *m = 0;
-    for (u32 i = 0; i < 2 && !m; i++)
-        if (index < spans[i].n && spans[i].n <= 65536 && mapped_ptr((const u32 *)spans[i].p+index,4))
-            m = (const u8 *)((const u32 *)spans[i].p)[index];
-    return mapped_ptr(m,0x28) && *(const u32 *)m == vtable ? m : 0;
-}
-
-/* The owning player's team object of unit id, or 0. */
-static const u8 *ar_owner(u32 id)
-{
-    const u8 *link = od_module(0,0x98,id,OD_VT_LINK_TEAM);
-    return mapped_ptr(link,0x14) ? od_object(*(const u32 *)(link+0x10)) : 0;
-}
 
 /* Team a's relation to team b as 0xA635E0 reads it: 0 neutral, 1 allied (0xA635C0), 2 enemy (0xA635E0); AR_NO_RELATION
  * when it cannot be read. The table ([+0x24], [+0x28] rows of 20 bytes, sized as 0xA64F30 copies it) has a row per team
@@ -253,22 +193,16 @@ static ar_correction ar_corrected(u32 target, u32 team)
     return c;
 }
 
-static u32 ar_token(u32 offset)
-{
-    const u8 *tokens = (const u8 *)*g_od_tokens;
-    return mapped_ptr(tokens,0x8C) ? *(const u32 *)(tokens+offset) : 0xFFFFFFFFu;
-}
-
 /* Unit id's current order if it is an attack (Attack, Attack2, Shoot): its target id, and the token's offset. */
 static u32 ar_order_target(u32 id, u32 *token_offset)
 {
-    const u8 *se = od_module(0,0xC8,id,OD_VT_STATE_ENGINE);
+    const u8 *se = sim_module(0,0xC8,id,OD_VT_STATE_ENGINE);
     if (!mapped_ptr(se,0x1C)) return 0xFFFFFFFFu;
     u32 token = *(const u32 *)(se+0x10);
     static const u32 attack[3] = {0x24,0x28,0x30};
     u32 i = 0;
-    while (i < 3 && ar_token(attack[i]) != token) i++;
-    if (i == 3) return 0xFFFFFFFFu;
+    while (i < 3 && od_token(attack[i]) != token) i++;
+    if (i == 3 || !token) return 0xFFFFFFFFu;
     od_params p;
     od_read_params((const u8 *)*(const u32 *)(se+0x18),&p);
     if (token_offset) *token_offset = attack[i];
@@ -280,8 +214,9 @@ typedef struct { const u8 *T, *W, *ammo, *S; } ar_weapon;
 /* The unit's turret whose active weapon fires indirectly. */
 static int ar_weapon_of(u32 id, ar_weapon *out)
 {
-    const u8 *m = ar_module(AR_KEY_WEAPON_MANAGER,id,AR_VT_WEAPON_MANAGER);
-    if (!m) return 0;
+    /* Checked by class only: the weapon manager keeps no owner id. */
+    const u8 *m = module_of(0,AR_KEY_WEAPON_MANAGER,id);
+    if (!mapped_ptr(m,0x28) || *(const u32 *)m != AR_VT_WEAPON_MANAGER) return 0;
     const u32 *turrets = (const u32 *)*(const u32 *)(m+0x20);
     u32 count = *(const u32 *)(m+0x24);
     if (count > 16 || (count && !mapped_ptr(turrets,count*4))) return 0;
@@ -337,11 +272,10 @@ static float ar_predicted_radius(const u8 *ammo, float distance, int correct)
     return r > 0 && los_finite(r) ? r : 0;
 }
 
-static float ar_now(int *ticks)
+static int ar_ticks(void)   /* the sim clock, or -1 */
 {
     const u8 *c = *AR_SIM_CLOCK;
-    *ticks = mapped_ptr(c,0xD4) ? *(const int *)(c+0xD0) : -1;
-    return (float)*ticks*AR_TICK_S;
+    return mapped_ptr(c,0xD4) ? *(const int *)(c+0xD0) : -1;
 }
 
 /* ---- markers ---- */
@@ -431,7 +365,7 @@ static int ar_aim_point(u32 target, u32 team, float out[3], u32 *unit_target)
     const u8 *o = od_object(target);
     *unit_target = 0;
     if (!o || !od_unit_position(o,target,out)) return 0;
-    if (od_module(0,0x98,target,OD_VT_LINK_TEAM)) { *unit_target = 1; return od_target_position(target,team,out); }
+    if (sim_module(0,0x98,target,OD_VT_LINK_TEAM)) { *unit_target = 1; return od_target_position(target,team,out); }
     return 1;
 }
 
@@ -439,22 +373,22 @@ static void ar_log_marker(const ar_marker *m, const ar_weapon *w)
 {
     if (g_ar_logged_markers >= 12) return;
     g_ar_logged_markers++;
-    ar_buf b = {{0},0};
-    ar_s(&b,"dui: artillery: marker, ");
-    ar_s(&b,m->mine ? "own" : "ally"); ar_s(&b," stack "); ar_x(&b,m->company);
-    ar_s(&b,", team "); ar_u(&b,m->team);
-    ar_s(&b,", order token +"); ar_x(&b,m->token);
-    ar_s(&b,m->token == 0x24 ? " Attack" : m->token == 0x28 ? " Attack2" : " Shoot");
-    ar_s(&b,", target "); ar_x(&b,m->target);
-    ar_s(&b,m->unit_target ? " (a unit)" : " (ground)"); ar_s(&b," object vtable ");
+    sbuf b = SBUF(400);
+    sb_s(&b,"dui: artillery: marker, ");
+    sb_s(&b,m->mine ? "own" : "ally"); sb_s(&b," stack "); sb_x(&b,m->company);
+    sb_s(&b,", team "); sb_u(&b,m->team);
+    sb_s(&b,", order token +"); sb_x(&b,m->token);
+    sb_s(&b,m->token == 0x24 ? " Attack" : m->token == 0x28 ? " Attack2" : " Shoot");
+    sb_s(&b,", target "); sb_x(&b,m->target);
+    sb_s(&b,m->unit_target ? " (a unit)" : " (ground)"); sb_s(&b," object vtable ");
     const u8 *o = od_object(m->target);
-    ar_x(&b,o ? *(const u32 *)o : 0);
-    ar_s(&b,", HE "); ar_u(&b,m->he); ar_s(&b,", AP "); ar_u(&b,m->ap); ar_s(&b," (PhysicalDamages "); ar_f(&b,*(const float *)(w->ammo+0xAC));
-    ar_s(&b,")"); if (m->smoke) ar_s(&b,", smoke");
-    ar_s(&b,", aim "); ar_f(&b,*(const float *)(w->ammo+0x58));
-    ar_s(&b," s, speed "); ar_f(&b,*(const float *)(w->ammo+0xBC));
-    ar_s(&b,", drag "); ar_f(&b,*(const float *)(w->ammo+0xC0)*100); ar_s(&b,"/100");
-    ar_end(&b);
+    sb_x(&b,o ? *(const u32 *)o : 0);
+    sb_s(&b,", HE "); sb_u(&b,m->he); sb_s(&b,", AP "); sb_u(&b,m->ap); sb_s(&b," (PhysicalDamages "); sb_f(&b,*(const float *)(w->ammo+0xAC),2);
+    sb_s(&b,")"); if (m->smoke) sb_s(&b,", smoke");
+    sb_s(&b,", aim "); sb_f(&b,*(const float *)(w->ammo+0x58),2);
+    sb_s(&b," s, speed "); sb_f(&b,*(const float *)(w->ammo+0xBC),2);
+    sb_s(&b,", drag "); sb_f(&b,*(const float *)(w->ammo+0xC0)*100,2); sb_s(&b,"/100");
+    sb_log(&b);
 }
 
 static void ar_log_round(const ar_marker *m, const ar_gun *g, const u8 *r, int now)
@@ -463,18 +397,18 @@ static void ar_log_round(const ar_marker *m, const ar_gun *g, const u8 *r, int n
     g_ar_logged_rounds++;
     const float *launch = (const float *)(r+0x14), *impact = (const float *)(r+0x20);
     float dx = impact[0]-m->aim[0], dy = impact[1]-m->aim[1];
-    ar_buf b = {{0},0};
-    ar_s(&b,"dui: artillery: round, gun "); ar_x(&b,g->id);
-    ar_s(&b," +04 "); ar_x(&b,*(const u32 *)(r+4)); ar_s(&b," +08 "); ar_x(&b,*(const u32 *)(r+8));
-    ar_s(&b,", serial "); ar_u(&b,*(const u32 *)(r+0x5C));
-    ar_s(&b,", lands in "); ar_u(&b,(u32)(*(const int *)(r+0x4C)-now)); ar_s(&b," ticks, flight ");
-    ar_f(&b,*(const float *)(r+0x60)); ar_s(&b," s, distance "); ar_f(&b,*(const float *)(r+0x44));
-    ar_s(&b,", dz "); ar_f(&b,impact[2]-launch[2]);
-    ar_s(&b,", off aim "); ar_f(&b,ar_sqrt(dx*dx+dy*dy));
-    ar_s(&b,", planner radius "); ar_f(&b,g->radius_predicted);
-    ar_s(&b," (x"); ar_f(&b,AR_HIT_ROLL); ar_s(&b," = "); ar_f(&b,g->radius_predicted*AR_HIT_ROLL); ar_s(&b,")");
-    if (m->smoke) ar_s(&b,", smoke");
-    ar_end(&b);
+    sbuf b = SBUF(400);
+    sb_s(&b,"dui: artillery: round, gun "); sb_x(&b,g->id);
+    sb_s(&b," +04 "); sb_x(&b,*(const u32 *)(r+4)); sb_s(&b," +08 "); sb_x(&b,*(const u32 *)(r+8));
+    sb_s(&b,", serial "); sb_u(&b,*(const u32 *)(r+0x5C));
+    sb_s(&b,", lands in "); sb_u(&b,(u32)(*(const int *)(r+0x4C)-now)); sb_s(&b," ticks, flight ");
+    sb_f(&b,*(const float *)(r+0x60),2); sb_s(&b," s, distance "); sb_f(&b,*(const float *)(r+0x44),2);
+    sb_s(&b,", dz "); sb_f(&b,impact[2]-launch[2],2);
+    sb_s(&b,", off aim "); sb_f(&b,ar_sqrt(dx*dx+dy*dy),2);
+    sb_s(&b,", planner radius "); sb_f(&b,g->radius_predicted,2);
+    sb_s(&b," (x"); sb_f(&b,AR_HIT_ROLL,2); sb_s(&b," = "); sb_f(&b,g->radius_predicted*AR_HIT_ROLL,2); sb_s(&b,")");
+    if (m->smoke) sb_s(&b,", smoke");
+    sb_log(&b);
 }
 
 /* The code the layouts above come from; a mismatch turns the markers off (install_orders). */
@@ -498,12 +432,6 @@ static const wg_fingerprint g_ar_guards[] = {
     /* Shot planner: the hit-roll factor (1 - min(1, p)) x 10 that AR_HIT_ROLL stands for. */
     {0xC9FE4E,0x2B,0xED60137Bu}
 };
-static int ar_guards_ok(void)
-{
-    for (u32 i = 0; i < sizeof g_ar_guards/sizeof g_ar_guards[0]; i++)
-        if (!image_matches(&g_ar_guards[i])) return 0;
-    return 1;
-}
 
 /* A marker's target turning corrected or not (the first answer included). */
 static u32 g_ar_logged_corrections;
@@ -511,12 +439,12 @@ static void ar_log_correction(const ar_marker *m, const ar_correction *c)
 {
     if (g_ar_logged_corrections >= 24) return;
     g_ar_logged_corrections++;
-    ar_buf b = {{0},0};
-    ar_s(&b,"dui: artillery: stack "); ar_x(&b,m->company); ar_s(&b,", target "); ar_x(&b,m->target);
-    ar_s(&b,c->corrected ? ": shots corrected" : ": shots NOT corrected (x G)");
-    ar_s(&b,"; target owner team "); ar_x(&b,c->owner_team); ar_s(&b,", relation to the shooter "); ar_u(&b,c->relation);
-    ar_s(&b,", sight "); ar_x(&b,c->sight); ar_s(&b,", G "); ar_f(&b,*AR_SCATTER_G);
-    ar_end(&b);
+    sbuf b = SBUF(400);
+    sb_s(&b,"dui: artillery: stack "); sb_x(&b,m->company); sb_s(&b,", target "); sb_x(&b,m->target);
+    sb_s(&b,c->corrected ? ": shots corrected" : ": shots NOT corrected (x G)");
+    sb_s(&b,"; target owner team "); sb_x(&b,c->owner_team); sb_s(&b,", relation to the shooter "); sb_u(&b,c->relation);
+    sb_s(&b,", sight "); sb_x(&b,c->sight); sb_s(&b,", G "); sb_f(&b,*AR_SCATTER_G,2);
+    sb_log(&b);
 }
 
 /* A finished salvo: its widest impact against the planner's radius, per gun, to check AR_HIT_ROLL. */
@@ -524,33 +452,25 @@ static void ar_log_salvo(const ar_marker *m)
 {
     if (g_ar_logged_salvos >= 16) return;
     g_ar_logged_salvos++;
-    ar_buf b = {{0},0};
-    ar_s(&b,"dui: artillery: salvo landed, stack "); ar_x(&b,m->company);
-    ar_s(&b,m->unit_target ? ", unit target" : ", ground");
-    ar_s(&b,m->corrected == 1 ? ", corrected" : m->corrected == 0 ? ", not corrected" : ", correction unknown");
+    sbuf b = SBUF(400);
+    sb_s(&b,"dui: artillery: salvo landed, stack "); sb_x(&b,m->company);
+    sb_s(&b,m->unit_target ? ", unit target" : ", ground");
+    sb_s(&b,m->corrected == 1 ? ", corrected" : m->corrected == 0 ? ", not corrected" : ", correction unknown");
     for (u32 i = 0; i < m->guns; i++) {
         const ar_gun *g = &m->gun[i];
-        ar_s(&b,"; gun "); ar_x(&b,g->id); ar_s(&b," "); ar_u(&b,g->fired); ar_s(&b,"/"); ar_u(&b,g->total);
-        ar_s(&b," rounds"); if (g->cut) ar_s(&b," (cut)");
-        ar_s(&b,", widest "); ar_f(&b,g->seen); ar_s(&b," of planner "); ar_f(&b,g->radius_predicted);
-        if (g->radius_predicted > 0) { ar_s(&b," = x"); ar_f(&b,g->seen/g->radius_predicted); }
+        sb_s(&b,"; gun "); sb_x(&b,g->id); sb_s(&b," "); sb_u(&b,g->fired); sb_s(&b,"/"); sb_u(&b,g->total);
+        sb_s(&b," rounds"); if (g->cut) sb_s(&b," (cut)");
+        sb_s(&b,", widest "); sb_f(&b,g->seen,2); sb_s(&b," of planner "); sb_f(&b,g->radius_predicted,2);
+        if (g->radius_predicted > 0) { sb_s(&b," = x"); sb_f(&b,g->seen/g->radius_predicted,2); }
     }
-    ar_end(&b);
+    sb_log(&b);
 }
 
 /* Look for stacks starting an indirect-fire attack: own and allied units only. */
 static void ar_scan(const u8 *player, u32 team, u32 ms)
 {
-    const u8 *keys = (const u8 *)*g_los_module_descriptor;
-    if (!mapped_ptr(keys,AR_KEY_COMPANY_UNIT+4)) return;
-    u32 key = *(const u32 *)(keys+AR_KEY_COMPANY_UNIT);
-    if (key >= 256) return;
-    void *collection = (void *)g_los_module_tables[key];
-    if (!mapped_ptr(collection,4)) return;
-    u32 vt = *(const u32 *)collection;
-    if (!od_code_ptr(vt) || !od_code_ptr(((const u32 *)vt)[0x40/4])) return;
-    od_span spans[2] = {{0,0},{0,0}};
-    ((fn_od_spans)((const u32 *)vt)[0x40/4])(collection,&spans[0],&spans[1]);
+    module_span spans[2];
+    if (!module_spans(module_collection(0,AR_KEY_COMPANY_UNIT),spans)) return;
     const u8 *projectiles = *AR_PROJECTILES;
     u32 serial = mapped_ptr(projectiles,0x44) ? *(const u32 *)(projectiles+0x40) : 0;
     for (u32 s = 0; s < 2; s++) {
@@ -566,7 +486,7 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
                 for (u32 k = 0; k < g_ar_finished_count; k++) if (g_ar_finished[k].id == id) { ar_forget(k); break; }
                 continue;
             }
-            const u8 *owner = ar_owner(id);
+            const u8 *owner = od_owner(id);
             if (!mapped_ptr(owner,0x60)) continue;
             u32 owner_team = *(const u32 *)(owner+0x5C);
             int mine = owner == player;
@@ -640,7 +560,7 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
 }
 
 /* Every refresh: each gun's aim, rounds and order. */
-static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 ms)
+static void ar_refresh_marker(ar_marker *m, u32 team, int ticks, u32 ms)
 {
     ar_correction c = ar_corrected(m->target,m->team);
     if (c.corrected >= 0 && c.corrected != m->corrected) {
@@ -752,8 +672,8 @@ static void ar_check_unmatched(const ar_gun *g, u32 ms)
 {
     if (!g->pending_ms || ms-g->pending_ms < 3000 || !ar_once(AR_DIAG_UNMATCHED)) return;
     const u8 *pm = *AR_PROJECTILES;
-    ar_buf b = {{0},0};
-    ar_s(&b,"dui: artillery: gun "); ar_x(&b,g->id); ar_s(&b," fired (stock) but no queue record has it at +08");
+    sbuf b = SBUF(400);
+    sb_s(&b,"dui: artillery: gun "); sb_x(&b,g->id); sb_s(&b," fired (stock) but no queue record has it at +08");
     if (mapped_ptr(pm,0x34)) {
         const u8 *data = (const u8 *)*(const u32 *)(pm+0x2C);
         u32 count = *(const u32 *)(pm+0x30);
@@ -765,12 +685,12 @@ static void ar_check_unmatched(const ar_gun *g, u32 ms)
             if (d < best) { best = d; near = data+i*0x68; }
         }
         if (near) {
-            ar_s(&b,"; nearest launch "); ar_f(&b,ar_sqrt(best)); ar_s(&b," away has +04 "); ar_x(&b,*(const u32 *)(near+4));
-            ar_s(&b," +08 "); ar_x(&b,*(const u32 *)(near+8)); ar_s(&b," +0C "); ar_x(&b,*(const u32 *)(near+0xC));
+            sb_s(&b,"; nearest launch "); sb_f(&b,ar_sqrt(best),2); sb_s(&b," away has +04 "); sb_x(&b,*(const u32 *)(near+4));
+            sb_s(&b," +08 "); sb_x(&b,*(const u32 *)(near+8)); sb_s(&b," +0C "); sb_x(&b,*(const u32 *)(near+0xC));
         }
-        ar_s(&b,", records "); ar_u(&b,count);
+        sb_s(&b,", records "); sb_u(&b,count);
     }
-    ar_end(&b);
+    sb_log(&b);
 }
 
 /* The sim clock in ticks with a fraction: the sim steps every 0.2 s, the ring is redrawn every 33 ms, so between two
@@ -886,15 +806,6 @@ static void ar_text(od_frame *f, const ar_ring_geo *g, float down_screen, float 
     f->h.texts++;
 }
 
-static void ar_number(char *out, u32 *n, u32 v)
-{
-    char t[12], *q = t+11;
-    *q = 0;
-    do *--q = (char)('0'+v%10); while (v /= 10);
-    while (*q) out[(*n)++] = *q++;
-    out[*n] = 0;
-}
-
 /* smoke_left: whole seconds of a landed smoke salvo's countdown, 0 while its rounds are still to land. */
 static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float radius, u32 smoke_left)
 {
@@ -955,63 +866,53 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_4 >> 8, light >> 8};
     u32 plate = GP_ARGB(GP_BLOCK_4);
     char text[24];
-    u8 colour[24];
-    u32 n = 0, lines = 0, split = 0;
+    u8 colour[24];   /* per char, an index into rgb */
+    sbuf t = {text,0,sizeof text};
+    u32 lines = 0, split = 0;
     if (!m->lingering) {   /* counting down, every round has landed: no rounds line */
-        ar_number(text,&n,l->remaining);
-        split = n;
-        text[n++] = '/'; ar_number(text,&n,l->total);
-        for (u32 i = 0; i < n; i++) colour[i] = i < split ? 0 : 1;
+        sb_clear(&t);
+        sb_u(&t,l->remaining);
+        split = t.n;
+        sb_s(&t,"/"); sb_u(&t,l->total);
+        for (u32 i = 0; i < t.n; i++) colour[i] = i < split ? 0 : 1;
         ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
     }
-    n = 0;
+    sb_clear(&t);
     if (m->smoke) {
-        const char *w = "SMOKE";
-        while (*w) { colour[n] = 1; text[n++] = *w++; }
-        text[n] = 0;
-        if (m->lingering) {   /* "SMOKE 53s", the time in teal as the band it reads */
-            text[n++] = ' ';
-            split = n;
-            ar_number(text,&n,smoke_left);
-            text[n++] = 's'; text[n] = 0;
-            for (u32 i = split-1; i < n; i++) colour[i] = 2;
-        }
+        sb_s(&t,"SMOKE");
+        split = t.n;
+        if (m->lingering) { sb_s(&t," "); sb_u(&t,smoke_left); sb_s(&t,"s"); }   /* the time in teal as the band it reads */
+        for (u32 i = 0; i < t.n; i++) colour[i] = i < split ? 1 : 2;
     } else if (m->ap || m->he) {
-        ar_number(text,&n,m->ap ? m->ap : m->he);
-        split = n;
-        const char *w = m->ap ? " AP" : " HE";
-        while (*w) text[n++] = *w++;
-        text[n] = 0;
-        for (u32 i = 0; i < n; i++) colour[i] = i < split ? 0 : 1;
+        sb_u(&t,m->ap ? m->ap : m->he);
+        split = t.n;
+        sb_s(&t,m->ap ? " AP" : " HE");
+        for (u32 i = 0; i < t.n; i++) colour[i] = i < split ? 0 : 1;
     }
-    if (n) ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
+    if (t.n) ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
     if (l->aiming) {
-        n = 0;
-        const char *w = "AIM ";
-        while (*w) text[n++] = *w++;
-        ar_number(text,&n,l->aim_left);
-        text[n++] = 's'; text[n] = 0;
-        for (u32 i = 0; i < n; i++) colour[i] = 2;
+        sb_clear(&t);
+        sb_s(&t,"AIM "); sb_u(&t,l->aim_left); sb_s(&t,"s");
+        for (u32 i = 0; i < t.n; i++) colour[i] = 2;
         ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
     } else if (!m->lingering && radius > 0 && u > 0) {
         /* Aimed: the ring's radius (the stack's widest) in displayed metres, the effective dispersion; gone once
          * every round has landed and a smoke countdown holds the ring. */
         float metres = radius/u+.5f;
-        n = 0;
-        const char *w = "DISP ";
-        while (*w) text[n++] = *w++;
-        split = n;
-        ar_number(text,&n,metres < 99999 ? (u32)metres : 99999);
-        u32 unit = n;
-        text[n++] = 'm'; text[n] = 0;
-        for (u32 i = 0; i < n; i++) colour[i] = i >= split && i < unit ? 0 : 1;
+        sb_clear(&t);
+        sb_s(&t,"DISP ");
+        split = t.n;
+        sb_u(&t,metres < 99999 ? (u32)metres : 99999);
+        u32 unit = t.n;
+        sb_s(&t,"m");
+        for (u32 i = 0; i < t.n; i++) colour[i] = i >= split && i < unit ? 0 : 1;
         ar_text(f,&g,edge+line*(.5f+(float)lines++),px,axes,text,colour,rgb,plate);
     }
     if (!m->mine) {
-        const char *tag = m->tag[0] ? m->tag : "ALLY";
         u32 dark[3] = {GP_BLOCK_6 >> 8, GP_BLOCK_6 >> 8, GP_BLOCK_6 >> 8};
-        for (n = 0; tag[n]; n++) { text[n] = tag[n]; colour[n] = 0; }
-        text[n] = 0;
+        sb_clear(&t);
+        sb_s(&t,m->tag[0] ? m->tag : "ALLY");
+        for (u32 i = 0; i < t.n; i++) colour[i] = 0;
         ar_text(f,&g,-edge-line*.5f,px,axes,text,colour,dark,c_light);
     }
 }
@@ -1039,8 +940,7 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         memset(g_ar_markers,0,sizeof g_ar_markers);
         g_ar_finished_count = 0; g_ar_world = world;
     }
-    int ticks;
-    float now = ar_now(&ticks);
+    int ticks = ar_ticks();
     if (ticks < 0) return;
     if (ms-g_ar_last_scan >= AR_SCAN_MS) {
         g_ar_last_scan = ms;
@@ -1057,7 +957,7 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         ar_marker *m = &g_ar_markers[i];
         if (!m->used) continue;
         if (m->lingering) { ar_countdown(f,m,ticks,&layout); continue; }
-        ar_refresh_marker(m,team,now,ticks,ms);
+        ar_refresh_marker(m,team,ticks,ms);
         if (m->unit_target) {   /* a unit target is followed only while the local team sees it */
             float at[3];
             if (od_target_position(m->target,team,at)) memcpy(m->aim,at,sizeof at);
@@ -1131,9 +1031,7 @@ static float ar_caption_scale(const od_text *t, float width, u32 now)
     float down = view_screen_distance(t->c[0].position,t->c[1].position,now)+
                  view_screen_distance(t->c[2].position,t->c[3].position,now);
     if (!(across > 0 && down > 0)) return 0;
-    float squared = across/(2*width)*(down/(2*LOS_OVERLAY_LABEL_HEIGHT)), scale;
-    __asm__("sqrtss %1, %0" : "=x"(scale) : "x"(squared));
-    return scale;
+    return wg_sqrt(across/(2*width)*(down/(2*LOS_OVERLAY_LABEL_HEIGHT)));
 }
 
 /* Render thread, from od_render: the captions (the ring itself is ordinary strips). The plate and the text's place
@@ -1156,20 +1054,8 @@ static int ar_draw_text(void *batch, const od_text *t, u32 *quads)
         u8 ch = (u8)t->s[i];
         if (ch < PF_FIRST || ch > PF_LAST) continue;
         const pf_glyph *glyph = &font->g[ch-PF_FIRST];
-        u32 rgb = t->rgb[t->colour[i] < 3 ? t->colour[i] : 0], stride = (glyph->w+1u)/2;
-        float left = pen+glyph->x*k, top = baseline+glyph->y*k;
-        for (u32 y = 0; y < glyph->h; y++) {
-            const u8 *row = data+glyph->off+y*stride;
-            for (u32 x = 0; x < glyph->w;) {
-                u32 coverage = (row[x/2] >> (x & 1 ? 0 : 4)) & 15;
-                if (!coverage) { x++; continue; }
-                u32 end = x+1;
-                while (end < glyph->w && ((row[end/2] >> (end & 1 ? 0 : 4)) & 15) == coverage) end++;
-                if (!los_overlay_label_rect(batch,t->c,width,left+x*k,top+y*k,left+end*k,top+(y+1)*k,
-                        ((coverage*17) << 24) | rgb,AR_LIFT*7+26,quads)) return 0;
-                x = end;
-            }
-        }
+        if (!los_overlay_label_glyph(batch,t->c,width,glyph,data,pen,baseline,k,
+                t->rgb[t->colour[i] < 3 ? t->colour[i] : 0],AR_LIFT*7+26,quads)) return 0;
         pen += glyph->adv16/16.0f*k;
     }
     return 1;

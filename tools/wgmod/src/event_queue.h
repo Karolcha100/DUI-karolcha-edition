@@ -2,6 +2,7 @@
  * Caller serializes access. Newest first; a merge is a new revision for click safety. */
 #ifndef WGMOD_EVENT_QUEUE_H
 #define WGMOD_EVENT_QUEUE_H
+#include "util.h"
 #define EQ_CAPACITY 20
 #define EQ_TEXT 192
 enum {
@@ -57,14 +58,6 @@ static void eq_copy(char *to, const char *from, u32 cap)
     if (from) for (; i+1 < cap && from[i]; i++) to[i] = from[i];
     to[i] = 0;
 }
-static int eq_equal(const char *a, const char *b)
-{
-    for (u32 i = 0; i < EQ_TEXT; i++) {
-        if (a[i] != b[i]) return 0;
-        if (!a[i]) return 1;
-    }
-    return 1;
-}
 static int eq_position(const float *p)
 {
     if (!p) return 0;
@@ -105,7 +98,7 @@ static int eq_push_subject(eq_queue *q, u32 kind, const char *text, const float 
     if (merge_ms) for (u32 i = 0; i < q->count; i++) {
         const eq_event *old = &q->row[i];
         if (now-old->time_ms > merge_ms) continue;
-        int identical = old->kind == kind && eq_equal(old->text,e.text);
+        int identical = old->kind == kind && same_text(old->text,e.text);
         int same_subject = family && subject && old->subject == subject && eq_family(old->kind) == family;
         if ((identical && (!family || old->subject == subject)) || same_subject) {
             at = i; repeated = identical;

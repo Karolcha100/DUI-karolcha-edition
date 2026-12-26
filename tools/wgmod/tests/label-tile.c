@@ -54,7 +54,6 @@ static u32 g_panel_scale = 100;
 
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"
-static void events_follow_camera(void) {}
 #include "../src/panel.h"
 #include "../src/label_draw.h"
 

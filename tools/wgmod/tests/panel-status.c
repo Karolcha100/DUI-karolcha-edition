@@ -7,16 +7,18 @@
 /* Permit the host's non-PIE callback address in the otherwise identical image-address check. */
 #undef IMAGE_HI
 #define IMAGE_HI 0x10000000u
+static int mapped_ptr(const void *p, u32 n) { return readable(p, n); }
+static int probe_copy(void *dst, const void *src, u32 n) { if (!readable(src, n)) return 0; memcpy(dst, src, n); return 1; }
 #include "../src/panel_status.h"
 
 #define CHECK(x) do { if (!(x)) { printf("FAIL panel status line %d: %s\n", __LINE__, #x); fails++; } } while (0)
 static const u8 *current[4], *pending[4];
 static u32 current_n = 4, pending_n = 4;
-static void spans(void *collection, pm_sim_span *a, pm_sim_span *b)
+static void THISCALL spans(void *collection, module_span *a, module_span *b)
 {
     (void)collection;
-    a->p = current; a->n = current_n;
-    b->p = pending; b->n = pending_n;
+    a->p = (u32)current; a->n = current_n;
+    b->p = (u32)pending; b->n = pending_n;
 }
 
 int main(void)
@@ -96,9 +98,11 @@ int main(void)
         *(int *)(stock + 0x18) = 60; *(float *)(stock + 0x20) = 7; *(int *)(stock + 0x28) = 3; *(int *)(stock + 4) = 1;
         *(u32 *)(module + 8) = 0x10002;            /* the damage module from above, still disabled (+0x1C6) */
         *(u32 *)module = 0x019B5B08;
-        pm_sim_capture(mgr, bridge, &s);
+        pm_sim_capture(mgr, &s);
         CHECK(s.nt == 2 && s.nw[0] == 2 && s.nw[1] == 1 && s.first[1] == 2);
-        CHECK(s.buf[0] == (void *)0x7000 && s.buf[2] == (void *)0x7200);
+        const void *buf[3];
+        bridge_buffers(bridge, buf);
+        CHECK(buf[0] == (void *)0x7000 && buf[2] == (void *)0x7200);
         CHECK(s.t[0].ok && s.t[0].state == 2 && s.t[0].end == 14 && s.t[0].start == 10 && s.t[1].state == -1);
         const pm_sim_wpn *sw = pm_sim_weapon(&s, 0, 1);
         CHECK(sw && sw->stock && sw->res == 40 && sw->loaded == 4 && sw->per == 2 && sw->cap == 60);
@@ -109,16 +113,16 @@ int main(void)
         /* limits: more than PM_SIM_W weapons, a bogus count, an unreadable turret */
         static u8 big[16 * 0x70];
         *(u8 **)(tur0 + 0x20) = big; *(u32 *)(tur0 + 0x24) = 16;
-        pm_sim_capture(mgr, bridge, &s);
+        pm_sim_capture(mgr, &s);
         CHECK(s.nw[0] == 16 && s.nw[1] == 0 && !pm_sim_weapon(&s, 1, 0));
         *(u32 *)(tur0 + 0x24) = 17;
-        pm_sim_capture(mgr, bridge, &s);
+        pm_sim_capture(mgr, &s);
         CHECK(s.nw[0] == 0 && s.nw[1] == 1);
         turs[0] = 0;
-        pm_sim_capture(mgr, bridge, &s);
+        pm_sim_capture(mgr, &s);
         CHECK(!pm_sim_turret(&s, 0) && pm_sim_weapon(&s, 1, 0) && s.block == PM_BLOCK_DISABLED);
         *(u32 *)(mgr + 0x24) = 0x40000000;
-        pm_sim_capture(mgr, bridge, &s);
+        pm_sim_capture(mgr, &s);
         CHECK(s.nt == 0 && s.moving == -1 && s.block == -1);
     }
     munmap(image, 0x00800000);

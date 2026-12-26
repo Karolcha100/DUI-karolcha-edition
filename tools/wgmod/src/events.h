@@ -1,10 +1,12 @@
 /* Battlefield event integration, executable build 131544. Included after panel.h.
  * Gameplay callbacks copy their payload while it is alive. Only the UI uses camera/audio.
  * Queue lock never spans an engine call. See notification-notes.md for producer evidence. */
+#include "util.h"
 #include "event_policy.h"
 #include "event_sound.h"
 #include "event_objective.h"
 #include "view.h"
+#include "camera.h"
 #include "text_ascii.h"
 static int g_events_enabled = 1, g_events_active, g_events_offscreen = 1;
 static int g_events_match_start, g_events_match_end, g_events_score_margin = 1;
@@ -59,7 +61,7 @@ static void events_config(const char *path)
         eq_copy(key+suffix,"_red",sizeof key-suffix);
         n = GetPrivateProfileStringA("event_sounds",key,"\1",value,sizeof value,path);
         memset(&g_events_sound_red[i],0,sizeof g_events_sound_red[i]);
-        if (eq_equal(value,"\1")) continue;
+        if (same_text(value,"\1")) continue;
         if (n >= ES_PATH || !es_parse(&g_events_sound_red[i],i,value,g_dir)) {
             log_s("dui: invalid event sound (silent): "); log_s(key); log_s("\n");
         }
@@ -123,17 +125,17 @@ static u32 events_position_reason_locked(const float *position, u32 tick)
 }
 /* Each milestone or drop reason of the unit-event producers is logged once per session, so a quiet log can be told
  * apart from a dead hook. Bits 0..7 and 24: milestones; 8+reason: hits dropped; 16+reason: deaths dropped. */
-static u32 g_events_diag;
+static volatile u32 g_events_diag;
 static const char *const events_reason_text[5] = {
     "admitted", "no unit position", "no camera snapshot", "camera snapshot stale (UI not drawing)", "unit is on screen"};
 static void events_diag(u32 bit, const char *text)
 {
-    if (__sync_fetch_and_or(&g_events_diag,1u<<bit) & 1u<<bit) return;
+    if (!first_time(&g_events_diag,bit)) return;
     log_s("dui: events: "); log_s(text); log_s("\n");
 }
 static void events_diag_drop(u32 base, const char *what, u32 reason)
 {
-    if (!reason || reason >= 5 || (__sync_fetch_and_or(&g_events_diag,1u<<(base+reason)) & 1u<<(base+reason))) return;
+    if (!reason || reason >= 5 || !first_time(&g_events_diag,base+reason)) return;
     log_s("dui: events: "); log_s(what); log_s(" dropped by offscreen_only: "); log_s(events_reason_text[reason]); log_s("\n");
 }
 static void events_emit_subject(u32 kind, const char *text, const float *position, u32 subject,
@@ -163,39 +165,11 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
     }
     events_unlock();
 }
-/* UI thread only. Camera chain is the native Space descriptor's 9AABD0 path: the camera is the controller's own
- * +70 (esi is reloaded with the controller at 9AAC2D; 9AA8C0 reads both), a sibling of its scene at +60.
- * 5A4030 builds camera+10 from view/projection and its frustum from that same matrix.
- * Gameplay threads use this copied snapshot, never the live camera. */
-static int events_read_camera(float *matrix)
-{
-    u8 *hud = ((fn_ptr)0xBB7F70)(0);
-    u8 *history = readable(hud,0x48) ? *(u8 **)(hud+0x44) : 0;
-    u8 *descriptor = readable(history,0x10) ? *(u8 **)(history+0xC) : 0;
-    u8 *controller = readable(descriptor,0x30) && *(u32 *)descriptor == 0x19873E8 ? *(u8 **)(descriptor+0x2C) : 0;
-    u8 *camera = readable(controller,0x74) ? *(u8 **)(controller+0x70) : 0;
-    int valid = readable(camera,0x50) && (*(u32 *)camera == 0x19444EC || *(u32 *)camera == 0x195A6F0);
-    if (valid) for (u32 i = 0; i < 16; i++) {
-        matrix[i] = ((float *)(camera+0x10))[i];
-        if (!(matrix[i] >= -1e30f && matrix[i] <= 1e30f)) valid = 0;
-    }
-    return valid;
-}
-/* UI thread, from every HUD Draw hook that runs in a match (rail, panel, minimap): the eye ground ribbons pull
- * toward (view.h). Off unless install_orders found the chain's layouts. */
-static void events_follow_camera(void)
-{
-    if (!g_view_camera_ok) return;
-    WG_GUARD(WF_EVENTS) {
-        float matrix[16];
-        if (events_read_camera(matrix)) view_set_camera(matrix,GetTickCount());
-    }
-}
 static void events_update_view(void)
 {
     if (!g_events_active) return;
     float matrix[16];
-    int valid = events_read_camera(matrix);
+    int valid = camera_matrix(matrix);
     u32 viewer = (u32)events_local(), tick = GetTickCount();
     events_lock();
     events_sync_locked(events_now(),*(u32 *)0x201D318,viewer);
@@ -277,15 +251,20 @@ static void events_unit(u8 *unit, char *name, u32 cap, float *position, int *loc
     ((fn_void)0x4F92A0)(&ref);
     pm_strip_tags(name);
 }
+/* The value a notification event carries under token, or 0. */
+static const u8 *events_value(const u8 *event, u32 token)
+{
+    if (!readable(event,0x84)) return 0;
+    u8 **v = *(u8 ***)(event+0x7C); u32 n = *(u32 *)(event+0x80);
+    if (n > 64 || !readable(v,n*4)) return 0;
+    for (u32 i = 0; i < n; i++)
+        if (readable(v[i],12) && *(u32 *)(v[i]+4) == token) return v[i]+8;
+    return 0;
+}
 static u8 *events_target(void *event)
 {
-    u8 *e = event;
-    if (!readable(e,0x84)) return 0;
-    u8 **v = *(u8 ***)(e+0x7C); u32 n = *(u32 *)(e+0x80);
-    if (n > 64 || !readable(v,n*4)) return 0;
-    for (u32 i = 0; i < n; i++) if (readable(v[i],12) && *(u32 *)(v[i]+4) == 0x2026CD9)
-        return ((fn_ptr)0xB00690)(v[i]+8);
-    return 0;
+    const u8 *id = events_value(event,0x2026CD9);
+    return id ? ((fn_ptr)0xB00690)((void *)id) : 0;
 }
 static void events_target_message(void *manager, void *event, u32 kind)
 {
@@ -397,15 +376,6 @@ static void THISCALL events_hint(void *manager, const u32 *token, float duration
 /* Objective ownership callback contains notification output only. Mirror its native relation/mode
  * predicates, and copy the zone's representative XY (constructor BBD9D0 from geometry 958970).
  * Camera navigation resolves terrain height; no live zone pointer reaches the UI. */
-static const u8 *events_value(const u8 *event, u32 token)
-{
-    if (!readable(event,0x84)) return 0;
-    u8 **v = *(u8 ***)(event+0x7C); u32 n = *(u32 *)(event+0x80);
-    if (n > 64 || !readable(v,n*4)) return 0;
-    for (u32 i = 0; i < n; i++)
-        if (readable(v[i],12) && *(u32 *)(v[i]+4) == token) return v[i]+8;
-    return 0;
-}
 static const float *events_zone(const u8 *zone, char *name, u32 cap, float *pos)
 {
     events_wstring((const u32 *)(zone+0xDC),name,cap);
@@ -417,6 +387,13 @@ static int events_hostile(int a, int b)
     typedef int (__attribute__((cdecl)) *hostile_fn)(int, int);
     return ((hostile_fn)0xA635E0)(a,b) & 0xFF;
 }
+/* The match's zone manager, or 0. */
+static u8 *events_zones(void)
+{
+    void *world = *(void **)0x201D318;
+    u8 *zones = world ? ((fn_ptr)0xAB0120)(world) : 0;
+    return readable(zones,0x1C) ? zones : 0;
+}
 static void events_objective_run(void *manager, void *event)
 {
     if (!events_own_manager(manager)) return;
@@ -424,17 +401,16 @@ static void events_objective_run(void *manager, void *event)
     const u8 *team = events_value(event,0x203C021);
     const u8 *previous = events_value(event,0x203C022);
     u8 *local = events_local();
-    void *world = *(void **)0x201D318;
-    if (!zone_id || !team || !previous || !readable(local,0x60) || !world) return;
-    void *zones = ((fn_ptr)0xAB0120)(world);
-    if (!readable(zones,0x1C)) return;
+    if (!zone_id || !team || !previous || !readable(local,0x60)) return;
+    u8 *zones = events_zones();
+    if (!zones) return;
     typedef void *(THISCALL *zone_find_fn)(void *, u32);
     u8 *zone = ((zone_find_fn)0xC173D0)(zones,*(u32 *)zone_id);
     if (!readable(zone,0xE0) || *(u32 *)zone != 0x19ABE54) return;
     char name[128]; float pos[3];
     const float *position = events_zone(zone,name,sizeof name,pos);
     int ours = *(int *)(local+0x5C), owner = *(int *)team;
-    int links = *(u32 *)((u8 *)zones+4) == 2;
+    int links = *(u32 *)(zones+4) == 2;
     /* The zone's counts of land, air and sea entry points (filled by BC0B70, BBFEB0, BC0650). */
     int land = links && *(u32 *)(zone+0x50), air = links && *(u32 *)(zone+0x78), naval = links && *(u32 *)(zone+0xA0);
     if (owner == ours) {
@@ -475,10 +451,8 @@ static void THISCALL events_objective(void *manager, void *event)
 static void events_contest_run(void)
 {
     u8 *local = events_local();
-    void *world = *(void **)0x201D318;
-    if (!readable(local,0x60) || !world) return;
-    u8 *zones = ((fn_ptr)0xAB0120)(world);
-    if (!readable(zones,0x1C) || *(u32 *)(zones+4) != 2) return;
+    u8 *zones = readable(local,0x60) ? events_zones() : 0;
+    if (!zones || *(u32 *)(zones+4) != 2) return;
     u32 n = *(u32 *)(zones+0xC) & 0x7FFFFFF;
     u32 *pairs = *(u32 **)(zones+0x10);
     if (n > EP_ZONES || !readable(pairs,n*8)) return;
@@ -490,7 +464,7 @@ static void events_contest_run(void)
         u8 *team = *(u8 **)(zone+0xD0);
         int owner = readable(team,0x60) ? *(int *)(team+0x5C) : -1, held = -1;
         events_lock();
-        events_sync_locked(events_now(),(u32)world,(u32)local);
+        events_sync_locked(events_now(),*(u32 *)0x201D318,(u32)local);
         int step = ep_zone_step(&g_events_zones,id,zone[0xA4] != 0,owner,&held);
         events_unlock();
         u32 kind = step == EP_ZONE_CONTESTED ? EQ_OBJECTIVE_CONTESTED :
@@ -570,10 +544,8 @@ static int events_navigate(u32 revision)
     if (e && e->located) { memcpy(pos,e->position,12); located = 1; }
     events_unlock();
     if (!located) return 0;
-    u8 *hud = ((fn_ptr)0xBB7F70)(0);
-    u8 *history = readable(hud,0x48) ? *(u8 **)(hud+0x44) : 0;
-    u8 *descriptor = readable(history,0x10) ? *(u8 **)(history+0xC) : 0;
-    if (!readable(descriptor,0x30) || *(u32 *)descriptor != 0x19873E8) return 0;
+    u8 *descriptor = camera_space_descriptor();
+    if (!descriptor) return 0;
     u32 result[2] = {0,0};
     typedef void *(THISCALL *camera_fn)(void *, u32 *, const float *);
     ((camera_fn)0x9AABD0)(descriptor,result,pos);
@@ -606,7 +578,7 @@ static int events_stock_sound(u32 cue)
     if (n > 64 || !readable(pairs,n*8)) return 0;
     for (u32 i = 0; i < n; i++) {
         char key[64]; events_string(pairs+i*2,key,sizeof key);
-        if (!eq_equal(key,es_descriptors[cue])) continue;
+        if (!same_text(key,es_descriptors[cue])) continue;
         u8 *desc = (u8 *)pairs[i*2+1];
         void *asset = readable(desc,0x10) ? *(void **)(desc+0xC) : 0;
         if (!asset) return 0;
@@ -727,8 +699,6 @@ static void THISCALL events_end(void *world)
     events_end_original(world);
 }
 
-static void events_call(u32 at, void *fn) { patch_u32(at+1,(u32)fn-at-5); }
-
 static int install_events(void)
 {
     if (!g_events_enabled) { log_s("dui: event log off in dui.ini\n"); return 0; }
@@ -783,10 +753,9 @@ static int install_events(void)
         {0xBC5A00,0x1CC,0x91044347u}, /* capture evaluation: the contested flag (income.h patches elsewhere in it) */
         {0xBDB367,0xA,0x79DA2D63u}, /* its one call */
     };
-    for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
-        if (!image_matches(&guards[i])) {
-            log_s("dui: event log disabled (build/layout fingerprint mismatch)\n"); return 0;
-        }
+    if (!images_match(guards,sizeof guards/sizeof guards[0])) {
+        log_s("dui: event log disabled (build/layout fingerprint mismatch)\n"); return 0;
+    }
     /* Allocate trampoline storage BEFORE mutating anything. All hook prefixes below are
      * whole position-independent instructions, including the unusual aligned flare prologue. */
     if (!g_tramp_mem) g_tramp_mem = VirtualAlloc(0,4096,0x3000,0x40);
@@ -804,8 +773,8 @@ static int install_events(void)
     events_death_original = hook(0xA951A0,callback,sizeof callback,events_death);
     events_objective_original = hook(0xBFEDE0,callback,sizeof callback,events_objective);
     events_batch_original = hook(0xC95040,batch,sizeof batch,events_batch);
-    events_call(0xC3EBBE,events_capture); events_call(0xC3EBEF,events_capture);
-    events_call(EVENTS_EVALUATE_CALL,events_contest);
+    patch_call(0xC3EBBE,events_capture); patch_call(0xC3EBEF,events_capture);
+    patch_call(EVENTS_EVALUATE_CALL,events_contest);
     events_flare_original = hook(0xAA6650,flare,sizeof flare,events_flare);
     events_hint_original = hook(0xAD4C30,callback,sizeof callback,events_hint);
     events_end_original = hook(0xBAE920,end,sizeof end,events_end);
@@ -815,10 +784,10 @@ static int install_events(void)
     hook(0x99E5B0,space,sizeof space,events_space);
     /* The native minimap warnings, removal trails and own-loss effect stay; its Space enqueue is silenced
      * above. Event-specific sound and HQ requests are dropped here. */
-    events_call(0xAA68A0,events_silent_flare);
-    events_call(0xA9530D,events_no_hq);
-    events_call(0xA94C6A,events_no_hq);
-    events_call(0xA94F0A,events_no_hq);
+    patch_call(0xAA68A0,events_silent_flare);
+    patch_call(0xA9530D,events_no_hq);
+    patch_call(0xA94C6A,events_no_hq);
+    patch_call(0xA94F0A,events_no_hq);
     g_events_active = 1;
     log_s("dui: event log enabled (20 rows, 33 event types, configurable alarms)\n");
     return 1;

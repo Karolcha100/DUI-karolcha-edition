@@ -1,3 +1,5 @@
+#include "text.h"
+
 /* Optional in-game measurements, never substituted with mock timings. Query and
  * render own separate counters/log throttles. Disabled profiling makes no QPC
  * calls here. Units are microseconds except the preview/snapshot ages in ms. */
@@ -15,27 +17,21 @@ static long long los_profile_begin(void)
     return start;
 }
 
+static u32 los_elapsed_us(long long start, long long end)
+{
+    return end >= start && g_los_frequency > 0 ?
+        (u32)((double)(end - start) * 1000000.0 / (double)g_los_frequency) : 0;
+}
+
 static u32 los_profile_end(long long start, u32 *total, u32 *calls)
 {
     if (!g_los_profile) return 0;
     long long end = 0;
     QueryPerformanceCounter(&end);
-    u32 elapsed = end >= start && g_los_frequency > 0 ?
-        (u32)((double)(end-start)*1000000.0/(double)g_los_frequency) : 0;
+    u32 elapsed = los_elapsed_us(start,end);
     if (total) *total += elapsed;
     if (calls) (*calls)++;
     return elapsed;
-}
-
-static char *los_profile_text(char *out, const char *text)
-{ while (*text) *out++ = *text++; return out; }
-static char *los_profile_value(char *out, const char *label, u32 value)
-{
-    char digits[10]; u32 n = 0;
-    out = los_profile_text(out,label);
-    do { digits[n++] = '0'+value%10; value /= 10; } while (value);
-    while (n) *out++ = digits[--n];
-    return out;
 }
 
 static void los_profile_report(const char *stage, const los_profile_stats *stats, u32 age, u32 *last)
@@ -45,20 +41,20 @@ static void los_profile_report(const char *stage, const los_profile_stats *stats
     if (tick-*last < 1000) return;
     *last = tick;
     /* Fixed labels plus fourteen maximum-width u32s fit in this buffer. */
-    char line[512], *out = los_profile_text(line,"dui: LOS profile ");
-    out = los_profile_text(out,stage);
-    out = los_profile_value(out," age_ms=",age);
-    out = los_profile_value(out," preview_ms=",stats->preview_ms);
-    out = los_profile_value(out," terrain_us=",stats->terrain_us);
-    out = los_profile_value(out," terrain_calls=",stats->terrain_calls);
-    out = los_profile_value(out," visibility_us=",stats->visibility_us);
-    out = los_profile_value(out," visibility_calls=",stats->visibility_calls);
-    out = los_profile_value(out," copy_us=",stats->copy_us);
-    out = los_profile_value(out," mesh_us=",stats->mesh_us);
-    out = los_profile_value(out," submit_us=",stats->submit_us);
-    out = los_profile_value(out," chunks=",stats->chunks);
-    out = los_profile_value(out," max_chunk_us=",stats->max_chunk_us);
-    out = los_profile_value(out," edges=",stats->edges);
-    out = los_profile_value(out," overflow=",stats->overflow);
-    *out++ = '\n'; *out = 0; log_s(line);
+    sbuf b = SBUF(512);
+    sb_s(&b,"dui: LOS profile "); sb_s(&b,stage);
+    sb_s(&b," age_ms="); sb_u(&b,age);
+    sb_s(&b," preview_ms="); sb_u(&b,stats->preview_ms);
+    sb_s(&b," terrain_us="); sb_u(&b,stats->terrain_us);
+    sb_s(&b," terrain_calls="); sb_u(&b,stats->terrain_calls);
+    sb_s(&b," visibility_us="); sb_u(&b,stats->visibility_us);
+    sb_s(&b," visibility_calls="); sb_u(&b,stats->visibility_calls);
+    sb_s(&b," copy_us="); sb_u(&b,stats->copy_us);
+    sb_s(&b," mesh_us="); sb_u(&b,stats->mesh_us);
+    sb_s(&b," submit_us="); sb_u(&b,stats->submit_us);
+    sb_s(&b," chunks="); sb_u(&b,stats->chunks);
+    sb_s(&b," max_chunk_us="); sb_u(&b,stats->max_chunk_us);
+    sb_s(&b," edges="); sb_u(&b,stats->edges);
+    sb_s(&b," overflow="); sb_u(&b,stats->overflow);
+    sb_log(&b);
 }

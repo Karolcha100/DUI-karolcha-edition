@@ -31,23 +31,27 @@ static int los_overlay_flush(void *batch, u32 quads)
     return valid;
 }
 
+/* Counts the quad just written to the vertex buffer, and sends the buffer when it is full. */
+static int los_overlay_quad_added(void *batch, u32 *quads)
+{
+    (*quads)++;
+    if (*quads < 64) return 1;
+    *quads = 0;
+    return los_overlay_flush(batch, 64);
+}
+
 static int los_overlay_add_quad(void *batch, const los_overlay_point *a, const los_overlay_point *b,
                                 const los_overlay_point *c, const los_overlay_point *d,
                                 u32 ring_colour, u32 *quads)
 {
     const los_overlay_point *points[4] = {a,b,c,d};
+    /* Hidden ground: a faint white wash under the white grid lines. */
+    u32 colour = ring_colour ? ring_colour : ((g_los_overlay_opacity * 48 + 50) / 100) << 24 | 0x00FFFFFFu;
     for (u32 i = 0; i < 4; i++) {
-        const los_overlay_point *point = points[i];
-        /* Hidden ground: a faint white wash under the white grid lines. */
-        u32 alpha = (g_los_overlay_opacity * 48 + 50) / 100;
-        u32 colour = ring_colour ? ring_colour : (alpha << 24) | 0x00FFFFFFu;
-        los_mesh_point(&g_los_overlay_vertices[*quads * 4 + i], point->position[0],
-                       point->position[1], point->position[2] + 26, colour);
+        const float *p = points[i]->position;
+        los_mesh_point(&g_los_overlay_vertices[*quads * 4 + i], p[0], p[1], p[2] + 26, colour);
     }
-    (*quads)++;
-    if (*quads < 64) return 1;
-    *quads = 0;
-    return los_overlay_flush(batch, 64);
+    return los_overlay_quad_added(batch, quads);
 }
 
 static int los_overlay_surface(const los_overlay_point *point)
@@ -127,9 +131,9 @@ static void los_overlay_cache_mesh(const los_overlay_frame *frame)
 {
     g_los_overlay_quad_count = 0;
     if (!frame->header.active) return;
-    u32 step = los_overlay_frame_stride(frame);
-    for (u32 y = 0; y < frame->header.cells; y += step)
-        for (u32 x = 0; x < frame->header.cells; x += step)
+    u32 step = los_overlay_frame_stride(frame), cells = frame->header.mesh ? frame->header.cells : 0;
+    for (u32 y = 0; y < cells; y += step)
+        for (u32 x = 0; x < cells; x += step)
             los_overlay_cache_patch(frame,x,y,step);
     u32 segments = los_overlay_ring_segments(frame);
     for (u32 ring = 0; ring < frame->header.detection.count; ring++)
@@ -162,10 +166,9 @@ static void los_overlay_ring_between(const los_overlay_frame *frame, const los_o
         out->position[axis] += (b->position[axis]-a->position[axis])*t;
     float ax = a->position[0]-frame->header.origin[0], ay = a->position[1]-frame->header.origin[1];
     float x = out->position[0]-frame->header.origin[0], y = out->position[1]-frame->header.origin[1];
-    float squared = x*x+y*y, scale;
+    float squared = x*x+y*y;
     if (!(squared > 0)) return;
-    float ratio = (ax*ax+ay*ay)/squared;
-    __asm__("sqrtss %1, %0" : "=x"(scale) : "x"(ratio));
+    float scale = wg_sqrt((ax*ax+ay*ay)/squared);
     out->position[0] = frame->header.origin[0]+x*scale;
     out->position[1] = frame->header.origin[1]+y*scale;
 }
@@ -224,21 +227,12 @@ static void los_render_overlay(void *batch)
      * foreign copies are still rejected below by observer, mode and age. */
     if (__sync_bool_compare_and_swap(&g_los_overlay_exchange, 0, 1)) {
         long long copy_start = los_profile_begin();
-        if (g_los_overlay_render.header.sequence != g_los_overlay_published.header.sequence) {
-            los_overlay_copy(&g_los_overlay_render.header, &g_los_overlay_published.header, sizeof(los_overlay_header));
-            if (g_los_overlay_render.header.active) {
-                los_overlay_copy(g_los_overlay_render.points, g_los_overlay_published.points,
-                       los_overlay_point_count(&g_los_overlay_render) * sizeof(los_overlay_point));
-                los_overlay_copy(g_los_overlay_render.ring, g_los_overlay_published.ring, sizeof g_los_overlay_render.ring);
-                los_overlay_copy(g_los_overlay_render.edges, g_los_overlay_published.edges,
-                                 g_los_overlay_render.header.edge_count * sizeof(los_contour_edge));
-                los_overlay_copy(g_los_overlay_render.edge_hash, g_los_overlay_published.edge_hash,
-                                 sizeof g_los_overlay_render.edge_hash);
-            }
-        } else g_los_overlay_render.header.tick = g_los_overlay_published.header.tick;
+        if (g_los_overlay_render.header.sequence != g_los_overlay_published.header.sequence)
+            los_overlay_copy_frame(&g_los_overlay_render,&g_los_overlay_published);
+        else g_los_overlay_render.header.tick = g_los_overlay_published.header.tick;
         /* Captions turn with the camera inside one sequence (los_overlay_follow_view). */
         if (g_los_overlay_render.header.active)
-            los_overlay_copy(g_los_overlay_render.labels, g_los_overlay_published.labels, sizeof g_los_overlay_render.labels);
+            memcpy(g_los_overlay_render.labels, g_los_overlay_published.labels, sizeof g_los_overlay_render.labels);
         __sync_lock_release(&g_los_overlay_exchange);
         los_profile_end(copy_start,&g_los_profile_render.copy_us,0);
     }
