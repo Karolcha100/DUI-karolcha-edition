@@ -8,7 +8,9 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 build = Path('build')
-files = {'version.dll': build / 'version.dll', 'dui.dll': build / 'dui.dll', 'dui.ini': Path('dui.ini')}
+files = {'version.dll': build / 'version.dll', 'dui.dll': build / 'dui.dll', 'dui.ini': Path('dui.ini'),
+         'INSTALL.txt': Path('INSTALL.txt'), 'LICENSE.txt': Path('../../LICENSE'),
+         'NotoSans-OFL.txt': Path('NotoSans-OFL.txt')}
 with ZipFile(build / 'dui.zip', 'w', ZIP_DEFLATED, compresslevel=9) as package:
     for name, path in files.items():
         package.write(path, name)

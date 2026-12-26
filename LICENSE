@@ -1,0 +1,47 @@
+This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or
+distribute this software, either in source code form or as a compiled
+binary, for any purpose, commercial or non-commercial, and by any
+means.
+
+In jurisdictions that recognize copyright laws, the author or authors
+of this software dedicate any and all copyright interest in the
+software to the public domain. We make this dedication for the benefit
+of the public at large and to the detriment of our heirs and
+successors. We intend this dedication to be an overt act of
+relinquishment in perpetuity of all present and future rights to this
+software under copyright law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+For more information, please refer to <https://unlicense.org>
+
+------------------------------------------------------------------------
+
+WHAT THIS DOES NOT COVER
+
+Wargame: Red Dragon is the intellectual property of Eugen Systems. The
+game, its executable, data, artwork, fonts, sounds, names and trademarks
+belong to Eugen Systems and their respective owners. The dedication above
+covers only the original work in this repository. It grants no rights in
+the game or anything taken from it, and it does not replace the game's
+own licence terms.
+
+Dostoyevsky UI is an unofficial, fan-made modification. It is not made,
+endorsed, sponsored or supported by Eugen Systems. No game files are
+distributed with it, and a legitimate copy of the game is required.
+
+Third-party parts keep their own licences:
+
+  - The built-in text glyphs (tools/wgmod/src/panel_font.h and
+    ground_font.h, compiled into dui.dll) are made from Noto Sans, under
+    the SIL Open Font License 1.1: tools/wgmod/NotoSans-OFL.txt.
+  - tools/wgtool/vendor/moddingSuite is under the MIT License: see the
+    LICENSE file in that directory.

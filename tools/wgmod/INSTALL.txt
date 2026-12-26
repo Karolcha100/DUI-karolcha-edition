@@ -1,0 +1,39 @@
+Dostoyevsky UI: a HUD mod for Wargame: Red Dragon (executable build 131544)
+
+INSTALL (Windows)
+  1. Close the game. If you had the earlier version of the mod (wgmod), delete
+     wgmod.ini from the game folder; copy settings you changed into dui.ini.
+  2. Copy version.dll, dui.dll and dui.ini next to WarGame3.exe.
+  3. Start the game as usual.
+
+INSTALL (Linux, Steam + Proton)
+  1. Do steps 1 and 2 above in the game's Steam folder.
+  2. Steam > Wargame: Red Dragon > Properties > Launch Options:
+         WINEDLLOVERRIDES="version=n,b" %command%
+     Without this the mod does not load.
+  3. Start the game.
+
+CHECK
+  A file named dui.log appears next to WarGame3.exe. If it does not, the mod was
+  not loaded. If it says dui.ini was not found, check that Windows did not save
+  it as dui.ini.txt.
+
+SETTINGS
+  Edit dui.ini with the game closed. Every setting is explained there.
+
+FONT (optional)
+  The mod uses a built-in font unless bombard.ttf, the game's Bombardier font, is
+  next to dui.dll. It is not included. "bombard.ttf not found" in dui.log is
+  harmless.
+
+UNINSTALL
+  Delete version.dll, dui.dll and dui.ini (and the Proton launch option).
+  dui.log and dui.fault can go too.
+
+PROBLEMS
+  If part of the mod stays off after a crash, delete dui.fault to turn it back
+  on. When reporting a problem, include dui.log: its first lines name the version.
+
+Wargame: Red Dragon is the intellectual property of Eugen Systems. This is an
+unofficial fan-made mod, not endorsed or supported by Eugen Systems. See
+LICENSE.txt and NotoSans-OFL.txt for licences.

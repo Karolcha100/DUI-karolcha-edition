@@ -1,6 +1,12 @@
 # The game copy stays out of the repo.
 /Wargame Red Dragon/
 
+# Local assets that are not ours to publish, and game logs
+/bombard.ttf
+/voicepack/
+/wgmod.log
+/dui.log
+
 # Build output
 /tools/wgmod/build/
 /tools/wgtool/bin/

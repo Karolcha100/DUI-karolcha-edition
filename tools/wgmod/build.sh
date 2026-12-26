@@ -3,13 +3,14 @@
 # build/dui.dll is the mod; build/version.dll is the loader the game picks up (src/loader.c).
 set -e
 cd "$(dirname "$0")"
-LLVM=${LLVM:-/usr/lib/llvm/20/bin}
+LLVM=${LLVM:-/usr/lib/llvm/20/bin}   # clang, lld and the rest all come from here; releases use 20 as well
+VERSION=${VERSION:-dev}              # the release tag, shown on dui.log's first line
 mkdir -p build
 "$LLVM/llvm-dlltool" -m i386 -k -d src/kernel32.def -l build/kernel32.lib
 
 compile() {   # source object [extra flags]
     src=$1; obj=$2; shift 2
-    clang -target i686-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack-protector -msse2 -mfpmath=sse \
+    "$LLVM/clang" -target i686-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack-protector -msse2 -mfpmath=sse \
           -fno-vectorize -fno-slp-vectorize -fno-asynchronous-unwind-tables -Wall -Wextra -Wno-unused-parameter \
           "$@" -c "$src" -o "$obj"
 }
@@ -20,7 +21,7 @@ link() {   # output.dll object resource-script [extra flags]
           "$@" /out:"build/$out" /map:"build/${out%.dll}.map" "$obj" "build/${out%.dll}.res" build/kernel32.lib
 }
 
-compile src/wgmod.c build/dui.obj
+compile src/wgmod.c build/dui.obj "-DWG_VERSION=\"$VERSION\""
 link dui.dll build/dui.obj src/dui.rc
 compile src/loader.c build/loader.obj -Wno-unused-function
 link version.dll build/loader.obj src/loader.rc /def:src/version.def

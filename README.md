@@ -38,8 +38,8 @@ replace native Windows playtesting.
 ## Releasing
 
 Pushing a tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds the DLLs on
-Ubuntu 24.04 with clang 18 and publishes a GitHub release named after the tag, with `version.dll`, `dui.dll` and
-`dui.ini` attached. The workflow does not run the tests, so run them before tagging.
+Ubuntu 24.04 with clang 20 and publishes a GitHub release named after the tag, with `dui.zip` (the DLLs, `dui.ini`,
+`INSTALL.txt` and the licences) and `dui.map`, which maps the addresses in that build's crash reports. The workflow does not run the tests, so run them before tagging.
 
 ## Working on the data tool
 
@@ -56,3 +56,13 @@ The `vendor/moddingSuite/` subtree is adapted third-party code with a pinned ups
 Prefer changes in `src/`; document necessary vendor changes in the
 [data tool README](tools/wgtool/README.md). Use `ndf-check` on representative data after changing
 readers or writers, and verify package replacement against a separate output copy.
+
+## Licence
+
+The original work here is released into the public domain under the [Unlicense](LICENSE).
+
+**Wargame: Red Dragon is the intellectual property of Eugen Systems.** This is an unofficial, fan-made project, not
+made, endorsed or supported by Eugen Systems. It includes no game files, grants no rights in the game, and needs a
+legitimate copy of it. Third-party parts keep their own licences: the built-in Noto Sans glyphs are under the
+[SIL Open Font License 1.1](tools/wgmod/NotoSans-OFL.txt), and `tools/wgtool/vendor/moddingSuite` is under the
+[MIT License](tools/wgtool/vendor/moddingSuite/LICENSE).
