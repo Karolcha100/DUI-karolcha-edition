@@ -360,6 +360,9 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
                 const rh_player *p = &m->player[t][i];
                 u32 ink = p->gone ? RH_GONE_INK : PL_TEXT;
                 rh_text(d,px+10*s,py+12*s,122*s,11,p->name,ink,0);
+                /* Bold: the team's topmost player still in the match, who controls its surrendered players' units.
+                 * Gone rows have sunk, so that is the first row. The font has one weight: draw again, shifted. */
+                if (!i && !p->gone) rh_text(d,px+10*s+(s < 2 ? 1 : 2),py+12*s,122*s,11,p->name,ink,0);
                 b.n = 0; b.b[0] = 0; if (p->score >= 0) sb_i(&b,p->score); else sb_s(&b,"--");
                 rh_num(d,pr-70*s,py+12*s,36*s,10,b.b,ink,2);
                 b.n = 0; b.b[0] = 0; if (p->ping >= 0) sb_i(&b,p->ping); else sb_s(&b,"--");
