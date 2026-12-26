@@ -194,6 +194,9 @@ static void *THISCALL camera(void *desc, u32 *out, const float *pos)
 static void *THISCALL get_zones(void *w) { assert(w == world); return zones; }
 static void *THISCALL get_zone(void *z, u32 id) { assert(z == zones && (id == 42 || id == 43)); return zone; }
 static int hostile(int a, int b) { assert(a == 1); return b == 2; }
+static int evaluations, next_contested;
+static u8 *next_owner;
+static void evaluate(void) { assert(!g_events_lock); zone[0xA4] = (u8)next_contested; *(u8 **)(zone+0xD0) = next_owner; evaluations++; }
 static void *THISCALL audio_instance(void *a, int mode)
 {
     assert(!g_events_lock && mode == 0);
@@ -245,7 +248,7 @@ static void fixture(void)
     map_function(0xBB7F70,get_hud); map_function(0x9AABD0,camera); map_function(0xAB0120,get_zones);
     map_function(0xC173D0,get_zone); map_function(0xA635E0,hostile);
     map_function(0x6C15B0,audio_instance); map_function(0x6D3390,audio_play);
-    map_function(EVENTS_CAMP,local_camp);
+    map_function(EVENTS_CAMP,local_camp); map_function(EVENTS_EVALUATE,evaluate);
     static u8 camp_data[0xE0]; *(void **)0x201E6A0 = camp_data;
     map_function(0xA93410,native_capture);
     *(void **)0x201D318 = world; *(void **)0x201D31C = world;
@@ -482,7 +485,8 @@ static void sound_checks(void)
         ES_OBJECTIVE_LOST, ES_OBJECTIVE_ENEMY, ES_ALARM, ES_SUPPLY_LOST,
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_AIR_LOST, ES_ALARM, ES_NAVAL_LOST,
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM,
-        ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM
+        ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM,
+        ES_OBJECTIVE_LOST, ES_ALARM
     };
     es_sound s;
     for (u32 i = 0; i < EQ_KINDS; i++) {
@@ -783,6 +787,46 @@ static void death_filter_checks(void)
     *(void **)(manager+8) = *(void **)(unit+0x24) = current_local = local;
     *(float *)(spatial+0x30) = 100;
 }
+/* A zone's row is the newest objective-family row; each step runs on a fresh log unless it says otherwise. */
+static void contest_step(int contested, u8 *owner)
+{
+    int before = evaluations;
+    next_contested = contested; next_owner = owner; events_contest();
+    assert(evaluations == before+1);
+}
+static void contest_checks(u8 *event, u8 *team, u8 *prev)
+{
+    static u8 ours_team[0x60], enemy_team[0x60];
+    static u32 pairs[2];
+    *(int *)(ours_team+0x5C) = 1; *(int *)(enemy_team+0x5C) = 2;
+    pairs[0] = 42; pairs[1] = (u32)zone;
+    *(u32 *)(zones+0xC) = 1; *(u32 **)(zones+0x10) = pairs;
+
+    /* A neutral zone nobody had: the contest is the only news, and its end without a capture is none. */
+    clear(); contest_step(0,0); assert(!g_events.count);
+    contest_step(1,0); assert(g_events.count == 1 && g_events.row[0].kind == EQ_OBJECTIVE_CONTESTED);
+    assert(!strcmp(g_events.row[0].text,"Objective contested: ALPHA") && g_events.row[0].position[0] == 1200);
+    u32 serial = g_events.serial;
+    contest_step(1,0); contest_step(0,0); assert(g_events.serial == serial);
+
+    /* A contest that empties a held zone reports the holder's loss. */
+    clear(); contest_step(0,ours_team); contest_step(1,0); contest_step(0,0);
+    assert(g_events.count == 1 && g_events.row[0].kind == EQ_OBJECTIVE_LOST);
+    clear(); contest_step(0,enemy_team); contest_step(1,0); contest_step(0,0);
+    assert(g_events.count == 1 && g_events.row[0].kind == EQ_OBJECTIVE_LOST_ENEMY);
+    /* One side remaining captures; the ownership callback reports that. */
+    clear(); contest_step(0,ours_team); contest_step(1,0); serial = g_events.serial;
+    contest_step(0,ours_team); assert(g_events.serial == serial);
+
+    /* The ownership change of a contested zone: no loss, but the entry points still go. */
+    clear(); zone[0xA4] = 1;
+    *(int *)(team+8) = -1; *(int *)(prev+8) = 1;
+    events_objective(manager,event);
+    assert(g_events.count == 3);
+    for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].kind != EQ_OBJECTIVE_LOST);
+    clear(); *(int *)(prev+8) = 2; events_objective(manager,event); assert(!g_events.count);
+    zone[0xA4] = 0; *(u8 **)(zone+0xD0) = 0; *(u32 *)(zones+0xC) = 0;
+}
 int main(void)
 {
     fixture();
@@ -900,8 +944,12 @@ int main(void)
     *(int *)(team+8) = 2; events_objective(manager,event);
     assert(g_events.count == 4 && g_events.row[0].kind == EQ_OBJECTIVE_ENEMY);
     *(int *)(team+8) = -1; *(int *)(prev+8) = 2;
-    events_objective(manager,event); assert(g_events.count == 4); /* another team's neutralization */
+    events_objective(manager,event); assert(g_events.count == 4); /* the hostile team's neutralization */
+    assert(g_events.row[0].kind == EQ_OBJECTIVE_LOST_ENEMY);
+    assert(!strcmp(g_events.row[0].text,"Objective lost by enemy: ALPHA"));
     assert(objective_calls == 4);
+    contest_checks(event,team,prev);
+    seen |= (1u<<EQ_OBJECTIVE_CONTESTED)|(1u<<EQ_OBJECTIVE_LOST_ENEMY);
 
     seen |= (1u<<EQ_OBJECTIVE_SECURED)|(1u<<EQ_OBJECTIVE_LOST)|(1u<<EQ_OBJECTIVE_ENEMY)|
         (1u<<EQ_AIR_SECURED)|(1u<<EQ_AIR_LOST)|(1u<<EQ_NAVAL_SECURED)|(1u<<EQ_NAVAL_LOST)|(1u<<EQ_SPAWN_SECURED)|(1u<<EQ_SPAWN_LOST);
@@ -941,6 +989,6 @@ int main(void)
     for (int i = 0; i < 4; i++) assert(!pthread_join(threads[i],0));
     assert(g_events.count == 4);
     for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].count == 1000);
-    puts("events native boundary: thresholds/config, screen filters, 29 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
+    puts("events native boundary: thresholds/config, screen filters, 31 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
     return 0;
 }

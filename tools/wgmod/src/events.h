@@ -9,6 +9,7 @@
 static int g_events_enabled = 1, g_events_active, g_events_offscreen = 1;
 static int g_events_match_start, g_events_match_end, g_events_score_margin = 1;
 static ep_score g_events_score;
+static ep_zones g_events_zones;
 #define EVENTS_SCORE_HOLD_MS 60000u
 static u32 g_events_merge_ms = 15000, g_events_sound_ms = 1500;
 static u32 g_events_damage_min = 2, g_events_suppression_min = 200, g_events_hit_ms = 6000;
@@ -75,6 +76,7 @@ static void events_clear_locked(void)
     g_events.count = 0; g_events_once = 0; g_events_pending = 0; g_events_sounded = 0;
     memset(&g_events_policy,0,sizeof g_events_policy); g_events_view_valid = 0;
     memset(&g_events_score,0,sizeof g_events_score);
+    memset(&g_events_zones,0,sizeof g_events_zones);
 }
 static void events_reset(void)
 {
@@ -404,6 +406,17 @@ static const u8 *events_value(const u8 *event, u32 token)
         if (readable(v[i],12) && *(u32 *)(v[i]+4) == token) return v[i]+8;
     return 0;
 }
+static const float *events_zone(const u8 *zone, char *name, u32 cap, float *pos)
+{
+    events_wstring((const u32 *)(zone+0xDC),name,cap);
+    pos[0] = *(const float *)(zone+0x1C); pos[1] = *(const float *)(zone+0x20); pos[2] = 0;
+    return eq_position(pos) ? pos : 0;
+}
+static int events_hostile(int a, int b)
+{
+    typedef int (__attribute__((cdecl)) *hostile_fn)(int, int);
+    return ((hostile_fn)0xA635E0)(a,b) & 0xFF;
+}
 static void events_objective_run(void *manager, void *event)
 {
     if (!events_own_manager(manager)) return;
@@ -418,9 +431,8 @@ static void events_objective_run(void *manager, void *event)
     typedef void *(THISCALL *zone_find_fn)(void *, u32);
     u8 *zone = ((zone_find_fn)0xC173D0)(zones,*(u32 *)zone_id);
     if (!readable(zone,0xE0) || *(u32 *)zone != 0x19ABE54) return;
-    char name[128]; events_wstring((const u32 *)(zone+0xDC),name,sizeof name);
-    float pos[3] = {*(float *)(zone+0x1C),*(float *)(zone+0x20),0};
-    const float *position = eq_position(pos) ? pos : 0;
+    char name[128]; float pos[3];
+    const float *position = events_zone(zone,name,sizeof name,pos);
     int ours = *(int *)(local+0x5C), owner = *(int *)team;
     int links = *(u32 *)((u8 *)zones+4) == 2;
     /* The zone's counts of land, air and sea entry points (filled by BC0B70, BBFEB0, BC0650). */
@@ -430,20 +442,68 @@ static void events_objective_run(void *manager, void *event)
         if (land) events_message_subject(EQ_SPAWN_SECURED,name,position,*(u32 *)zone_id+1);
         if (air) events_message_subject(EQ_AIR_SECURED,name,position,*(u32 *)zone_id+1);
         if (naval) events_message_subject(EQ_NAVAL_SECURED,name,position,*(u32 *)zone_id+1);
-    } else if (owner == -1 && *(int *)previous == ours) {
-        events_message_subject(EQ_OBJECTIVE_LOST,name,position,*(u32 *)zone_id+1);
+    } else if (owner == -1) {
+        /* A contested zone has no owner either; events_contest reports that instead of a loss. The entry points
+         * are lost all the same. */
+        int was = *(int *)previous, contested = links && zone[0xA4];
+        if (!contested && was != ours && was != -1 && events_hostile(ours,was))
+            events_message_subject(EQ_OBJECTIVE_LOST_ENEMY,name,position,*(u32 *)zone_id+1);
+        if (was != ours) return;
+        if (!contested) events_message_subject(EQ_OBJECTIVE_LOST,name,position,*(u32 *)zone_id+1);
         if (land) events_message_subject(EQ_SPAWN_LOST,name,position,*(u32 *)zone_id+1);
         if (air) events_message_subject(EQ_AIR_LOST,name,position,*(u32 *)zone_id+1);
         if (naval) events_message_subject(EQ_NAVAL_LOST,name,position,*(u32 *)zone_id+1);
-    } else if (owner != -1) {
-        typedef int (__attribute__((cdecl)) *hostile_fn)(int, int);
-        if (((hostile_fn)0xA635E0)(ours,owner)) events_message_subject(EQ_OBJECTIVE_ENEMY,name,position,*(u32 *)zone_id+1);
+    } else if (events_hostile(ours,owner)) {
+        events_message_subject(EQ_OBJECTIVE_ENEMY,name,position,*(u32 *)zone_id+1);
     }
 }
 static void THISCALL events_objective(void *manager, void *event)
 {
     WG_GUARD(WF_EVENTS) { events_objective_run(manager,event); }
     events_objective_original(manager,event);
+}
+
+/* After each capture evaluation (0xBC5690, sim thread). It sets zone+A4 where hostile command units share a zone
+ * and leaves the zone without an owner (+D0, a team); it only does so where zones can be captured (manager+4 = 2).
+ * The zone map is the one 0xC173D0 searches: count at +C, {id, zone} pairs at +10. */
+#define EVENTS_EVALUATE 0xBC5690u
+#define EVENTS_EVALUATE_CALL 0xBDB36Cu
+static void events_contest_run(void)
+{
+    u8 *local = events_local();
+    void *world = *(void **)0x201D318;
+    if (!readable(local,0x60) || !world) return;
+    u8 *zones = ((fn_ptr)0xAB0120)(world);
+    if (!readable(zones,0x1C) || *(u32 *)(zones+4) != 2) return;
+    u32 n = *(u32 *)(zones+0xC) & 0x7FFFFFF;
+    u32 *pairs = *(u32 **)(zones+0x10);
+    if (n > EP_ZONES || !readable(pairs,n*8)) return;
+    int ours = *(int *)(local+0x5C);
+    for (u32 i = 0; i < n; i++) {
+        u32 id = pairs[i*2];
+        u8 *zone = (u8 *)pairs[i*2+1];
+        if (!readable(zone,0xE0) || *(u32 *)zone != 0x19ABE54) continue;
+        u8 *team = *(u8 **)(zone+0xD0);
+        int owner = readable(team,0x60) ? *(int *)(team+0x5C) : -1, held = -1;
+        events_lock();
+        events_sync_locked(events_now(),(u32)world,(u32)local);
+        int step = ep_zone_step(&g_events_zones,id,zone[0xA4] != 0,owner,&held);
+        events_unlock();
+        u32 kind = step == EP_ZONE_CONTESTED ? EQ_OBJECTIVE_CONTESTED :
+                   step != EP_ZONE_EMPTIED ? EQ_KINDS :
+                   held == ours ? EQ_OBJECTIVE_LOST :
+                   events_hostile(ours,held) ? EQ_OBJECTIVE_LOST_ENEMY : EQ_KINDS;
+        if (kind == EQ_KINDS) continue;
+        char name[128]; float pos[3];
+        const float *position = events_zone(zone,name,sizeof name,pos);
+        events_message_subject(kind,name,position,id+1);
+    }
+}
+static void events_contest(void)
+{
+    typedef void (__attribute__((cdecl)) *evaluate_fn)(void);
+    ((evaluate_fn)EVENTS_EVALUATE)();
+    WG_GUARD(WF_EVENTS) { events_contest_run(); }
 }
 
 static void events_capture_unit_run(void *manager, const float *pos, const u32 *type, const u32 *parameter, u8 *unit)
@@ -712,6 +772,8 @@ static int install_events(void)
         {0xC17840,0x244,0x70AA7A31u},
         {0xB91E40,0x3C,0x8AAE45DEu},
         {0xB7B160,0xCC,0xDB571687u}, /* local camp, for the PACT voice */
+        {0xBC5A00,0x1CC,0x91044347u}, /* capture evaluation: the contested flag (income.h patches elsewhere in it) */
+        {0xBDB367,0xA,0x79DA2D63u}, /* its one call */
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
@@ -735,6 +797,7 @@ static int install_events(void)
     events_objective_original = hook(0xBFEDE0,callback,sizeof callback,events_objective);
     events_batch_original = hook(0xC95040,batch,sizeof batch,events_batch);
     events_call(0xC3EBBE,events_capture); events_call(0xC3EBEF,events_capture);
+    events_call(EVENTS_EVALUATE_CALL,events_contest);
     events_flare_original = hook(0xAA6650,flare,sizeof flare,events_flare);
     events_hint_original = hook(0xAD4C30,callback,sizeof callback,events_hint);
     events_end_original = hook(0xBAE920,end,sizeof end,events_end);
@@ -749,6 +812,6 @@ static int install_events(void)
     events_call(0xA94C6A,events_no_hq);
     events_call(0xA94F0A,events_no_hq);
     g_events_active = 1;
-    log_s("wgmod: event log enabled (20 rows, 27 event types, configurable alarms)\n");
+    log_s("wgmod: event log enabled (20 rows, 31 event types, configurable alarms)\n");
     return 1;
 }

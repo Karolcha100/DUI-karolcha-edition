@@ -76,6 +76,30 @@ static int ep_score_step(ep_score *s, int state, u32 now, u32 hold, int *previou
     *previous = s->reported; s->reported = s->candidate;
     return 1;
 }
+/* Command zones as of the last capture evaluation. A contest changes no owner when the zone was already neutral,
+ * and ending with no command unit left changes none either, so both are read from the flag, not from ownership. */
+#define EP_ZONES 64
+typedef struct { u32 id; int used, contested, owner, held; } ep_zone;
+typedef struct { ep_zone zone[EP_ZONES]; } ep_zones;
+enum { EP_ZONE_QUIET, EP_ZONE_CONTESTED, EP_ZONE_EMPTIED };
+/* owner is a team number, -1 for none. EMPTIED: a contest ended and left a zone that had an owner before it without
+ * one; *held is that owner. */
+static int ep_zone_step(ep_zones *s, u32 id, int contested, int owner, int *held)
+{
+    ep_zone *z = 0;
+    for (u32 i = 0; i < EP_ZONES && !z; i++)
+        if (!s->zone[i].used || s->zone[i].id == id) z = &s->zone[i];
+    if (!z) return EP_ZONE_QUIET;
+    if (!z->used) { z->used = 1; z->id = id; z->owner = z->held = -1; }
+    int result = EP_ZONE_QUIET;
+    if (contested && !z->contested) {
+        z->held = z->owner; result = EP_ZONE_CONTESTED;
+    } else if (!contested && z->contested && owner == -1 && z->held != -1) {
+        *held = z->held; result = EP_ZONE_EMPTIED;
+    }
+    z->contested = contested; z->owner = owner;
+    return result;
+}
 /* Camera's world-to-clip matrix: row-vector layout, native [-1,1] frustum bounds. */
 static int ep_on_screen(const float *m, const float *p)
 {

@@ -58,7 +58,8 @@ static void state_checks(void)
 {
     static const u32 pairs[][2] = {{EQ_OBJECTIVE_SECURED,EQ_OBJECTIVE_LOST},{EQ_FOB_CAPTURED,EQ_FOB_LOST},
         {EQ_SUPPLY_CAPTURED,EQ_SUPPLY_LOST},{EQ_BOAT_CAPTURED,EQ_BOAT_LOST},
-        {EQ_AIR_SECURED,EQ_AIR_LOST},{EQ_NAVAL_SECURED,EQ_NAVAL_LOST},{EQ_SPAWN_SECURED,EQ_SPAWN_LOST}};
+        {EQ_AIR_SECURED,EQ_AIR_LOST},{EQ_NAVAL_SECURED,EQ_NAVAL_LOST},{EQ_SPAWN_SECURED,EQ_SPAWN_LOST},
+        {EQ_OBJECTIVE_CONTESTED,EQ_OBJECTIVE_SECURED},{EQ_OBJECTIVE_LOST_ENEMY,EQ_OBJECTIVE_CONTESTED}};
     for (u32 i = 0; i < sizeof pairs/sizeof pairs[0]; i++) {
         eq_queue q = {0}; float pos[3] = {1,2,3};
         eq_push_subject(&q,pairs[i][0],"secured",pos,1000,15000,42);

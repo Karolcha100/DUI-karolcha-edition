@@ -11,7 +11,8 @@ enum {
     EQ_NAVAL_SECURED, EQ_NAVAL_LOST, EQ_BOAT_CAPTURED, EQ_BOAT_LOST,
     EQ_DAMAGED, EQ_SUPPRESSED, EQ_PLAYER_LEFT, EQ_PLAYER_SURRENDERED,
     EQ_MATCH_STARTED, EQ_MATCH_ENDED, EQ_TEAM_WINNING, EQ_TEAM_WINNING_LOST, EQ_ENEMY_WINNING,
-    EQ_ENEMY_WINNING_LOST, EQ_SPAWN_SECURED, EQ_SPAWN_LOST, EQ_KINDS
+    EQ_ENEMY_WINNING_LOST, EQ_SPAWN_SECURED, EQ_SPAWN_LOST,
+    EQ_OBJECTIVE_CONTESTED, EQ_OBJECTIVE_LOST_ENEMY, EQ_KINDS
 };
 static const char *const eq_keys[EQ_KINDS] = {
     "beacon_placed", "time_half_elapsed", "time_quarter_remaining", "unit_destroyed",
@@ -20,7 +21,8 @@ static const char *const eq_keys[EQ_KINDS] = {
     "naval_corridor_secured", "naval_corridor_lost", "supply_boat_captured", "supply_boat_lost",
     "unit_damaged", "unit_suppressed", "player_left", "player_surrendered",
     "match_started", "match_ended", "team_winning", "team_winning_lost", "enemy_winning", "enemy_winning_lost",
-    "spawn_point_secured", "spawn_point_lost"
+    "spawn_point_secured", "spawn_point_lost",
+    "objective_contested", "objective_lost_by_enemy"
 };
 static const char *const eq_labels[EQ_KINDS] = {
     "Beacon placed", "Half of battle time elapsed", "Quarter of battle time remaining", "Unit destroyed",
@@ -29,7 +31,8 @@ static const char *const eq_labels[EQ_KINDS] = {
     "Naval corridor secured", "Naval corridor lost", "Supply boat captured", "Supply boat lost",
     "Unit damaged", "Unit suppressed", "Player left", "Player surrendered",
     "Match started", "Match ended", "Your team is winning", "Your team is no longer winning",
-    "Enemy team is winning", "Enemy team is no longer winning", "Spawn point secured", "Spawn point lost"
+    "Enemy team is winning", "Enemy team is no longer winning", "Spawn point secured", "Spawn point lost",
+    "Objective contested", "Objective lost by enemy"
 };
 typedef struct {
     u32 revision, time_ms, count, kind, subject;
@@ -67,7 +70,8 @@ static int eq_position(const float *p)
 static u32 eq_family(u32 kind)
 {
     switch (kind) {
-    case EQ_OBJECTIVE_SECURED: case EQ_OBJECTIVE_LOST: case EQ_OBJECTIVE_ENEMY: return 1;
+    case EQ_OBJECTIVE_SECURED: case EQ_OBJECTIVE_LOST: case EQ_OBJECTIVE_ENEMY:
+    case EQ_OBJECTIVE_CONTESTED: case EQ_OBJECTIVE_LOST_ENEMY: return 1;
     case EQ_FOB_CAPTURED: case EQ_FOB_LOST: return 2;
     case EQ_SUPPLY_CAPTURED: case EQ_SUPPLY_LOST: return 3;
     case EQ_BOAT_CAPTURED: case EQ_BOAT_LOST: return 4;

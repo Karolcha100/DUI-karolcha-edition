@@ -66,13 +66,15 @@ assert pe.u32(0x19FF310) == 0x11BC990
 assert raw(0xC157FC,8) == bytes.fromhex('f30f100558630202')
 assert raw(0xB91E71,8) == bytes.fromhex('f30f110558630202')
 call(0xA5ADED,0xBAE920)
+# The contest check replaces the only call of the capture evaluation.
+call(0xBDB36C,0xBC5690)
 # All documented types must have an explicit sound setting.
 queue = (root / 'src/event_queue.h').read_text()
 keys = re.search(r'eq_keys\[EQ_KINDS\] = \{(.*?)\};',queue,re.S).group(1)
 keys = re.findall(r'"([a-z_]+)"',keys)
 ini = configparser.ConfigParser()
 ini.read(root / 'wgmod.ini')
-assert len(keys) == 29 and set(keys) == set(ini['event_sounds'])
+assert len(keys) == 31 and set(keys) == set(ini['event_sounds'])
 # String-valued cues and their parser are exercised by events-native.c.
 assert ini.getint('events','enabled') == 1
 assert ini.getint('events','match_start') == 0 and ini.getint('events','match_end') == 0
@@ -80,4 +82,4 @@ assert ini.getint('events','score_margin') == 1
 for key, expected in {'merge_ms':15000, 'damage_threshold':2, 'suppression_threshold':200,
                       'threshold_window_ms':6000, 'offscreen_only':1}.items():
     assert ini.getint('events',key) == expected
-print(f'events: {len(guards)} executable fingerprints, hook/camera/audio ABI sites and all 29 sound keys match')
+print(f'events: {len(guards)} executable fingerprints, hook/camera/audio ABI sites and all 31 sound keys match')
