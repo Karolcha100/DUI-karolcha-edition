@@ -1,4 +1,4 @@
-/* Freestanding Windows ABI, CRT replacements and logging. Included first by wgmod.c. */
+/* Freestanding Windows ABI, CRT replacements and logging. Included first by wgmod.c and loader.c. */
 #ifndef WGMOD_RUNTIME_H
 #define WGMOD_RUNTIME_H
 

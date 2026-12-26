@@ -1,0 +1,17 @@
+1 VERSIONINFO
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Dostoyevsky UI loader"
+            VALUE "InternalName", "version.dll"
+            VALUE "OriginalFilename", "version.dll"
+            VALUE "ProductName", "Dostoyevsky UI"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

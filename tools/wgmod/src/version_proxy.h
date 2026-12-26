@@ -21,7 +21,7 @@ static int load_real_version(void)
     path[n] = 0;
     scat(path, "\\version.dll");
     HANDLE h = LoadLibraryA(path);
-    if (!h) { log_s("wgmod: could not load system version.dll\n"); return 0; }
+    if (!h) { log_s("dui: could not load system version.dll\n"); return 0; }
 #define X(n) p_##n = GetProcAddress(h, #n);
     VERSION_EXPORTS(X)
 #undef X

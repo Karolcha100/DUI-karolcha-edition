@@ -7,7 +7,7 @@
  *
  * The body runs once. If it faults inside this DLL, the vectored handler (crash_log.h) puts the thread back after the
  * block, as if the body had ended there, and counts a strike against the feature. Three strikes within five seconds
- * switch the feature off for the rest of the session and record it in wgmod.fault, so the next launch of the same build
+ * switch the feature off for the rest of the session and record it in dui.fault, so the next launch of the same build
  * starts with that feature off (delete the file to try again). A body that faults in the game's own image cannot be
  * resumed (the game may hold locks), but it is recorded the same way.
  *
@@ -24,7 +24,7 @@
 #ifndef WGMOD_FAULT_GUARD_H
 #define WGMOD_FAULT_GUARD_H
 
-/* The features a guard can name; the order is the wgmod.fault vocabulary, names below. */
+/* The features a guard can name; the order is the dui.fault vocabulary, names below. */
 enum { WF_NONE, WF_LABELS, WF_LOS, WF_ORDERS, WF_ARTILLERY, WF_PANEL, WF_RAIL, WF_EVENTS, WF_MINIMAP, WF_COUNT };
 static const char *const g_feature_name[WF_COUNT] = {
     "none", "labels", "los", "orders", "artillery", "panel", "rail", "events", "minimap"};
@@ -195,10 +195,10 @@ static int __attribute__((noinline)) probe_copy(void *dst, const void *src, u32 
     for (wg_guard _wg __attribute__((cleanup(guard_leave))) = {0}, *_wg_run = &_wg; _wg_run; _wg_run = 0) \
         if (!g_feature_off[feature] && !guard_enter(&_wg) && guard_push(&_wg, feature))
 
-/* ---- wgmod.fault: the features to start without, per build ---- */
+/* ---- dui.fault: the features to start without, per build ---- */
 
 /* One line per feature: the build stamp in 8 hex digits, a space, the name. Written by the fault handler. */
-#define WG_MARKER_NAME "wgmod.fault"
+#define WG_MARKER_NAME "dui.fault"
 
 static u32 marker_hex(const char *s, u32 n, int *ok)
 {
@@ -259,7 +259,7 @@ static void marker_apply(u32 stamp)
     for (u32 f = 1; f < WF_COUNT; f++) if (mask & 1u << f) {
         g_feature_off[f] = 1;
         feature_disable(f);
-        log_s("wgmod: ");
+        log_s("dui: ");
         log_s(g_feature_name[f]);
         log_s(" off: it faulted in an earlier session of this build (delete " WG_MARKER_NAME " to try it again)\n");
     }

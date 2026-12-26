@@ -1,13 +1,14 @@
-# wgmod
+# Dostoyevsky UI
 
-HUD tweaks for Wargame: Red Dragon, loaded into the game as a `version.dll` proxy.
+HUD tweaks for Wargame: Red Dragon. The mod is `dui.dll`, with its settings in `dui.ini`. The game loads it through
+a small `version.dll` proxy (`src/loader.c`). The source directory keeps its earlier name, `wgmod`.
 Only works with `WarGame3.exe` build 131544. On any other build it checks the code it patches, finds a mismatch, and does nothing.
 
 ## Features
 
 - **Airport countdown**: planes being refuelled / rearmed / repaired in the airport panel show the seconds until they're
   ready (white digits on a dark box, top-right of the plane icon) instead of the sliding progress bar.
-  The refuel / rearm / repair icons stay. `[airport] countdown=0` in `wgmod.ini` brings the bar back.
+  The refuel / rearm / repair icons stay. `[airport] countdown=0` in `dui.ini` brings the bar back.
 - **Instant weapon icons**: the weapons-off order now flips the selected unit's weapon buttons straight away, as
   clicking a single weapon does, instead of about a second later. Only the icons change: the weapons themselves
   switch off at the same moment as before (one network turn later, for either method). Disabled in the
@@ -18,7 +19,7 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   Native Windows appearance/alignment validation is pending.
 - **Decimal points and income**: the purchase button shows one decimal place on available points and income per tick,
   for example `79.0  +3.5`. Shared command-zone income is the team's zone income divided by its player count;
-  the game truncates that share, and wgmod shows it exactly, rounded to a tenth (7 split between two players
+  the game truncates that share, and the mod shows it exactly, rounded to a tenth (7 split between two players
   shows `+3.5`, not `+3`). Points and per-player income are whole numbers, so their digit stays zero.
   If the sim-side capture's dependencies do not match, the income shows the game's whole share with `.0`.
   Enabled by default; `[income] decimals=0` restores integer counters after restarting.
@@ -29,9 +30,9 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   Native Windows validation is pending.
 
 Each feature checks its own patch sites, so a mismatch disables only that feature.
-Before those checks, wgmod validates the executable's PE layout, load address, and
-readable image ranges. An unsupported image keeps only the system `version.dll`
-proxy. Feature patches are installed as groups: allocation or page-protection
+Before those checks, the mod validates the executable's PE layout, load address, and
+readable image ranges. An unsupported image gets no hooks; the `version.dll`
+proxy still forwards to the system library. Feature patches are installed as groups: allocation or page-protection
 failure leaves that group's original game code and vtables untouched. Rail and
 event-log patches share a group because their input and notification paths depend
 on each other. Failed instruction-cache flushing rolls the group back.
@@ -43,7 +44,7 @@ the panel's children. `sh tests/run-startup.sh` checks dependency rejection,
 patch failures and all three destructor paths against the supplied executable;
 native cleanup and deallocation are mocked in that test.
 
-**Colours.** Everything wgmod draws uses the game's own olive HUD palette (`src/game_palette.h`), copied with its
+**Colours.** Everything the mod draws uses the game's own olive HUD palette (`src/game_palette.h`), copied with its
 alpha values from the in-game cockpit style guide (`TUIWargame2CockpitStyleGuide` #76 in `ui\components.ndfbin`).
 New UI picks the palette entry with the matching role (text, line, block, warning, morale state...) rather than a
 colour of its own. The morale colours are the ones the game's panel gives each state's word: calm cyan, worried
@@ -52,7 +53,7 @@ morale instead of cyan, so the calm label and bar blend into the rest of the pan
 
 The **selected-unit panel redesign** is in progress. `[panel] redraw=1` replaces the panel with the new layout
 (see *Panel redraw* below); set it to 0 to keep the game's panel. For the game's own HUD font, put `bombard.ttf`
-next to `version.dll` (see *Panel font*); without it the panel uses its built-in font.
+next to `dui.dll` (see *Panel font*); without it the panel uses its built-in font.
 
 The **ground line-of-sight overlay** is available with `[los] enabled=1`. Hold left Alt: with no units
 selected it follows the ground under the mouse; selecting one ground unit or helicopter anchors it to
@@ -245,7 +246,7 @@ and an evacuate with none shows nothing (the game gives it no destination). Each
 while your team sees it. A deselected unit keeps its lines for one second, then they fade over two (WARNO's
 timings). Enemy and allied units never show orders: every client holds them (lockstep), so drawing them would leak
 them. Fast move is a move whose road policy is "may use roads" (inferred from the game's road enum; to confirm in
-game). `wgmod.log` records each distinct order the game sends (type, parameter class, road policy, how it is drawn).
+game). `dui.log` records each distinct order the game sends (type, parameter class, road policy, how it is drawn).
 Native Windows validation is pending.
 
 **Artillery salvo marker** (`[artillery] enabled=1`, the default; needs `[los] enabled=1`). When your stack, or
@@ -271,7 +272,7 @@ The band is drawn outside the scatter radius, so nothing covers where rounds can
 your team sees it. Rounds come from the game's projectile queue, matched to their gun. The radius is the game's
 scatter formula for the shot as fired now: corrected while your side sees the target (or the target is not an
 enemy's), uncorrected (x 2) otherwise. That is times 0.8, the hit-roll factor measured in game for default
-experience. A round landing wider widens the ring. `wgmod.log` logs each change between corrected and
+experience. A round landing wider widens the ring. `dui.log` logs each change between corrected and
 uncorrected, and each finished salvo's widest impact against the formula, to check that factor.
 
 The earlier Fire Pos. overlay was tested successfully on native Windows. Alt-only activation and
@@ -286,13 +287,13 @@ modes have been removed.
 The mod reads game objects that other threads own, so a read can now and then land on memory the game just freed.
 Each place where a hook runs our code over such objects is guarded (`src/fault_guard.h`). If the code faults, the
 frame is cut short instead of the game crashing: a label tile, a panel frame or an order line is missing for a
-moment. `wgmod.log` gets a `wgmod: FAULT ...` line either way, naming the feature (labels, los, orders, artillery,
-panel, rail, events, minimap) and whether it was recovered; map its address against `build/version.map` of the same
+moment. `dui.log` gets a `dui: FAULT ...` line either way, naming the feature (labels, los, orders, artillery,
+panel, rail, events, minimap) and whether it was recovered; map its address against `build/dui.map` of the same
 build.
 
 Three faults of one feature within five seconds switch that feature off for the rest of the session (the game's own
-panel, right HUD or labels come back where they were replaced) and add a line to `wgmod.fault` beside the exe. The
-next launch of the same build then starts with that feature off and says so in `wgmod.log`. Delete `wgmod.fault`
+panel, right HUD or labels come back where they were replaced) and add a line to `dui.fault` beside the exe. The
+next launch of the same build then starts with that feature off and says so in `dui.log`. Delete `dui.fault`
 to turn it back on; a new build ignores and removes a stale file. A fault the guards cannot resume (inside the
 game's own code, or with no guard around it) is still fatal, but a fault under a guard is recorded the same way.
 
@@ -320,7 +321,7 @@ and `weapon_icons.h` hold only such UI objects and are out of scope (`UI_OWNED` 
 ./build.sh        # needs clang and lld (LLVM 20 by default; set LLVM=/path/to/llvm/bin to change)
 ```
 
-Produces `build/version.dll` (32-bit, no CRT).
+Produces `build/dui.dll` (the mod) and `build/version.dll` (the loader), both 32-bit with no CRT.
 
 `sh tests/run-startup.sh` tests image rejection, allocation/protection failures,
 cache-flush rollback, complete hook groups, and label-cache collisions and reuse.
@@ -335,7 +336,7 @@ without executing game callbacks. Like the native-boundary regressions, it needs
 32-bit libc and an environment that permits 32-bit executables. These checks do
 not replace native Windows gameplay and teardown validation.
 
-`sh package.sh` builds `build/wgmod.zip`, containing the DLL and the source INI unchanged.
+`sh package.sh` builds `build/dui.zip`, containing `version.dll`, `dui.dll` and the source `dui.ini` unchanged.
 The source INI enables the overlay by default; set `[los] enabled=0` to disable it.
 
 `sh tests/run-orders.sh` checks the order display's fingerprints, class vtables (RTTI) and decoded order token
@@ -377,34 +378,40 @@ the game's 32-bit pointer fields. Mocks do not establish native Windows ABI or g
 
 ## Install (Windows)
 
-1. Close the game. Back up any existing mod `version.dll` and `wgmod.ini`.
-2. Copy `build/version.dll` and `wgmod.ini` next to `WarGame3.exe` in the Windows game folder.
-3. Launch normally. `wgmod.log` appears next to the exe. No launch options are required.
+1. Close the game. If an earlier version of the mod (`wgmod`) is installed, delete `wgmod.ini` from the game folder,
+   copying any settings you changed into `dui.ini`. `wgmod.log` and `wgmod.fault` can be deleted too.
+2. Copy `build/version.dll`, `build/dui.dll` and `dui.ini` next to `WarGame3.exe` in the Windows game folder.
+3. Launch normally. `dui.log` appears next to the exe. No launch options are required.
 
-Alternatively, extract `build/wgmod.zip` and copy both files beside `WarGame3.exe`; its INI enables
+Alternatively, extract `build/dui.zip` and copy all three files beside `WarGame3.exe`; its INI enables
 the overlay. Select one ground unit/helicopter and hold left Alt. No Fire Pos. command or special launch option is needed.
-To uninstall, remove the copied `version.dll` (or restore your backup).
+To uninstall, remove `version.dll`, `dui.dll` and `dui.ini`.
+
+While `wgmod.ini` is still in the game folder, the new `version.dll` shows an error at startup and closes the game,
+so settings left from the earlier version are not silently ignored.
 
 ## Install (Steam + Proton)
 
-1. Copy `build/version.dll` and `wgmod.ini` next to `WarGame3.exe` in the Steam install.
+1. Remove any earlier version as in step 1 above. Copy `build/version.dll`, `build/dui.dll` and `dui.ini` next to
+   `WarGame3.exe` in the Steam install.
 2. Steam → Wargame: Red Dragon → Properties → Launch Options: `WINEDLLOVERRIDES="version=n,b" %command%`
-3. Start the game. `wgmod.log` appears next to the exe and records what was hooked.
+3. Start the game. `dui.log` appears next to the exe and records what was hooked.
 
-To uninstall, delete `version.dll` (and remove the launch option).
+To uninstall, delete `version.dll` and `dui.dll` (and remove the launch option).
 
 ## How it works
 
 ### Source map
 
-The DLL is one freestanding translation unit. `src/wgmod.c` includes private implementation headers
+`dui.dll` is one freestanding translation unit. `src/wgmod.c` includes private implementation headers
 in dependency order and owns feature installation and rollback. Shared infrastructure comes first:
 
 | File | Responsibility |
 | --- | --- |
 | `runtime.h` | Windows imports, minimal CRT functions and logging |
 | `config.h` | INI defaults, loading and validation |
-| `version_proxy.h` | Forwarded system `version.dll` exports |
+| `loader.c` | The `version.dll` loader: old-install check, loads `dui.dll` (a separate translation unit) |
+| `version_proxy.h` | Forwarded system `version.dll` exports, used by the loader |
 | `patch.h` | Image validation, shared fingerprint checks and atomic patch transactions |
 | `game_api.h` | Shared game calling conventions, UI lookup and drawing primitives |
 | `panel_damage.h` | Copied suppression values for the redesigned panel and their guarded sim hooks |
@@ -612,15 +619,15 @@ widget through `0x10C4B90`. The panel's screen rectangle is at `+0x14`, the HUD 
 
 Text uses no texture: glyphs are 4-bit coverage bitmaps (8 to 28 px), and each horizontal run of equal coverage is
 one rectangle. The built-in font is Noto Sans SemiCondensed SemiBold (OFL), baked by `fontgen.py` into
-`src/panel_font.h` (and, at 32 to 62 px for the artillery marker's ground captions, `src/ground_font.h`). The hook logs the panel rectangle, scale, clip rectangle and draw time to `wgmod.log`.
+`src/panel_font.h` (and, at 32 to 62 px for the artillery marker's ground captions, `src/ground_font.h`). The hook logs the panel rectangle, scale, clip rectangle and draw time to `dui.log`.
 
 #### Panel font
 
 The game's HUD font is Bombardier (Apostrophic Labs), `assets\fonts\bombard.ttf` in the game's `Data.dat`. Its
-licence doesn't allow re-releasing it modified, so wgmod doesn't ship it. With `bombard.ttf` next to `version.dll`
+licence doesn't allow re-releasing it modified, so the mod doesn't ship it. With `bombard.ttf` next to `dui.dll`
 (`[panel] font`, `font_face`), the first panel draw renders it at every size through GDI (`AddFontResourceExA` with
 `FR_PRIVATE`, `GetGlyphOutlineA` with `GGO_GRAY4_BITMAP`; `src/panel_gdifont.h`) and uses it instead; if the file is
-missing or GDI picks another face, the built-in font stays and `wgmod.log` says why. To get the file:
+missing or GDI picks another face, the built-in font stays and `dui.log` says why. To get the file:
 
     tools/wgtool/wgtool extract "<game>/Data/WarGame/PC/48574/Data.dat::assets/fonts/bombard.ttf" bombard.ttf
 
@@ -661,7 +668,7 @@ Alt-only implementation omitted this: its task could run once before Alt was pre
 as query frames were published. The lifecycle regression now covers delayed Alt presses, repeated
 release/press cycles and cancellation of queued callbacks on proxy destruction.
 
-When the overlay stays invisible, check `wgmod.log` from the game folder. `LOS enabled` confirms only
+When the overlay stays invisible, check `dui.log` from the game folder. `LOS enabled` confirms only
 installation. Runtime diagnostics v1 logs each milestone or waiting reason once per launch: shared cursor
 input, feedback callback, Alt detection, cursor observer or single-unit selection, terrain sampling,
 frame publication, tactical proxy update, render-task registration/callback and mesh submission. Missing milestones locate the stalled
@@ -709,7 +716,7 @@ Game clock: the top of the rail shows the match clock (`M:SS`, no label). In a t
 and it shows the time since the start; click again to go back. Hovering it names the view (TIME REMAINING / TIME ELAPSED). A new match starts on the countdown.
 A match without a time limit shows the elapsed time and a click does nothing. If the game exposes no clock the
 block is left out and the rail is as before. `[rail] timer=0` turns it off. The reading comes from the match rules
-object and is logged once per match (`wgmod: game clock ...` lines in `wgmod.log`); details in the rail notes.
+object and is logged once per match (`dui: game clock ...` lines in `dui.log`); details in the rail notes.
 
 Implementation: `src/rail.h` (native integration), `src/rail_layout.h` (drawing and hit geometry).
 The native widgets keep updating; only their drawing and old mouse targets are replaced. The main
@@ -889,7 +896,7 @@ The remaining categories (`unit_suppressed`, both departures, both time announce
 objectives the enemy lost, secured air/naval corridors and all spawn point events) fall back to `Alerte.wav`. `native` selects a cue only: the event log
 continues to own notifications and scheduling, and death/time HQ speech stays suppressed.
 
-Custom files resolve relative to the folder containing `version.dll`; fully qualified drive paths
+Custom files resolve relative to the folder containing `dui.dll`; fully qualified drive paths
 and UNC paths also work. Spaces and optional surrounding quotes are supported. Use short PCM WAV
 files for compatibility, with a resolved path of at most 255 characters in the Windows ANSI character
 set. MP3/OGG files are not supported. Custom files are external assets: copy them beside the DLL or
@@ -897,7 +904,7 @@ into a subfolder yourself; the build/package scripts do not collect them. Playba
 [`PlaySound`](https://learn.microsoft.com/en-us/previous-versions/dd743680(v=vs.85)) asynchronously,
 so custom cues use Windows application volume independently of the game's sound-effects setting.
 A new custom cue replaces a custom cue still playing. Invalid values or paths that are too long
-are silent and reported in `wgmod.log` at startup. Missing/unplayable files or unavailable stock
+are silent and reported in `dui.log` at startup. Missing/unplayable files or unavailable stock
 descriptors are skipped and reported once per event category, without substituting a system beep;
 later occurrences can retry playback. Names and the `.wav` suffix are case-insensitive.
 

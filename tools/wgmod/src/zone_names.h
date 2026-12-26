@@ -24,7 +24,7 @@ static void install_zone_names(void)
     if (g_zone_names < 0) return;
     for (u32 i = 0; i < sizeof g_zn_guards / sizeof g_zn_guards[0]; i++)
         if (!image_matches(&g_zn_guards[i])) {
-            log_s("wgmod: objective names disabled (build/layout fingerprint mismatch)\n");
+            log_s("dui: objective names disabled (build/layout fingerprint mismatch)\n");
             return;
         }
     u8 call[5] = {0xE8};

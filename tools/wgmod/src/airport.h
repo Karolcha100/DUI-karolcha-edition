@@ -166,7 +166,7 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
 
 static void install_airport(void)
 {
-    if (!g_countdown) { log_s("wgmod: airport countdown off in wgmod.ini\n"); return; }
+    if (!g_countdown) { log_s("dui: airport countdown off in dui.ini\n"); return; }
 
     static const u8 b_setbar[7] = {0x80, 0xB9, 0x54, 0x06, 0x00, 0x00, 0x00};       /* cmp byte [ecx+0x654],0 */
     static const u8 b_draw[8] = {0x83, 0xEC, 0x48, 0xA1, 0x18, 0x17, 0xDD, 0x01};   /* sub esp,0x48; mov eax,[cookie] */
@@ -187,15 +187,15 @@ static void install_airport(void)
         !bytes_match(0x120CFCC, c_drawer, 3) || !bytes_match(0x10DF610, c_fill, 5) ||
         !bytes_match(0x120C5EF, c_badge, 8) || !bytes_match(0x1203B20, b_dtor, 9) ||
         *(const u32 *)0x01A028C0 != 0x1203B20) {
-        log_s("wgmod: airport countdown disabled (expected WarGame3.exe build 131544)\n");
+        log_s("dui: airport countdown disabled (expected WarGame3.exe build 131544)\n");
         return;
     }
     /* Destructor first: without it the slot table would keep dead icons, so no countdown at all. */
     orig_icon_dtor = (fn_icon_dtor)hook(0x1203B20, b_dtor, 9, (void *)hk_icon_dtor);
-    if (!orig_icon_dtor) { log_s("wgmod: airport countdown disabled (icon destructor hook failed)\n"); return; }
+    if (!orig_icon_dtor) { log_s("dui: airport countdown disabled (icon destructor hook failed)\n"); return; }
     orig_set_refit_bar = (fn_set_refit_bar)hook(0x120AFC0, b_setbar, 7, (void *)hk_set_refit_bar);
     orig_icon_draw = (fn_icon_draw)hook(0x120CF90, b_draw, 8, (void *)hk_icon_draw);
-    log_s("wgmod: airport countdown enabled\n");
+    log_s("dui: airport countdown enabled\n");
 }
 
 #endif

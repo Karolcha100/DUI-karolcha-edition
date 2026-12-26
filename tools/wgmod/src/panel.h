@@ -216,7 +216,7 @@ static int pb_flush(pdraw *d)
         if (g_pb_log_count < 3) {
             g_pb_log_count++;
             sbuf b = {{0}, 0};
-            sb_s(&b, "wgmod: panel batch: "); sb_i(&b, (int)c); sb_s(&b, " quads, layer "); sb_i(&b, layer);
+            sb_s(&b, "dui: panel batch: "); sb_i(&b, (int)c); sb_s(&b, " quads, layer "); sb_i(&b, layer);
             sb_s(&b, ", base "); sb_i(&b, (int)o.base); sb_s(&b, o.idx16 ? ", 16-bit" : ", 32-bit");
             sb_s(&b, " indices, transform "); sb_s(&b, mp ? "yes" : "no");
             sb_s(&b, (o.v && o.i) ? "\n" : ", ALLOCATION FAILED\n");
@@ -334,7 +334,7 @@ static void pd_log_geometry(const float *r, float s, const float *clip)
     g_pd_logged[4] = s;
     g_pd_log_count++;
     sbuf b = {{0}, 0};
-    sb_s(&b, "wgmod: panel rect "); sb_f2(&b, r[0]); sb_s(&b, ","); sb_f2(&b, r[1]); sb_s(&b, " - ");
+    sb_s(&b, "dui: panel rect "); sb_f2(&b, r[0]); sb_s(&b, ","); sb_f2(&b, r[1]); sb_s(&b, " - ");
     sb_f2(&b, r[2]); sb_s(&b, ","); sb_f2(&b, r[3]); sb_s(&b, " scale "); sb_f2(&b, s);
     if (clip) {
         sb_s(&b, " clip "); sb_f2(&b, clip[0]); sb_s(&b, ","); sb_f2(&b, clip[1]); sb_s(&b, " - ");
@@ -350,7 +350,7 @@ static void pd_submit(pdraw *d)
     if (fail) {
         /* 1-2 layer manager/vtable, 3 material, 4 format, 5 manager, 6-8 batch entry/vtable, 9 allocation */
         sbuf b = {{0}, 0};
-        sb_s(&b, "wgmod: panel batch check "); sb_i(&b, fail);
+        sb_s(&b, "dui: panel batch check "); sb_i(&b, fail);
         sb_s(&b, " failed, falling back to one FillRect per rectangle\n");
         log_s(b.b);
         g_panel_batch = 0;
@@ -451,7 +451,7 @@ static void pd_draw_frame(void *panel, void *ctx)
     g_pd_us_sum += us; if (us > g_pd_us_max) g_pd_us_max = us;
     if (++g_pd_frames == 600) {
         sbuf b = {{0}, 0};
-        sb_s(&b, "wgmod: panel draw over 600 frames: avg "); sb_i(&b, (int)(g_pd_us_sum / 600));
+        sb_s(&b, "dui: panel draw over 600 frames: avg "); sb_i(&b, (int)(g_pd_us_sum / 600));
         sb_s(&b, " us, max "); sb_i(&b, (int)g_pd_us_max); sb_s(&b, " us, "); sb_i(&b, (int)d.rects);
         sb_s(&b, " rects per frame"); sb_s(&b, g_panel_batch ? " (batched)" : " (FillRect each)");
         if (g_pb_dropped) { sb_s(&b, ", "); sb_i(&b, (int)g_pb_dropped); sb_s(&b, " dropped"); g_pb_dropped = 0; }
@@ -473,9 +473,9 @@ static void THISCALL hk_panel_draw(void *panel, void *ctx)
 
 static void install_panel_redraw(void)
 {
-    if (!g_panel_redraw) log_s("wgmod: panel redraw off in wgmod.ini\n");
+    if (!g_panel_redraw) log_s("dui: panel redraw off in dui.ini\n");
     if (g_panel_redraw && !install_panel_model()) {
-        log_s("wgmod: panel redraw disabled (no unit data)\n");
+        log_s("dui: panel redraw disabled (no unit data)\n");
         g_panel_redraw = 0;
     }
     if (!g_panel_redraw) return;
@@ -514,7 +514,7 @@ static void install_panel_redraw(void)
         !bytes_match(0x11E3F37, c_flags, 4) || !bytes_match(0x5A3840, c_rect, 4) ||
         !bytes_match(0x10DF610, c_fill, 5) || !bytes_match(0x10DF6A0, c_clip, 3) ||
         !bytes_match(0x117CDD0, c_style_obj, 6) || !bytes_match(0x10C4250, c_layout, 9)) {
-        log_s("wgmod: panel redraw disabled (expected WarGame3.exe build 131544)\n");
+        log_s("dui: panel redraw disabled (expected WarGame3.exe build 131544)\n");
         g_panel_redraw = 0;     /* no draw hook: later installers must not treat the panel as on */
         return;
     }
@@ -522,7 +522,7 @@ static void install_panel_redraw(void)
                           !bytes_match(0x10E2F90, c_mgr, 6) || !bytes_match(0x10E3370, c_lookup, 5) ||
                           !bytes_match(0x10D7A10, c_vcol, 12) || !bytes_match(0x10D7A8A, c_xform, 24) ||
                           !bytes_match(0x10D7D28, c_commit, 8))) {
-        log_s("wgmod: panel batch path does not match this exe, using one FillRect per rectangle\n");
+        log_s("dui: panel batch path does not match this exe, using one FillRect per rectangle\n");
         g_panel_batch = 0;
     }
 #ifndef PANEL_NO_GAME
@@ -536,8 +536,8 @@ static void install_panel_redraw(void)
     orig_panel_draw = (fn_panel_draw)hook(PANEL_DRAW, b_draw, 8, (void *)hk_panel_draw);
     if (orig_panel_draw) {
         install_panel_textures();
-        log_s(g_panel_batch ? "wgmod: panel redraw enabled (batched)\n"
-                            : "wgmod: panel redraw enabled (one FillRect per rectangle)\n");
+        log_s(g_panel_batch ? "dui: panel redraw enabled (batched)\n"
+                            : "dui: panel redraw enabled (one FillRect per rectangle)\n");
         install_panel_input();
     }
 }

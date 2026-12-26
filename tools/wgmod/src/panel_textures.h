@@ -68,11 +68,11 @@ static void install_panel_textures(void)
         !bytes_match(0x10E11D0, c_draw, 16) || !bytes_match(0x11F9845, c_submit, 13) ||
         !bytes_match(0x11F931A, c_drawers, 22) || !bytes_match(0x11F982F, c_texture_this, 4) ||
         !bytes_match(0x11F98B6, c_texture_call, 5)) {
-        log_s("wgmod: panel weapon textures unavailable (expected WarGame3.exe build 131544)\n");
+        log_s("dui: panel weapon textures unavailable (expected WarGame3.exe build 131544)\n");
         return;
     }
     g_pi_size = (fn_pi_size)0x007CD280;
     g_pi_draw = (fn_pi_draw)0x010E11D0;
-    log_s("wgmod: panel weapon textures enabled\n");
+    log_s("dui: panel weapon textures enabled\n");
 #endif
 }

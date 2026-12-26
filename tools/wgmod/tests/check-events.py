@@ -73,7 +73,7 @@ queue = (root / 'src/event_queue.h').read_text()
 keys = re.search(r'eq_keys\[EQ_KINDS\] = \{(.*?)\};',queue,re.S).group(1)
 keys = re.findall(r'"([a-z_]+)"',keys)
 ini = configparser.ConfigParser()
-ini.read(root / 'wgmod.ini')
+ini.read(root / 'dui.ini')
 assert len(keys) == 33 and set(keys) == set(ini['event_sounds'])
 # String-valued cues and their parser are exercised by events-native.c.
 assert ini.getint('events','enabled') == 1

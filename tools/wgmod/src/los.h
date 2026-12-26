@@ -197,7 +197,7 @@ static void los_feedback_update(void *cursor, void *position)
 
 static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, void *position, int flag)
 {
-    if (g_los_overlay) los_log_once(LOS_DIAG_CURSOR,"wgmod: LOS cursor callback reached\n");
+    if (g_los_overlay) los_log_once(LOS_DIAG_CURSOR,"dui: LOS cursor callback reached\n");
     /* Reentrant/competing calls forward normally and never touch the producer. */
     if (!g_los_overlay || !__sync_bool_compare_and_swap(&g_los_overlay_worker,0,1)) {
         orig_cursor_feedback(cursor,event,order,position,flag); return;
@@ -214,7 +214,7 @@ static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *u
     int worker = g_los_overlay && __sync_bool_compare_and_swap(&g_los_overlay_worker,0,1);
     u32 result = orig_cursor_input(cursor,position,units,targets,flag,feedback);
     if (!worker) return result;
-    los_log_once(LOS_DIAG_INPUT,"wgmod: LOS shared cursor input reached\n");
+    los_log_once(LOS_DIAG_INPUT,"dui: LOS shared cursor input reached\n");
     /* BE00B9..BE00D4 dispatches empty input through vtable+38 instead of
      * vtable+34, bypassing BE0130 and therefore BDE0D0. The shared input
      * has already copied/clamped the mouse's world XYZ into cursor+0C. */
@@ -229,8 +229,8 @@ static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *u
 static void install_los(void)
 {
     if (!g_los_overlay) {
-        log_s("wgmod: LOS off in wgmod.ini\n");
-        if (g_orders) { g_orders = 0; log_s("wgmod: orders off (they need the LoS hooks: [los] enabled=1)\n"); }
+        log_s("dui: LOS off in dui.ini\n");
+        if (g_orders) { g_orders = 0; log_s("dui: orders off (they need the LoS hooks: [los] enabled=1)\n"); }
         return;
     }
     /* Guard the recovered game layouts and every query/task entry before hooking. */
@@ -297,13 +297,13 @@ static void install_los(void)
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
-            log_s("wgmod: LOS disabled (query/task helper fingerprint mismatch)\n");
+            log_s("dui: LOS disabled (query/task helper fingerprint mismatch)\n");
             g_los_overlay = 0; return;
         }
 
     g_los_key_state = los_game_key_state;
     if (!QueryPerformanceFrequency(&g_los_frequency) || g_los_frequency <= 0) {
-        log_s("wgmod: LOS disabled (timer unavailable)\n");
+        log_s("dui: LOS disabled (timer unavailable)\n");
         g_los_overlay = 0; return;
     }
     static const u8 prologue[5] = {0x55,0x8B,0xEC,0x6A,0xFF};
@@ -315,15 +315,15 @@ static void install_los(void)
     install_los_render_task();
     install_orders();
     if (g_los_overlay) {
-        log_s("wgmod: LOS enabled; hold left Alt or double-tap it to latch (rail SLT/OPT/WPN/FA/MESH); cursor or selected unit\n");
-        log_s("wgmod: LOS reads left Alt from the game's key table (no Windows key polling)\n");
-        log_s("wgmod: LOS contour renderer; white grid = hidden, white line = visibility boundary\n");
-        log_s("wgmod: LOS runtime diagnostics v1 (each milestone/reason logged once)\n");
+        log_s("dui: LOS enabled; hold left Alt or double-tap it to latch (rail SLT/OPT/WPN/FA/MESH); cursor or selected unit\n");
+        log_s("dui: LOS reads left Alt from the game's key table (no Windows key polling)\n");
+        log_s("dui: LOS contour renderer; white grid = hidden, white line = visibility boundary\n");
+        log_s("dui: LOS runtime diagnostics v1 (each milestone/reason logged once)\n");
         /* Releasing Alt alone sends WM_SYSCOMMAND/SC_KEYMENU; the window procedure swallows it only in
          * fullscreen (7D1CD6), so a window enters menu mode and the next keys go to the system menu. Left Alt
          * is the LoS key, so route SC_KEYMENU to the return-0 case SC_SCREENSAVE uses: 7D1DC8[0] 0 -> 2. */
         static const u8 swallow = 2;
         patch_bytes(0x7D1DC8,&swallow,1);
-        log_s("wgmod: Alt menu command ignored in windowed mode too (left Alt is the LoS key)\n");
+        log_s("dui: Alt menu command ignored in windowed mode too (left Alt is the LoS key)\n");
     }
 }

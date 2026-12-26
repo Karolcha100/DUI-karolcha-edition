@@ -8,13 +8,14 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 build = Path('build')
-config = Path('wgmod.ini').read_bytes()
-with ZipFile(build / 'wgmod.zip', 'w', ZIP_DEFLATED, compresslevel=9) as package:
-    package.write(build / 'version.dll', 'version.dll')
-    package.writestr('wgmod.ini', config)
-with ZipFile(build / 'wgmod.zip') as package:
+files = {'version.dll': build / 'version.dll', 'dui.dll': build / 'dui.dll', 'dui.ini': Path('dui.ini')}
+with ZipFile(build / 'dui.zip', 'w', ZIP_DEFLATED, compresslevel=9) as package:
+    for name, path in files.items():
+        package.write(path, name)
+with ZipFile(build / 'dui.zip') as package:
     assert package.testzip() is None
-    assert package.read('version.dll') == (build / 'version.dll').read_bytes()
-    assert package.read('wgmod.ini') == config
-print(f'packaged {build.resolve() / "wgmod.zip"}')
+    assert sorted(package.namelist()) == sorted(files)
+    for name, path in files.items():
+        assert package.read(name) == path.read_bytes()
+print(f'packaged {build.resolve() / "dui.zip"}')
 PY

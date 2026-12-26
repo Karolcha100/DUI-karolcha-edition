@@ -27,7 +27,7 @@ static int los_overlay_flush(void *batch, u32 quads)
     ((fn_los_mesh_commit)vtable[2])(batch, allocation.handle);
     los_profile_end(start,&g_los_profile_render.submit_us,0);
     los_log_once(valid ? LOS_DIAG_SUBMITTED : LOS_DIAG_ALLOCATION,valid ?
-        "wgmod: LOS mesh geometry submitted\n" : "wgmod: LOS waiting: mesh allocation missing buffers or index space\n");
+        "dui: LOS mesh geometry submitted\n" : "dui: LOS waiting: mesh allocation missing buffers or index space\n");
     return valid;
 }
 
@@ -251,7 +251,7 @@ static void los_render_overlay(void *batch)
     u32 controls = los_controls_state();
     int mesh = (controls & LOS_CONTROL_MESH) && frame->header.mesh;
     int rings = (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH)) != 0;
-    los_log_once(LOS_DIAG_FRAME,"wgmod: LOS render received active frame\n");
+    los_log_once(LOS_DIAG_FRAME,"dui: LOS render received active frame\n");
     /* Rebuild outside the exchange lock. Cache only value indices into our own
      * copied frame; no game resources or pointers survive the render callback. */
     if (g_los_overlay_cache_sequence != frame->header.sequence) {
@@ -264,7 +264,7 @@ static void los_render_overlay(void *batch)
     u32 submit_before = g_los_profile_render.submit_us;
     u32 quads = 0;
     if (!g_los_overlay_quad_count && frame->header.next >= los_overlay_ring_points(frame))
-        los_log_once(LOS_DIAG_EMPTY,"wgmod: LOS waiting: sampled mesh contains no drawable surfaces\n");
+        los_log_once(LOS_DIAG_EMPTY,"dui: LOS waiting: sampled mesh contains no drawable surfaces\n");
     for (u32 i = 0; i < g_los_overlay_quad_count; i++) {
         const los_overlay_quad *q = &g_los_overlay_quads[i];
         if (q->a < LOS_OVERLAY_MAX_POINTS) {

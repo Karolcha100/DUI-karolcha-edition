@@ -62,7 +62,7 @@ static int es_parse(es_sound *out, u32 kind, const char *value, const char *dir)
     for (u32 i = 0; i < EQ_KINDS; i++) if (es_equal(s,eq_keys[i])) {
         out->cue = es_native(i); return 1;
     }
-    /* A custom filename must end in .wav; relative paths are rooted beside version.dll. */
+    /* A custom filename must end in .wav; relative paths are rooted beside dui.dll. */
     if (n < 5 || !es_equal(s+n-4,".wav")) return 0;
     int absolute = n >= 3 && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) &&
                    s[1] == ':' && (s[2] == '/' || s[2] == '\\');

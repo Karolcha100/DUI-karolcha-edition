@@ -27,3 +27,5 @@ EXPORTS
     TlsSetValue@8
     ReadFile@20
     DeleteFileA@4
+    GetFileAttributesA@4
+    FatalAppExitA@8

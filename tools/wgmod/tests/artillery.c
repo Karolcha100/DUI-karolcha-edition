@@ -1,5 +1,5 @@
 /* Artillery marker ring layout (artillery_ring.h): the design's rules for aiming, firing, landing, cancelling,
- * unit vs progress mode (and the room a wider ring gives), the marker's end and a smoke salvo's countdown. Pure layout; the sim reads are checked in game (wgmod.log). */
+ * unit vs progress mode (and the room a wider ring gives), the marker's end and a smoke salvo's countdown. Pure layout; the sim reads are checked in game (dui.log). */
 #include <stdio.h>
 #include <string.h>
 typedef unsigned int u32;

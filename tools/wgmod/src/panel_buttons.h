@@ -99,7 +99,7 @@ static void wb_controls_input(void *root, void *in, u8 *event)
         g_wb_pressed.button = 0;
         return;
     }
-    if (!g_wb_input_logged) { log_s("wgmod: panel weapon controls receive root input\n"); g_wb_input_logged = 1; }
+    if (!g_wb_input_logged) { log_s("dui: panel weapon controls receive root input\n"); g_wb_input_logged = 1; }
     u32 owner = *(u32 *)(event + 0x34);
     int input_blocked = event[0x2C] || ((event[0x33] || owner) && owner != 2);
     int blocked = input_blocked || wb_orders_blocked();
@@ -124,7 +124,7 @@ static void wb_controls_input(void *root, void *in, u8 *event)
             WbSetChecked(c->button, checked);
             /* 0x11F5134..0x11F5144 passes !B+0xF8 to the listener (active/supplying, not checked). */
             WbToggleAction(c->component + 0xB0, c->button, !checked);
-            if (!g_wb_action_logged) { log_s("wgmod: panel weapon/supply click dispatched to native action\n"); g_wb_action_logged = 1; }
+            if (!g_wb_action_logged) { log_s("dui: panel weapon/supply click dispatched to native action\n"); g_wb_action_logged = 1; }
         }
         g_wb_pressed.button = 0;
     }
@@ -194,7 +194,7 @@ static void wb_log_controls(void)
     if (sig == last || budget >= 16) return;
     last = sig; budget++;
     sbuf b = {{0}, 0};
-    sb_s(&b, "wgmod: panel controls bound "); sb_i(&b, (int)g_wb_ncontrol);
+    sb_s(&b, "dui: panel controls bound "); sb_i(&b, (int)g_wb_ncontrol);
     for (u32 i = 0; i < g_wb_ncontrol; i++) {
         const wb_control *c = &g_wb_control[i];
         sb_s(&b, " [own="); sb_i(&b, c->component[0x104]);
@@ -354,10 +354,10 @@ static void install_panel_input(void)
         *(const u32 *)(WB_VT_TOGGLE + 0x40) != 0x01169360 || !bytes_match(0xE69DC0, c_blocked, 8) ||
         !bytes_match(0x11F6F40, c_lock, 10) || !bytes_match(0x11DCF00, c_action, 15) ||
         !bytes_match(0x11F5134, c_active, 18) || !bytes_match(0x118C960, c_checked, 10)) {
-        log_s("wgmod: panel clicks disabled (expected WarGame3.exe build 131544)\n");
+        log_s("dui: panel clicks disabled (expected WarGame3.exe build 131544)\n");
         return;
     }
     patch_u32(PANEL_VTABLE + 12, (u32)hk_panel_input);
     g_wb_actions_enabled = 1;
-    log_s("wgmod: panel clicks v2: weapon/supply cells use root input and native actions\n");
+    log_s("dui: panel clicks v2: weapon/supply cells use root input and native actions\n");
 }

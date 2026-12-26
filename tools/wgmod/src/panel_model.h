@@ -575,11 +575,11 @@ static int install_panel_model(void)
         !bytes_match(0x11E0364, c_unkn, 11) || !bytes_match(0x11E036F, c_unkd, 4) ||
         !bytes_match(0x11E0A69, c_wgate, 7) || !bytes_match(0x4F7420, c_tokfn, 9) ||
         !bytes_match(PM_UNKN_TOKEN, (const u8 *)"HUD_UNKN", 9) || !bytes_match(0x11DDF44, c_ammo, 7)) {
-        log_s("wgmod: panel data disabled (expected WarGame3.exe build 131544)\n");
+        log_s("dui: panel data disabled (expected WarGame3.exe build 131544)\n");
         return 0;
     }
     orig_wpn_publish = (fn_void)hook(0xDAF8F0, b_pub, 10, (void *)hk_wpn_publish);
-    if (!orig_wpn_publish) { log_s("wgmod: panel data: sim hook failed\n"); return 0; }
+    if (!orig_wpn_publish) { log_s("dui: panel data: sim hook failed\n"); return 0; }
     return 1;
 }
 #endif

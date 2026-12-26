@@ -49,7 +49,7 @@ static void mm_draw_compass(void *widget, void *ctx)
     mm_draw(&d,font,label);
     if (g_panel_batch && pb_flush(&d)) {
         g_panel_batch = 0; g_pb_n = 0;
-        log_s("wgmod: minimap batch failed; using FillRect\n");
+        log_s("dui: minimap batch failed; using FillRect\n");
         mm_draw(&d,font,label);
     }
 }
@@ -82,8 +82,8 @@ static void install_minimap(void)
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
-            log_s("wgmod: minimap compass disabled (build/layout fingerprint mismatch)\n"); return;
+            log_s("dui: minimap compass disabled (build/layout fingerprint mismatch)\n"); return;
         }
     patch_u32(MM_VT+8,(u32)mm_draw_minimap);
-    log_s("wgmod: minimap compass enabled (N/E/S/W)\n");
+    log_s("dui: minimap compass enabled (N/E/S/W)\n");
 }

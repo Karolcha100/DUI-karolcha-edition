@@ -25,7 +25,7 @@ static void THISCALL los_overlay_task_render(void *task)
     /* Registration queues one execution. Match 1308B2E..1308B37: reschedule
      * for the next frame BEFORE any early return, including when Alt is up. */
     g_los_task_reschedule(task,1);
-    los_log_once(LOS_DIAG_RENDER,"wgmod: LOS render callback reached\n");
+    los_log_once(LOS_DIAG_RENDER,"dui: LOS render callback reached\n");
     if (!g_los_overlay) return;
     u8 *proxy = (u8 *)*(u32 *)((u8 *)task+0x40);
     /* Like the original renderer, resources are borrowed only within the owner's
@@ -36,26 +36,26 @@ static void THISCALL los_overlay_task_render(void *task)
     /* Order lines show without Alt; they share the batch and the render lock. */
     if (batch) od_render(batch);   /* guards its own steps */
     if (!los_input_active()) return;
-    los_log_once(LOS_DIAG_RENDER_ALT,"wgmod: LOS Alt detected on render thread\n");
+    los_log_once(LOS_DIAG_RENDER_ALT,"dui: LOS Alt detected on render thread\n");
     /* Each draw takes the render-busy flag inside (a registered lock word: a fault releases it). */
     if (batch) {
         WG_GUARD(WF_LOS) { los_render_overlay(batch); }
         WG_GUARD(WF_LOS) { los_render_extras(batch); }
     }
-    else los_log_once(LOS_DIAG_BATCH,"wgmod: LOS waiting: render resource has no mesh batch\n");
+    else los_log_once(LOS_DIAG_BATCH,"dui: LOS waiting: render resource has no mesh batch\n");
 }
 
 static void THISCALL hk_los_proxy_update(void *proxy)
 {
     orig_los_proxy_update(proxy);
     if (!g_los_overlay) return;
-    los_log_once(LOS_DIAG_PROXY,"wgmod: LOS tactical proxy update reached\n");
+    los_log_once(LOS_DIAG_PROXY,"dui: LOS tactical proxy update reached\n");
     if (!*g_los_task_manager) {
-        los_log_once(LOS_DIAG_MANAGER,"wgmod: LOS waiting: task manager unavailable\n"); return;
+        los_log_once(LOS_DIAG_MANAGER,"dui: LOS waiting: task manager unavailable\n"); return;
     }
     u8 *resources = (u8 *)*(u32 *)((u8 *)proxy+0x98);   /* lint: ok the proxy being updated owns its line resource */
     if (!resources || !*(u32 *)(resources+0x10)) {
-        los_log_once(LOS_DIAG_RESOURCE,"wgmod: LOS waiting: tactical proxy has no line resource\n"); return;
+        los_log_once(LOS_DIAG_RESOURCE,"dui: LOS waiting: tactical proxy has no line resource\n"); return;
     }
     los_owned_task *slot = 0;
     for (u32 i = 0; i < 4; i++) {
@@ -63,18 +63,18 @@ static void THISCALL hk_los_proxy_update(void *proxy)
         if (!g_los_owned_tasks[i].proxy && !slot) slot = &g_los_owned_tasks[i];
     }
     if (!slot) {
-        los_log_once(LOS_DIAG_TASK_FAILED,"wgmod: LOS waiting: no free render task slot\n"); return;
+        los_log_once(LOS_DIAG_TASK_FAILED,"dui: LOS waiting: no free render task slot\n"); return;
     }
     void *task = g_los_task_allocate(0x48);
     if (!task) {
-        los_log_once(LOS_DIAG_TASK_FAILED,"wgmod: LOS waiting: render task allocation failed\n"); return;
+        los_log_once(LOS_DIAG_TASK_FAILED,"dui: LOS waiting: render task allocation failed\n"); return;
     }
     g_los_task_construct(task);
     *(u32 *)task = (u32)g_los_task_vtable;
     *(u32 *)((u8 *)task+0x40) = (u32)proxy;
     slot->proxy = proxy; slot->task = task;
     g_los_task_register(task,*g_los_task_manager,1);
-    los_log_once(LOS_DIAG_TASK,"wgmod: LOS render task registered\n");
+    los_log_once(LOS_DIAG_TASK,"dui: LOS render task registered\n");
 }
 
 static void *THISCALL hk_los_proxy_destroy(void *proxy, u32 flags)
@@ -100,5 +100,5 @@ static void install_los_render_task(void)
     if (!orig_los_proxy_destroy) { g_los_overlay = 0; return; }
     orig_los_proxy_update = (fn_los_proxy_update)hook(0x130AA30,update,6,(void *)hk_los_proxy_update);
     if (!orig_los_proxy_update) { g_los_overlay = 0; return; }
-    log_s("wgmod: independent LOS rendering enabled\n");
+    log_s("dui: independent LOS rendering enabled\n");
 }

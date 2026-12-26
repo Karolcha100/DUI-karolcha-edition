@@ -1,5 +1,5 @@
 /* Fault handling (crash_log.h, fault_guard.h): which faults are reported, the line written, recovery of a guarded
- * block through a real SIGSEGV, strikes and the wgmod.fault marker. 32-bit host build: guard_enter is i386 asm. */
+ * block through a real SIGSEGV, strikes and the dui.fault marker. 32-bit host build: guard_enter is i386 asm. */
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdint.h>
@@ -134,7 +134,7 @@ int main(void)
     *(u32 *)(context+FAULT_CTX_EIP) = 0x6A4A8983;
     CHECK(fault_handler(&pointers) == 0);
     CHECK(lines == 1);
-    CHECK(strstr(logged,"wgmod: FAULT 0xC0000005 in version.dll build 0x6B1E5851 at 0x6A4A8983 (map address 0x10018983)"));
+    CHECK(strstr(logged,"dui: FAULT 0xC0000005 in dui.dll build 0x6B1E5851 at 0x6A4A8983 (map address 0x10018983)"));
     CHECK(strstr(logged,", read of 0x84CE162A"));
     CHECK(strstr(logged," eax 0x84CE15EE"));
     CHECK(strstr(logged,"feature none (no guard)"));
@@ -147,7 +147,7 @@ int main(void)
     record.information[0] = 1;
     for (int i = 0; i < 6; i++) fault_handler(&pointers);
     CHECK(lines == 5);
-    CHECK(strstr(logged,"in WarGame3.exe, wgmod build 0x6B1E5851 at 0x00C95E00 (RVA 0x00895E00), write to"));
+    CHECK(strstr(logged,"in WarGame3.exe, dui build 0x6B1E5851 at 0x00C95E00 (RVA 0x00895E00), write to"));
 
     /* Elsewhere (a handled IsBadReadPtr probe in kernelbase) and other codes are ignored. */
     int quiet = lines;
@@ -226,7 +226,7 @@ int main(void)
     g_tick = 7100;
     guarded(WF_LABELS,1,0,0,0);
     CHECK(g_feature_off[WF_LABELS] && (g_disabled & 1u << WF_LABELS));
-    CHECK(strstr(logged,"wgmod: labels off for this session after repeated faults"));
+    CHECK(strstr(logged,"dui: labels off for this session after repeated faults"));
     ran = 0;
     CHECK(guarded(WF_LABELS,1,1,1,1) == 15+3);   /* off: the body is skipped without running, without a fault */
     CHECK(ran == 0);
@@ -240,7 +240,7 @@ int main(void)
     g_feature_off[WF_LABELS] = 0; g_disabled = 0;
     marker_apply(0x6B1E5851);
     CHECK(g_feature_off[WF_LABELS] && (g_disabled & 1u << WF_LABELS) && !g_feature_off[WF_LOS]);
-    CHECK(strstr(logged,"wgmod: labels off: it faulted in an earlier session of this build"));
+    CHECK(strstr(logged,"dui: labels off: it faulted in an earlier session of this build"));
     g_feature_off[WF_LABELS] = 0; g_disabled = 0;
     marker_apply(0x6B1E5852);   /* a new build */
     CHECK(!g_feature_off[WF_LABELS] && !(g_disabled));
@@ -286,7 +286,7 @@ int main(void)
         WG_GUARD(WF_PANEL) { touch_ok(); junk(); after++; }
     }
     CHECK(ran == 1 && after == 0 && g_tls_value == 0);
-    CHECK(strstr(logged,"calling a bad address from version.dll build 0x6B1E5851 at 0x12345678 (called from map address 0x"));
+    CHECK(strstr(logged,"calling a bad address from dui.dll build 0x6B1E5851 at 0x12345678 (called from map address 0x"));
     CHECK(strstr(logged,"feature panel: recovered"));
     write_stack_fault(context,&record,0x12345678,(u32)(uintptr_t)&live - 256);
     *(u32 *)(context+FAULT_CTX_ESP) = (u32)(uintptr_t)&record.parameters;   /* the stack top: not an address in this DLL */
@@ -340,6 +340,6 @@ int main(void)
     g_raise_code = 0xC0000005u;
     munmap(pages,3*4096);
 
-    if (!failed) printf("fault handling: faults described, guarded blocks resumed through a real SIGSEGV, strikes, wgmod.fault and silent probes: pass\n");
+    if (!failed) printf("fault handling: faults described, guarded blocks resumed through a real SIGSEGV, strikes, dui.fault and silent probes: pass\n");
     return failed;
 }

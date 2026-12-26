@@ -2,8 +2,8 @@
 /* Panel font from a TTF in the game folder, baked at run time through GDI                           */
 /*
  * The game's HUD font is Bombardier (Apostrophic Labs, assets\fonts\bombard.ttf inside the game's Data.dat). Its
- * licence forbids re-releasing it modified, so wgmod doesn't ship it: with [panel] font=bombard.ttf (the default)
- * and that file next to version.dll, the first panel draw registers it privately (AddFontResourceExA,
+ * licence forbids re-releasing it modified, so the mod doesn't ship it: with [panel] font=bombard.ttf (the default)
+ * and that file next to dui.dll, the first panel draw registers it privately (AddFontResourceExA,
  * FR_PRIVATE), renders printable ASCII at every size the built-in font has (GetGlyphOutlineA, GGO_GRAY4_BITMAP:
  * 0..16 coverage, rows padded to 4 bytes) into the built-in font's format (4-bit coverage, two pixels per byte),
  * and points pf_pick / pd_text at it. Without the file, or if GDI picks another face than [panel] font_face, the
@@ -134,7 +134,7 @@ static void pf_load_once(void)
     u32 bytes = 0;
     int fail = pf_bake(path, g_panel_font_face, &bytes);
     sbuf b = {{0}, 0};
-    sb_s(&b, "wgmod: panel font ");
+    sb_s(&b, "dui: panel font ");
     if (!fail) {
         sb_s(&b, g_panel_font_face); sb_s(&b, " from "); sb_s(&b, g_panel_font); sb_s(&b, " (");
         sb_i(&b, (int)bytes); sb_s(&b, " bytes of glyphs)\n");

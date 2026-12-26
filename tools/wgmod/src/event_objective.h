@@ -39,13 +39,13 @@ static void eo_config(const char *path)
     /* NULL app/key enumerates all section names as a double-NUL terminated list. */
     u32 n = GetPrivateProfileStringA(0,0,"",g_objective_sections,sizeof g_objective_sections,path);
     if (n >= sizeof g_objective_sections-2) {
-        log_s("wgmod: objective overrides skipped: INI section list too long\n"); return;
+        log_s("dui: objective overrides skipped: INI section list too long\n"); return;
     }
     for (const char *section = g_objective_sections; *section; section += slen(section)+1) {
         if (!eo_section(section)) continue;
         const char *name = section+sizeof "objective:"-1;
         if (!*name || slen(name) >= EO_NAME) {
-            log_s("wgmod: invalid objective section: "); log_s(section); log_s("\n"); continue;
+            log_s("dui: invalid objective section: "); log_s(section); log_s("\n"); continue;
         }
         for (u32 kind = 0; kind < EQ_KINDS; kind++) {
             if (!eo_kind(kind)) continue;
@@ -57,7 +57,7 @@ static void eo_config(const char *path)
             eq_copy(key+suffix,"_text",sizeof key-suffix);
             n = GetPrivateProfileStringA(section,key,"",value,sizeof value,path);
             if (n >= sizeof o.text) {
-                log_s("wgmod: objective text too long (using default): ");
+                log_s("dui: objective text too long (using default): ");
                 log_s(section); log_s(" / "); log_s(key); log_s("\n");
             } else eq_copy(o.text,value,sizeof o.text);
             eq_copy(key+suffix,"_sound",sizeof key-suffix);
@@ -65,7 +65,7 @@ static void eo_config(const char *path)
             o.has_sound = !eq_equal(value,"\1"); /* Empty explicitly means silent; absent inherits. */
             if (o.has_sound && (n >= ES_PATH || !es_parse(&o.sound,kind,value,g_dir))) {
                 memset(&o.sound,0,sizeof o.sound);
-                log_s("wgmod: invalid objective sound (silent): ");
+                log_s("dui: invalid objective sound (silent): ");
                 log_s(section); log_s(" / "); log_s(key); log_s("\n");
             }
             eq_copy(key+suffix,"_sound_red",sizeof key-suffix);
@@ -74,7 +74,7 @@ static void eo_config(const char *path)
             if (has_red) {
                 if (n >= ES_PATH || !es_parse(&o.red,kind,value,g_dir)) {
                     memset(&o.red,0,sizeof o.red);
-                    log_s("wgmod: invalid objective sound (silent): ");
+                    log_s("dui: invalid objective sound (silent): ");
                     log_s(section); log_s(" / "); log_s(key); log_s("\n");
                 }
                 /* A PACT voice alone leaves OTAN on the category's cue. */
@@ -83,7 +83,7 @@ static void eo_config(const char *path)
             }
             if (!*o.text && !o.has_sound) continue;
             if (g_objective_override_count == EO_CAPACITY) {
-                log_s("wgmod: objective override limit reached (128 event/zone pairs)\n"); return;
+                log_s("dui: objective override limit reached (128 event/zone pairs)\n"); return;
             }
             o.kind = kind; eq_copy(o.name,name,sizeof o.name);
             eo_override *stored = &g_objective_overrides[g_objective_override_count++];

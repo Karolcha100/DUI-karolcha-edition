@@ -349,7 +349,7 @@ static void od_log_order(u32 token, u32 look, const char *name, const char *look
                                                   "other (gray)"};
     char b[224]; u32 n = 0;
     b[0] = 0;
-    od_cat(b,&n,"wgmod: orders: "); od_cat(b,&n,queued ? "queued " : ""); od_cat(b,&n,name);
+    od_cat(b,&n,"dui: orders: "); od_cat(b,&n,queued ? "queued " : ""); od_cat(b,&n,name);
     od_cat(b,&n," order (token "); od_cat_hex(b,&n,token); od_cat(b,&n,")");
     if (look_name) { od_cat(b,&n," following its stack's "); od_cat(b,&n,look_name); }
     od_cat(b,&n,", parameters "); od_cat_hex(b,&n,vt);
@@ -386,7 +386,7 @@ static u32 od_height(float x, float y, float *z)
 static int od_room(const od_frame *f, u32 pairs)
 {
     if (f->h.strips < OD_MAX_STRIPS && f->h.next+pairs*2 <= OD_MAX_POINTS) return 1;
-    od_log_once(OD_DIAG_FULL,"wgmod: orders: frame full; some order lines dropped\n");
+    od_log_once(OD_DIAG_FULL,"dui: orders: frame full; some order lines dropped\n");
     return 0;
 }
 
@@ -530,7 +530,7 @@ static u32 od_route(u32 id, const float start[2], const float goal[2], float (*p
         if (!los_finite(w[0]) || !los_finite(w[1])) continue;
         path[k][0] = w[0]; path[k][1] = w[1]; k++;
     }
-    od_log_once(OD_DIAG_ROUTE,"wgmod: orders: following a unit's planned route\n");
+    od_log_once(OD_DIAG_ROUTE,"dui: orders: following a unit's planned route\n");
     return k;
 }
 
@@ -578,14 +578,14 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
     int in_place = 0;
     if (p.target != 0xFFFFFFFFu && od_target_position(p.target,team,target)) {
         goal[0] = target[0]; goal[1] = target[1];
-        od_log_once(OD_DIAG_TARGET,"wgmod: orders: drawing an order to a visible target\n");
+        od_log_once(OD_DIAG_TARGET,"dui: orders: drawing an order to a visible target\n");
     } else if (p.has_dest) { goal[0] = p.dest[0]; goal[1] = p.dest[1]; }
     /* Unload where it stands. An evacuate shows only as the circle ending the line before it (cap). */
     else if (style == OD_UNLOAD) { goal[0] = end[0]; goal[1] = end[1]; in_place = 1; }
     /* A queued movement without parameters goes to the unit's slot, else its group's click point. */
     else if (o->has_place && style != OD_ATTACK && style != OD_LOAD && style != OD_EVACUATE) {
         goal[0] = o->place[0]; goal[1] = o->place[1];
-        od_log_once(OD_DIAG_PLACE,"wgmod: orders: a queued order without parameters goes to its slot or click point\n");
+        od_log_once(OD_DIAG_PLACE,"dui: orders: a queued order without parameters goes to its slot or click point\n");
     }
     else return 0;
     u32 colour = alpha << 24 | look->rgb, n = 0;
@@ -604,11 +604,11 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
         float cap_radius = OD_RING_M*(float)marker->radius/2;
         capped = cap && look->arrow;
         od_emit_path(f,path,n,base_z,colour,look,capped ? 0 : look->arrow,capped ? cap_radius : 0);
-        od_log_once(OD_DIAG_DRAWN,"wgmod: orders: order line drawn\n");
+        od_log_once(OD_DIAG_DRAWN,"dui: orders: order line drawn\n");
         if (capped) {
             u32 a = cap_alpha*marker->circle_alpha/OD_WARNO_ALPHA;
             od_emit_ring(f,last[0],last[1],cap_radius,(a > 255 ? 255 : a) << 24 | marker->rgb);
-            od_log_once(OD_DIAG_MARKER,"wgmod: orders: a queued unload/evacuate ends the line before it\n");
+            od_log_once(OD_DIAG_MARKER,"dui: orders: a queued unload/evacuate ends the line before it\n");
         }
     }
     if (look->circle_alpha) {
@@ -648,7 +648,7 @@ static void od_queue_why(const char *what, u32 id)
     logged++;
     char b[224]; u32 n = 0;
     b[0] = 0;
-    od_cat(b,&n,"wgmod: orders: no queue module for "); od_cat(b,&n,what); od_cat(b,&n," "); od_cat_hex(b,&n,id);
+    od_cat(b,&n,"dui: orders: no queue module for "); od_cat(b,&n,what); od_cat(b,&n," "); od_cat_hex(b,&n,id);
     od_cat(b,&n,": key "); od_cat_hex(b,&n,key);
     od_cat(b,&n,", spans "); od_cat_hex(b,&n,spans[0].n); od_cat(b,&n,"/"); od_cat_hex(b,&n,spans[1].n);
     od_cat(b,&n,", module "); od_cat_hex(b,&n,(u32)m);
@@ -676,7 +676,7 @@ static void od_queue_log(u32 id, const u8 *queue, u32 current)
     lines++;
     char b[224]; u32 n = 0;
     b[0] = 0;
-    od_cat(b,&n,"wgmod: orders: unit "); od_cat_hex(b,&n,id); od_cat(b,&n," state "); od_cat_hex(b,&n,current);
+    od_cat(b,&n,"dui: orders: unit "); od_cat_hex(b,&n,id); od_cat(b,&n," state "); od_cat_hex(b,&n,current);
     od_cat(b,&n,", queue "); od_cat_hex(b,&n,count); od_cat(b,&n,":");
     for (u32 k = 0; k < count && k < 4 && mapped_ptr(group+k,4); k++) {
         const u8 *g = od_module(1,0x88,group[k],OD_VT_GROUP);
@@ -700,14 +700,14 @@ static void od_queue_log(u32 id, const u8 *queue, u32 current)
 static const u8 *od_queue(u32 id)
 {
     const u8 *queue = od_module(0,0x80,id,OD_VT_GROUPABLE);
-    if (queue) { od_log_once(OD_DIAG_QUEUE_UNIT,"wgmod: orders: the order queue is the unit's own\n"); return queue; }
+    if (queue) { od_log_once(OD_DIAG_QUEUE_UNIT,"dui: orders: the order queue is the unit's own\n"); return queue; }
     const u8 *company = od_module(0,OD_KEY_COMPANY_UNIT,id,OD_VT_COMPANY_UNIT);
     u32 stack = mapped_ptr(company,0x14) ? *(const u32 *)(company+0x10) : 0xFFFFFFFFu;
     queue = stack != 0xFFFFFFFFu ? od_module(0,0x80,stack,OD_VT_GROUPABLE) : 0;
-    if (queue) { od_log_once(OD_DIAG_QUEUE_STACK,"wgmod: orders: the order queue is the unit's stack's\n"); return queue; }
+    if (queue) { od_log_once(OD_DIAG_QUEUE_STACK,"dui: orders: the order queue is the unit's stack's\n"); return queue; }
     od_queue_why("unit",id);
     if (stack != 0xFFFFFFFFu) od_queue_why("its stack",stack);
-    else od_log_once(OD_DIAG_QUEUE_NO_STACK,"wgmod: orders: a unit without a queue has no stack either\n");
+    else od_log_once(OD_DIAG_QUEUE_NO_STACK,"dui: orders: a unit without a queue has no stack either\n");
     return 0;
 }
 
@@ -723,7 +723,7 @@ static int od_group_slot(const u8 *g, u32 id, float place[3])
         if (*(const u32 *)r != id) continue;
         memcpy(place,r+4,12);
         if (!los_finite(place[0]) || !los_finite(place[1])) return 0;
-        od_log_once(OD_DIAG_SLOT,"wgmod: orders: a queued order goes to the unit's own slot\n");
+        od_log_once(OD_DIAG_SLOT,"dui: orders: a queued order goes to the unit's own slot\n");
         return 1;
     }
     return 0;
@@ -766,8 +766,8 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
     }
     for (u32 i = 1; i < count && i <= OD_MAX_QUEUED; i++) {
         const u8 *g = od_module(1,0x88,group[i],OD_VT_GROUP);
-        if (!mapped_ptr(g,OD_GROUP_OPTIONS+2)) { od_log_once(OD_DIAG_QUEUE_MISSING,"wgmod: orders: a queued order's group was not found\n"); continue; }
-        od_log_once(OD_DIAG_QUEUE,"wgmod: orders: drawing queued (Shift) orders\n");
+        if (!mapped_ptr(g,OD_GROUP_OPTIONS+2)) { od_log_once(OD_DIAG_QUEUE_MISSING,"dui: orders: a queued order's group was not found\n"); continue; }
+        od_log_once(OD_DIAG_QUEUE,"dui: orders: drawing queued (Shift) orders\n");
         orders[n].token = orders[n].look = od_group_token(g);
         orders[n].params = (const u8 *)*(const u32 *)(g+0x90);
         orders[n].options1 = g[OD_GROUP_OPTIONS+1];
@@ -789,7 +789,7 @@ static void od_track_unit(const u8 *unit, u32 tick, const u8 *player)
     for (u32 i = 0; i < g_od_tracked; i++)
         if (g_od_track[i].id == id) { g_od_track[i].seen = tick; g_od_track[i].unit = unit; return; }
     if (g_od_tracked == OD_MAX_UNITS || !od_owned(id,player)) return;
-    od_log_once(OD_DIAG_OWN,"wgmod: orders: own unit selected\n");
+    od_log_once(OD_DIAG_OWN,"dui: orders: own unit selected\n");
     od_track *t = &g_od_track[g_od_tracked++];
     t->id = id; t->seen = tick; t->unit = unit;
 }
@@ -865,7 +865,7 @@ static void od_update(void *cursor)
     u32 tick = GetTickCount();
     if (tick-g_od_last < OD_PERIOD_MS) return;
     g_od_last = tick;
-    od_log_once(OD_DIAG_PRODUCER,"wgmod: orders: producer reached\n");
+    od_log_once(OD_DIAG_PRODUCER,"dui: orders: producer reached\n");
     od_frame *f = &g_od_work;
     f->h.strips = f->h.next = f->h.texts = 0;
     g_od_round.player = 0;
@@ -931,11 +931,11 @@ static void od_render(void *batch)
         __sync_lock_release(&g_od_exchange);
     }
     if ((f->h.strips || f->h.texts) && GetTickCount()-f->h.tick <= OD_EXPIRY_MS) {
-        od_log_once(OD_DIAG_RENDER,"wgmod: orders: render received order lines\n");
+        od_log_once(OD_DIAG_RENDER,"dui: orders: render received order lines\n");
         g_od_pull = view_eye(g_od_eye,GetTickCount());
         od_log_once(g_od_pull ? OD_DIAG_PULL : OD_DIAG_NO_PULL,g_od_pull ?
-            "wgmod: orders: lines pulled toward the camera eye\n" :
-            "wgmod: orders: no camera eye yet, lines drawn without the pull\n");
+            "dui: orders: lines pulled toward the camera eye\n" :
+            "dui: orders: no camera eye yet, lines drawn without the pull\n");
         /* Orders' ribbons and artillery's captions are guarded apart; the busy flag is released below either way.
          * The count lives in memory: a block that faults is left from the middle. */
         static u32 quads;
@@ -960,8 +960,8 @@ static void od_render(void *batch)
 /* Called from install_los once its hooks and render task are in: the orders reuse both. */
 static void install_orders(void)
 {
-    if (!g_orders && !g_artillery) { log_s("wgmod: orders and artillery markers off in wgmod.ini\n"); return; }
-    if (!g_los_overlay) { g_orders = g_artillery = 0; log_s("wgmod: orders off (they need the LoS hooks: [los] enabled=1)\n"); return; }
+    if (!g_orders && !g_artillery) { log_s("dui: orders and artillery markers off in dui.ini\n"); return; }
+    if (!g_los_overlay) { g_orders = g_artillery = 0; log_s("dui: orders off (they need the LoS hooks: [los] enabled=1)\n"); return; }
     static const wg_fingerprint guards[] = {
         /* Token singleton constructor: names and field offsets. */
         {0xB66DF7,0x2A9,0x6DDC817Cu},
@@ -980,11 +980,11 @@ static void install_orders(void)
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
-            log_s("wgmod: orders disabled (order/route layout fingerprint mismatch)\n");
+            log_s("dui: orders disabled (order/route layout fingerprint mismatch)\n");
             g_orders = g_artillery = 0; return;
         }
     if (g_artillery && !ar_guards_ok()) {
-        log_s("wgmod: artillery markers disabled (ammunition/projectile layout fingerprint mismatch)\n");
+        log_s("dui: artillery markers disabled (ammunition/projectile layout fingerprint mismatch)\n");
         g_artillery = 0;
     }
     /* Camera chain for the ribbons' pull toward the eye (events_read_camera): HUD getter, Space descriptor, camera
@@ -995,8 +995,8 @@ static void install_orders(void)
     };
     g_view_camera_ok = 1;
     for (u32 i = 0; i < sizeof camera/sizeof camera[0]; i++) if (!image_matches(&camera[i])) g_view_camera_ok = 0;
-    if (!g_view_camera_ok) log_s("wgmod: orders: camera layout fingerprint mismatch, lines not pulled toward the eye\n");
-    if (g_artillery) log_s("wgmod: artillery: own and allied stacks' salvo markers on\n");
+    if (!g_view_camera_ok) log_s("dui: orders: camera layout fingerprint mismatch, lines not pulled toward the eye\n");
+    if (g_artillery) log_s("dui: artillery: own and allied stacks' salvo markers on\n");
     if (!g_orders) return;
-    log_s("wgmod: orders: own units' current and queued orders shown while selected\n");
+    log_s("dui: orders: own units' current and queued orders shown while selected\n");
 }

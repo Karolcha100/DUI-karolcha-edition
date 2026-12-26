@@ -225,13 +225,13 @@ static void install_income(void)
     if (!g_income_decimals) return;
     for (u32 i = 0; i < sizeof g_income_guards / sizeof g_income_guards[0]; i++)
         if (!image_matches(&g_income_guards[i])) {
-            log_s("wgmod: decimal points/income disabled (build/layout fingerprint mismatch)\n");
+            log_s("dui: decimal points/income disabled (build/layout fingerprint mismatch)\n");
             return;
         }
     int split = 1;
     for (u32 i = 0; i < sizeof g_income_split_guards / sizeof g_income_split_guards[0]; i++)
         if (!image_matches(&g_income_split_guards[i])) split = 0;
-    if (!split) log_s("wgmod: exact shared income disabled (build/layout fingerprint mismatch)\n");
+    if (!split) log_s("dui: exact shared income disabled (build/layout fingerprint mismatch)\n");
     income_call(g_income_calls[0], (void *)income_format);
     income_call(g_income_calls[1], (void *)income_format);
     income_call(g_income_calls[2], split ? (void *)income_format_shared : (void *)income_format);

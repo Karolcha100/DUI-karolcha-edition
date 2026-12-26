@@ -50,7 +50,7 @@ static void events_config(const char *path)
         u32 n = GetPrivateProfileStringA("event_sounds",eq_keys[i],"0",value,sizeof value,path);
         memset(&g_events_sound[i],0,sizeof g_events_sound[i]);
         if (n >= ES_PATH || !es_parse(&g_events_sound[i],i,value,g_dir)) {
-            log_s("wgmod: invalid event sound (silent): "); log_s(eq_keys[i]); log_s("\n");
+            log_s("dui: invalid event sound (silent): "); log_s(eq_keys[i]); log_s("\n");
         }
         /* Optional <key>_red: absent leaves one cue for both sides, empty silences PACT. */
         char key[64];
@@ -61,7 +61,7 @@ static void events_config(const char *path)
         memset(&g_events_sound_red[i],0,sizeof g_events_sound_red[i]);
         if (eq_equal(value,"\1")) continue;
         if (n >= ES_PATH || !es_parse(&g_events_sound_red[i],i,value,g_dir)) {
-            log_s("wgmod: invalid event sound (silent): "); log_s(key); log_s("\n");
+            log_s("dui: invalid event sound (silent): "); log_s(key); log_s("\n");
         }
         g_events_sound[i].red = &g_events_sound_red[i];
     }
@@ -129,12 +129,12 @@ static const char *const events_reason_text[5] = {
 static void events_diag(u32 bit, const char *text)
 {
     if (__sync_fetch_and_or(&g_events_diag,1u<<bit) & 1u<<bit) return;
-    log_s("wgmod: events: "); log_s(text); log_s("\n");
+    log_s("dui: events: "); log_s(text); log_s("\n");
 }
 static void events_diag_drop(u32 base, const char *what, u32 reason)
 {
     if (!reason || reason >= 5 || (__sync_fetch_and_or(&g_events_diag,1u<<(base+reason)) & 1u<<(base+reason))) return;
-    log_s("wgmod: events: "); log_s(what); log_s(" dropped by offscreen_only: "); log_s(events_reason_text[reason]); log_s("\n");
+    log_s("dui: events: "); log_s(what); log_s(" dropped by offscreen_only: "); log_s(events_reason_text[reason]); log_s("\n");
 }
 static void events_emit_subject(u32 kind, const char *text, const float *position, u32 subject,
                                 const es_sound *sound)
@@ -624,7 +624,7 @@ static void events_play_sound(u32 kind, const es_sound *sound)
     int played = sound->cue == ES_WAV ? es_play_wav(sound->path) : events_stock_sound(sound->cue);
     if (!played && !(g_events_sound_warned & EQ_BIT(kind))) {
         g_events_sound_warned |= EQ_BIT(kind);
-        log_s("wgmod: could not play event sound: "); log_s(eq_keys[kind]);
+        log_s("dui: could not play event sound: "); log_s(eq_keys[kind]);
         if (sound->cue == ES_WAV) { log_s(" -> "); log_s(sound->path); }
         log_s("\n");
     }
@@ -731,7 +731,7 @@ static void events_call(u32 at, void *fn) { patch_u32(at+1,(u32)fn-at-5); }
 
 static int install_events(void)
 {
-    if (!g_events_enabled) { log_s("wgmod: event log off in wgmod.ini\n"); return 0; }
+    if (!g_events_enabled) { log_s("dui: event log off in dui.ini\n"); return 0; }
     /* EVENTS_GUARDS: generated from the unmodified executable; checked by check-events.py. */
     static const wg_fingerprint guards[] = {
         {0xC3E6D0,0x530,0x7EE4E959u}, /* capture frame +10 and both notification call sites */
@@ -785,7 +785,7 @@ static int install_events(void)
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
-            log_s("wgmod: event log disabled (build/layout fingerprint mismatch)\n"); return 0;
+            log_s("dui: event log disabled (build/layout fingerprint mismatch)\n"); return 0;
         }
     /* Allocate trampoline storage BEFORE mutating anything. All hook prefixes below are
      * whole position-independent instructions, including the unusual aligned flare prologue. */
@@ -820,6 +820,6 @@ static int install_events(void)
     events_call(0xA94C6A,events_no_hq);
     events_call(0xA94F0A,events_no_hq);
     g_events_active = 1;
-    log_s("wgmod: event log enabled (20 rows, 33 event types, configurable alarms)\n");
+    log_s("dui: event log enabled (20 rows, 33 event types, configurable alarms)\n");
     return 1;
 }

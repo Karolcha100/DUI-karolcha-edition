@@ -112,7 +112,7 @@ static int install_panel_damage(void)
     static const u8 b_publish[5] = {0x56, 0xFF, 0x74, 0x24, 0x08};
     for (u32 i = 0; i < sizeof g_pm_damage_guards / sizeof g_pm_damage_guards[0]; i++)
         if (!image_matches(&g_pm_damage_guards[i])) {
-            log_s("wgmod: panel suppression disabled (build/layout fingerprint mismatch)\n");
+            log_s("dui: panel suppression disabled (build/layout fingerprint mismatch)\n");
             return 0;
         }
     orig_pm_damage_update = (fn_void)hook(0xC95E00, b_update, 5, (void *)hk_pm_damage_update);

@@ -1,4 +1,4 @@
-/* Fault handling. The game writes its own minidump on a crash, but wgmod.log said nothing about it; this vectored
+/* Fault handling. The game writes its own minidump on a crash, but dui.log said nothing about it; this vectored
  * handler adds one line per access violation (and other fatal codes) raised in this DLL or in WarGame3.exe: the code,
  * where, what was touched, the registers, the feature a guard names (fault_guard.h), and the stack words that point
  * into this DLL (an approximate call chain).
@@ -6,9 +6,9 @@
  * A fault in this DLL under a WG_GUARD is recovered: the context is rewritten to resume after the guarded block and
  * the exception is handled (CONTINUE_EXECUTION). Everything else only logs, and the exception goes on to the game's
  * handlers unchanged; a fault in the game's image under a guard, or in this DLL with none, also records the feature
- * in wgmod.fault so the next launch of the same build starts without it. Faults in this DLL under a probe
+ * in dui.fault so the next launch of the same build starts without it. Faults in this DLL under a probe
  * (guard_probe, behind mapped_ptr and readable) are resumed silently: the answer is just "not readable".
- * Map an address as `address - base + 0x10000000` against build/version.map of the same build (the line carries the
+ * Map an address as `address - base + 0x10000000` against build/dui.map of the same build (the line carries the
  * build's timestamp). Requires runtime.h, game_api.h and fault_guard.h. */
 #ifndef WGMOD_CRASH_LOG_H
 #define WGMOD_CRASH_LOG_H
@@ -110,9 +110,9 @@ static long WINAPI fault_handler(void *pointers)
         if (mine) g_fault_ours++; else g_fault_game++;
         if (!capped) {
             char line[704], *p = line;
-            fault_text(&p,"wgmod: FAULT ");
+            fault_text(&p,"dui: FAULT ");
             fault_hex(&p,e->record->code);
-            fault_text(&p,ours ? " in version.dll build " : called_from ? " calling a bad address from version.dll build " : " in WarGame3.exe, wgmod build ");
+            fault_text(&p,ours ? " in dui.dll build " : called_from ? " calling a bad address from dui.dll build " : " in WarGame3.exe, dui build ");
             fault_hex(&p,g_fault_self_stamp);
             fault_text(&p," at ");
             fault_hex(&p,eip);
@@ -152,7 +152,7 @@ static long WINAPI fault_handler(void *pointers)
             if (++g_strike_count[feature] >= WG_STRIKES && !g_feature_off[feature]) {
                 g_feature_off[feature] = 1;
                 feature_disable(feature);
-                log_s("wgmod: "); log_s(g_feature_name[feature]);
+                log_s("dui: "); log_s(g_feature_name[feature]);
                 log_s(" off for this session after repeated faults; the next launch of this build starts without it\n");
                 marker_write(g_fault_self_stamp,feature);
             }
@@ -184,7 +184,7 @@ static void install_fault_log(HANDLE self)
     g_fault_self_size = fault_image_size(g_fault_self);
     g_fault_self_stamp = *(const u32 *)(g_fault_self+*(const u32 *)(g_fault_self+0x3C)+8);
     g_guard_tls = TlsAlloc();   /* WG_NO_TLS when none is left: guards then run unprotected */
-    if (!AddVectoredExceptionHandler(0,fault_handler)) log_s("wgmod: fault log unavailable\n");
+    if (!AddVectoredExceptionHandler(0,fault_handler)) log_s("dui: fault log unavailable\n");
 }
 
 #endif

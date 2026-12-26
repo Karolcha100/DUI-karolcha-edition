@@ -52,7 +52,7 @@ static int image_matches(const wg_fingerprint *guard)
     for (u32 i = 0; i < guard->n; i++)
         hash = (hash ^ ((const u8 *)guard->at)[i]) * 16777619u;
     if (hash == guard->hash) return 1;
-    log_hex("wgmod: game dependency mismatch at ",guard->at);
+    log_hex("dui: game dependency mismatch at ",guard->at);
     return 0;
 }
 
@@ -78,7 +78,7 @@ static int bytes_match(u32 at, const u8 *expect, u32 len)
 {
     if (!game_image_range(at,len)) return 0;
     if (memcmp((const void *)at,expect,len)) {
-        log_hex("wgmod: game build mismatch at ",at); return 0;
+        log_hex("dui: game build mismatch at ",at); return 0;
     }
     return 1;
 }
@@ -100,7 +100,7 @@ static void patch_restore_pages(u32 count)
         wg_patch_page *p = &g_patch_pages[--count];
         u32 ignored;
         if (!VirtualProtect((void *)p->at,4096,p->old,&ignored))
-            log_hex("wgmod: could not restore page protection at ",p->at);
+            log_hex("dui: could not restore page protection at ",p->at);
     }
 }
 
@@ -124,7 +124,7 @@ static int patch_commit(void)
             wg_patch_page *page = &g_patch_pages[pages];
             page->at = at;
             if (!VirtualProtect((void *)at,4096,0x40,&page->old)) {
-                log_hex("wgmod: could not make patch page writable at ",at); goto abort;
+                log_hex("dui: could not make patch page writable at ",at); goto abort;
             }
             pages++;
         }
@@ -137,16 +137,16 @@ static int patch_commit(void)
         for (u32 i = g_patch_count; i; i--)
             memcpy((void *)g_patches[i-1].at,g_patches[i-1].before,g_patches[i-1].n);
         if (!FlushInstructionCache(GetCurrentProcess(),0,0))
-            log_s("wgmod: instruction cache flush failed after patch rollback\n");
+            log_s("dui: instruction cache flush failed after patch rollback\n");
         goto abort;
     }
     patch_restore_pages(pages);
-    if (g_patch_count) { log_s("wgmod: installed "); log_s(g_patch_name); log_s(" patches\n"); }
+    if (g_patch_count) { log_s("dui: installed "); log_s(g_patch_name); log_s(" patches\n"); }
     return 1;
 abort:
     patch_restore_pages(pages);
     g_tramp_used = g_patch_start;
-    log_s("wgmod: disabled "); log_s(g_patch_name);
+    log_s("dui: disabled "); log_s(g_patch_name);
     log_s(": patch transaction aborted; game code unchanged\n");
     return 0;
 }

@@ -163,7 +163,7 @@ static void los_overlay_publish(u32 tick, int force)
     __sync_lock_release(&g_los_overlay_exchange);
     los_profile_end(copy_start,&g_los_profile_query.copy_us,0);
     if (work->header.active && work->header.next > los_overlay_ring_points(work))
-        los_log_once(LOS_DIAG_PUBLISHED,"wgmod: LOS sampled frame published\n");
+        los_log_once(LOS_DIAG_PUBLISHED,"dui: LOS sampled frame published\n");
 }
 
 static void los_overlay_clear(void)
@@ -190,7 +190,7 @@ static void los_overlay_reject(const char *reason)
     los_overlay_clear();
     if (g_los_overlay_failures < 8) {
         g_los_overlay_failures++;
-        log_s("wgmod: LOS waiting: "); log_s(reason); log_s("\n");
+        log_s("dui: LOS waiting: "); log_s(reason); log_s("\n");
     }
 }
 

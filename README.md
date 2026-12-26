@@ -4,7 +4,7 @@ Wargame: Red Dragon HUD modifications and data inspection tools for executable b
 
 | Directory | Purpose | Entry point |
 | --- | --- | --- |
-| [`tools/wgmod`](tools/wgmod/README.md) | Freestanding 32-bit Windows HUD DLL | `src/wgmod.c` |
+| [`tools/wgmod`](tools/wgmod/README.md) | Dostoyevsky UI, the freestanding 32-bit Windows HUD DLL | `src/wgmod.c` |
 | [`tools/wgtool`](tools/wgtool/README.md) | .NET command-line tool for `.dat` and `.ndfbin` data | `src/Program.cs` |
 | [`tools/re`](tools/re/) | Reverse-engineering notes and PE inspection helpers | `pe.py` |
 

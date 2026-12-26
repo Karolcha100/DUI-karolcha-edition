@@ -87,9 +87,9 @@ static void los_update(void *cursor, const float *position)
     if (!los_input_active()) {
         los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
     }
-    los_log_once(LOS_DIAG_ALT,"wgmod: LOS Alt detected on query thread\n");
+    los_log_once(LOS_DIAG_ALT,"dui: LOS Alt detected on query thread\n");
     if (!c[0x70]) {
-        los_log_once(LOS_DIAG_INACTIVE,"wgmod: LOS waiting: cursor active flag is zero while Alt held\n");
+        los_log_once(LOS_DIAG_INACTIVE,"dui: LOS waiting: cursor active flag is zero while Alt held\n");
         los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
     }
     if (!mapped_ptr(selected,0x34)) { los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return; }
@@ -105,22 +105,22 @@ static void los_update(void *cursor, const float *position)
         if (!los_ground_prepare_cursor(&ground,&unit,position)) {
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }
-        los_log_once(LOS_DIAG_CURSOR_OBSERVER,"wgmod: LOS cursor observer accepted\n");
+        los_log_once(LOS_DIAG_CURSOR_OBSERVER,"dui: LOS cursor observer accepted\n");
     } else {
         if (selected_count != 1 || !mapped_ptr((void *)*(u32 *)(selected+0x2C),4)) {
-            los_log_once(LOS_DIAG_SELECTION,"wgmod: LOS waiting: single selection has no unit list\n");
+            los_log_once(LOS_DIAG_SELECTION,"dui: LOS waiting: single selection has no unit list\n");
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }
         shooter = (void *)*(u32 *)*(u32 *)(selected+0x2C);
         if (!mapped_ptr(shooter,0x144)) { los_overlay_clear(); return; }
         if (!los_selection_identified(shooter)) {
-            los_log_once(LOS_DIAG_IDENTIFICATION,"wgmod: LOS unavailable: selected unit is not identified by the viewing team\n");
+            los_log_once(LOS_DIAG_IDENTIFICATION,"dui: LOS unavailable: selected unit is not identified by the viewing team\n");
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }
         los_capture_unit(&unit,shooter,0);
         int blind = unit.spatial_kind <= 4 && !(los_ground_optical_strength(unit.id) > 0);
         if (blind && !los_supply_module(unit.id)) {
-            los_log_once(LOS_DIAG_NO_OPTICS,"wgmod: LOS unavailable: selected non-supply unit has no ground optics\n");
+            los_log_once(LOS_DIAG_NO_OPTICS,"dui: LOS unavailable: selected non-supply unit has no ground optics\n");
             los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu; return;
         }
         g_los_extras_authorized_id = unit.id;
@@ -135,7 +135,7 @@ static void los_update(void *cursor, const float *position)
             los_overlay_reject("no ground/helicopter sight module or no ground optics"); return;
         }
         los_capture_unit(&unit,shooter,ground.snapshot);
-        los_log_once(LOS_DIAG_SELECTED,"wgmod: LOS single unit accepted\n");
+        los_log_once(LOS_DIAG_SELECTED,"dui: LOS single unit accepted\n");
     }
     g_los_authorized_id = unit.id;
     /* The free (cursor) observer draws only the mesh: no weapon, optics or
@@ -149,7 +149,7 @@ static void los_update(void *cursor, const float *position)
     if (!los_detection_prepare(&detection,mode,shooter,&ground)) {
         los_overlay_reject("no valid ground optics/stealth values"); return;
     }
-    los_log_once(LOS_DIAG_QUERY,"wgmod: LOS ground sight ready; sampling terrain\n");
+    los_log_once(LOS_DIAG_QUERY,"dui: LOS ground sight ready; sampling terrain\n");
     u32 tick = GetTickCount();
     float units = los_units_per_metre();
     int same_unit = g_los_motion_id == unit.id;
@@ -253,7 +253,7 @@ static void los_update(void *cursor, const float *position)
     if (mesh && !moving && los_watch_changed(frame,&ground,start)) {
         /* Treat it as movement: the next callback starts a fast adaptive sweep. */
         g_los_motion_tick = tick;
-        los_log_once(LOS_DIAG_WATCH,"wgmod: LOS obstacle change seen while stationary; re-sweeping\n");
+        los_log_once(LOS_DIAG_WATCH,"dui: LOS obstacle change seen while stationary; re-sweeping\n");
     }
     los_overlay_follow_view(frame);
     if (frame->header.complete) { los_overlay_publish(tick,0); return; }
@@ -311,8 +311,8 @@ static void los_update(void *cursor, const float *position)
     if (frame->header.next >= ring_points && !(g_los_diagnostics & (1u << LOS_DIAG_RING))) {
         u32 surfaces = 0;
         for (u32 i = 0; i < ring_points; i++) surfaces += frame->ring[i].state == 1;
-        los_log_once(LOS_DIAG_RING,surfaces ? "wgmod: LOS ring terrain samples found\n" :
-            "wgmod: LOS waiting: all ring terrain rays missed or returned invalid coordinates\n");
+        los_log_once(LOS_DIAG_RING,surfaces ? "dui: LOS ring terrain samples found\n" :
+            "dui: LOS waiting: all ring terrain rays missed or returned invalid coordinates\n");
     }
     if (frame->header.complete) g_los_overlay_done_tick = tick;
     /* Stationary refreshes retain finished detail; a stopped snapshot continues

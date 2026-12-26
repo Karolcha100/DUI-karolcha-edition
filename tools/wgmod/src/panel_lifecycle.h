@@ -26,7 +26,7 @@ static void install_panel_dtor(void)
     g_panel_dtor_ok = 0;
     if (!bytes_match(0x11D6C50, c_dtor, sizeof c_dtor) ||
         !bytes_match(0x11D60A0, c_body, sizeof c_body) || !bytes_match(PANEL_VTABLE, c_vt0, 4)) {
-        log_s("wgmod: panel destructor hook disabled (expected WarGame3.exe build 131544)\n");
+        log_s("dui: panel destructor hook disabled (expected WarGame3.exe build 131544)\n");
         return;
     }
     orig_panel_destroy = (fn_void)hook(0x11D60A0,c_body,5,(void *)hk_panel_destroy);

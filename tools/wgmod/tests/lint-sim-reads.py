@@ -38,7 +38,8 @@ CHECKS = {'mapped_ptr': (0, 1), 'readable': (0, 1), 'probe_readable': (0, 1)}   
 # sit behind readable()/mapped_ptr and are covered by the guards.) The sim-facing readers stay in scope.
 UI_OWNED = {'labels.h', 'rail.h', 'panel.h', 'airport.h', 'income.h', 'weapon_icons.h'}
 SKIP_FILES = UI_OWNED | {'panel_font.h', 'fault_guard.h', 'crash_log.h', 'runtime.h', 'game_api.h', 'patch.h',
-              'version_proxy.h', 'kernel32.def', 'version.def'}
+              'version_proxy.h', 'kernel32.def', 'version.def',
+              'dui.rc', 'loader.rc', 'loader.c'}
 
 TYPE_SIZE = {'u8': 1, 'char': 1, 'bool': 1, 'u16': 2, 'short': 2, 'int': 4, 'u32': 4, 'float': 4, 'void': 4,
              'double': 8, 'f32': 4, 'f64': 8, 'i32': 4, 'i16': 2, 'i8': 1}

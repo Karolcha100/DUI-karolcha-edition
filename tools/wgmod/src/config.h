@@ -28,7 +28,7 @@ static int g_rail_timer;        /* [rail] timer: game clock at the top of the ra
 static int g_minimap_compass = 1; /* [minimap] compass: upright N/E/S/W on the minimap rim */
 static int g_income_decimals = 1; /* [income] decimals: one decimal place on purchase-button counters */
 static int g_zone_names = -1;     /* [objectives] names: -1 by side, 0 blue (NATO), 1 red (PACT) */
-static char g_panel_font[64];   /* [panel] font: TTF next to version.dll for the panel text ("" = built-in) */
+static char g_panel_font[64];   /* [panel] font: TTF next to dui.dll for the panel text ("" = built-in) */
 static char g_panel_font_face[64]; /* [panel] font_face: its family name, checked against what GDI picks */
 
 static void load_config(HANDLE self)
@@ -37,10 +37,10 @@ static void load_config(HANDLE self)
     GetModuleFileNameA(self, g_dir, sizeof g_dir);
     for (int i = (int)slen(g_dir) - 1; i >= 0 && g_dir[i] != '\\' && g_dir[i] != '/'; i--) g_dir[i] = 0;
 
-    path[0] = 0; scat(path, g_dir); scat(path, "wgmod.log");
+    path[0] = 0; scat(path, g_dir); scat(path, "dui.log");
     g_log = CreateFileA(path, 0x40000000 /*GENERIC_WRITE*/, 1 /*SHARE_READ*/, 0, 2 /*CREATE_ALWAYS*/, 0x80, 0);
 
-    path[0] = 0; scat(path, g_dir); scat(path, "wgmod.ini");
+    path[0] = 0; scat(path, g_dir); scat(path, "dui.ini");
     events_config(path);
     g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
     g_label_redesign = (int)GetPrivateProfileIntA("labels", "redesign", 0, path);

@@ -440,7 +440,7 @@ static void ar_log_marker(const ar_marker *m, const ar_weapon *w)
     if (g_ar_logged_markers >= 12) return;
     g_ar_logged_markers++;
     ar_buf b = {{0},0};
-    ar_s(&b,"wgmod: artillery: marker, ");
+    ar_s(&b,"dui: artillery: marker, ");
     ar_s(&b,m->mine ? "own" : "ally"); ar_s(&b," stack "); ar_x(&b,m->company);
     ar_s(&b,", team "); ar_u(&b,m->team);
     ar_s(&b,", order token +"); ar_x(&b,m->token);
@@ -464,7 +464,7 @@ static void ar_log_round(const ar_marker *m, const ar_gun *g, const u8 *r, int n
     const float *launch = (const float *)(r+0x14), *impact = (const float *)(r+0x20);
     float dx = impact[0]-m->aim[0], dy = impact[1]-m->aim[1];
     ar_buf b = {{0},0};
-    ar_s(&b,"wgmod: artillery: round, gun "); ar_x(&b,g->id);
+    ar_s(&b,"dui: artillery: round, gun "); ar_x(&b,g->id);
     ar_s(&b," +04 "); ar_x(&b,*(const u32 *)(r+4)); ar_s(&b," +08 "); ar_x(&b,*(const u32 *)(r+8));
     ar_s(&b,", serial "); ar_u(&b,*(const u32 *)(r+0x5C));
     ar_s(&b,", lands in "); ar_u(&b,(u32)(*(const int *)(r+0x4C)-now)); ar_s(&b," ticks, flight ");
@@ -512,7 +512,7 @@ static void ar_log_correction(const ar_marker *m, const ar_correction *c)
     if (g_ar_logged_corrections >= 24) return;
     g_ar_logged_corrections++;
     ar_buf b = {{0},0};
-    ar_s(&b,"wgmod: artillery: stack "); ar_x(&b,m->company); ar_s(&b,", target "); ar_x(&b,m->target);
+    ar_s(&b,"dui: artillery: stack "); ar_x(&b,m->company); ar_s(&b,", target "); ar_x(&b,m->target);
     ar_s(&b,c->corrected ? ": shots corrected" : ": shots NOT corrected (x G)");
     ar_s(&b,"; target owner team "); ar_x(&b,c->owner_team); ar_s(&b,", relation to the shooter "); ar_u(&b,c->relation);
     ar_s(&b,", sight "); ar_x(&b,c->sight); ar_s(&b,", G "); ar_f(&b,*AR_SCATTER_G);
@@ -525,7 +525,7 @@ static void ar_log_salvo(const ar_marker *m)
     if (g_ar_logged_salvos >= 16) return;
     g_ar_logged_salvos++;
     ar_buf b = {{0},0};
-    ar_s(&b,"wgmod: artillery: salvo landed, stack "); ar_x(&b,m->company);
+    ar_s(&b,"dui: artillery: salvo landed, stack "); ar_x(&b,m->company);
     ar_s(&b,m->unit_target ? ", unit target" : ", ground");
     ar_s(&b,m->corrected == 1 ? ", corrected" : m->corrected == 0 ? ", not corrected" : ", correction unknown");
     for (u32 i = 0; i < m->guns; i++) {
@@ -584,18 +584,18 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
                 for (u32 k = g; k < m->guns; k++) firing |= m->gun[k].fired;
                 if (g < m->guns || firing) continue;   /* known; a salvo under way takes no newcomer */
                 if (m->guns == AR_MAX_PIECES) {
-                    if (ar_once(AR_DIAG_MANY)) log_s("wgmod: artillery: a stack has more than four guns firing; extra guns not shown\n");
+                    if (ar_once(AR_DIAG_MANY)) log_s("dui: artillery: a stack has more than four guns firing; extra guns not shown\n");
                     continue;
                 }
             } else {
                 if (!aimed) {
-                    if (ar_once(AR_DIAG_NO_AIM)) log_hex("wgmod: artillery: an order's target has no usable position; target ",target);
+                    if (ar_once(AR_DIAG_NO_AIM)) log_hex("dui: artillery: an order's target has no usable position; target ",target);
                     continue;
                 }
                 u32 slot = 0;
                 while (slot < AR_MAX_MARKERS && g_ar_markers[slot].used) slot++;
                 if (slot == AR_MAX_MARKERS) {
-                    if (ar_once(AR_DIAG_FULL)) log_s("wgmod: artillery: marker table full; a stack's order not shown\n");
+                    if (ar_once(AR_DIAG_FULL)) log_s("dui: artillery: marker table full; a stack's order not shown\n");
                     continue;
                 }
                 m = &g_ar_markers[slot];
@@ -615,11 +615,11 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
                 if (!mine) ar_team_name_get(owner_team,m->tag);
                 m->created_ms = m->changed_ms = ms;
                 m->corrected = -1;
-                if (ar_once(AR_DIAG_ORDER)) log_s("wgmod: artillery: a stack's indirect-fire order found\n");
+                if (ar_once(AR_DIAG_ORDER)) log_s("dui: artillery: a stack's indirect-fire order found\n");
                 for (u32 k = 0; k < AR_MAX_MARKERS; k++)
                     if (&g_ar_markers[k] != m && g_ar_markers[k].used && g_ar_markers[k].company == company
                         && g_ar_markers[k].target == target && ar_once(AR_DIAG_REUSED)) {
-                        log_hex("wgmod: artillery: a new order reuses the target id of its stack's last one, whose "
+                        log_hex("dui: artillery: a new order reuses the target id of its stack's last one, whose "
                                 "rounds are still in the air; both shown. Target ",target);
                         break;
                     }
@@ -648,7 +648,7 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
         ar_log_correction(m,&c);
     }
     if (c.relation == AR_NO_RELATION && ar_once(AR_DIAG_NO_RELATION))
-        log_hex("wgmod: artillery: a target owner's relation is outside the relation table; ring assumes uncorrected. Owner team ",
+        log_hex("dui: artillery: a target owner's relation is outside the relation table; ring assumes uncorrected. Owner team ",
                 c.owner_team);
     if (!m->unit_target) {   /* the game moves or recycles a ground target for a new order */
         float at[3];
@@ -658,7 +658,7 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
             for (u32 i = 0; i < m->guns; i++)
                 if (!m->gun[i].left) { m->gun[i].left = m->gun[i].cut = 1; any = 1; }
             if (any && ar_once(AR_DIAG_MOVED))
-                log_hex("wgmod: artillery: a marker's ground target moved (a new order on the same id); target ",m->target);
+                log_hex("dui: artillery: a marker's ground target moved (a new order on the same id); target ",m->target);
         }
     }
     for (u32 i = 0; i < m->guns; i++) {
@@ -668,7 +668,7 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
         int alive = unit && *(const u32 *)(unit+0x20) == g->id && ar_weapon_of(g->id,&w);
         if (!alive) {   /* after its last round this is only the turret moving on; before it, the gun is gone */
             if (!g->cut && g->fired < g->total && ar_once(AR_DIAG_LOST))
-                log_s("wgmod: artillery: a gun left its salvo before its last round (lost or out of its weapon)\n");
+                log_s("dui: artillery: a gun left its salvo before its last round (lost or out of its weapon)\n");
             g->cut = 1; g->lost = 1; g->left = 1; continue;
         }
         od_unit_position(unit,g->id,g->position);
@@ -708,7 +708,7 @@ static void ar_refresh_marker(ar_marker *m, u32 team, float now, int ticks, u32 
 static void ar_read_rounds(int ticks)
 {
     const u8 *pm = *AR_PROJECTILES;
-    if (!mapped_ptr(pm,0x34)) { if (ar_once(AR_DIAG_NO_QUEUE)) log_s("wgmod: artillery: projectile manager not found\n"); return; }
+    if (!mapped_ptr(pm,0x34)) { if (ar_once(AR_DIAG_NO_QUEUE)) log_s("dui: artillery: projectile manager not found\n"); return; }
     const u8 *data = (const u8 *)*(const u32 *)(pm+0x2C);
     u32 count = *(const u32 *)(pm+0x30);
     if (count > AR_MAX_RECORDS || (count && !mapped_ptr(data,count*0x68))) return;
@@ -740,7 +740,7 @@ static void ar_read_rounds(int ticks)
                     float dx = at[0]-m->aim[0], dy = at[1]-m->aim[1], off = ar_sqrt(dx*dx+dy*dy);
                     if (los_finite(off) && off > g->seen) g->seen = off;
                 }
-                if (ar_once(AR_DIAG_ROUND)) log_s("wgmod: artillery: rounds matched to their gun (record +08 = shooter id)\n");
+                if (ar_once(AR_DIAG_ROUND)) log_s("dui: artillery: rounds matched to their gun (record +08 = shooter id)\n");
                 ar_log_round(m,g,r,ticks);
             }
         }
@@ -753,7 +753,7 @@ static void ar_check_unmatched(const ar_gun *g, u32 ms)
     if (!g->pending_ms || ms-g->pending_ms < 3000 || !ar_once(AR_DIAG_UNMATCHED)) return;
     const u8 *pm = *AR_PROJECTILES;
     ar_buf b = {{0},0};
-    ar_s(&b,"wgmod: artillery: gun "); ar_x(&b,g->id); ar_s(&b," fired (stock) but no queue record has it at +08");
+    ar_s(&b,"dui: artillery: gun "); ar_x(&b,g->id); ar_s(&b," fired (stock) but no queue record has it at +08");
     if (mapped_ptr(pm,0x34)) {
         const u8 *data = (const u8 *)*(const u32 *)(pm+0x2C);
         u32 count = *(const u32 *)(pm+0x30);
@@ -1022,7 +1022,7 @@ static void ar_countdown(od_frame *f, ar_marker *m, int ticks, ar_layout *layout
 {
     int left = m->first_puff+AR_SMOKE_TICKS-ticks;
     if (left <= 0) {
-        if (ar_once(AR_DIAG_SMOKE_GONE)) log_s("wgmod: artillery: a smoke salvo's first cloud is gone; its marker removed\n");
+        if (ar_once(AR_DIAG_SMOKE_GONE)) log_s("dui: artillery: a smoke salvo's first cloud is gone; its marker removed\n");
         m->used = 0;
         return;
     }
@@ -1034,7 +1034,7 @@ static void ar_countdown(od_frame *f, ar_marker *m, int ticks, ar_layout *layout
 static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, u32 ms)
 {
     if (!g_artillery) return;
-    if (ar_once(AR_DIAG_SCAN)) log_s("wgmod: artillery: producer reached\n");
+    if (ar_once(AR_DIAG_SCAN)) log_s("dui: artillery: producer reached\n");
     if (world != g_ar_world) {   /* a new match */
         memset(g_ar_markers,0,sizeof g_ar_markers);
         g_ar_finished_count = 0; g_ar_world = world;
@@ -1068,7 +1068,7 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
             ar_check_unmatched(&m->gun[g],ms);
             float r = m->gun[g].radius_predicted*AR_HIT_ROLL;
             if (m->gun[g].seen > r && m->gun[g].seen < r*4) {   /* wider than the hit roll we assume */
-                if (ar_once(AR_DIAG_WIDER)) log_s("wgmod: artillery: a round landed outside the assumed scatter radius; ring widened\n");
+                if (ar_once(AR_DIAG_WIDER)) log_s("dui: artillery: a round landed outside the assumed scatter radius; ring widened\n");
                 r = m->gun[g].seen;
             }
             if (r > radius) radius = r;
@@ -1080,8 +1080,8 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         m->radius = radius;
         if (layout.done || ms-m->changed_ms > AR_STALE_MS) {
             int smoke = layout.done && m->smoke && m->puffed && ticks-m->first_puff < AR_SMOKE_TICKS;
-            if (layout.done && !smoke && ar_once(AR_DIAG_DONE)) log_s("wgmod: artillery: a salvo landed; its marker removed\n");
-            if (smoke && ar_once(AR_DIAG_SMOKE)) log_s("wgmod: artillery: a smoke salvo landed; its ring counts down its first cloud\n");
+            if (layout.done && !smoke && ar_once(AR_DIAG_DONE)) log_s("dui: artillery: a salvo landed; its marker removed\n");
+            if (smoke && ar_once(AR_DIAG_SMOKE)) log_s("dui: artillery: a smoke salvo landed; its ring counts down its first cloud\n");
             if (layout.done) ar_log_salvo(m);
             ar_finish(m,ms);
             if (!smoke) { m->used = 0; continue; }
@@ -1091,10 +1091,10 @@ static void ar_update(od_frame *f, const u8 *world, const u8 *player, u32 team, 
         }
         if (!m->mine && !m->tag[0]) {
             ar_team_name_get(m->team,m->tag);
-            if (!m->tag[0] && ar_once(AR_DIAG_NAME)) log_s("wgmod: artillery: an ally's name is not known yet (roster); tag shows ALLY\n");
+            if (!m->tag[0] && ar_once(AR_DIAG_NAME)) log_s("dui: artillery: an ally's name is not known yet (roster); tag shows ALLY\n");
         }
         ar_emit(f,m,&layout,radius,0);
-        if (ar_once(AR_DIAG_DRAWN)) log_s("wgmod: artillery: marker drawn\n");
+        if (ar_once(AR_DIAG_DRAWN)) log_s("dui: artillery: marker drawn\n");
     }
 }
 

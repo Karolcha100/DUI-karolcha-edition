@@ -58,18 +58,18 @@ static void rh_clock_note(int why, u32 key, u32 a, u32 b, u32 c)
     if (why == last && key == last_key) return;
     last = why; last_key = key;
     switch (why) {
-    case RH_CLOCK_NO_WORLD: log_s("wgmod: game clock hidden: no world\n"); break;
-    case RH_CLOCK_NO_RULES: log_hex("wgmod: game clock hidden: no rules object in world ",a); break;
-    case RH_CLOCK_CLASS:    log_hex("wgmod: game clock hidden: rules class not a tactical one, vtable ",a); break;
-    case RH_CLOCK_NO_MODE:  log_hex("wgmod: game clock hidden: unreadable timer-mode object in rules ",a); break;
+    case RH_CLOCK_NO_WORLD: log_s("dui: game clock hidden: no world\n"); break;
+    case RH_CLOCK_NO_RULES: log_hex("dui: game clock hidden: no rules object in world ",a); break;
+    case RH_CLOCK_CLASS:    log_hex("dui: game clock hidden: rules class not a tactical one, vtable ",a); break;
+    case RH_CLOCK_NO_MODE:  log_hex("dui: game clock hidden: unreadable timer-mode object in rules ",a); break;
     case RH_CLOCK_VALUE:
-        log_hex("wgmod: game clock hidden: timer mode (1 down, 2 up) = ",a);
-        log_hex("wgmod: game clock hidden: seconds = ",b);
+        log_hex("dui: game clock hidden: timer mode (1 down, 2 up) = ",a);
+        log_hex("dui: game clock hidden: seconds = ",b);
         break;
     case RH_CLOCK_SHOWN:
-        log_hex("wgmod: game clock mode (1 down, 2 up) = ",a);
-        log_hex("wgmod: game clock seconds = ",b);
-        log_hex("wgmod: game clock half-time seconds = ",c);
+        log_hex("dui: game clock mode (1 down, 2 up) = ",a);
+        log_hex("dui: game clock seconds = ",b);
+        log_hex("dui: game clock half-time seconds = ",c);
         break;
     }
 }
@@ -208,7 +208,7 @@ static void rh_team_log(const rh_player *p, int number)
     if (number < 0 ? g_rh_team_unlinked : g_rh_team_seen[number] == p->state) return;
     sbuf b;
     b.n = 0; b.b[0] = 0;
-    sb_s(&b,"wgmod: roster: "); sb_s(&b,p->name[0] ? p->name : "?");
+    sb_s(&b,"dui: roster: "); sb_s(&b,p->name[0] ? p->name : "?");
     if (number < 0) { g_rh_team_unlinked = 1; sb_s(&b," not linked to a team, using its ping\n"); log_s(b.b); return; }
     g_rh_team_seen[number] = p->state;
     sb_s(&b,", team "); sb_i(&b,number);
@@ -423,7 +423,7 @@ static void rh_draw_ours(void *root, void *ctx)
     rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
     if (g_panel_batch && pb_flush(&d)) {
         g_panel_batch = 0; g_pb_n = 0;
-        log_s("wgmod: right HUD batch failed; using FillRect\n");
+        log_s("dui: right HUD batch failed; using FillRect\n");
         rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
     }
     u8 *edit = rh_editor();
@@ -577,7 +577,7 @@ static void *THISCALL rh_destroy_main(void *root, int flags)
 static void install_rail(void)
 {
     /* Root input also feeds panel hover and LoS tracking, even without a HUD redraw. */
-    if (!g_rail_redraw) log_s("wgmod: right HUD off in wgmod.ini\n");
+    if (!g_rail_redraw) log_s("dui: right HUD off in dui.ini\n");
     if (!g_rail_redraw && !g_panel_redraw && !g_los_overlay) return;
     /* Hash whole reader/input routines as well as the three call sites before any
      * patch. Shared rendering is guarded by install_panel_redraw's renderer checks. */
@@ -664,11 +664,11 @@ static void install_rail(void)
     };
     for (u32 i = 0; i < sizeof guards/sizeof guards[0]; i++)
         if (!image_matches(&guards[i])) {
-            log_s("wgmod: right HUD disabled (build/layout fingerprint mismatch)\n"); return;
+            log_s("dui: right HUD disabled (build/layout fingerprint mismatch)\n"); return;
         }
     patch_u32(RH_MAIN_VT+12,(u32)rh_input_main);
     g_rh_input_ok = 1;
-    if (!g_rail_redraw) { log_s("wgmod: root input enabled for panel hover / LOS tracking\n"); return; }
+    if (!g_rail_redraw) { log_s("dui: root input enabled for panel hover / LOS tracking\n"); return; }
     install_events();
     patch_u32(RH_MAIN_VT+8,(u32)rh_draw_main);
     patch_u32(RH_MAIN_VT,(u32)rh_destroy_main);
@@ -677,5 +677,5 @@ static void install_rail(void)
     patch_u32(RH_SPEED_VT+12,(u32)rh_input_speed);
     static const u32 calls[] = {0x11E48F1,0x11E38F4,0x120FD4B};
     for (u32 i = 0; i < 3; i++) patch_u32(calls[i]+1,(u32)rh_score_children-(calls[i]+5));
-    log_s("wgmod: right HUD enabled (icon rail, game clock, collapsible roster, LoS controls)\n");
+    log_s("dui: right HUD enabled (icon rail, game clock, collapsible roster, LoS controls)\n");
 }

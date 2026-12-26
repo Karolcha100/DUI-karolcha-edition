@@ -306,7 +306,7 @@ static void lr_diag(void)
     static const char *const nm[LR_N] = {"plates", "no-label", "rings", "stunned", "timed", "tile-draws", "tile-miss",
                                          "lock-tiles", "shots", "crit-lines", "crit-miss", "stunned-text-hidden"};
     lp_buf b = {{0}, 0};
-    lp_s(&b, "wgmod: label redesign over 10 s:");
+    lp_s(&b, "dui: label redesign over 10 s:");
     for (int i = 0; i < LR_N; i++) { lp_s(&b, " "); lp_s(&b, nm[i]); lp_s(&b, "="); lp_u(&b, g_lr_n[i]); g_lr_n[i] = 0; }
     lp_s(&b, " rate="); lp_f(&b, g_lr_rate);
     lp_end(&b);
@@ -341,7 +341,7 @@ static void lr_log_miss(const char *what, void *elem, u8 *k)
     if (g_lr_miss_logs >= 8) return;
     g_lr_miss_logs++;
     lp_buf b = {{0}, 0};
-    lp_s(&b, "wgmod: label redesign: "); lp_s(&b, what); lp_s(&b, " owner ");
+    lp_s(&b, "dui: label redesign: "); lp_s(&b, what); lp_s(&b, " owner ");
     lp_s(&b, k ? "found" : "not found:");
     u8 *e = elem;
     for (int i = 0; i < 4 && !k; i++) {
@@ -388,7 +388,7 @@ static void lr_end(pdraw *d)
     g_pb_n = 0;
     if (fail && !g_lr_fail++) {
         lp_buf b = {{0}, 0};
-        lp_s(&b, "wgmod: label redesign: batch check "); lp_u(&b, (u32)fail); lp_s(&b, " failed");
+        lp_s(&b, "dui: label redesign: batch check "); lp_u(&b, (u32)fail); lp_s(&b, " failed");
         lp_end(&b);
     }
 }
@@ -869,7 +869,7 @@ static void lr_scan(u8 *k)
     if (lr_emap_get(k) == k) return;
     int found = 0;
     lp_buf b = {{0}, 0};
-    lp_s(&b, "wgmod: label redesign: K fields with label vtables:");
+    lp_s(&b, "dui: label redesign: K fields with label vtables:");
     for (u32 off = LR_SCAN_FROM; off < LR_SCAN_TO; off += 4) {
         u8 *v = *(u8 **)(k + off);
         if ((u32)v & 3) continue;   /* the children are aligned objects; K+0x11C holds a number that once hit a guard page */
@@ -1328,19 +1328,19 @@ static void install_labels(void)
         !bytes_match(LP_PLATE_CALL1, c_call1, 5) || !bytes_match(LP_PLATE_CALL2, c_call2, 5) ||
         !bytes_match(LP_PLATE_DRAW, c_plate, 7) ||
         *(u32 *)(LP_ICON_VT + 8) != LP_ICON_DRAW || *(u32 *)(LP_LABEL_VT + 0x14) != LP_LABEL_UPDATE) {
-        log_s("wgmod: label redesign disabled (expected WarGame3.exe build 131544)\n");
+        log_s("dui: label redesign disabled (expected WarGame3.exe build 131544)\n");
         g_label_redesign = 0;
         return;
     }
     if (!g_pd_freq) QueryPerformanceFrequency(&g_pd_freq);
     if (!lr_checks()) {
-        log_s("wgmod: label redesign disabled (expected WarGame3.exe build 131544)\n");
+        log_s("dui: label redesign disabled (expected WarGame3.exe build 131544)\n");
         g_label_redesign = 0;
         return;
     }
     if (g_label_stun_stripes && !g_label_crit_line) {
         g_label_stun_stripes = 0;
-        log_s("wgmod: label redesign: stun stripes off (they need crit_line=1)\n");
+        log_s("dui: label redesign: stun stripes off (they need crit_line=1)\n");
     }
     /* Shared plumbing: the plate draw also maps each label's elements (lr_scan), which the tiles and crit line use. */
     patch_u32(LP_PLATE_CALL1 + 1, (u32)lp_plate_draw - (LP_PLATE_CALL1 + 5));
@@ -1370,15 +1370,15 @@ static void install_labels(void)
             orig_wpn_unit = (lr_fn_wunit)hook(LR_WPN_UNIT, h_wunit, 7, (void *)lr_wpn_unit);
             if (orig_wpn_unit) orig_wpn_label = (lr_fn_2)hook(LR_WPN_LABEL, h_wlbl, 6, (void *)lr_wpn_label);
         }
-        log_s(orig_wpn_label ? "wgmod: label redesign: lock tile from the turret on\n"
-                             : "wgmod: label redesign: lock tile from the turret off (game aim, shots from ammo only)\n");
+        log_s(orig_wpn_label ? "dui: label redesign: lock tile from the turret on\n"
+                             : "dui: label redesign: lock tile from the turret off (game aim, shots from ammo only)\n");
     }
     if (g_label_crit_line) {
         patch_u32(LR_CRITS_VT + 8, (u32)lr_crits_draw);
         patch_u32(LR_TEXT_VT + 8, (u32)lr_text_draw);   /* the status slot's text moves to the line */
         static const u8 h_crit[5] = {0x83, 0xEC, 0x34, 0x53, 0x55};         /* sub esp,0x34; push ebx; push ebp */
         orig_crit_build = (lr_fn_2)hook(LR_CRIT_BUILD, h_crit, 5, (void *)lr_crit_build);
-        log_s(orig_crit_build ? "wgmod: label redesign: crit words on\n" : "wgmod: label redesign: crit words off\n");
+        log_s(orig_crit_build ? "dui: label redesign: crit words on\n" : "dui: label redesign: crit words off\n");
     }
     if (g_label_stun_stripes) {
         static const u8 h_tick[6] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1};   /* sub esp,8; push esi; mov esi,ecx */
@@ -1389,11 +1389,11 @@ static void install_labels(void)
             orig_dmg_unit = (lr_fn_unit)hook(LR_DMG_UNIT, h_unit, 7, (void *)lr_dmg_unit);
             if (orig_dmg_unit) orig_dmg_label = (lr_fn_2)hook(LR_DMG_LABEL, h_lbl, 6, (void *)lr_dmg_label);
         }
-        log_s(orig_dmg_label ? "wgmod: label redesign: stun timer on\n" : "wgmod: label redesign: stun timer off (full stripes)\n");
+        log_s(orig_dmg_label ? "dui: label redesign: stun timer on\n" : "dui: label redesign: stun timer off (full stripes)\n");
         patch_u32(LR_CRITICON_VT + 8, (u32)lr_criticon_draw);
     }
     lp_buf b = {{0}, 0};
-    lp_s(&b, g_panel_batch ? "wgmod: label redesign enabled:" : "wgmod: label redesign enabled (FillRect: no stripes or glyph slants):");
+    lp_s(&b, g_panel_batch ? "dui: label redesign enabled:" : "dui: label redesign enabled (FillRect: no stripes or glyph slants):");
     if (g_label_tiles) lp_s(&b, " tiles");
     if (g_label_lock_tile) lp_s(&b, " lock_tile");
     if (g_label_crit_line) lp_s(&b, " crit_line");

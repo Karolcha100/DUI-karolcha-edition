@@ -45,7 +45,7 @@ static void los_profile_report(const char *stage, const los_profile_stats *stats
     if (tick-*last < 1000) return;
     *last = tick;
     /* Fixed labels plus fourteen maximum-width u32s fit in this buffer. */
-    char line[512], *out = los_profile_text(line,"wgmod: LOS profile ");
+    char line[512], *out = los_profile_text(line,"dui: LOS profile ");
     out = los_profile_text(out,stage);
     out = los_profile_value(out," age_ms=",age);
     out = los_profile_value(out," preview_ms=",stats->preview_ms);
