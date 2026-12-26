@@ -264,7 +264,7 @@ static void fixture(void)
     memcpy(view_camera+0x10,matrix,sizeof matrix);
     *(u32 *)zone = 0x19ABE54; *(u32 *)(zones+4) = 2;
     *(float *)(zone+0x1C) = 1200; *(float *)(zone+0x20) = 1400;
-    *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 1;
+    *(u32 *)(zone+0x50) = *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 1;
     name_ref(name_node,"Leopard 2"); name_ref(zone_node,"ALPHA"); { static const unsigned short n[] = {'I','v','a','n',0}; wstring_ref(beacon_node,n); }
     *(u32 *)(zone+0xDC) = (u32)zone_node;
     for (u32 i = 1; i < ES_WAV; i++) {
@@ -346,7 +346,7 @@ static void objective_checks(void)
     sound_values[EQ_OBJECTIVE_ENEMY] = sound_values[EQ_NAVAL_SECURED] = "native";
     events_config("mock.ini"); g_events_sound_ms = 0;
     assert(g_objective_override_count == 6 && !eo_find(EQ_DESTROYED,"BRAVO"));
-    *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 0;
+    *(u32 *)(zone+0x50) = *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 0;
     int before = wav_calls;
     objective_change(1,-1,42); events_audio();
     assert(wav_calls == before+1 && strstr(last_wav,"alpha-captured.wav"));
@@ -375,12 +375,17 @@ static void objective_checks(void)
     name_ref(zone_node,"CHARLIE"); objective_change(1,-1,43); events_audio();
     assert(!strcmp(g_events.row[0].text,"Objective secured: CHARLIE") && last_cue == ES_OBJECTIVE_SECURED);
     name_ref(zone_node,"ALPHA");
-    *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 1;
+    *(u32 *)(zone+0x50) = *(u32 *)(zone+0x78) = *(u32 *)(zone+0xA0) = 1;
     events_reset(); objective_change(1,-1,42); events_audio();
     assert(!strcmp(g_events.row[0].text,"Alpha sea route open"));
     objective_change(-1,1,42); events_audio();
     assert(!strcmp(g_events.row[1].text,"Air corridor lost: ALPHA"));
     assert(strstr(last_wav,"alpha-lost.wav")); /* Parent loss takes priority over corridor loss. */
+    assert(es_parse(&g_events_sound[EQ_SPAWN_LOST],EQ_SPAWN_LOST,"sounds/spawn-lost.wav",g_dir));
+    events_reset(); objective_change(1,-1,42); events_audio();
+    objective_change(-1,1,42); events_audio();
+    assert(strstr(last_wav,"spawn-lost.wav"));
+    memset(&g_events_sound[EQ_SPAWN_LOST],0,sizeof g_events_sound[EQ_SPAWN_LOST]);
     events_reset(); events_message(EQ_AIR_LOST,"ALPHA",0); events_audio();
     assert(last_cue == ES_AIR_LOST); /* Sound-only override keeps default text. */
     events_message(EQ_NAVAL_SECURED,"ALPHA",0); events_audio();
@@ -477,7 +482,7 @@ static void sound_checks(void)
         ES_OBJECTIVE_LOST, ES_OBJECTIVE_ENEMY, ES_ALARM, ES_SUPPLY_LOST,
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_AIR_LOST, ES_ALARM, ES_NAVAL_LOST,
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM,
-        ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM
+        ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM
     };
     es_sound s;
     for (u32 i = 0; i < EQ_KINDS; i++) {
@@ -885,19 +890,21 @@ int main(void)
     *(u32 *)(prev+4) = 0x203C022; *(int *)(prev+8) = -1;
     *(void **)(event+0x7C) = zone_fields; *(u32 *)(event+0x80) = 3;
     events_objective(manager,event);
-    assert(g_events.count == 3 && g_events.row[0].kind == EQ_NAVAL_SECURED);
-    assert(g_events.row[2].kind == EQ_OBJECTIVE_SECURED && g_events.row[2].position[0] == 1200);
-    assert(!strcmp(g_events.row[2].text,"Objective secured: ALPHA"));
+    assert(g_events.count == 4 && g_events.row[0].kind == EQ_NAVAL_SECURED);
+    assert(g_events.row[2].kind == EQ_SPAWN_SECURED && !strcmp(g_events.row[2].text,"Spawn point secured: ALPHA"));
+    assert(g_events.row[3].kind == EQ_OBJECTIVE_SECURED && g_events.row[3].position[0] == 1200);
+    assert(!strcmp(g_events.row[3].text,"Objective secured: ALPHA"));
     *(int *)(team+8) = -1; *(int *)(prev+8) = 1;
-    events_objective(manager,event); assert(g_events.count == 3 && g_events.row[0].kind == EQ_NAVAL_LOST);
+    events_objective(manager,event); assert(g_events.count == 4 && g_events.row[0].kind == EQ_NAVAL_LOST);
+    assert(g_events.row[2].kind == EQ_SPAWN_LOST);
     *(int *)(team+8) = 2; events_objective(manager,event);
-    assert(g_events.count == 3 && g_events.row[0].kind == EQ_OBJECTIVE_ENEMY);
+    assert(g_events.count == 4 && g_events.row[0].kind == EQ_OBJECTIVE_ENEMY);
     *(int *)(team+8) = -1; *(int *)(prev+8) = 2;
-    events_objective(manager,event); assert(g_events.count == 3); /* another team's neutralization */
+    events_objective(manager,event); assert(g_events.count == 4); /* another team's neutralization */
     assert(objective_calls == 4);
 
     seen |= (1u<<EQ_OBJECTIVE_SECURED)|(1u<<EQ_OBJECTIVE_LOST)|(1u<<EQ_OBJECTIVE_ENEMY)|
-        (1u<<EQ_AIR_SECURED)|(1u<<EQ_AIR_LOST)|(1u<<EQ_NAVAL_SECURED)|(1u<<EQ_NAVAL_LOST);
+        (1u<<EQ_AIR_SECURED)|(1u<<EQ_AIR_LOST)|(1u<<EQ_NAVAL_SECURED)|(1u<<EQ_NAVAL_LOST)|(1u<<EQ_SPAWN_SECURED)|(1u<<EQ_SPAWN_LOST);
     for (u32 kind = EQ_MATCH_STARTED; kind <= EQ_ENEMY_WINNING_LOST; kind++) seen |= 1u<<kind; /* match_checks */
     assert(seen == (1u<<EQ_KINDS)-1);
     /* Every popup is shown, whether or not the log takes its row from this path. */
@@ -934,6 +941,6 @@ int main(void)
     for (int i = 0; i < 4; i++) assert(!pthread_join(threads[i],0));
     assert(g_events.count == 4);
     for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].count == 1000);
-    puts("events native boundary: thresholds/config, screen filters, 27 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
+    puts("events native boundary: thresholds/config, screen filters, 29 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
     return 0;
 }

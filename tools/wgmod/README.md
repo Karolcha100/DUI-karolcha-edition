@@ -735,7 +735,7 @@ located row in this same queue. Modal windows retain priority over log clicks.
 The log covers the 19 baseline categories in the [notification inventory](../re/notification-notes.md):
 own-unit surviving physical damage, suppression increases and combat deaths; player beacons;
 half-time and quarter-time announcements; secured/lost/enemy-secured objectives; captured/lost
-FOBs, supply vehicles and supply boats; and secured/lost air and naval corridors, plus two player departures: **Player left** and
+FOBs, supply vehicles and supply boats; secured/lost land spawn points and air and naval corridors, plus two player departures: **Player left** and
 **Player surrendered**, taken from the game's own "left the game" and "surrenders" banners (which
 still show). They name the player and have no map target; a player who surrenders and then quits gets
 both rows. Objective and
@@ -778,9 +778,9 @@ unit (same-millisecond hits share a sample); overflow drops the oldest contribut
 Identical event kind and displayed message within `[events] merge_ms=15000` simulation milliseconds
 roll into one `xN` row. It moves to the top, adopts the latest timestamp and keeps only the latest
 occurrence's location. Secured/lost/enemy-secured objective states, captured/lost FOBs and supply
-vehicles/boats, and secured/lost corridors instead keep only the latest state for the same object
+vehicles/boats, and secured/lost spawn points and corridors instead keep only the latest state for the same object
 and category within that window. A state change resets `xN` to 1. Copied zone/unit IDs keep different
-objects separate even when their names match or a supply unit moves. Objective, air-corridor and
+objects separate even when their names match or a supply unit moves. Objective, spawn-point, air-corridor and
 naval-corridor facts remain separate categories. `merge_ms=0` disables both identical merging and
 state replacement; accepted range is 0–60000. Each occurrence gets a new revision, so a merged,
 replaced or evicted entry invalidates an already-held click. Match teardown, viewer changes and
@@ -790,7 +790,9 @@ between resets.
 Departures are silent unless `player_left` or `player_surrendered` is set under `[event_sounds]`.
 The shipped INI enables generic alarms for damage, suppression, destruction, FOB loss and corridor
 loss, plus original cues for beacons and objective changes. Other categories are silent, including
-match start/end and the score alerts. The sound keys for those rows
+match start/end, spawn points and the score alerts. The spawn point keys are `spawn_point_secured` and
+`spawn_point_lost`; their rows follow the objective's row for a zone with a land entry point, under the
+same game rule as corridors. The sound keys for the score and match rows
 are `match_started`, `match_ended`, `team_winning`, `team_winning_lost`, `enemy_winning` and
 `enemy_winning_lost`; match start/end sounds ignore the cooldown, as beacons do.
 Each category in `[event_sounds]` accepts:
@@ -847,10 +849,10 @@ Use the zone name shown in the default log message; matching ignores ASCII lette
 applies to that name on every map. `objective_secured` means your team captured the zone;
 `objective_lost` means your team's zone became neutral; `objective_secured_by_enemy` means a
 hostile team captured it. The same section also accepts `air_corridor_secured`, `air_corridor_lost`,
-`naval_corridor_secured` and `naval_corridor_lost`, each with `_text`, `_sound` and/or `_sound_red`
+`naval_corridor_secured`, `naval_corridor_lost`, `spawn_point_secured` and `spawn_point_lost`, each with `_text`, `_sound` and/or `_sound_red`
 appended. A zone's `_sound` without `_sound_red` plays for both sides; its `_sound_red` without
 `_sound` leaves OTAN on the `[event_sounds]` cue.
-Parent-objective and corridor entries remain separate, with the existing sound priority.
+Parent-objective, spawn point and corridor entries remain separate, with the existing sound priority.
 
 Text replaces the entire log message, including the zone name; use ASCII and at most 191 bytes.
 Missing or empty text keeps the default message. A missing sound inherits `[event_sounds]` for
@@ -873,8 +875,8 @@ Built-in choices and `native` use the game's existing audio engine and these ori
 | `beacon_placed` | `Fumigene.wav` |
 | `air_corridor_lost`, `naval_corridor_lost` | `placeholder_perte_aeroport.wav` |
 
-The remaining categories (`unit_suppressed`, both departures, both time announcements, FOB/supply captures, and
-secured air/naval corridors) fall back to `Alerte.wav`. `native` selects a cue only: the event log
+The remaining categories (`unit_suppressed`, both departures, both time announcements, FOB/supply captures,
+secured air/naval corridors and both spawn point events) fall back to `Alerte.wav`. `native` selects a cue only: the event log
 continues to own notifications and scheduling, and death/time HQ speech stays suppressed.
 
 Custom files resolve relative to the folder containing `version.dll`; fully qualified drive paths
@@ -893,9 +895,9 @@ A merged row does not replay its cue, except for beacons: every ping sounds, eve
 into an earlier row. `[events] sound_cooldown_ms=1500` sets a shared wall-clock interval (0–60000)
 for built-in and custom cues other than beacons. Beacon cues ignore the cooldown, do not start it,
 and play alongside any other cue in the same frame. Other simultaneous enabled events produce one
-cue in this priority order: unit destruction; objective lost/enemy-secured, FOB lost, supply vehicle
-lost, supply boat lost, air corridor lost, naval corridor lost; damage then suppression; objective
-secured, FOB captured, supply vehicle captured, supply boat captured, air corridor secured, naval
+cue in this priority order: unit destruction; spawn point lost, objective lost/enemy-secured, FOB lost, supply vehicle
+lost, supply boat lost, air corridor lost, naval corridor lost; damage then suppression; spawn point
+secured, objective secured, FOB captured, supply vehicle captured, supply boat captured, air corridor secured, naval
 corridor secured; half-time then quarter-time. Silent events do not compete. Unchosen requests and
 requests inside the cooldown are discarded without dropping history or leaving a backlog of stale
 sounds. If several audible occurrences share a category in one frame, its latest new occurrence

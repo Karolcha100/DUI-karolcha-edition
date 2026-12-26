@@ -423,13 +423,16 @@ static void events_objective_run(void *manager, void *event)
     const float *position = eq_position(pos) ? pos : 0;
     int ours = *(int *)(local+0x5C), owner = *(int *)team;
     int links = *(u32 *)((u8 *)zones+4) == 2;
-    int air = links && *(u32 *)(zone+0x78), naval = links && *(u32 *)(zone+0xA0);
+    /* The zone's counts of land, air and sea entry points (filled by BC0B70, BBFEB0, BC0650). */
+    int land = links && *(u32 *)(zone+0x50), air = links && *(u32 *)(zone+0x78), naval = links && *(u32 *)(zone+0xA0);
     if (owner == ours) {
         events_message_subject(EQ_OBJECTIVE_SECURED,name,position,*(u32 *)zone_id+1);
+        if (land) events_message_subject(EQ_SPAWN_SECURED,name,position,*(u32 *)zone_id+1);
         if (air) events_message_subject(EQ_AIR_SECURED,name,position,*(u32 *)zone_id+1);
         if (naval) events_message_subject(EQ_NAVAL_SECURED,name,position,*(u32 *)zone_id+1);
     } else if (owner == -1 && *(int *)previous == ours) {
         events_message_subject(EQ_OBJECTIVE_LOST,name,position,*(u32 *)zone_id+1);
+        if (land) events_message_subject(EQ_SPAWN_LOST,name,position,*(u32 *)zone_id+1);
         if (air) events_message_subject(EQ_AIR_LOST,name,position,*(u32 *)zone_id+1);
         if (naval) events_message_subject(EQ_NAVAL_LOST,name,position,*(u32 *)zone_id+1);
     } else if (owner != -1) {

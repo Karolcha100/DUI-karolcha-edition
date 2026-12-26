@@ -15,7 +15,8 @@ static u32 g_objective_override_count;
 static char g_objective_sections[16384]; /* Avoid a large freestanding Windows stack frame. */
 
 static int eo_kind(u32 kind)
-{ return kind < EQ_KINDS && (eq_family(kind) == 1 || eq_family(kind) == 5 || eq_family(kind) == 6); }
+{ return kind < EQ_KINDS && (eq_family(kind) == 1 || eq_family(kind) == 5 || eq_family(kind) == 6 ||
+                             eq_family(kind) == 7); }
 static int eo_section(const char *section)
 {
     const char *prefix = "objective:";

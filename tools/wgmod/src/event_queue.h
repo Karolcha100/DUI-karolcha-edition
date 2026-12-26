@@ -11,7 +11,7 @@ enum {
     EQ_NAVAL_SECURED, EQ_NAVAL_LOST, EQ_BOAT_CAPTURED, EQ_BOAT_LOST,
     EQ_DAMAGED, EQ_SUPPRESSED, EQ_PLAYER_LEFT, EQ_PLAYER_SURRENDERED,
     EQ_MATCH_STARTED, EQ_MATCH_ENDED, EQ_TEAM_WINNING, EQ_TEAM_WINNING_LOST, EQ_ENEMY_WINNING,
-    EQ_ENEMY_WINNING_LOST, EQ_KINDS
+    EQ_ENEMY_WINNING_LOST, EQ_SPAWN_SECURED, EQ_SPAWN_LOST, EQ_KINDS
 };
 static const char *const eq_keys[EQ_KINDS] = {
     "beacon_placed", "time_half_elapsed", "time_quarter_remaining", "unit_destroyed",
@@ -19,7 +19,8 @@ static const char *const eq_keys[EQ_KINDS] = {
     "supply_vehicle_captured", "supply_vehicle_lost", "air_corridor_secured", "air_corridor_lost",
     "naval_corridor_secured", "naval_corridor_lost", "supply_boat_captured", "supply_boat_lost",
     "unit_damaged", "unit_suppressed", "player_left", "player_surrendered",
-    "match_started", "match_ended", "team_winning", "team_winning_lost", "enemy_winning", "enemy_winning_lost"
+    "match_started", "match_ended", "team_winning", "team_winning_lost", "enemy_winning", "enemy_winning_lost",
+    "spawn_point_secured", "spawn_point_lost"
 };
 static const char *const eq_labels[EQ_KINDS] = {
     "Beacon placed", "Half of battle time elapsed", "Quarter of battle time remaining", "Unit destroyed",
@@ -28,7 +29,7 @@ static const char *const eq_labels[EQ_KINDS] = {
     "Naval corridor secured", "Naval corridor lost", "Supply boat captured", "Supply boat lost",
     "Unit damaged", "Unit suppressed", "Player left", "Player surrendered",
     "Match started", "Match ended", "Your team is winning", "Your team is no longer winning",
-    "Enemy team is winning", "Enemy team is no longer winning"
+    "Enemy team is winning", "Enemy team is no longer winning", "Spawn point secured", "Spawn point lost"
 };
 typedef struct {
     u32 revision, time_ms, count, kind, subject;
@@ -62,7 +63,7 @@ static int eq_position(const float *p)
         if (!(p[i] >= -100000000.0f && p[i] <= 100000000.0f)) return 0;
     return 1; /* zero is a valid world coordinate; NaN/inf are not */
 }
-/* State families remain separate: a corridor and its parent objective are different facts. */
+/* State families remain separate: a corridor or spawn point and its parent objective are different facts. */
 static u32 eq_family(u32 kind)
 {
     switch (kind) {
@@ -72,6 +73,7 @@ static u32 eq_family(u32 kind)
     case EQ_BOAT_CAPTURED: case EQ_BOAT_LOST: return 4;
     case EQ_AIR_SECURED: case EQ_AIR_LOST: return 5;
     case EQ_NAVAL_SECURED: case EQ_NAVAL_LOST: return 6;
+    case EQ_SPAWN_SECURED: case EQ_SPAWN_LOST: return 7;
     default: return 0;
     }
 }
