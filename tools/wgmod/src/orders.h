@@ -107,7 +107,7 @@ enum { OD_NONE, OD_MOVE, OD_QUICK_MOVE, OD_REVERSE, OD_HUNT, OD_ATTACK, OD_UNLOA
        OD_SUPPLY, OD_OTHER, OD_STYLES };
 
 typedef struct { u32 start, pairs, colour; } od_strip;
-typedef struct { u32 tick, strips, next, sequence, texts; } od_header;
+typedef struct { u32 tick, strips, next, sequence, texts, orders; } od_header;   /* strips [0,orders) are orders', the rest artillery's */
 typedef struct { los_overlay_point c[4]; u32 plate, rgb[3]; char s[24]; u8 colour[24]; } od_text;
 typedef struct {
     od_header h;
@@ -787,7 +787,6 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
         if (count <= 4096 && mapped_ptr(list,count*4))
             for (u32 i = 0; i < count; i++) od_track_unit((const u8 *)list[i],tick,player);
     }
-    g_od_queries = 0;
     for (u32 i = 0; i < g_od_tracked;) {
         od_track *t = &g_od_track[i];
         u32 age = tick-t->seen;
@@ -810,12 +809,14 @@ static void od_update(void *cursor)
     g_od_last = tick;
     od_log_once(OD_DIAG_PRODUCER,"dui: orders: producer reached\n");
     od_frame *f = &g_od_work;
-    f->h.strips = f->h.next = f->h.texts = 0;
+    f->h.strips = f->h.next = f->h.texts = f->h.orders = 0;
+    g_od_queries = 0;   /* one budget per refresh, shared by both producers */
     g_od_round.player = 0;
     WG_GUARD(g_orders ? WF_ORDERS : WF_ARTILLERY) { od_round_begin(); }
     if (!g_od_round.player) { g_od_tracked = 0; od_publish(tick); return; }
     if (g_orders) { WG_GUARD(WF_ORDERS) { od_orders(cursor,f,tick); } }
     else g_od_tracked = 0;
+    f->h.orders = f->h.strips;
     if (g_artillery) {
         WG_GUARD(WF_ARTILLERY) { ar_update(f,g_od_round.world,g_od_round.player,g_od_round.team,tick); }
     }
@@ -871,13 +872,19 @@ static void od_render(void *batch)
         od_log_once(g_od_pull ? OD_DIAG_PULL : OD_DIAG_NO_PULL,g_od_pull ?
             "dui: orders: lines pulled toward the camera eye\n" :
             "dui: orders: no camera eye yet, lines drawn without the pull\n");
-        /* Orders' ribbons and artillery's captions are guarded apart; the busy flag is released below either way.
+        /* Orders' ribbons and artillery's rings and captions are guarded apart, rings under the ribbons; the busy flag is released below either way.
          * The count lives in memory: a block that faults is left from the middle. */
         static u32 quads;
         quads = 0;
+        if (g_artillery) {
+            WG_GUARD(WF_ARTILLERY) {
+                for (u32 i = f->h.strips; i-- > f->h.orders;)
+                    if (!od_draw_strip(batch,f,&f->strip[i],&quads)) { quads = 0; break; }
+            }
+        }
         if (g_orders) {
             WG_GUARD(WF_ORDERS) {
-                for (u32 i = f->h.strips; i-- > 0;)
+                for (u32 i = f->h.orders; i-- > 0;)
                     if (!od_draw_strip(batch,f,&f->strip[i],&quads)) { quads = 0; break; }
             }
         }

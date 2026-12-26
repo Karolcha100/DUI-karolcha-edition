@@ -65,6 +65,7 @@ static struct { u32 before; u32 v[384]; u32 after; } indices;
 static u32 batch[1], mesh_vtable[3], short_indices, allocated_quads, allocations, commits, emitted;
 static int missing_vertices, excessive_base;
 static int capture_contours;
+static float ring_slack; /* fast sweeps interpolate ring heights between 60 sampled angles */
 static u32 contour_pixels[512*512];
 static void capture_triangle(const los_mesh_vertex *, const los_mesh_vertex *, const los_mesh_vertex *);
 static u8 visited[LOS_OVERLAY_MAX_POINTS];
@@ -188,7 +189,7 @@ static void THISCALL overlay_commit(void *b, u32 handle)
                       (weapon && rgb != 0xCDD700);
         float height = terrain_z(v->position[0],v->position[1]);
         int grid = v->colour == 0xA0FFFFFF || v->colour == 0x50FFFFFF;
-        CHECK(los_close(v->position[2],height+26,.02f) ||
+        CHECK(los_close(v->position[2],height+26,.02f+ring_slack) ||
               (v->colour == 0xFFFFFFFF && los_close(v->position[2],height+39,los_units_per_metre()*.02f+.02f)) ||
               (grid && los_close(v->position[2],height+32,los_units_per_metre()*.02f+.02f)) ||
               (caption && los_close(v->position[2],height+52,.02f)) ||
@@ -1088,6 +1089,39 @@ static void check_obstacle_watch(void)
     CHECK(published->header.complete && hidden_points(published) == clear_hidden);
 }
 
+/* A holding unit whose weapons fire in turn: each shot changes its noise, and with it every exposure ring. The
+ * overlay must never blank, must keep up with the change, and must refine back to the full grid afterwards. */
+static void check_firing_rings(void)
+{
+    const los_overlay_frame *published = &g_los_overlay_published;
+    float *stealth = (float *)(visibility_module+0x24), quiet = *stealth;
+    ring_slack = 2;
+    static const u32 periods[] = {2,6,15,33};
+    for (u32 mesh = 0; mesh < 2; mesh++) {
+        hold_mode(2); if (!mesh) los_toggle_mesh();
+        for (u32 i = 0; i < 1400 && !(published->header.complete && published->header.active &&
+             !published->header.adaptive && published->header.detection.mode == LOS_MODE_EXPOSURE &&
+             published->header.mesh == mesh); i++) update_cursor();
+        CHECK(published->header.complete && published->header.mesh == mesh);
+        for (u32 p = 0; p < sizeof periods/sizeof *periods; p++) {
+            u32 sequence = published->header.sequence, swaps = 0;
+            for (u32 i = 0; i < 200; i++) {
+                *stealth = i/periods[p]%2 ? quiet*1.5f : quiet;
+                update_cursor();
+                CHECK(published->header.active && published->header.complete);
+                emitted = 0; los_render_overlay(batch); CHECK(emitted);
+                if (published->header.sequence != sequence) { sequence = published->header.sequence; swaps++; }
+            }
+            CHECK(swaps > 5);
+        }
+        *stealth = quiet;
+        for (u32 i = 0; i < 1400 && (published->header.adaptive || !published->header.complete); i++) update_cursor();
+        CHECK(published->header.complete && !published->header.adaptive);
+        CHECK(los_close(published->header.radius,g_los_overlay_work.header.radius,1));
+    }
+    ring_slack = 0;
+}
+
 /* With MESH off a sweep neither clears nor copies the lattice, so points[] keeps the last mesh. Nothing may use it. */
 static void check_mesh_off(void)
 {
@@ -1442,10 +1476,10 @@ static void check_detection_modes(void)
     u32 prior = allocations; label_quads = 0;
     CHECK(los_overlay_draw_labels(batch,frame,&label_quads) && !label_quads && allocations == prior);
     /* Cover changes must refresh inner rings even though the outer sight
-     * radius stays fixed, and must not retain obsolete finished geometry. */
+     * radius stays fixed; the last rings stay up until the new ones are done. */
     u32 sequence = frame->header.sequence;
     *(float *)(visibility_module+0x24) *= 3.75f; update_cursor();
-    CHECK(frame->header.sequence != sequence && !g_los_retain_detail);
+    CHECK(frame->header.sequence != sequence && g_los_overlay_published.header.active);
     CHECK(los_close(frame->header.radius,LOS_DETECTION_CALIBRATION*220/(2*3.75f*stealth_distance_scale),1) &&
           los_close(frame->header.detection.ranges[0],LOS_DETECTION_CALIBRATION*13852.814f,1));
     *(float *)(visibility_module+0x24) = 0; update_cursor();
@@ -2315,6 +2349,7 @@ static int los_test_main(void)
     CHECK(los_close(g_los_overlay_work.header.origin[0],200,0.1f));
     check_stationary_refresh();
     check_obstacle_watch();
+    check_firing_rings();
     check_mesh_off();
     alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
     /* A stack's feedback samples the mouse (cursor+0C) for the cursor observer. */

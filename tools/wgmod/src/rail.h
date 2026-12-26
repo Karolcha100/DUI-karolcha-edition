@@ -25,6 +25,7 @@ static rh_input_fn rh_main_input = (rh_input_fn)0x010D4F00;
 static fn_dtor rh_main_dtor = (fn_dtor)0x011EBA30;
 static u8 *g_rh_root, *g_rh_score, *g_rh_flare, *g_rh_speed, *g_rh_minimap, *g_rh_orders;
 static int g_rh_replacing, g_rh_visible, g_rh_open, g_rh_pressed, g_rh_hover, g_rh_custom_placing, g_rh_timer_view;
+static int g_rh_los_open;   /* the LoS tool was open on the last frame */
 static u32 g_rh_tick, g_rh_nodes;
 static eq_queue g_rh_events;
 static u32 g_rh_event_press;
@@ -315,7 +316,7 @@ static int rh_attached(const u8 *w, const u8 *root)
 
 static u8 *rh_editor(void)
 {
-    if (!rh_widget(g_rh_flare,RH_FLARE_VT,0xE5) || g_rh_model.los) return 0;
+    if (!rh_widget(g_rh_flare,RH_FLARE_VT,0xE5)) return 0;
     if (*(int *)(g_rh_flare+0xDC) != 3 || rh_placing()) return 0;
     u8 *w = *(u8 **)(g_rh_flare+0xD8);
     return readable(w,0x60) && widget_shown(w) && rh_attached(w,g_rh_flare) ? w : 0;
@@ -351,6 +352,7 @@ static void rh_reset(void)
     events_reset();
     g_rh_event_press = 0;
     g_rh_visible = g_rh_replacing = g_rh_open = g_rh_pressed = g_rh_hover = g_rh_custom_placing = 0;
+    g_rh_los_open = 0;
     g_rh_timer_view = 0;   /* a new match starts on the countdown */
     memset(&g_rh_roster,0,sizeof g_rh_roster);
     for (int i = 0; i < 20; i++) g_rh_team_seen[i] = -2;
@@ -361,7 +363,13 @@ static void rh_reset(void)
 
 static void view_follow_minimap(u8 *w); /* minimap.h */
 
-static void rh_draw_ours(void *root, void *ctx)
+/* What one frame's steps hand each other, around the native draw between them. In memory, as a guarded step can be
+ * left from the middle. done: the rail is drawn. edit: the message editor to draw over it, moved to `to` first if move. */
+static struct { void *drawer; const float *screen; float top, bottom, scale; rh_layout previous;
+                u8 *edit; float to[4]; int move, done; } g_rh_frame;
+
+/* Before the native draw: find the widgets and decide whether the rail replaces them this frame. */
+static void rh_draw_before(void *root, void *ctx)
 {
     if (g_rh_root != root) { rh_reset(); g_rh_root = root; }
     camera_follow();
@@ -372,7 +380,7 @@ static void rh_draw_ours(void *root, void *ctx)
     if (g_rh_minimap) view_follow_minimap(g_rh_minimap);
     u8 *visual = rh_widget(g_rh_score,RH_SCORE_VT,0xC4) ? *(u8 **)(g_rh_score+0xC0) : 0;
     float s;
-    void *drawer = pd_drawer(rh_widget(visual,0x1A00DCC,0xB4) ? *(u8 **)(visual+0xB0) : 0,&s,0);
+    g_rh_frame.drawer = pd_drawer(rh_widget(visual,0x1A00DCC,0xB4) ? *(u8 **)(visual+0xB0) : 0,&s,0);
     const float *screen = (const float *)((u8 *)root+0x14);
     view_set_screen(screen[2]-screen[0],screen[3]-screen[1]);
     float top = g_rh_minimap ? ((float *)(g_rh_minimap+0x14))[3]+6*s
@@ -381,18 +389,24 @@ static void rh_draw_ours(void *root, void *ctx)
     float rs = s * (g_panel_scale / 100.0f);   /* same [panel] scale multiplier as the selected-unit panel */
     if (g_events_active) { events_update_view(); events_snapshot(&g_rh_events); }
     rh_model preliminary;
-    rh_layout previous = g_rh_layout;
+    g_rh_frame.previous = g_rh_layout;
+    g_rh_frame.screen = screen; g_rh_frame.top = top; g_rh_frame.bottom = bottom; g_rh_frame.scale = rs;
     g_rh_replacing = ctx && s > 0 && s <= 8 && rh_collect(&preliminary) &&
         rh_arrange(&g_rh_layout,screen[2],top,bottom,rs,&preliminary);
-    rh_main_draw(root,ctx);
-    if (!g_rh_replacing) return;
+}
+
+/* After it: the rail itself. */
+static void rh_draw_after(void *ctx)
+{
     /* Native score Draw refreshed the data. No selected-unit panel is required. */
     int collected = rh_collect(&g_rh_model);
     if (collected) events_score(g_rh_model.own,g_rh_model.score);
-    if (collected && g_rh_model.los && g_rh_model.marker >= 0) {
-        /* Leave marker placement (and its focused editor) when entering the LoS tool. */
-        rh_flare_none();
-        rh_collect(&g_rh_model);
+    if (collected) {
+        /* Leave marker placement (and its focused editor) when entering the LoS tool. Only then: the marker hotkeys
+         * keep working while the tool stays open. */
+        int entered = g_rh_model.los && !g_rh_los_open;
+        g_rh_los_open = g_rh_model.los;
+        if (entered && g_rh_model.marker >= 0) { rh_flare_none(); rh_collect(&g_rh_model); }
     }
     /* A custom message is typed, Enter starts placing it, and the placement ends when it is put down (or
      * cancelled). The flare then stays in state 3 with the MSG button checked, which would bring the editor back;
@@ -406,43 +420,56 @@ static void rh_draw_ours(void *root, void *ctx)
      * displays may keep/request focus; placement remains active and a visible MSG field keeps normal typing. */
     rh_editor_unfocus();
     rh_layout next;
-    if (!collected || !rh_arrange(&next,screen[2],top,bottom,rs,&g_rh_model)) {
-        g_rh_replacing = 0; g_rh_pressed = 0;
-        RH_CHILDREN(g_rh_score,ctx);
-        if (g_rh_flare) RH_CHILDREN(g_rh_flare,ctx);
-        if (g_rh_speed) RH_CHILDREN(g_rh_speed,ctx);
-        return;
-    }
-    if (memcmp(&next,&previous,sizeof next)) g_rh_pressed = g_rh_hover = 0;
+    if (!collected || !rh_arrange(&next,g_rh_frame.screen[2],g_rh_frame.top,g_rh_frame.bottom,g_rh_frame.scale,
+                                  &g_rh_model)) return;
+    if (memcmp(&next,&g_rh_frame.previous,sizeof next)) g_rh_pressed = g_rh_hover = 0;
     g_rh_layout = next;
     pf_load_once();
-    pdraw d = {drawer,ctx,g_rh_layout.s,0,0};
+    pdraw d = {g_rh_frame.drawer,ctx,g_rh_layout.s,0,0};
     g_pb_n = 0;
     rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
     if (pd_submit(&d,"rail")) rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
     u8 *edit = rh_editor();
     if (edit) {
-        /* Left of MSG, top-aligned with it. SetRect re-lays out the editor's children (frame, clipped text field,
-         * caret) from the new rectangle; moving their rectangles by hand left the text where the native layout had
-         * put it. Only when it moved, so the children aren't laid out every frame. */
-        const float *button = g_rh_layout.button[RH_MARK3];
+        /* Left of MSG (FA while LoS is open), top-aligned with it. SetRect re-lays out the editor's children
+         * (frame, clipped text field, caret) from the new rectangle; moving their rectangles by hand left the text
+         * where the native layout had put it. Only when it moved, so the children aren't laid out every frame. */
+        const float *button = g_rh_layout.button[g_rh_layout.los ? RH_LOS0+3 : RH_MARK3];   /* the same place */
         const float *r = (const float *)(edit+0x14);
         float w = r[2]-r[0], h = r[3]-r[1];
         float to[4] = {snap(button[0]-4*d.s-w),snap(button[1]),0,0};
         to[2] = to[0]+w; to[3] = to[1]+h;
-        if (memcmp(to,r,sizeof to)) RH_SET_RECT(edit,to);
-        ((fn_panel_draw)(*(void ***)edit)[2])(edit,ctx);
+        memcpy(g_rh_frame.to,to,sizeof to);
+        g_rh_frame.move = memcmp(to,r,sizeof to) != 0;
+        g_rh_frame.edit = edit;
     }
-    g_rh_replacing = 0; g_rh_visible = 1; g_rh_tick = GetTickCount();
+    g_rh_visible = 1; g_rh_tick = GetTickCount();
+    g_rh_frame.done = 1;
 }
 
 /* The rail replaces the game's right HUD while it is up. Switched off, or a frame in which it faulted: the game's
- * own draw (it may then show twice for that frame), and the click paths go back to the native widgets. */
+ * own draw, and the click paths go back to the native widgets. The native draws run outside the guards: a crash in
+ * them is not the rail's. */
 static void THISCALL rh_draw_main(void *root, void *ctx)
 {
-    WG_GUARD(WF_RAIL) { rh_draw_ours(root,ctx); return; }
-    g_rh_replacing = 0; g_rh_visible = 0; g_rh_pressed = 0;
+    g_rh_replacing = g_rh_frame.done = 0; g_rh_frame.edit = 0;
+    WG_GUARD(WF_RAIL) { rh_draw_before(root,ctx); }
     rh_main_draw(root,ctx);
+    if (!g_rh_replacing) { g_rh_visible = g_rh_pressed = 0; return; }
+    WG_GUARD(WF_RAIL) { rh_draw_after(ctx); }
+    g_rh_replacing = 0;
+    if (!g_rh_frame.done) {
+        /* The native draw above skipped these. */
+        g_rh_visible = g_rh_pressed = 0; g_pb_n = 0;
+        RH_CHILDREN(g_rh_score,ctx);
+        if (g_rh_flare) RH_CHILDREN(g_rh_flare,ctx);
+        if (g_rh_speed) RH_CHILDREN(g_rh_speed,ctx);
+        return;
+    }
+    if (g_rh_frame.edit) {
+        if (g_rh_frame.move) RH_SET_RECT(g_rh_frame.edit,g_rh_frame.to);
+        ((fn_panel_draw)(*(void ***)g_rh_frame.edit)[2])(g_rh_frame.edit,ctx);
+    }
 }
 
 static void rh_action(int action)
@@ -486,14 +513,19 @@ static void rh_action(int action)
 }
 
 static int g_rh_input_ok;   /* the root input hook is in: the bottom panel's weapon cells and hover depend on it */
-static void rh_input_ours(void *root, void *input, u8 *event)
+/* The bottom panel's share of the root input. Guarded apart from the rail: the panel must keep it with the rail off. */
+static void rh_input_panel(void *root, void *input, u8 *event)
 {
     wb_controls_input(root,input,event);
     if (readable(event,0x40)) {
-        /* for hover highlights (the bottom panel too); a modal window blocks them */
+        /* for hover highlights; a modal window blocks them */
         g_ui_mouse[0] = *(float *)(event+0x20); g_ui_mouse[1] = *(float *)(event+0x24);
         g_ui_mouse_ok = !event[0x2C];
     }
+}
+
+static void rh_input_ours(void *root, u8 *event)
+{
     if (g_rh_visible && root == g_rh_root && GetTickCount()-g_rh_tick < 250 && readable(event,0x40)) {
         u32 owner = *(u32 *)(event+0x34);
         int blocked = event[0x2C] || ((event[0x33] || owner) && owner != 2);
@@ -535,7 +567,8 @@ static void THISCALL rh_input_main(void *root, void *input, u8 *event)
      * score/speed/flare targets are suppressed below; consume our area before
      * returning to the outer battlefield input layer. */
     rh_main_input(root,input,event);
-    WG_GUARD(WF_RAIL) { rh_input_ours(root,input,event); }
+    WG_GUARD(WF_PANEL) { rh_input_panel(root,input,event); }
+    WG_GUARD(WF_RAIL) { rh_input_ours(root,event); }
     /* Let native widgets, the panel and our rail act first: a press any of them
      * consumed is passed as over_ui, which LoS tracking ignores. */
     WG_GUARD(WF_LOS) { rh_follow_click(event); }

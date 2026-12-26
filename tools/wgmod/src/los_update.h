@@ -170,12 +170,19 @@ static void los_update(void *cursor, const float *position)
     if (!same_unit) g_los_motion_tick = tick-1000;
     if (moved || !same_unit) memcpy(g_los_motion_position,ground.snapshot,sizeof g_los_motion_position);
     g_los_motion_id = unit.id;
-    int moving = tick-g_los_motion_tick < 400;
     float radius = detached ? g_los_reference_ground_sight : los_detection_radius(&detection);
     u32 controls = los_controls_state();
     u32 mesh = (controls & LOS_CONTROL_MESH) != 0;
     /* Keep the spotting radius, but spend no terrain slots on disabled rings. */
     if (detached || !(controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH))) detection.count = 0;
+    /* A holding unit's rings change when it fires (each weapon's noise), when cover changes or when a ring set is
+     * switched on. Treat that as movement: fast sweeps, each shown when finished, with the last one up until then.
+     * Restarting the dense sweep instead blanked the overlay on every change. */
+    const los_overlay_header *shown = &g_los_overlay_work.header;
+    if (same_unit && shown->active && shown->shooter_id == unit.id && shown->detection.mode == detection.mode &&
+        (!los_detection_equal(&shown->detection,&detection) || !los_close(shown->radius,radius,units)))
+        g_los_motion_tick = tick;
+    int moving = tick-g_los_motion_tick < 400;
     u32 cells = g_los_overlay_cells;
     if (moving) {
         /* A power-of-two moving grid always has a small initial lattice, even

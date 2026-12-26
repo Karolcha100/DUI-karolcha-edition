@@ -448,7 +448,8 @@ static int pl_detail_on(const pm_model *m, u32 col)
 #define PL_DROW 15     /* fire detail row */
 #define PL_DPAD 3      /* fire detail block's top and bottom padding */
 
-static void pl_detail(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, float x0, float x1, float bottom)
+/* Returns the block's top. */
+static float pl_detail(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, float x0, float x1, float bottom)
 {
     u32 n = m->n;
     float rh = pl_px(c, PL_DROW), padv = pl_px(c, PL_DPAD);
@@ -521,6 +522,7 @@ static void pl_detail(pdraw *d, const pl_ctx *c, const pm_model *m, u32 col, flo
         }
 #undef PL_D
     }
+    return top;
 }
 
 /* ---- unit chips ---- */
@@ -568,6 +570,8 @@ typedef struct {
     float frame[4], name[4];
     int col_shown[PM_COLS];
     float col[PM_COLS][4];
+    int detail_shown[PM_COLS];
+    float detail[PM_COLS][4]; /* the fire-detail block above weapon k, down to the weapons row */
     int cargo_shown[4];
     float cargo[4][4];        /* the passenger line of unit i's chip */
     int sup_shown;
@@ -873,7 +877,9 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
             if (!detail[k]) continue;
             float cx0, cx1;
             pl_cell(x0, x1, g, k, PM_COLS, &cx0, &cx1);
-            pl_detail(d, &c, m, k, cx0, cx1, y0 - g);
+            float top = pl_detail(d, &c, m, k, cx0, cx1, y0 - g);
+            g_pl_hits.detail_shown[k] = 1;
+            pl_set(g_pl_hits.detail[k], cx0, top, cx1, y0);
         }
 
     /* tooltip naming the chip readout under the mouse, drawn last so nothing covers it */

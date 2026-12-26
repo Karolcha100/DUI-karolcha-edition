@@ -1045,7 +1045,7 @@ static void THISCALL lr_text_draw(void *t, void *ctx)
  * show it on the plate instead. The minor-crit icon below (kind 0xD) stays vanilla's. */
 static void THISCALL lr_criticon_draw(void *c, void *ctx)
 {
-    if (*(u32 *)((u8 *)c + LR_CRITICON_KIND) == LR_CRITICON_STUN) { g_lr_n[LR_STATUS_HIDDEN]++; return; }
+    if (g_label_redesign && *(u32 *)((u8 *)c + LR_CRITICON_KIND) == LR_CRITICON_STUN) { g_lr_n[LR_STATUS_HIDDEN]++; return; }
     ((fn_panel_draw)LR_CRITICON_DRAW)(c, ctx);
 }
 

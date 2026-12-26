@@ -30,6 +30,12 @@ static const char *const eq_keys[EQ_KINDS] = {
     "objective_contested", "objective_lost_by_enemy",
     "spawn_point_secured_by_enemy", "spawn_point_lost_by_enemy"
 };
+/* Sounds of keys missing from dui.ini: the shipped values, in eq_keys order (tests/check-config.py compares). */
+static const char *const eq_default_sounds[EQ_KINDS] = {
+    "native", "0", "0", "1", "native", "native", "native", "0", "1", "0", "1",
+    "0", "1", "0", "1", "0", "1", "1", "1", "0", "0", "0",
+    "0", "0", "0", "0", "0", "0", "0", "native", "0", "0", "0"
+};
 static const char *const eq_labels[EQ_KINDS] = {
     "Beacon placed", "Half of battle time elapsed", "Quarter of battle time remaining", "Unit destroyed",
     "Objective secured", "Objective lost", "Objective secured by enemy", "FOB captured", "FOB lost",

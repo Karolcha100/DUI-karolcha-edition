@@ -41,16 +41,20 @@ static void load_config(HANDLE self)
     g_log = CreateFileA(path, 0x40000000 /*GENERIC_WRITE*/, 1 /*SHARE_READ*/, 0, 2 /*CREATE_ALWAYS*/, 0x80, 0);
 
     path[0] = 0; scat(path, g_dir); scat(path, "dui.ini");
+    /* Missing keys, or the whole file, mean the shipped settings (tests/check-config.py compares them). */
+    HANDLE ini = CreateFileA(path, 0x80000000u /*GENERIC_READ*/, 3 /*SHARE_READ|WRITE*/, 0, 3 /*OPEN_EXISTING*/, 0x80, 0);
+    if (ini != (HANDLE)-1) CloseHandle(ini);
+    else log_s("dui: dui.ini not found beside dui.dll (is it named dui.ini.txt?); using the default settings\n");
     events_config(path);
     g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
-    g_label_redesign = (int)GetPrivateProfileIntA("labels", "redesign", 0, path);
+    g_label_redesign = (int)GetPrivateProfileIntA("labels", "redesign", 1, path);
     g_label_tiles = (int)GetPrivateProfileIntA("labels", "tiles", 1, path) != 0;
     g_label_lock_tile = (int)GetPrivateProfileIntA("labels", "lock_tile", 1, path) != 0;
     g_label_crit_line = (int)GetPrivateProfileIntA("labels", "crit_line", 1, path) != 0;
     g_label_morale_ring = (int)GetPrivateProfileIntA("labels", "morale_ring", 1, path) != 0;
     g_label_stun_stripes = (int)GetPrivateProfileIntA("labels", "stun_stripes", 1, path) != 0;
-    g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 1, path);
-    g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 0, path);
+    g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 0, path);
+    g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 1, path);
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 100, path);
@@ -59,7 +63,7 @@ static void load_config(HANDLE self)
     g_los_alt_double_tap = (int)GetPrivateProfileIntA("los", "alt_double_tap", 1, path) != 0;
     g_orders = (int)GetPrivateProfileIntA("orders", "enabled", 1, path) != 0;
     g_artillery = (int)GetPrivateProfileIntA("artillery", "enabled", 1, path) != 0;
-    g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 0, path);
+    g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 1, path);
     g_panel_detail_always = (int)GetPrivateProfileIntA("panel", "fire_detail", 0, path) == 1;
     g_panel_scale = GetPrivateProfileIntA("panel", "scale", 125, path);
     if (g_panel_scale < 50 || g_panel_scale > 200) g_panel_scale = 125;

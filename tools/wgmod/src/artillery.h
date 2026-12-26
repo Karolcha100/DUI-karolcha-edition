@@ -67,7 +67,9 @@
 #define AR_KEY_COMPANY_UNIT  0x148
 #define AR_KEY_WEAPON_MANAGER 0x208
 #define AR_PROJECTILES   ((u8 *const *)0x0203C328u)
+#ifndef AR_SIM_CLOCK  /* tests/orders.c points it at a mock */
 #define AR_SIM_CLOCK     ((u8 *const *)0x0201D318u)
+#endif
 #ifndef AR_ALLIANCE   /* tests/fuzz-orders.c points it at a mock */
 #define AR_ALLIANCE      ((u8 *const *)0x02025F94u)
 #endif

@@ -308,6 +308,15 @@ static void wb_input(const wb_spot *s, void *in, u8 *event)
     WbAfterInput(w);
 }
 
+/* On the panel as drawn: its body, or a fire-detail block standing on it. The space beside a block is the map's. */
+static int wb_panel_hit(float x, float y)
+{
+    if (pl_in(g_pl_hits.frame, x, y)) return 1;
+    for (u32 k = 0; k < PM_COLS; k++)
+        if (g_pl_hits.detail_shown[k] && pl_in(g_pl_hits.detail[k], x, y)) return 1;
+    return 0;
+}
+
 static void wb_panel_input_ours(void *panel, void *in, u8 *event)
 {
     u8 *p = panel;
@@ -317,7 +326,7 @@ static void wb_panel_input_ours(void *panel, void *in, u8 *event)
     p[0x50] &= (u8)~1;
     WbFlushDeferred(p);
     float x = *(const float *)(event + 0x20), y = *(const float *)(event + 0x24);
-    if (!event[0x2C] && !event[0x33] && !*(const u32 *)(event + 0x34) && pl_in(g_pl_hits.frame, x, y) &&
+    if (!event[0x2C] && !event[0x33] && !*(const u32 *)(event + 0x34) && wb_panel_hit(x, y) &&
         !wb_control_hit(x, y)) {
         event[0x33] = 1;
         *(u32 *)(event + 0x34) = 0;

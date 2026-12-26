@@ -42,6 +42,11 @@ static void feature_disable(u32 feature)
     }
 }
 
+/* The release tag, from build.sh. */
+#ifndef WG_VERSION
+#define WG_VERSION "dev"
+#endif
+
 static void install_game_features(void)
 {
     patch_begin("decimal points/income"); install_income(); patch_commit();
@@ -80,6 +85,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         DisableThreadLibraryCalls(self);
         load_config(self);
         install_fault_log(self);
+        log_hex("dui: Dostoyevsky UI " WG_VERSION ", build ",g_fault_self_stamp);
         if (!validate_game_image()) {
             log_s("dui: unsupported executable image; no game hooks\n");
             return 1;

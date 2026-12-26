@@ -57,7 +57,7 @@ next to `dui.dll` (see *Panel font*); without it the panel uses its built-in fon
 
 The **ground line-of-sight overlay** is available with `[los] enabled=1`. Hold left Alt: with no units
 selected it follows the ground under the mouse; selecting one ground unit or helicopter anchors it to
-that unit. Left-click the ground (not a unit or the HUD) to switch to mouse tracking while keeping the unit selected
+that unit. With left Alt held, left-click the ground (not a unit or the HUD) to switch to mouse tracking while keeping the unit selected
 (a click that places an order picked from the order panel or by hotkey does not switch);
 click a unit to follow it again. Changing the selected unit also restores unit tracking. With a stack (more
 than one unit) selected it follows the mouse, as with no selection. The viewing team must have identified a selected unit; merely spotted,
@@ -287,12 +287,12 @@ modes have been removed.
 The mod reads game objects that other threads own, so a read can now and then land on memory the game just freed.
 Each place where a hook runs our code over such objects is guarded (`src/fault_guard.h`). If the code faults, the
 frame is cut short instead of the game crashing: a label tile, a panel frame or an order line is missing for a
-moment. `dui.log` gets a `dui: FAULT ...` line either way, naming the feature (labels, los, orders, artillery,
-panel, rail, events, minimap) and whether it was recovered; map its address against `build/dui.map` of the same
-build.
+moment. `dui.log` starts with the mod's version and build stamp, and gets a `dui: FAULT ...` line either way, naming the feature (labels, los, orders, artillery,
+panel, rail, events, minimap) and whether it was recovered; map its address against `dui.map` of the same
+build (attached to each release).
 
 Three faults of one feature within five seconds switch that feature off for the rest of the session (the game's own
-panel, right HUD or labels come back where they were replaced) and add a line to `dui.fault` beside the exe. The
+panel, right HUD, labels, alert sounds and Space come back where they were replaced) and add a line to `dui.fault` beside the exe. The
 next launch of the same build then starts with that feature off and says so in `dui.log`. Delete `dui.fault`
 to turn it back on; a new build ignores and removes a stale file. A fault the guards cannot resume (inside the
 game's own code, or with no guard around it) is still fatal, but a fault under a guard is recorded the same way.
@@ -336,7 +336,8 @@ without executing game callbacks. Like the native-boundary regressions, it needs
 32-bit libc and an environment that permits 32-bit executables. These checks do
 not replace native Windows gameplay and teardown validation.
 
-`sh package.sh` builds `build/dui.zip`, containing `version.dll`, `dui.dll` and the source `dui.ini` unchanged.
+`sh package.sh` builds `build/dui.zip`, containing `version.dll`, `dui.dll`, the source `dui.ini` unchanged,
+`INSTALL.txt` and the licences. `VERSION=tag` sets the version named in `dui.log`.
 The source INI enables the overlay by default; set `[los] enabled=0` to disable it.
 
 `sh tests/run-orders.sh` checks the order display's fingerprints, class vtables (RTTI) and decoded order token
@@ -383,7 +384,7 @@ the game's 32-bit pointer fields. Mocks do not establish native Windows ABI or g
 2. Copy `build/version.dll`, `build/dui.dll` and `dui.ini` next to `WarGame3.exe` in the Windows game folder.
 3. Launch normally. `dui.log` appears next to the exe. No launch options are required.
 
-Alternatively, extract `build/dui.zip` and copy all three files beside `WarGame3.exe`; its INI enables
+Alternatively, extract `dui.zip` (from a release, or `build/`) and copy the two DLLs and `dui.ini` beside `WarGame3.exe`; its INI enables
 the overlay. Select one ground unit/helicopter and hold left Alt. No Fire Pos. command or special launch option is needed.
 To uninstall, remove `version.dll`, `dui.dll` and `dui.ini`.
 
@@ -714,7 +715,7 @@ The first Alt press starts with only `MESH` lit; later presses restore the previ
 While Alt is held, `MESH` replaces the roster/log collapse button and independently toggles the
 terrain wash, grid and contour.
 Releasing Alt hides the overlays and brings the markers back. Entering LoS cancels marker placement
-and its editor. Releasing Alt restores the roster/log button. Match teardown resets the
+and its editor; the game's marker hotkeys still work while the tool is open (latched). Releasing Alt restores the roster/log button. Match teardown resets the
 rail and ends the active LoS session while retaining its saved choices.
 
 Game clock: the top of the rail shows the match clock (`M:SS`, no label). In a timed match it counts down; click it
@@ -756,6 +757,9 @@ corridor locations use the zone's representative XY. Timer rows have no map targ
 includes own and unnamed markers when the native placement requests notification; initialization
 rebuilds are ignored. Extensions such as ammo/fuel thresholds, enemy contacts and critical effects
 are not in this first version.
+
+Objective, spawn-point and corridor rows cover your whole side: a zone an ally captures or loses counts as yours,
+and one passing between players of the same side logs nothing.
 
 **Objective contested** is logged when command units of both sides are in a zone, which leaves it
 without an owner. It takes the place of **Objective lost** when the zone was yours; its air, naval

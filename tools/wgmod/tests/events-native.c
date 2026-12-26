@@ -194,7 +194,9 @@ static void *THISCALL camera(void *desc, u32 *out, const float *pos)
 }
 static void *THISCALL get_zones(void *w) { assert(w == world); return zones; }
 static void *THISCALL get_zone(void *z, u32 id) { assert(z == zones && (id == 42 || id == 43)); return zone; }
-static int hostile(int a, int b) { assert(a == 1); return b == 2; }
+/* Player 1 is local, 3 an ally; 2 and 4 are the enemy's. */
+static int hostile(int a, int b) { assert(a == 1 && b >= 0); return b == 2 || b == 4; }
+static int allied(int a, int b) { assert(a == 1 && b >= 0); return b == 1 || b == 3; }
 static int evaluations, next_contested;
 static u8 *next_owner;
 static void evaluate(void) { assert(!g_events_lock); zone[0xA4] = (u8)next_contested; *(u8 **)(zone+0xD0) = next_owner; evaluations++; }
@@ -247,7 +249,7 @@ static void fixture(void)
     map_function(0x70AC20,local_player); map_function(0xB00700,deref); map_function(0xB00690,deref);
     map_function(0xC52DE0,module_unit); map_function(0xB9C370,unit_name); map_function(0x4F92A0,release);
     map_function(0xBB7F70,get_hud); map_function(0x9AABD0,camera); map_function(0xAB0120,get_zones);
-    map_function(0xC173D0,get_zone); map_function(0xA635E0,hostile);
+    map_function(0xC173D0,get_zone); map_function(0xA635E0,hostile); map_function(0xA635C0,allied);
     map_function(0x6C15B0,audio_instance); map_function(0x6D3390,audio_play);
     map_function(EVENTS_CAMP,local_camp); map_function(EVENTS_EVALUATE,evaluate);
     static u8 camp_data[0xE0]; *(void **)0x201E6A0 = camp_data;
@@ -806,7 +808,8 @@ static void contest_step(int contested, u8 *owner)
 }
 static void contest_checks(u8 *event, u8 *team, u8 *prev)
 {
-    static u8 ours_team[0x60], enemy_team[0x60];
+    static u8 ours_team[0x60], enemy_team[0x60], ally_team[0x60];
+    *(int *)(ally_team+0x5C) = 3;
     static u32 pairs[2];
     *(int *)(ours_team+0x5C) = 1; *(int *)(enemy_team+0x5C) = 2;
     pairs[0] = 42; pairs[1] = (u32)zone;
@@ -821,6 +824,8 @@ static void contest_checks(u8 *event, u8 *team, u8 *prev)
 
     /* A contest that empties a held zone reports the holder's loss. */
     clear(); contest_step(0,ours_team); contest_step(1,0); contest_step(0,0);
+    assert(g_events.count == 1 && g_events.row[0].kind == EQ_OBJECTIVE_LOST);
+    clear(); contest_step(0,ally_team); contest_step(1,0); contest_step(0,0);
     assert(g_events.count == 1 && g_events.row[0].kind == EQ_OBJECTIVE_LOST);
     clear(); contest_step(0,enemy_team); contest_step(1,0); contest_step(0,0);
     assert(g_events.count == 1 && g_events.row[0].kind == EQ_OBJECTIVE_LOST_ENEMY);
@@ -961,6 +966,17 @@ int main(void)
     assert(!strcmp(g_events.row[0].text,"Spawn point lost by enemy: ALPHA"));
     assert(!strcmp(g_events.row[1].text,"Objective lost by enemy: ALPHA"));
     assert(objective_calls == 4);
+    /* An ally's zones are the side's own; a zone passing between players of one side is no news. */
+    static const struct { int owner, previous; u32 kind; } side[] = {
+        {3,-1,EQ_OBJECTIVE_SECURED}, {3,2,EQ_OBJECTIVE_SECURED}, {-1,3,EQ_OBJECTIVE_LOST}, {2,3,EQ_OBJECTIVE_ENEMY},
+        {1,3,EQ_KINDS}, {3,1,EQ_KINDS}, {4,2,EQ_KINDS}, {-1,4,EQ_OBJECTIVE_LOST_ENEMY}, {4,-1,EQ_OBJECTIVE_ENEMY}};
+    for (u32 i = 0; i < sizeof side/sizeof *side; i++) {
+        clear(); *(int *)(team+8) = side[i].owner; *(int *)(prev+8) = side[i].previous;
+        events_objective(manager,event);
+        int found = 0;
+        for (u32 k = 0; k < g_events.count; k++) found |= g_events.row[k].kind == side[i].kind;
+        assert(side[i].kind == EQ_KINDS ? !g_events.count : found);
+    }
     contest_checks(event,team,prev);
     seen |= EQ_BIT(EQ_OBJECTIVE_CONTESTED)|EQ_BIT(EQ_OBJECTIVE_LOST_ENEMY)|EQ_BIT(EQ_SPAWN_ENEMY)|EQ_BIT(EQ_SPAWN_LOST_ENEMY);
 

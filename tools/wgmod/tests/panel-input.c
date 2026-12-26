@@ -112,7 +112,17 @@ int main(void)
     CHECK(after_input == 10 && deferred == 10 && fallback == 0);
     g_pl_hits.shown = 0;
     input(panel, 0, 5, 5, 0); CHECK(fallback == 1);
-    puts(fails ? "panel input: FAIL" : "panel input: ownership refresh, scaled routing, off/on and blocked clicks pass");
+    /* A fire-detail block stands above the frame: it takes the click, the space beside it does not. */
+    g_pl_hits.shown = 1; g_wb_nspot = 0;
+    g_pl_hits.detail_shown[1] = 1; pl_set(g_pl_hits.detail[1], 475, 105, 722, 190);
+    for (int k = 0; k < 3; k++) {
+        static const float at[3][2] = {{600, 150}, {300, 150}, {600, 100}};
+        u8 event[0x50] = {0};
+        *(float *)(event + 0x20) = at[k][0]; *(float *)(event + 0x24) = at[k][1]; *(int *)(event + 0x38) = 1;
+        hk_panel_input(panel, 0, event);
+        CHECK(event[0x33] == (k == 0));
+    }
+    puts(fails ? "panel input: FAIL" : "panel input: ownership refresh, scaled routing, off/on, blocked clicks and fire-detail blocks pass");
     return fails ? 1 : 0;
 }
 #endif

@@ -344,8 +344,8 @@ static void rail_editor_focus_checks(void)
     assert(!owner[2] && !*(u32 *)(editor+0xB4) && !*(u32 *)(editor+0xB8) && !child[1]);
     assert(!(editor[0xBC]&1));
 
-    /* Visible custom typing retains focus and its request. Hidden/disabled/detached editors, LoS and marker
-     * placement release it. Placement and the editor's visible flag are preserved by the cleanup. */
+    /* Visible custom typing retains focus and its request. Hidden/disabled/detached editors and marker
+     * placement release it; an open LoS tool (scenario 4) does not. Placement and the editor's visible flag are preserved by the cleanup. */
     for (int scenario = 0; scenario < 7; scenario++) {
         *(u32 *)(flare+0xDC) = 3;
         *(u8 **)(editor+8) = flare+0x54;
@@ -358,9 +358,8 @@ static void rail_editor_focus_checks(void)
         if (scenario == 5) placement[0xC] = 1;
         if (scenario == 6) *(u32 *)(flare+0xDC) = 0;
         rh_editor_unfocus();
-        assert(!!owner[2] == (scenario == 0));
-        assert(!!*(u32 *)(editor+0xB4) == (scenario == 0));
-        assert(!!(editor[0xBC]&1) == (scenario == 0));
+        int keeps = scenario == 0 || scenario == 4;
+        assert(!!owner[2] == keeps && !!*(u32 *)(editor+0xB4) == keeps && !!(editor[0xBC]&1) == keeps);
         assert(placement[0xC] == (scenario == 5));
         assert(editor[0x26] == (scenario == 1 ? 0 : 1));
     }
@@ -1076,6 +1075,59 @@ static void THISCALL follow_native_input(void *root, void *input, u8 *event)
     if (follow_native_consumed) event[0x33] = 1;
 }
 
+/* A feature switched off in the middle of a match hands back what it replaced. */
+static int off_native_draws, off_icon_draws, off_children, off_sounds, off_hq, off_spaces;
+static void THISCALL off_main_draw(void *root, void *ctx) { (void)root; (void)ctx; assert(!g_rh_replacing); off_native_draws++; }
+static void THISCALL off_children_draw(void *w, void *ctx) { (void)w; (void)ctx; off_children++; }
+static void THISCALL off_icon_draw(void *w, void *ctx) { (void)w; (void)ctx; off_icon_draws++; }
+static void THISCALL off_sound(void *hud, void *key) { (void)hud; (void)key; off_sounds++; }
+static int THISCALL off_hq_mock(void *m, void *a, void *b, void *c, void *d, int e, void *f)
+{ (void)m; (void)a; (void)b; (void)c; (void)d; (void)f; assert(e == 5); off_hq++; return 7; }
+static void THISCALL off_space(void *history) { (void)history; off_spaces++; }
+static void feature_off_checks(void)
+{
+    fixture();
+    patch_begin("feature off mocks");
+    income_mock_at(LR_CRITICON_DRAW,off_icon_draw); income_mock_at(0x10C4B90,off_children_draw);
+    income_mock_at(0xA954B0,off_hq_mock);
+    assert(patch_commit());
+    /* Merged labels' stun icon: ours to hide only while the stripes show it. */
+    static u8 icon[LR_CRITICON_KIND+4];
+    *(u32 *)(icon+LR_CRITICON_KIND) = LR_CRITICON_STUN;
+    g_label_redesign = 1; lr_criticon_draw(icon,0); assert(!off_icon_draws);
+    g_label_redesign = 0; lr_criticon_draw(icon,0); assert(off_icon_draws == 1);
+    /* The game's sounds, HQ speech and Space. */
+    events_key_original = off_sound; events_space_original = off_space;
+    g_events_active = 1;
+    events_silent_key(0,0); events_space(0); assert(!events_no_hq(0,0,0,0,0,5,0));
+    assert(!off_sounds && !off_spaces && !off_hq);
+    feature_disable(WF_RAIL);   /* the log goes with the rail */
+    events_silent_key(0,0); events_space(0); assert(events_no_hq(0,0,0,0,0,5,0) == 7);
+    assert(off_sounds == 1 && off_spaces == 1 && off_hq == 1);
+    /* The rail: the native draw runs once, and nothing is replaced. */
+    fn_panel_draw saved_draw = rh_main_draw; rh_input_fn saved_input = rh_main_input;
+    rh_main_draw = off_main_draw; rh_main_input = follow_native_input; follow_native_consumed = 0;
+    g_feature_off[WF_RAIL] = 1; g_rh_visible = g_rh_pressed = 1;
+    rh_draw_main(0,0);
+    assert(off_native_draws == 1 && !off_children && !g_rh_visible && !g_rh_pressed);
+    /* The bottom panel still gets its input: the mouse for hover, and presses on its weapon cells. */
+    u8 event[0x40] = {0};
+    *(float *)(event+0x20) = 150; *(float *)(event+0x24) = 60; *(int *)(event+0x38) = 1;
+    static u8 panel[P_SHOWN+4]; panel[P_SHOWN] = 1;
+    g_wb_actions_enabled = g_pl_hits.shown = 1; g_wb_panel = panel; g_wb_tick = GetTickCount();
+    g_wb_ncontrol = 1; memset(&g_wb_control[0],0,sizeof g_wb_control[0]); pl_set(g_wb_control[0].r,100,50,200,70);
+    g_ui_mouse_ok = 0;
+    rh_input_main(0,0,event);
+    assert(event[0x33] && g_ui_mouse_ok && g_ui_mouse[0] == 150);
+    /* With the panel off as well, nothing of ours takes the press. */
+    g_feature_off[WF_PANEL] = 1; event[0x33] = 0; rh_input_main(0,0,event); assert(!event[0x33]);
+    g_feature_off[WF_RAIL] = g_feature_off[WF_PANEL] = 0;
+    g_wb_actions_enabled = g_pl_hits.shown = g_wb_ncontrol = 0; g_wb_panel = 0;
+    rh_main_draw = saved_draw; rh_main_input = saved_input;
+    fixture();
+    puts("features off mid-match: stun icon, sounds, HQ, Space, native HUD and panel input pass");
+}
+
 static void los_root_input_checks(void)
 {
     /* Click tracking must work with both replacement HUDs disabled. */
@@ -1117,7 +1169,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks(); zone_name_checks();
+    panel_texture_dependency_checks(); zone_name_checks(); feature_off_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

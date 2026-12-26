@@ -49,7 +49,7 @@ static void events_config(const char *path)
     if (g_events_sound_ms > 60000) g_events_sound_ms = 1500;
     for (u32 i = 0; i < EQ_KINDS; i++) {
         char value[ES_PATH+1];
-        u32 n = GetPrivateProfileStringA("event_sounds",eq_keys[i],"0",value,sizeof value,path);
+        u32 n = GetPrivateProfileStringA("event_sounds",eq_keys[i],eq_default_sounds[i],value,sizeof value,path);
         memset(&g_events_sound[i],0,sizeof g_events_sound[i]);
         if (n >= ES_PATH || !es_parse(&g_events_sound[i],i,value,g_dir)) {
             log_s("dui: invalid event sound (silent): "); log_s(eq_keys[i]); log_s("\n");
@@ -277,12 +277,15 @@ static void events_target_message(void *manager, void *event, u32 kind)
     events_unit(unit,name,sizeof name,pos,&located);
     events_message(kind,name,located ? pos : 0);
 }
-static void THISCALL events_damage(void *manager, void *event)
-{ } /* Damage is collected once at application, together with suppression. */
 /* The native handlers still run after collection: they show the game's own text popups. Their HUD sounds
  * and HQ requests are dropped at the shared sites patched in install_events. */
 typedef void (THISCALL *events_callback_fn)(void *, void *);
-static events_callback_fn events_death_original, events_objective_original;
+static events_callback_fn events_death_original, events_objective_original, events_damage_original;
+/* Damage is collected once at application, together with suppression. The replacements that drop something of the
+ * game's (this one, the silent sounds, HQ, Space) hand it back once the log is off: a fault can switch it, or the
+ * rail that draws it, off in the middle of a match (feature_disable). */
+static void THISCALL events_damage(void *manager, void *event)
+{ if (!g_events_active) events_damage_original(manager,event); }
 static void THISCALL events_death(void *manager, void *event)
 {
     WG_GUARD(WF_EVENTS) { events_target_message(manager,event,EQ_DESTROYED); }
@@ -373,8 +376,8 @@ static void THISCALL events_hint(void *manager, const u32 *token, float duration
     WG_GUARD(WF_EVENTS) { events_hint_run(token,name); }
     events_hint_original(manager,token,duration,name,flag);
 }
-/* Objective ownership callback contains notification output only. Mirror its native relation/mode
- * predicates, and copy the zone's representative XY (constructor BBD9D0 from geometry 958970).
+/* Objective ownership callback contains notification output only. The native one reports the local player's own
+ * zones and the enemy's; the log covers the whole side, allies included. Mirror its mode predicates, and copy the zone's representative XY (constructor BBD9D0 from geometry 958970).
  * Camera navigation resolves terrain height; no live zone pointer reaches the UI. */
 static const float *events_zone(const u8 *zone, char *name, u32 cap, float *pos)
 {
@@ -386,6 +389,12 @@ static int events_hostile(int a, int b)
 {
     typedef int (__attribute__((cdecl)) *hostile_fn)(int, int);
     return ((hostile_fn)0xA635E0)(a,b) & 0xFF;
+}
+/* Owners are team numbers, one per player: is b (-1: nobody) the local player a, or an ally? */
+static int events_ours(int a, int b)
+{
+    typedef int (__attribute__((cdecl)) *allied_fn)(int, int);
+    return b != -1 && (a == b || (((allied_fn)0xA635C0)(a,b) & 0xFF));
 }
 /* The match's zone manager, or 0. */
 static u8 *events_zones(void)
@@ -409,11 +418,12 @@ static void events_objective_run(void *manager, void *event)
     if (!readable(zone,0xE0) || *(u32 *)zone != 0x19ABE54) return;
     char name[128]; float pos[3];
     const float *position = events_zone(zone,name,sizeof name,pos);
-    int ours = *(int *)(local+0x5C), owner = *(int *)team;
+    int ours = *(int *)(local+0x5C), owner = *(int *)team, was = *(int *)previous;
     int links = *(u32 *)(zones+4) == 2;
     /* The zone's counts of land, air and sea entry points (filled by BC0B70, BBFEB0, BC0650). */
     int land = links && *(u32 *)(zone+0x50), air = links && *(u32 *)(zone+0x78), naval = links && *(u32 *)(zone+0xA0);
-    if (owner == ours) {
+    if (events_ours(ours,owner)) {
+        if (events_ours(ours,was)) return;   /* handed over within the side */
         events_message_subject(EQ_OBJECTIVE_SECURED,name,position,*(u32 *)zone_id+1);
         if (land) events_message_subject(EQ_SPAWN_SECURED,name,position,*(u32 *)zone_id+1);
         if (air) events_message_subject(EQ_AIR_SECURED,name,position,*(u32 *)zone_id+1);
@@ -421,8 +431,8 @@ static void events_objective_run(void *manager, void *event)
     } else if (owner == -1) {
         /* A contested zone has no owner either; events_contest reports that instead of a loss. The entry points
          * are lost all the same. */
-        int was = *(int *)previous, contested = links && zone[0xA4];
-        if (was != ours) {
+        int contested = links && zone[0xA4];
+        if (!events_ours(ours,was)) {
             if (was == -1 || !events_hostile(ours,was)) return;
             if (!contested) events_message_subject(EQ_OBJECTIVE_LOST_ENEMY,name,position,*(u32 *)zone_id+1);
             if (land) events_message_subject(EQ_SPAWN_LOST_ENEMY,name,position,*(u32 *)zone_id+1);
@@ -433,6 +443,7 @@ static void events_objective_run(void *manager, void *event)
         if (air) events_message_subject(EQ_AIR_LOST,name,position,*(u32 *)zone_id+1);
         if (naval) events_message_subject(EQ_NAVAL_LOST,name,position,*(u32 *)zone_id+1);
     } else if (events_hostile(ours,owner)) {
+        if (was != -1 && events_hostile(ours,was)) return;
         events_message_subject(EQ_OBJECTIVE_ENEMY,name,position,*(u32 *)zone_id+1);
         if (land) events_message_subject(EQ_SPAWN_ENEMY,name,position,*(u32 *)zone_id+1);
     }
@@ -469,7 +480,7 @@ static void events_contest_run(void)
         events_unlock();
         u32 kind = step == EP_ZONE_CONTESTED ? EQ_OBJECTIVE_CONTESTED :
                    step != EP_ZONE_EMPTIED ? EQ_KINDS :
-                   held == ours ? EQ_OBJECTIVE_LOST :
+                   events_ours(ours,held) ? EQ_OBJECTIVE_LOST :
                    events_hostile(ours,held) ? EQ_OBJECTIVE_LOST_ENEMY : EQ_KINDS;
         if (kind == EQ_KINDS) continue;
         char name[128]; float pos[3];
@@ -529,10 +540,21 @@ static void THISCALL events_flare(void *item, int notify)
     events_flare_original(item,notify);
     WG_GUARD(WF_EVENTS) { events_flare_after(f,fresh,notify); }
 }
-static void THISCALL events_silent_key(void *manager, void *key) { }
-static int THISCALL events_silent_flare(void *manager, const char *key) { return 0; }
-static void THISCALL events_no_position(void *manager, const float *pos, int type) { }
-static int THISCALL events_no_hq(void *manager, void *a, void *b, void *c, void *d, int e, void *f) { return 0; }
+typedef void (THISCALL *events_key_fn)(void *, void *);
+typedef int (THISCALL *events_flare_sound_fn)(void *, const char *);
+typedef void (THISCALL *events_position_fn)(void *, const float *, int);
+typedef int (THISCALL *events_hq_fn)(void *, void *, void *, void *, void *, int, void *);
+static events_key_fn events_key_original;
+static events_position_fn events_no_position_original;
+static fn_void events_space_original;
+static void THISCALL events_silent_key(void *manager, void *key)
+{ if (!g_events_active) events_key_original(manager,key); }
+static int THISCALL events_silent_flare(void *manager, const char *key)
+{ return g_events_active ? 0 : ((events_flare_sound_fn)0xBB3EE0)(manager,key); }
+static void THISCALL events_no_position(void *manager, const float *pos, int type)
+{ if (!g_events_active) events_no_position_original(manager,pos,type); }
+static int THISCALL events_no_hq(void *manager, void *a, void *b, void *c, void *d, int e, void *f)
+{ return g_events_active ? 0 : ((events_hq_fn)0xA954B0)(manager,a,b,c,d,e,f); }
 
 /* The same camera operation Space uses, without appending/pruning the stock history.
  * Descriptor +0x28 takes an 8-byte optional<float> result followed by the saved vec3. */
@@ -564,7 +586,10 @@ static void events_space_run(void)
     if (revision) events_navigate(revision);
 }
 static void THISCALL events_space(void *history)
-{ WG_GUARD(WF_EVENTS) { events_space_run(); } }
+{
+    if (!g_events_active) { events_space_original(history); return; }
+    WG_GUARD(WF_EVENTS) { events_space_run(); }
+}
 /* Play the selected stock stream through its existing audio instance, bypassing BOTH legacy
  * gates. Never modify the shared sound descriptor or a simulation object. Runs on UI only. */
 static int events_stock_sound(u32 cue)
@@ -715,7 +740,7 @@ static int install_events(void)
         {0xBFEDE0,0x478,0x0A8DADC6u},
         {0xAB0120,0x30,0x1A3A808Bu},
         {0xC173D0,0x66,0x6F3635F9u},
-        {0xA635E0,0x37,0xC8BAA75Du},
+        {0xA635C0,0x1F,0x099EC715u}, {0xA635E0,0x37,0xC8BAA75Du},
         {0xBBD9D0,0xD3,0xA5326243u},
         {0xBC4B90,0x57,0x4588A3C8u},
         {0x958970,0x2F,0x34ECBB77u},
@@ -769,7 +794,7 @@ static int install_events(void)
     static const u8 space[] = {0x83,0xEC,0x38,0xA1,0x18,0x17,0xDD,0x01};
     static const u8 end[] = {0x56,0x8B,0x35,0x80,0xBD,0x03,0x02};
     events_popup_original = hook(0xBFC930,popup,sizeof popup,events_popup);
-    hook(0xA95120,callback,sizeof callback,events_damage);
+    events_damage_original = hook(0xA95120,callback,sizeof callback,events_damage);
     events_death_original = hook(0xA951A0,callback,sizeof callback,events_death);
     events_objective_original = hook(0xBFEDE0,callback,sizeof callback,events_objective);
     events_batch_original = hook(0xC95040,batch,sizeof batch,events_batch);
@@ -779,9 +804,9 @@ static int install_events(void)
     events_hint_original = hook(0xAD4C30,callback,sizeof callback,events_hint);
     events_end_original = hook(0xBAE920,end,sizeof end,events_end);
     patch_u32(EVENTS_PHASE_SLOT,(u32)events_phase);
-    hook(0xA953F0,sound,sizeof sound,events_silent_key);
-    hook(0xBAE530,position,sizeof position,events_no_position);
-    hook(0x99E5B0,space,sizeof space,events_space);
+    events_key_original = hook(0xA953F0,sound,sizeof sound,events_silent_key);
+    events_no_position_original = hook(0xBAE530,position,sizeof position,events_no_position);
+    events_space_original = hook(0x99E5B0,space,sizeof space,events_space);
     /* The native minimap warnings, removal trails and own-loss effect stay; its Space enqueue is silenced
      * above. Event-specific sound and HQ requests are dropped here. */
     patch_call(0xAA68A0,events_silent_flare);

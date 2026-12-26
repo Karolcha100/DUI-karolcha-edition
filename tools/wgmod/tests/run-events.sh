@@ -7,6 +7,6 @@ clang -O2 -Wall -Wextra -Wno-unused-function tests/events.c -o build/test-events
 ./build/test-events
 clang -O2 -Wall -Wextra -Wno-unused-function tests/event-policy.c -o build/test-event-policy
 ./build/test-event-policy
-clang -m32 -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function -Wno-unused-parameter \
+clang -m32 -msse2 -mfpmath=sse -O2 -fno-pie -no-pie -Wall -Wextra -Wno-unused-function -Wno-unused-parameter \
     tests/events-native.c -pthread -o build/test-events-native
 ./build/test-events-native

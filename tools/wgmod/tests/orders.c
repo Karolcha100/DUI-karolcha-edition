@@ -41,6 +41,8 @@ static int g_artillery;
 static int g_orders = 1;
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"
+static const u8 *g_ar_test_clock;
+#define AR_SIM_CLOCK (&g_ar_test_clock)
 #include "../src/los.h"
 extern int puts(const char *);
 extern int printf(const char *,...);
@@ -673,6 +675,22 @@ static int orders_test_main(void)
     height_queries = 0;
     refresh();
     CHECK(height_queries <= 2);
+
+    /* Orders off, artillery on: the terrain budget still renews every refresh, and artillery's strips still draw
+     * (and only they: with artillery off instead, only the orders' part does). */
+    g_orders = 0; g_artillery = 1; g_od_queries = OD_QUERIES;
+    g_ar_test_clock = 0;
+    refresh(); CHECK(!g_od_queries && !published()->h.orders);
+    od_frame *marks = &g_od_published;
+    marks->h.strips = 2; marks->h.orders = 1; marks->h.next = 8; marks->h.texts = 0;
+    for (u32 i = 0; i < 2; i++) {
+        marks->strip[i].start = i*4; marks->strip[i].pairs = 2; marks->strip[i].colour = i ? 0xFF112233u : 0xFF445566u;
+        for (u32 k = 0; k < 4; k++) od_point(&marks->p[i*4+k],100+k*10.0f,100,1000,1);
+    }
+    marks->h.sequence++; render();
+    CHECK(quads_submitted == 1 && submitted_colour(0xFF112233u));
+    g_orders = 1; g_artillery = 0; render();
+    CHECK(quads_submitted == 1 && submitted_colour(0xFF445566u));
 
     if (failed) { printf("orders regression tests FAILED at line %d\n",failed); return 1; }
     puts("orders: route, WARNO looks per order, Shift queue, ownership, target sight, height cache, fade and submission pass");
