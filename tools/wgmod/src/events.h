@@ -47,11 +47,12 @@ static void events_config(const char *path)
     g_events_score_margin = GetPrivateProfileIntA("events","score_margin",1,path) != 0;
     g_events_sound_ms = GetPrivateProfileIntA("events","sound_cooldown_ms",1500,path);
     if (g_events_sound_ms > 60000) g_events_sound_ms = 1500;
+    g_es_pool_used = 0;
     for (u32 i = 0; i < EQ_KINDS; i++) {
-        char value[ES_PATH+1];
-        u32 n = GetPrivateProfileStringA("event_sounds",eq_keys[i],eq_default_sounds[i],value,sizeof value,path);
+        char *value = g_es_value;
+        u32 n = GetPrivateProfileStringA("event_sounds",eq_keys[i],eq_default_sounds[i],value,sizeof g_es_value,path);
         memset(&g_events_sound[i],0,sizeof g_events_sound[i]);
-        if (n >= ES_PATH || !es_parse(&g_events_sound[i],i,value,g_dir)) {
+        if (n >= ES_VALUE || !es_parse(&g_events_sound[i],i,value,g_dir)) {
             log_s("dui: invalid event sound (silent): "); log_s(eq_keys[i]); log_s("\n");
         }
         /* Optional <key>_red: absent leaves one cue for both sides, empty silences PACT. */
@@ -59,10 +60,10 @@ static void events_config(const char *path)
         eq_copy(key,eq_keys[i],sizeof key);
         u32 suffix = slen(key);
         eq_copy(key+suffix,"_red",sizeof key-suffix);
-        n = GetPrivateProfileStringA("event_sounds",key,"\1",value,sizeof value,path);
+        n = GetPrivateProfileStringA("event_sounds",key,"\1",value,sizeof g_es_value,path);
         memset(&g_events_sound_red[i],0,sizeof g_events_sound_red[i]);
         if (same_text(value,"\1")) continue;
-        if (n >= ES_PATH || !es_parse(&g_events_sound_red[i],i,value,g_dir)) {
+        if (n >= ES_VALUE || !es_parse(&g_events_sound_red[i],i,value,g_dir)) {
             log_s("dui: invalid event sound (silent): "); log_s(key); log_s("\n");
         }
         g_events_sound[i].red = &g_events_sound_red[i];
@@ -152,7 +153,8 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
     if (reason) {
         events_unlock(); events_diag_drop(16,"unit destruction",reason); return;
     }
-    int single = kind == EQ_HALF || kind == EQ_QUARTER || kind == EQ_MATCH_STARTED || kind == EQ_MATCH_ENDED;
+    int single = kind == EQ_HALF || kind == EQ_QUARTER || kind == EQ_MATCH_STARTED || kind == EQ_MATCH_ENDED ||
+                 kind == EQ_MATCH_WON || kind == EQ_MATCH_LOST || kind == EQ_MATCH_DRAW;
     if (single && (g_events_once & EQ_BIT(kind))) {
         events_unlock(); return;
     }
@@ -618,11 +620,12 @@ static int events_stock_sound(u32 cue)
 }
 static void events_play_sound(u32 kind, const es_sound *sound)
 {
-    int played = sound->cue == ES_WAV ? es_play_wav(sound->path) : events_stock_sound(sound->cue);
+    const char *file = sound->cue == ES_WAV ? es_pick(sound) : 0;
+    int played = file ? es_play_wav(file) : events_stock_sound(sound->cue);
     if (!played && !(g_events_sound_warned & EQ_BIT(kind))) {
         g_events_sound_warned |= EQ_BIT(kind);
         log_s("dui: could not play event sound: "); log_s(eq_keys[kind]);
-        if (sound->cue == ES_WAV) { log_s(" -> "); log_s(sound->path); }
+        if (file) { log_s(" -> "); log_s(file); }
         log_s("\n");
     }
 }
@@ -634,8 +637,9 @@ static int events_pact(void)
     u8 *local = events_local(), *data = *(u8 **)0x201E6A0;
     return readable(local,0x60) && readable(data,0xE0) && ((camp_fn)EVENTS_CAMP)(local) == 1;
 }
-/* Match start/end and pings are one-offs: they neither wait for nor restart the cooldown. */
-#define EVENTS_ALWAYS_SOUND (EQ_BIT(EQ_BEACON)|EQ_BIT(EQ_MATCH_STARTED)|EQ_BIT(EQ_MATCH_ENDED))
+/* Match start/end/result and pings are one-offs: they neither wait for nor restart the cooldown. */
+#define EVENTS_ALWAYS_SOUND (EQ_BIT(EQ_BEACON)|EQ_BIT(EQ_MATCH_STARTED)|EQ_BIT(EQ_MATCH_ENDED)| \
+                             EQ_BIT(EQ_MATCH_WON)|EQ_BIT(EQ_MATCH_LOST)|EQ_BIT(EQ_MATCH_DRAW))
 static void events_audio(void)
 {
     if (!g_events_active) return;
@@ -725,6 +729,47 @@ static void THISCALL events_end(void *world)
     events_end_original(world);
 }
 
+/* The game's end screen grades the match per side: its own lookups for a player's alliance and that alliance's object,
+ * then its result rule, so a lead below the draw margin stays a draw here too. */
+#define EVENTS_ALLIANCE 0xB79A10u   /* thiscall on a player: the alliance number, -1 for none */
+#define EVENTS_SIDE 0xA63350u       /* cdecl(out, alliance number): that alliance's object id, -1 for none */
+#define EVENTS_GRADE 0xC15750u      /* TModernWarfareVictoryType: 0 total defeat .. 4 draw .. 8 total victory */
+/* winner is an alliance number, -1 for none; reason is the script's end condition. Returns EQ_KINDS where the local
+ * player has no side. */
+static u32 events_result(int winner, int reason)
+{
+    typedef int (THISCALL *alliance_fn)(void *);
+    typedef u32 *(__attribute__((cdecl)) *side_fn)(u32 *, int);
+    typedef int (__attribute__((cdecl)) *grade_fn)(void *, const u32 *, int, const u32 *, int);
+    u8 *local = events_local(), *world = *(u8 **)0x201D318;
+    if (!readable(local,0x60) || !readable(world,0x40)) return EQ_KINDS;
+    int alliance = ((alliance_fn)EVENTS_ALLIANCE)(local);
+    if (alliance < 0) return EQ_KINDS;
+    u32 ours = ~0u, theirs = ~0u;
+    ((side_fn)EVENTS_SIDE)(&ours,alliance);
+    ((side_fn)EVENTS_SIDE)(&theirs,winner);
+    if (ours == ~0u) return EQ_KINDS;
+    /* The third argument marks the side as the local player's. */
+    int grade = ((grade_fn)EVENTS_GRADE)(*(void **)0x201D31C,&ours,1,&theirs,reason);
+    return grade > 4 ? EQ_MATCH_WON : grade < 4 ? EQ_MATCH_LOST : EQ_MATCH_DRAW;
+}
+/* TWorld.ShowEndGameScreen(winner, reason), the script call that opens the result screen, UI thread. */
+typedef void (THISCALL *events_screen_fn)(void *, int, int);
+static events_screen_fn events_screen_original;
+static void events_screen_run(int winner, int reason)
+{
+    if (!g_events_match_end) return;
+    u32 kind = events_result(winner,reason);
+    if (kind == EQ_KINDS) return;
+    events_message(kind,0,0);
+    events_audio();   /* now: the HUD update that usually plays cues may have stopped with the match */
+}
+static void THISCALL events_screen(void *world, int winner, int reason)
+{
+    WG_GUARD(WF_EVENTS) { events_screen_run(winner,reason); }
+    events_screen_original(world,winner,reason);
+}
+
 static int install_events(void)
 {
     if (!g_events_enabled) { if (!WG_FEATURE_OFF(WF_EVENTS)) log_s("dui: event log off in dui.ini\n"); return 0; }
@@ -772,6 +817,9 @@ static int install_events(void)
         {0x11BC990,0x7F,0x7F8D2859u},
         {0x19FF30C,0x8,0x08A46D27u},
         {0xBAE920,0x6B,0x2F14F1F9u},
+        {0xBB6980,0x128,0x7A086E23u}, /* result screen: winner and reason */
+        {0xB79A10,0xCD,0x033B9202u}, /* player's alliance number */
+        {0xA63350,0x106,0x82174223u}, /* alliance number to object id */
         {0xC15750,0x12A,0x72E1C979u},
         {0xC17840,0x244,0x70AA7A31u},
         {0xB91E40,0x3C,0x8AAE45DEu},
@@ -804,6 +852,7 @@ static int install_events(void)
     events_flare_original = hook(0xAA6650,flare,sizeof flare,events_flare);
     events_hint_original = hook(0xAD4C30,callback,sizeof callback,events_hint);
     events_end_original = hook(0xBAE920,end,sizeof end,events_end);
+    events_screen_original = hook(0xBB6980,callback,sizeof callback,events_screen);
     patch_u32(EVENTS_PHASE_SLOT,(u32)events_phase);
     events_key_original = hook(0xA953F0,sound,sizeof sound,events_silent_key);
     events_no_position_original = hook(0xBAE530,position,sizeof position,events_no_position);
@@ -815,6 +864,6 @@ static int install_events(void)
     patch_call(0xA94C6A,events_no_hq);
     patch_call(0xA94F0A,events_no_hq);
     g_events_active = 1;
-    log_s("dui: event log enabled (20 rows, 33 event types, configurable alarms)\n");
+    log_s("dui: event log enabled (20 rows, 36 event types, configurable alarms)\n");
     return 1;
 }

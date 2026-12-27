@@ -13,7 +13,8 @@ enum {
     EQ_DAMAGED, EQ_SUPPRESSED, EQ_PLAYER_LEFT, EQ_PLAYER_SURRENDERED,
     EQ_MATCH_STARTED, EQ_MATCH_ENDED, EQ_TEAM_WINNING, EQ_TEAM_WINNING_LOST, EQ_ENEMY_WINNING,
     EQ_ENEMY_WINNING_LOST, EQ_SPAWN_SECURED, EQ_SPAWN_LOST,
-    EQ_OBJECTIVE_CONTESTED, EQ_OBJECTIVE_LOST_ENEMY, EQ_SPAWN_ENEMY, EQ_SPAWN_LOST_ENEMY, EQ_KINDS
+    EQ_OBJECTIVE_CONTESTED, EQ_OBJECTIVE_LOST_ENEMY, EQ_SPAWN_ENEMY, EQ_SPAWN_LOST_ENEMY,
+    EQ_MATCH_WON, EQ_MATCH_LOST, EQ_MATCH_DRAW, EQ_KINDS
 };
 /* A set of kinds. */
 typedef unsigned long long eq_mask;
@@ -28,13 +29,15 @@ static const char *const eq_keys[EQ_KINDS] = {
     "match_started", "match_ended", "team_winning", "team_winning_lost", "enemy_winning", "enemy_winning_lost",
     "spawn_point_secured", "spawn_point_lost",
     "objective_contested", "objective_lost_by_enemy",
-    "spawn_point_secured_by_enemy", "spawn_point_lost_by_enemy"
+    "spawn_point_secured_by_enemy", "spawn_point_lost_by_enemy",
+    "match_won", "match_lost", "match_draw"
 };
 /* Sounds of keys missing from dui.ini: the shipped values, in eq_keys order (tests/check-config.py compares). */
 static const char *const eq_default_sounds[EQ_KINDS] = {
     "native", "0", "0", "1", "native", "native", "native", "0", "1", "0", "1",
     "0", "1", "0", "1", "0", "1", "1", "1", "0", "0", "0",
-    "0", "0", "0", "0", "0", "0", "0", "native", "0", "0", "0"
+    "0", "0", "0", "0", "0", "0", "0", "native", "0", "0", "0",
+    "0", "0", "0"
 };
 static const char *const eq_labels[EQ_KINDS] = {
     "Beacon placed", "Half of battle time elapsed", "Quarter of battle time remaining", "Unit destroyed",
@@ -45,7 +48,8 @@ static const char *const eq_labels[EQ_KINDS] = {
     "Match started", "Match ended", "Your team is winning", "Your team is no longer winning",
     "Enemy team is winning", "Enemy team is no longer winning", "Spawn point secured", "Spawn point lost",
     "Objective contested", "Objective lost by enemy",
-    "Spawn point secured by enemy", "Spawn point lost by enemy"
+    "Spawn point secured by enemy", "Spawn point lost by enemy",
+    "Match won", "Match lost", "Match drawn"
 };
 typedef struct {
     u32 revision, time_ms, count, kind, subject;

@@ -49,6 +49,12 @@ assert struct.unpack('<4f',raw(0x193D820,16)) == (-1.,-1.,-1.,1.)
 assert struct.unpack('<4f',raw(0x193D4E0,16)) == (1.,1.,1.,1.)
 call(0xAD6673,0x6C15B0)
 call(0xAD6684,0x6D3390)
+# The result screen's script binding parses a winner number and a reason and calls the hooked function; the hook takes
+# both off the stack. The grade function's three rule arguments are as read in events_result.
+call(0xA58E5D,0xBB6980)
+assert pe.cstr(0x1993134) == 'BiE'
+assert raw(0xBB6AA5,3) == bytes.fromhex('c20800')
+assert raw(0xBF8086,5)[0] == 0xe8 and raw(0xBF8090,3) == bytes.fromhex('83c414')
 # Departure banners: the script binding calls the hooked hint function, which takes four stack arguments.
 call(0xA262A1,0xAD4C30)
 assert raw(0xAD4D37,3) == bytes.fromhex('c21000')
@@ -74,7 +80,7 @@ keys = re.search(r'eq_keys\[EQ_KINDS\] = \{(.*?)\};',queue,re.S).group(1)
 keys = re.findall(r'"([a-z_]+)"',keys)
 ini = configparser.ConfigParser()
 ini.read(root / 'dui.ini')
-assert len(keys) == 33 and set(keys) == set(ini['event_sounds'])
+assert len(keys) == 36 and set(keys) == set(ini['event_sounds'])
 # String-valued cues and their parser are exercised by events-native.c.
 assert ini.getint('events','enabled') == 1
 assert ini.getint('events','match_start') == 0 and ini.getint('events','match_end') == 0
@@ -82,4 +88,4 @@ assert ini.getint('events','score_margin') == 1
 for key, expected in {'merge_ms':15000, 'damage_threshold':2, 'suppression_threshold':200,
                       'threshold_window_ms':6000, 'offscreen_only':1}.items():
     assert ini.getint('events',key) == expected
-print(f'events: {len(guards)} executable fingerprints, hook/camera/audio ABI sites and all 33 sound keys match')
+print(f'events: {len(guards)} executable fingerprints, hook/camera/audio ABI sites and all 36 sound keys match')

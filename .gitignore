@@ -3,7 +3,7 @@
 
 # Local assets that are not ours to publish, and game logs
 /bombard.ttf
-/voicepack/
+/*voicepack/
 /wgmod.log
 /dui.log
 

@@ -411,7 +411,7 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
             rh_text(d,px+44*s,py+12*s,8*s,10,e->located ? ">" : "",PL_MUTE,0);
             u32 color = e->kind == EQ_DESTROYED || e->kind == EQ_FOB_LOST || e->kind == EQ_SUPPLY_LOST ||
                         e->kind == EQ_BOAT_LOST || e->kind == EQ_TEAM_WINNING_LOST ||
-                        e->kind == EQ_ENEMY_WINNING ? PL_BAD : PL_TEXT;
+                        e->kind == EQ_ENEMY_WINNING || e->kind == EQ_MATCH_LOST ? PL_BAD : PL_TEXT;
             rh_text(d,px+56*s,py+12*s,(e->count > 1 ? 255 : 295)*s,10,e->text,color,0);
             if (e->count > 1) {
                 sb_clear(&b); sb_s(&b,"x"); sb_i(&b,e->count > 9999 ? 9999 : (int)e->count);

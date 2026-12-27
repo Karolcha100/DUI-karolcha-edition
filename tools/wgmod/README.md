@@ -775,7 +775,10 @@ separate "uncontested" row.
 **Match start and end** are off by default; set `[events] match_start=1` and/or `match_end=1`.
 **Match started** is the end of deployment, so joining a battle already in progress does not report
 it. **Match ended** appears as the game hides the HUD for its end screen, so expect to hear it rather
-than read it.
+than read it. **Match won**, **Match lost** and **Match drawn** come with `match_end=1` too, when
+the game opens its result screen: your side's result as that screen grades it, so a lead too small to
+count is a draw. They are sound keys of their own (`match_won`, `match_lost`, `match_draw`) on top of
+`match_ended`; to hear only the result, leave `match_ended=0`.
 
 **Score alerts** (`[events] score_margin=1`, the default) follow the game's own draw rule: a team is
 winning once its score is at least 10% above the other's (each counted as at least 1), otherwise the
@@ -821,8 +824,8 @@ loss, plus original cues for beacons and objective changes (a contest uses the o
 Other categories are silent, including an enemy losing an objective, match start/end, spawn points and the score alerts. The spawn point keys are `spawn_point_secured` and
 `spawn_point_lost`, plus `spawn_point_secured_by_enemy` and `spawn_point_lost_by_enemy` for the enemy's; their rows follow the objective's row for a zone with a land entry point, under the
 same game rule as corridors. The sound keys for the score and match rows
-are `match_started`, `match_ended`, `team_winning`, `team_winning_lost`, `enemy_winning` and
-`enemy_winning_lost`; match start/end sounds ignore the cooldown, as beacons do.
+are `match_started`, `match_ended`, `match_won`, `match_lost`, `match_draw`, `team_winning`, `team_winning_lost`,
+`enemy_winning` and `enemy_winning_lost`; match start, end and result sounds ignore the cooldown, as beacons do.
 Each category in `[event_sounds]` accepts:
 
 | Value | Sound |
@@ -832,6 +835,7 @@ Each category in `[event_sounds]` accepts:
 | `native` | This event's original HUD cue, or the generic alarm if it had none |
 | Any event key, such as `objective_secured` | That event's original HUD cue, usable for any category; the same fallback applies |
 | A path ending in `.wav` | A custom WAV file |
+| Several such paths separated by `\|` | One of those files, picked at random each time the cue plays |
 
 For example:
 
@@ -843,6 +847,18 @@ objective_lost=objective_lost
 unit_suppressed=objective_lost
 beacon_placed=sounds/beacon.wav
 ```
+
+To vary a cue, list its recordings on one line with `|` between them:
+
+```ini
+[event_sounds]
+objective_lost=sounds/lost-a.wav|sounds/lost-b.wav|sounds/lost-c.wav
+```
+
+Every entry must be a `.wav` path (`0`, `alarm`, `native` and event keys cannot be part of a list),
+and one invalid entry silences the whole setting. The choice is uniform, so the same file can play
+twice in a row. Lists work wherever a sound is set, including `_red` and per-objective keys. A
+setting can be up to 8191 characters long, and all configured paths together must fit in 256 KiB.
 
 For a red voice line, add `<key>_red` beside a category. PACT players hear it; OTAN players hear
 the plain key. Without a `_red` key, the plain key plays for both sides.
@@ -910,7 +926,7 @@ continues to own notifications and scheduling, and death/time HQ speech stays su
 
 Custom files resolve relative to the folder containing `dui.dll`; fully qualified drive paths
 and UNC paths also work. Spaces and optional surrounding quotes are supported. Use short PCM WAV
-files for compatibility, with a resolved path of at most 255 characters in the Windows ANSI character
+files for compatibility, with each resolved path at most 255 characters in the Windows ANSI character
 set. MP3/OGG files are not supported. Custom files are external assets: copy them beside the DLL or
 into a subfolder yourself; the build/package scripts do not collect them. Playback uses Windows
 [`PlaySound`](https://learn.microsoft.com/en-us/previous-versions/dd743680(v=vs.85)) asynchronously,

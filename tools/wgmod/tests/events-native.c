@@ -235,6 +235,19 @@ static void THISCALL native_death(void *mgr, void *event) { assert(!g_events_loc
 static void THISCALL native_objective(void *mgr, void *event) { assert(!g_events_lock && mgr && event); objective_calls++; }
 static void THISCALL native_capture(void *mgr, const float *pos, const u32 *kind, const u32 *ref)
 { assert(!g_events_lock && mgr && pos && kind); (void)ref; capture_calls++; }
+/* Alliance n's object id is 100+n. The grade stub stands in for the game's rule: a side that is not the winner lost,
+ * the winner's lead may be too small to count, and no winner is a draw. */
+static int local_alliance, narrow_lead, screen_calls, screen_winner, screen_reason;
+static int THISCALL alliance_of(void *player) { assert(!g_events_lock && player == current_local); return local_alliance; }
+static u32 *side_of(u32 *out, int alliance) { *out = alliance < 0 ? ~0u : 100u+(u32)alliance; return out; }
+static int grade_of(void *game, const u32 *ours, int own, const u32 *winner, int reason)
+{
+    assert(!g_events_lock && game == world && own == 1 && reason == 4);
+    if (*winner == ~0u || narrow_lead) return 4;
+    return *ours == *winner ? 7 : 1;
+}
+static void THISCALL native_screen(void *w, int winner, int reason)
+{ assert(!g_events_lock && w == world); screen_calls++; screen_winner = winner; screen_reason = reason; }
 static int phase_updates, end_calls;
 static u32 next_phase;
 static void THISCALL native_phase(void *m) { assert(!g_events_lock); *(u32 *)((u8 *)m+0x14) = next_phase; phase_updates++; }
@@ -252,6 +265,7 @@ static void fixture(void)
     map_function(0xC173D0,get_zone); map_function(0xA635E0,hostile); map_function(0xA635C0,allied);
     map_function(0x6C15B0,audio_instance); map_function(0x6D3390,audio_play);
     map_function(EVENTS_CAMP,local_camp); map_function(EVENTS_EVALUATE,evaluate);
+    map_function(EVENTS_ALLIANCE,alliance_of); map_function(EVENTS_SIDE,side_of); map_function(EVENTS_GRADE,grade_of);
     static u8 camp_data[0xE0]; *(void **)0x201E6A0 = camp_data;
     map_function(0xA93410,native_capture);
     *(void **)0x201D318 = world; *(void **)0x201D31C = world;
@@ -498,7 +512,7 @@ static void sound_checks(void)
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_AIR_LOST, ES_ALARM, ES_NAVAL_LOST,
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM,
         ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM,
-        ES_OBJECTIVE_LOST, ES_ALARM, ES_ALARM, ES_ALARM
+        ES_OBJECTIVE_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM
     };
     es_sound s;
     for (u32 i = 0; i < EQ_KINDS; i++) {
@@ -701,6 +715,102 @@ static void red_voice_checks(void)
 
     objective_value_count = 0; eo_config("mock.ini");
     memset(sound_values,0,sizeof sound_values); memset(red_values,0,sizeof red_values);
+}
+static void list_checks(void)
+{
+    es_sound s;
+    /* A list keeps its files in order, with blanks, quotes and empty entries dropped. */
+    assert(es_parse(&s,EQ_BEACON," a.wav |\"my b.WAV\"| D:\\c.wav |",g_dir) && s.cue == ES_WAV && s.files == 3);
+    const char *file = s.path;
+    assert(!strcmp(file,"C:\\Games\\Wargame\\a.wav")); file += strlen(file)+1;
+    assert(!strcmp(file,"C:\\Games\\Wargame\\my b.WAV")); file += strlen(file)+1;
+    assert(!strcmp(file,"D:\\c.wav"));
+    /* What Windows leaves of a value that starts and ends with a quote. */
+    assert(es_parse(&s,EQ_BEACON,"a.wav\"|\"b.wav",g_dir) && s.files == 2);
+    assert(!strcmp(s.path,"C:\\Games\\Wargame\\a.wav"));
+    assert(es_parse(&s,EQ_BEACON,"|",g_dir) && !s.cue && !s.files);
+    /* One bad entry rejects the whole list and gives its pool space back. */
+    const char *invalid[] = {"a.wav|b.mp3", "a.wav|native", "alarm|a.wav", "a.wav|0", "a.wav|\\b.wav"};
+    for (u32 i = 0; i < sizeof invalid/sizeof *invalid; i++) {
+        u32 used = g_es_pool_used;
+        assert(!es_parse(&s,EQ_BEACON,invalid[i],g_dir));
+        assert(!s.cue && !s.files && !*s.path && g_es_pool_used == used);
+    }
+    u32 used = g_es_pool_used;
+    g_es_pool_used = sizeof g_es_pool-30; /* a full pool fails cleanly */
+    assert(!es_parse(&s,EQ_BEACON,"a.wav|b.wav",g_dir) && !s.cue);
+    assert(strstr(log_output,"too many event sound files"));
+    g_es_pool_used = used;
+
+    /* Through the INI, well past one path's length: every file gets played. */
+    static char many[1024];
+    for (char c = 'a'; c <= 'l'; c++) {
+        u32 n = strlen(many);
+        snprintf(many+n,sizeof many-n,"sounds/a-rather-long-voice-line-%c.wav|",c);
+    }
+    assert(strlen(many) > ES_PATH);
+    camp = 0; g_events_sound_warned = 0; g_events_wav_loaded = 0; g_events_play_wav = 0;
+    sound_values[EQ_BEACON] = many; red_values[EQ_BEACON] = "red-a.wav|red-b.wav";
+    events_config("mock.ini");
+    assert(g_events_sound[EQ_BEACON].files == 12 && g_events_sound_red[EQ_BEACON].files == 2);
+    events_reset(); g_events_sound_ms = 0;
+    for (camp = 0; camp < 2; camp++) {
+        u32 heard = 0, files = camp ? 2 : 12;
+        for (int i = 0; i < 400; i++) {
+            events_message(EQ_BEACON,"ping",0); events_audio();
+            const char *name = strstr(last_wav,camp ? "red-" : "line-");
+            assert(name);
+            u32 index = (u32)(name[camp ? 4 : 5]-'a'); assert(index < files);
+            heard |= 1u<<index;
+        }
+        assert(heard == (1u<<files)-1);
+    }
+    camp = 0;
+
+    /* Zone sections take lists too. */
+    objective_value_count = 0;
+    objective_setting("objective:ALPHA","objective_secured_sound","alpha-1.wav|alpha-2.wav");
+    eo_config("mock.ini");
+    const eo_override *o = eo_find(EQ_OBJECTIVE_SECURED,"ALPHA");
+    assert(o && o->sound.files == 2);
+    events_reset();
+    events_message(EQ_OBJECTIVE_SECURED,"ALPHA",0); events_audio(); assert(strstr(last_wav,"alpha-"));
+
+    objective_value_count = 0; eo_config("mock.ini");
+    memset(sound_values,0,sizeof sound_values); memset(red_values,0,sizeof red_values);
+}
+static void result_checks(void)
+{
+    events_screen_original = native_screen;
+    clear(); g_events_match_end = 0; local_alliance = 0;
+    g_events_sound[EQ_MATCH_WON].cue = ES_OBJECTIVE_SECURED; g_events_sound[EQ_MATCH_LOST].cue = ES_OBJECTIVE_LOST;
+    events_screen(world,0,4);
+    assert(!g_events.count && screen_calls == 1 && screen_winner == 0 && screen_reason == 4); /* off by default */
+    g_events_match_end = 1; g_events_sound_ms = 60000;
+    for (local_alliance = 0; local_alliance < 2; local_alliance++)
+        for (int winner = 0; winner < 2; winner++) {
+            int won = winner == local_alliance, before = audio_calls;
+            events_reset(); events_screen(world,winner,4);
+            assert(g_events.count == 1 && g_events.row[0].kind == (won ? EQ_MATCH_WON : EQ_MATCH_LOST));
+            assert(!strcmp(g_events.row[0].text,won ? "Match won" : "Match lost"));
+            /* Heard from the screen call itself, without waiting for another HUD update. */
+            assert(audio_calls == before+1 && last_cue == (won ? ES_OBJECTIVE_SECURED : ES_OBJECTIVE_LOST));
+            events_screen(world,winner,4);
+            assert(audio_calls == before+1 && g_events.count == 1); /* once per match */
+        }
+    /* No winner, or a lead the game does not count, is a draw. */
+    g_events_sound[EQ_MATCH_DRAW].cue = ES_ALARM; local_alliance = 0;
+    for (int narrow = 0; narrow < 2; narrow++) {
+        int before = audio_calls;
+        events_reset(); narrow_lead = narrow; events_screen(world,narrow ? 0 : -1,4);
+        assert(g_events.count == 1 && g_events.row[0].kind == EQ_MATCH_DRAW);
+        assert(!strcmp(g_events.row[0].text,"Match drawn") && audio_calls == before+1 && last_cue == ES_ALARM);
+    }
+    narrow_lead = 0;
+    int before = audio_calls, calls = screen_calls;
+    events_reset(); local_alliance = -1; events_screen(world,0,4); /* no side: a spectator */
+    assert(!g_events.count && audio_calls == before && screen_calls == calls+1);
+    g_events_match_end = 0; local_alliance = 0;
 }
 static void filter_checks(void)
 {
@@ -984,6 +1094,7 @@ int main(void)
     seen |= EQ_BIT(EQ_OBJECTIVE_SECURED)|EQ_BIT(EQ_OBJECTIVE_LOST)|EQ_BIT(EQ_OBJECTIVE_ENEMY)|
         EQ_BIT(EQ_AIR_SECURED)|EQ_BIT(EQ_AIR_LOST)|EQ_BIT(EQ_NAVAL_SECURED)|EQ_BIT(EQ_NAVAL_LOST)|EQ_BIT(EQ_SPAWN_SECURED)|EQ_BIT(EQ_SPAWN_LOST);
     for (u32 kind = EQ_MATCH_STARTED; kind <= EQ_ENEMY_WINNING_LOST; kind++) seen |= EQ_BIT(kind); /* match_checks */
+    seen |= EQ_BIT(EQ_MATCH_WON)|EQ_BIT(EQ_MATCH_LOST)|EQ_BIT(EQ_MATCH_DRAW); /* result_checks */
     assert(seen == EQ_BIT(EQ_KINDS)-1);
     /* Every popup is shown, whether or not the log takes its row from this path. */
     int shown = popup_calls;
@@ -1011,6 +1122,8 @@ int main(void)
     match_checks();
     objective_checks();
     red_voice_checks();
+    list_checks();
+    result_checks();
     filter_checks();
     death_filter_checks();
     clear();
@@ -1019,6 +1132,6 @@ int main(void)
     for (int i = 0; i < 4; i++) assert(!pthread_join(threads[i],0));
     assert(g_events.count == 4);
     for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].count == 1000);
-    puts("events native boundary: thresholds/config, screen filters, 33 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
+    puts("events native boundary: thresholds/config, screen filters, 36 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
     return 0;
 }
