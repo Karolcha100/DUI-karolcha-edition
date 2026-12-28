@@ -1350,7 +1350,7 @@ static void selection_checks(void)
     puts("selection panel: list cells, and the game's strip kept or hidden pass");
 }
 
-/* The 3D view's list, moved by the game's own code: SetRect alone makes it forget the rectangle, rh_move_list does not. */
+/* The 3D view's list, moved by the game's own code: SetRect alone makes it forget the rectangle, sl_move_list does not. */
 static void selection_view_checks(void)
 {
     static u8 list[0x200], cell[0x200];
@@ -1362,7 +1362,7 @@ static void selection_view_checks(void)
         *(void **)(list+0x54) = list+0x54; *(void **)(list+0x58) = *(void **)(list+0x5C) = cell+8;   /* its one child */
         *(void **)(cell+8) = *(void **)(cell+0xC) = list+0x54;
         *(void **)(cell+0x54) = *(void **)(cell+0x58) = *(void **)(cell+0x5C) = cell+0x54;
-        if (fixed) rh_move_list(list,to,1); else RH_SET_RECT(list,to);
+        if (fixed) sl_move_list(list,to); else RH_SET_RECT(list,to);
         assert(!memcmp(list+0x14,to,16) && !(cell[0x26] & 8));          /* the cell will lay itself out at the new place */
         assert(!!(list[0x26] & 8) == fixed && !(list[0x26] & 0x10));
     }
@@ -1439,6 +1439,14 @@ static void selection_key_checks(void)
     assert(sl_open(&g));
     sl_follow(&g);
     assert(g_sl.n == 3);
+    /* the 3D view: only for one stack, whoever's it is */
+    assert(!sl_one_stack(&g));
+    *(u32 *)(handler+0x88) = 2; assert(sl_one_stack(&g));
+    *(u32 *)(sl_t_team+0x18) = 8; assert(sl_one_stack(&g)); *(u32 *)(sl_t_team+0x18) = 7;
+    *(u32 *)(handler+0x88) = 0; assert(!sl_one_stack(&g));
+    *(u32 *)(handler+0x88) = 3;
+    sl_action(SL_3D,0); assert(g_sl_view_on); sl_reset(0); assert(g_sl_view_on); sl_action(SL_3D,0); assert(!g_sl_view_on);
+    sl_follow(&g); assert(g_sl.n == 3);
     sl_model *m = &g_sl_model;
     m->cards = 2; m->card[0].stack = 0x50; m->card[1].stack = 0x51; m->card[0].on = m->card[1].on = 1;
     g_sl_active = 1; g_sl_tick = GetTickCount();

@@ -704,7 +704,7 @@ Bombardier font configuration, falling back to built-in Noto. The rail stays aga
 between the minimap and order selector. It follows the same `[panel] scale` as the selected-unit panel (125 by
 default: 55 px wide instead of the mockup's 44, times the game's HUD scale) and scales down uniformly if the gap
 is smaller than its height (400 HUD pixels at `scale=100`, 500 at the default 125).
-The player-count button cycles hidden → roster → event log → the selected unit's 3D view (with `[selection] enabled=1`) → hidden; twenty rows fit with either speed-control
+The player-count button cycles hidden → roster → event log → hidden; twenty rows fit with either speed-control
 visibility. Scores, score targets, gains, names and pings come from the native score widgets after
 their regular update. A side's total and bar are in its team colour only while it is winning, by the same
 victory margin as the score alerts; otherwise (drawing or losing) they are grey, with no delay. The gain numbers keep
@@ -767,8 +767,9 @@ The game's own strip of unit labels for a mixed selection, at the bottom centre,
 selected-unit panel appears there once a single stack or type is picked. `dui.log` has one `selection panel:` line per
 match, with the panel's place or the reason it is off.
 
-The unit's 3D view is the rail's third drawer, so with `[rail] redraw=0` it is not shown. The game's button for it
-opens and closes that drawer.
+The small **3D** button between UNITS and GROUPS shows the game's 3D view of the selected unit, above whatever tab is
+open. It stays on until clicked again, also into the next match, but there is a view only while the game's selection is
+exactly one stack; one picked out of a larger selection counts. It does not depend on the rail.
 
 Implementation: `src/selection.h`; findings in [the selection notes](../re/selection-notes.md). `sh tests/run-selection.sh`
 checks the executable's fingerprints, clicks, Tab order and how the list follows the game's selection, and renders

@@ -49,7 +49,7 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_HUD,"PANELS","panel","redraw","Unit panel","Weapon ammo, unit tiles and firing details. Off: the game's panel.",ST_RESTART,g_panel_redraw,0),
     ST_SWITCH(ST_HUD,0,"panel","fire_detail","Always show firing details","Off: only while the weapon is engaged.",ST_LIVE,g_panel_detail_always,&g_panel_redraw),
     ST_SWITCH(ST_HUD,0,"selection","enabled","Unit, group and airport tabs","The selection panel on the left. Off: the game's own.",ST_RESTART,g_selection,0),
-    ST_SWITCH(ST_HUD,0,"rail","redraw","Right-side rail","Score, markers, players, event log and 3D view. Off: the game's HUD.",ST_RESTART,g_rail_redraw,0),
+    ST_SWITCH(ST_HUD,0,"rail","redraw","Right-side rail","Score, markers, players and event log. Off: the game's HUD.",ST_RESTART,g_rail_redraw,0),
     ST_SWITCH(ST_HUD,0,"rail","timer","Game clock on the rail","Click the clock to switch between time left and elapsed.",ST_LIVE,g_rail_timer,&g_rail_redraw),
     ST_STEPS(ST_HUD,0,"panel","scale","Panel and rail size","The unit panel and the right-side rail, on top of the game's HUD size.",ST_PERCENT,g_panel_scale,0,0,0,75,200,5),
     ST_PICK(ST_HUD,0,"panel","font","Font","Bombardier is the game's font. Its file is not included; without it the built-in font is used.",g_st_font,g_st_font_names,g_st_font_ini,1),

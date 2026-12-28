@@ -14,7 +14,7 @@ typedef void *(*fn_ptr)(void *);
 typedef float (*fn_float)(void *);
 
 #define W 1240
-#define H 1180
+#define H 1760
 static float fb[H][W][3];
 
 static void blend(int x, int y, u32 argb)
@@ -192,6 +192,27 @@ static void rules(void)
         CHECK(sl_hit(&l, &m, l.all[0]+5, l.all[1]+5) == SL_ALL);
         for (int t = 0; t < SL_TABS; t++) CHECK(sl_hit(&l, &m, l.tabs[t][0]+5, l.tabs[t][1]+5) == SL_TAB0+t);
         CHECK(!sl_over(&l, l.body[2]+5, l.body[1]+5) && sl_over(&l, l.body[0]+1, l.body[1]+1));
+        /* the 3D button: between UNITS and GROUPS, as high as they are, less than half as wide */
+        CHECK(l.button[0] > l.tabs[0][2] && l.button[2] < l.tabs[1][0] && l.button[1] == 900 && l.button[3] == l.tabs[0][3]);
+        CHECK(2*(l.button[2]-l.button[0]) < l.tabs[0][2]-l.tabs[0][0]);
+        CHECK(sl_hit(&l, &m, l.button[0]+5, l.button[1]+5) == SL_3D && l.view[2] <= l.view[0]);
+        /* the 3D view: its own size, over SELECT ALL, else the list, the airport, or the tabs; as high as fits */
+        m.view_w = 300*s; m.view_h = 200*s;
+        for (int c = 0; c < 5; c++) {
+            sl_model n = m;
+            if (c == 1) { for (int i = 0; i < n.cards; i++) n.card[i].on = 1; sync_types(&n); }
+            if (c >= 2) n.cards = n.types = n.partial = 0;
+            if (c == 3) { n.tab = SL_AIRPORT_TAB; n.airport_top = 600; }
+            if (c == 4) n.view_h = 2000;
+            sl_layout v;
+            arrange(&v, 0, 900, s, &n);
+            float under = c == 0 ? v.all[1] : c == 1 ? v.body[1] : c == 3 ? 600 : v.tabs[0][1];
+            CHECK(v.view[1] >= 0 && (c == 4 || (v.view[3] < under && v.view[3] > under-8)));
+            CHECK(v.view_at[2]-v.view_at[0] == snap(n.view_w) && v.view_at[3]-v.view_at[1] == snap(n.view_h));
+            CHECK(v.view_at[0] > v.view[0] && v.view_at[1] > v.view[1] && v.view_at[2] < v.view[2] && v.view_at[3] < v.view[3]);
+            CHECK(sl_over(&v, v.view[0]+1, v.view[1]+1));
+        }
+        m.view_w = m.view_h = 0;
     }
     /* capitals and digits stand in the middle of their box, whatever the font's size */
     for (int px = PF_MIN_PX; px <= PF_MAX_PX; px++) {
@@ -344,7 +365,7 @@ int main(void)
     show(10, 560, 1, &m, SL_CARD0+3);
     for (int i = 0; i < m.cards; i++) m.card[i].on = i < 3 || i == 5;
     sync_types(&m);
-    show(400, 560, 1, &m, SL_NONE);
+    show(400, 560, 1, &m, SL_3D);
     memset(&m, 0, sizeof m); m.airport = 1;
     add(&m, "M1A1 ABRAMS", 9, 2, 10); add(&m, "M2 BRADLEY", 6, 4, 10); add(&m, "AH-64 APACHE", 4, 2, 10);
     show(790, 560, 1, &m, SL_NONE);
@@ -359,8 +380,12 @@ int main(void)
         }
     }
     show(10, 1160, 1, &m, SL_GROUP0+3);
-    m.tab = SL_AIRPORT_TAB; m.airport = 1;
-    show(400, 1160, 1, &m, SL_NONE);
+    memset(&m, 0, sizeof m); m.airport = 1;
+    add(&m, "LEOPARD 2A4", 1, 2, 10); m.view = 1; m.view_w = 360; m.view_h = 220;   /* one stack, 3D on */
+    show(10, 1740, 1, &m, SL_NONE);
+    add(&m, "MARDER 2", 2, 4, 10); m.card[1].on = m.card[2].on = 0; sync_types(&m);   /* one picked out of three */
+    m.view_w = 432;
+    show(400, 1740, 1, &m, SL_NONE);
     memset(&m, 0, sizeof m); m.airport = 1;
     add(&m, "LEOPARD 2A4", 3, 2, 10); add(&m, "MARDER 2", 2, 4, 10); add(&m, "GEPARD", 7, 1, 8);
     show(790, 1100, 1.2f, &m, SL_NONE);

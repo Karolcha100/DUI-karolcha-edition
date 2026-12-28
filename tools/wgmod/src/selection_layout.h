@@ -1,8 +1,9 @@
 /* The selection panel ("Units, groups and airport tabs" design): layout, drawing and hit testing. Pure, so the host
  * test (tests/selection.c) renders the code the game runs; selection.h fills the model and acts on the clicks.
  *
- * Bottom up, in the design's pixels (373 wide): the tab bar UNITS / GROUPS / AIRPORT, the open tab's body, and over
- * that SELECT ALL while only a part of the selection is picked. The bar takes the place and the look of the game's own
+ * Bottom up, in the design's pixels (373 wide): the tab bar UNITS / GROUPS / AIRPORT, the open tab's body, over that
+ * SELECT ALL while only a part of the selection is picked, and on top the unit's 3D view. That is no tab: the small 3D
+ * button after UNITS turns it on and off, whichever tab is open. The bar takes the place and the look of the game's own
  * HQ / CHAT / AIR COMM buttons.
  *   UNITS    one row per stack: status tile, health segments, stack size; left of them one block per unit type that
  *            spans its rows. Picked ones get a white edge, the rest fade. As tall as its stacks need: up to ten rows of
@@ -20,6 +21,7 @@
 #define SL_TAB_INSET 10      /* margin from the block's sides, */
 #define SL_TAB_TOP   4       /* from the top of their row, */
 #define SL_TAB_GAP   7       /* and gap, in the design's pixels */
+#define SL_3D_W      40      /* the 3D button, narrower than the tabs */
 #define SL_ALL_H     30
 #define SL_PAD       8
 #define SL_ROW       32
@@ -58,17 +60,21 @@ typedef struct {
     int cards, size, partial; /* size: vehicles in the whole selection; partial: only some of it is picked */
     int more;                 /* stacks past SL_CARDS */
     int types;
+    int view;                 /* the 3D button is on */
+    float view_w, view_h;     /* the 3D view's size on screen; 0 while there is none to show */
+    float airport_top;        /* the open airport panel's top on screen; 0 while it is closed */
     sl_card card[SL_CARDS];   /* a type's stacks next to each other */
     sl_type type[SL_CARDS];
     sl_group group[SL_GROUPS];   /* in key order: 1..9, 0 */
 } sl_model;
 
-enum { SL_NONE, SL_TAB0, SL_ALL = SL_TAB0+SL_TABS, SL_CARD0, SL_TYPE0 = SL_CARD0+SL_CARDS, SL_GROUP0 = SL_TYPE0+SL_CARDS,
+enum { SL_NONE, SL_TAB0, SL_ALL = SL_TAB0+SL_TABS, SL_3D, SL_CARD0, SL_TYPE0 = SL_CARD0+SL_CARDS, SL_GROUP0 = SL_TYPE0+SL_CARDS,
        SL_HITS = SL_GROUP0+SL_GROUPS };
 typedef struct {
     float s, x0, x1;
     int rows, shown, tab;     /* UNITS: rows laid out, stacks shown */
-    float tabs[SL_TABS][4], all[4], body[4];   /* x1 <= x0: not there */
+    float tabs[SL_TABS][4], button[4], all[4], body[4];   /* x1 <= x0: not there; button: 3D */
+    float view[4], view_at[4];   /* the 3D view's ground, and the view itself in it */
     float card[SL_CARDS][4], type[SL_CARDS][4], group[SL_GROUPS][4], rest[4];
 } sl_layout;
 
@@ -85,11 +91,13 @@ static void sl_arrange(sl_layout *l, float x0, const float *bar, float s, const 
     x0 = snap(x0);
     float x1 = l->x0 = x0, gap = sl_px(l,SL_GAP), pad = sl_px(l,SL_PAD), tabgap = sl_px(l,SL_TAB_GAP), all_gap = sl_px(l,2);
     x1 = l->x1 = x0+snap(SL_WIDTH*s);
-    float b0 = snap(bar[0]), b1 = snap(bar[2]), width = (b1-b0-2*tabgap)/3, top = snap(bar[1])-gap;
+    float b0 = snap(bar[0]), b1 = snap(bar[2]), small = sl_px(l,SL_3D_W);
+    float width = (b1-b0-small-3*tabgap)/3, top = snap(bar[1])-gap;
     for (int i = 0; i < SL_TABS; i++) {
-        float x = snap(b0+i*(width+tabgap));
+        float x = snap(b0+i*(width+tabgap)+(i ? small+tabgap : 0));
         pl_set(l->tabs[i],x,snap(bar[1]),i == SL_TABS-1 ? b1 : snap(x+width),snap(bar[3]));
     }
+    pl_set(l->button,snap(l->tabs[0][2]+tabgap),snap(bar[1]),snap(l->tabs[1][0]-tabgap),snap(bar[3]));
     float ix0 = x0+pad, ix1 = x1-pad;
     if (m->tab == SL_UNITS_TAB && sl_choice(m)) {
         int all = m->cards+m->more;
@@ -121,12 +129,23 @@ static void sl_arrange(sl_layout *l, float x0, const float *bar, float s, const 
         }
         pl_set(l->body,x0,y-pad,x1,top);
     }
+    if (m->view_w > 0 && m->view_h > 0) {
+        /* right above whatever is open; the game's widget keeps its own size */
+        float y1 = l->all[2] > l->all[0] ? l->all[1]-all_gap : l->body[2] > l->body[0] ? l->body[1]-all_gap :
+            m->tab == SL_AIRPORT_TAB && m->airport_top > 0 ? snap(m->airport_top)-all_gap : top;
+        float edge = sl_px(l,1), in = sl_px(l,4), w = snap(m->view_w), h = snap(m->view_h), y0 = y1-h-2*in;
+        if (y0 < 0) y0 = 0;
+        float box = w+2*edge > x1-x0 ? w+2*edge : x1-x0, x = snap(x0+(box-w)/2);
+        pl_set(l->view,x0,y0,x0+box,y0+h+2*in);
+        pl_set(l->view_at,x,y0+in,x+w,y0+in+h);
+    }
 }
 
 static int sl_hit(const sl_layout *l, const sl_model *m, float x, float y)
 {
     for (int i = 0; i < SL_TABS; i++)
         if (pl_in(l->tabs[i],x,y)) return i == SL_AIRPORT_TAB && !m->airport ? SL_NONE : SL_TAB0+i;
+    if (pl_in(l->button,x,y)) return SL_3D;
     if (pl_in(l->all,x,y)) return SL_ALL;
     for (int i = 0; i < l->shown; i++) if (pl_in(l->card[i],x,y)) return SL_CARD0+i;
     if (l->tab == SL_UNITS_TAB) for (int t = 0; t < m->types; t++) if (pl_in(l->type[t],x,y)) return SL_TYPE0+t;
@@ -139,7 +158,7 @@ static int sl_hit(const sl_layout *l, const sl_model *m, float x, float y)
 static int sl_over(const sl_layout *l, float x, float y)
 {
     for (int i = 0; i < SL_TABS; i++) if (pl_in(l->tabs[i],x,y)) return 1;
-    return pl_in(l->body,x,y) || pl_in(l->all,x,y);
+    return pl_in(l->button,x,y) || pl_in(l->body,x,y) || pl_in(l->all,x,y) || pl_in(l->view,x,y);
 }
 
 /* ---- picking (pure: selection.h works on these flags) ---- */
@@ -378,7 +397,15 @@ static void sl_draw_groups(pdraw *d, const sl_layout *l, const sl_model *m)
     }
 }
 
-/* The model's symbols are queued on g_pi; the caller flushes them after the batch. */
+/* The game's buttons: olive with a light edge; one that is on white and black; one that cannot be used grey. */
+static void sl_draw_button(pdraw *d, const pf_size *f, const float *r, const char *s, int on, int off, float t)
+{
+    sl_fill(d,r,off ? PL_OFF : on ? GP_BLOCK_2 : PL_BTN);
+    sl_edge(d,r,on && !off ? 2*t : t,on || off ? GP_LINE_2 : PL_BTN_EDGE);
+    sl_centre(d,f,r,s,off ? PL_OFF_T : on ? GP_TEXT_1 : PL_TEXT);
+}
+
+/* The model's symbols are queued on g_pi; the caller flushes them after the batch, and draws the 3D view last. */
 static void sl_draw(pdraw *d, const sl_layout *l, const sl_model *m, int hover)
 {
     static const char *const tab[SL_TABS] = {"UNITS","GROUPS","AIRPORT"};
@@ -397,15 +424,12 @@ static void sl_draw(pdraw *d, const sl_layout *l, const sl_model *m, int hover)
         sl_edge(d,l->all,t,PL_EDGE);
         sl_centre(d,f,l->all,b.b,PX_NAME);
     }
-    for (int i = 0; i < SL_TABS; i++) {
-        const float *r = l->tabs[i];
-        int open = m->tab == i, off = i == SL_AIRPORT_TAB && !m->airport;
-        /* the game's buttons: olive with a light edge; the open one white and black; one that is off grey */
-        sl_fill(d,r,off ? PL_OFF : open ? GP_BLOCK_2 : PL_BTN);
-        sl_edge(d,r,open && !off ? sl_px(l,2) : t,open || off ? GP_LINE_2 : PL_BTN_EDGE);
-        sl_centre(d,f,r,tab[i],off ? PL_OFF_T : open ? GP_TEXT_1 : PL_TEXT);
-    }
+    if (l->view[2] > l->view[0]) { sl_fill(d,l->view,PL_BG); sl_edge(d,l->view,t,PL_EDGE); }
+    for (int i = 0; i < SL_TABS; i++)
+        sl_draw_button(d,f,l->tabs[i],tab[i],m->tab == i,i == SL_AIRPORT_TAB && !m->airport,t);
+    sl_draw_button(d,f,l->button,"3D",m->view,0,t);
     const float *h = hover >= SL_TAB0 && hover < SL_ALL ? l->tabs[hover-SL_TAB0] : hover == SL_ALL ? l->all :
+        hover == SL_3D ? l->button :
         hover >= SL_GROUP0 && hover < SL_HITS ? l->group[hover-SL_GROUP0] : hover >= SL_TYPE0 && hover < SL_GROUP0 ?
         l->type[hover-SL_TYPE0] : hover >= SL_CARD0 && hover < SL_TYPE0 ? l->card[hover-SL_CARD0] : 0;
     if (h && h[2] > h[0]) pl_hover(d,h[0],h[1],h[2],h[3],t);

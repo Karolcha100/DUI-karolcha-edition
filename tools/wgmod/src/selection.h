@@ -1,5 +1,5 @@
 /* The selection panel in the game: UNITS / GROUPS / AIRPORT tabs where the airport panel is (selection_layout.h draws
- * them), picking stacks out of the selection without losing it, Tab, and the unit's 3D view in the rail.
+ * them), picking stacks out of the selection without losing it, Tab, and the unit's 3D view.
  * How the game's parts below were found: tools/re/selection-notes.md.
  *
  * The game has one selection, the units that take orders. The panel remembers the whole one and hands the game the part
@@ -73,7 +73,8 @@ static u32 g_sl_known_n;
 static sl_memory g_sl_memory[SL_CARDS*2];
 static sl_model g_sl_model;
 static sl_layout g_sl_layout;
-static int g_sl_tab, g_sl_active, g_sl_pressed, g_sl_hover, g_sl_planes, g_sl_view_seen;
+static int g_sl_tab, g_sl_active, g_sl_pressed, g_sl_hover, g_sl_planes;
+static int g_sl_view_on, g_sl_view_seen;   /* the 3D button; the block's flag as last set. The button outlives the match */
 static u32 g_sl_tick, g_sl_drawn_events, g_sl_groups_tick;
 static u32 g_sl_noted, g_sl_shown;     /* dui.log lines written for this block, and statuses named there */
 static const void *g_sl_strip_off;     /* the holder whose strip is hidden; compared, never followed */
@@ -580,14 +581,29 @@ static int sl_left(const u8 *l)
 static int sl_airport_open(const u8 *l)
 { return (*(const u32 *)(*(const u8 *const *)(l+SL_L_AIRPORT)+SL_LIST_COUNT) & 0x7FFFFFF) != 0; }
 
-/* The rail's third drawer (rail.h). */
-static int sl_view_available(void)
-{ return g_selection && !WG_FEATURE_OFF(WF_SELECTION) && g_sl_active && ui_fresh(g_sl_tick,g_sl_drawn_events) && sl_left(g_sl_left); }
-static u8 *sl_view(float *w, float *h)
+/* Whether what the game has selected, anyone's, is one stack. */
+static int sl_one_stack(const sl_game *g)
+{
+    const u32 *id = *(const u32 *const *)(g->handler+0x84);
+    u32 n = *(const u32 *)(g->handler+0x88) & 0x7FFFFFF, stack = 0;
+    if (!n || n > SL_UNITS || !readable(id,n*4)) return 0;
+    int found = 0;
+    for (u32 i = 0; i < n; i++) {
+        void *unit = id[i] != ~0u ? UnitMapFind(g->map,id[i]) : 0;
+        if (!readable(unit,8)) continue;
+        const u8 *company = sl_module(g,unit,SL_KEY_COMPANY,0x1C);
+        u32 its = company && *(const u32 *)(company+0x18) != ~0u ? *(const u32 *)(company+0x18) : id[i];
+        if (found && its != stack) return 0;
+        stack = its; found = 1;
+    }
+    return found;
+}
+
+/* The list with the 3D view, and its size; 0 while the game has not put the view into it. */
+static u8 *sl_view(const u8 *l, float *w, float *h)
 {
     *w = *h = 0;
-    if (!sl_view_available()) return 0;
-    u8 *list = *(u8 **)(g_sl_left+SL_L_VIEW);
+    u8 *list = *(u8 *const *)(l+SL_L_VIEW);
     if (!(*(u32 *)(list+SL_LIST_COUNT) & 0x7FFFFFF)) return 0;
     const float *r = (const float *)(list+0x14);
     if (!(r[2]-r[0] > 20 && r[2]-r[0] < 2000 && r[3]-r[1] > 20 && r[3]-r[1] < 2000)) return 0;
@@ -596,9 +612,23 @@ static u8 *sl_view(float *w, float *h)
 }
 
 /* What the guarded steps of one draw leave for the native calls between them. */
-static struct { u8 *hide; int close; pdraw d; int draw; } g_sl_frame;
+static struct { u8 *hide, *view; int close; pdraw d; int draw; } g_sl_frame;
 
-/* The parts of the block the panel stands in for: the 3D view's title (the rail has one), "GAME PANEL" and its three
+/* Moves a list (vtable 0x19EA3B0) and everything in it. SetRect alone does not last: it tells the children to lay
+ * themselves out again, a child outside a layout pass tells its parent, and the list's answer (0x10D4730) is to give up
+ * the rectangle it was just given, so the next draw puts it back where the game had it. During its own layout a list is
+ * not told (flags +26 bit 4), so it is moved as if in one. One that waits to be laid out is, first: its cells need it. */
+static void sl_move_list(void *list, const float *to)
+{
+    u8 *flags = (u8 *)list+0x26;
+    if (!(*flags & 8)) WbLayout(list);
+    else if (!memcmp((u8 *)list+0x14,to,16)) return;
+    *flags |= 0x10;
+    RH_SET_RECT(list,to);
+    *flags &= (u8)~0x10u;
+}
+
+/* The parts of the block the panel stands in for: the 3D view's title and button, "GAME PANEL" and its three
  * buttons. "Hidden by its parent" (+27) keeps a widget from being drawn and from taking the mouse. */
 static void sl_native_parts(u8 *l, int hidden)
 {
@@ -623,7 +653,7 @@ static void sl_draw_undo(u8 *l)
     if (sl_left(l)) sl_native_parts(l,0);
 }
 
-/* Once the game has updated the block: the tab against the airport's own button, and the 3D view against the rail. */
+/* Once the game has updated the block: the tab against the airport's own button. */
 static void sl_draw_before(u8 *l)
 {
     if (g_sl_left != l) sl_reset(l);
@@ -635,10 +665,6 @@ static void sl_draw_before(u8 *l)
     else if (open && g_sl_tab != SL_AIRPORT_TAB) g_sl_tab = SL_AIRPORT_TAB;
     else if (!open && g_sl_tab == SL_AIRPORT_TAB) g_sl_tab = SL_UNITS_TAB;
     g_sl_planes = planes;
-    /* The block's own button for the 3D view works the rail's drawer. */
-    int rail = g_rail_redraw && g_rh_replacing, seen = l[SL_L_VIEW_ON] != 0;
-    if (rail && g_sl_view_seen >= 0 && seen != g_sl_view_seen) g_rh_open = seen ? 3 : 0;
-    l[SL_L_VIEW_ON] = (u8)(g_sl_view_seen = rail && g_rh_open == 3);
     g_sl_active = 1;
 }
 
@@ -669,7 +695,10 @@ static void sl_draw_place(u8 *l, void *ctx)
     sl_game g;
     sl_model *m = &g_sl_model;
     m->tab = g_sl_tab; m->airport = g_sl_planes;
+    m->airport_top = sl_airport_open(l) ? ((const float *)(airport+0x14))[1] : 0;
+    int one = 0;
     if (sl_open(&g)) {
+        one = sl_one_stack(&g);
         sl_follow(&g);
         sl_collect(&g,m);
         sl_check_states(m);
@@ -681,15 +710,25 @@ static void sl_draw_place(u8 *l, void *ctx)
         }
     } else { m->cards = m->types = m->size = m->partial = m->more = 0; memset(m->group,0,sizeof m->group); }
 
+    /* The block's flag, should the game change it, works the button; the game's next update puts the view into its list or
+     * takes it out. */
+    int seen = l[SL_L_VIEW_ON] != 0;
+    if (g_sl_view_seen >= 0 && seen != g_sl_view_seen) g_sl_view_on = seen;
+    m->view = g_sl_view_on;
+    l[SL_L_VIEW_ON] = (u8)(g_sl_view_seen = g_sl_view_on && one);
+    m->view_w = m->view_h = 0;
+    if (g_sl_view_seen) g_sl_frame.view = sl_view(l,&m->view_w,&m->view_h);
+
     sl_layout next;
     sl_arrange(&next,at[0],place,k,m);
     if (next.tab != g_sl_layout.tab || next.shown != g_sl_layout.shown || memcmp(next.tabs,g_sl_layout.tabs,sizeof next.tabs))
         g_sl_pressed = g_sl_hover = 0;
     g_sl_layout = next;
     sl_note(3,"on: block, buttons",at,place,k);
+    if (g_sl_frame.view) sl_note(5,"3D view",g_sl_layout.view_at,0,k);
     if (sl_airport_open(l)) sl_note(4,"airport's own place",(const float *)(airport+0x14),0,k);
     u8 *view = *(u8 **)(l+SL_L_VIEW);
-    if (view[0x26] & 1) g_sl_frame.hide = view;   /* the rail draws it */
+    if (view[0x26] & 1) g_sl_frame.hide = view;   /* drawn over the panel, at its place there */
     pf_load_once();
     g_sl_frame.d = (pdraw){drawer,ctx,k,0,textures};
     g_sl_frame.draw = 1;
@@ -732,6 +771,10 @@ static void THISCALL sl_left_draw(void *l, void *ctx)
     if (hide) hide[0x26] |= 1;
     if (g_sl_frame.draw) {
         WG_GUARD(WF_SELECTION) { sl_draw_panel(); }
+        if (g_sl_frame.view) {
+            sl_move_list(g_sl_frame.view,g_sl_layout.view_at);
+            ((fn_panel_draw)(*(void ***)g_sl_frame.view)[2])(g_sl_frame.view,ctx);
+        }
         g_sl_todo.select = 0;
         WG_GUARD(WF_SELECTION) { sl_tab_poll(); }
         sl_apply_native();
@@ -803,6 +846,7 @@ static void sl_all(const sl_game *g)
 static void sl_action(int hit, int add)
 {
     sl_game g;
+    if (hit == SL_3D) { g_sl_view_on = !g_sl_view_on; return; }
     if (!sl_open(&g)) return;
     if (hit >= SL_TAB0 && hit < SL_ALL) {
         int tab = hit-SL_TAB0;
@@ -841,7 +885,7 @@ static void sl_input_ours(u8 *l, u8 *event)
     if (action) sl_action(action,sl_shift());
     /* Every picked unit died: a click on the battlefield drops the rest of the whole too. */
     if (!blocked && !over && left == 1 && !g_sl.sent_n) sl_whole_clear();
-    /* As the game's block, a click on it goes no further; but not on the room the 3D view has left. */
+    /* As the game's block, a click on it goes no further; but not on the room the 3D view has in it. */
     const float *r = (const float *)(l+0x14), *a = (const float *)(*(u8 **)(l+SL_L_AIRPORT)+0x14);
     over |= rh_contains(r,x,y) && y >= g_sl_bar_top;
     over |= sl_airport_open(l) && rh_contains(a,x,y);
@@ -945,7 +989,7 @@ static void install_selection(void)
         /* A list wraps each item in a cell; the column's items in the order its constructors add them. */
         {0x10CB2E0,0xE8,0x27685D97u}, {0x10C70A0,0x9D,0xBAD23E1Fu}, {0x19EA854,0x3C,0x01E5204Bu},
         {0x11C9C46,0xC,0xEDDEF534u}, {0x11C9CFC,0x11,0x1CC5DE3Au}, {0x11C9DB7,0x11,0x97D548C9u}, {0x11C6744,0xE,0x9B534DADu}, {0x11C7044,0xC,0x86B2B9A2u},
-        /* A list's vtable, its answer to a child that wants laying out, and its layout (rail.h moves the 3D view's). */
+        /* A list's vtable, its answer to a child that wants laying out, and its layout (sl_move_list). */
         {0x19EA3B0,0x3C,0x60C46627u}, {0x10D4730,0x16,0x2DBC3B94u}, {0x10D5400,0x7B,0xA980BA01u}, {0x10C1120,0x7A,0xBA9BDE56u}, {0x10C4E60,0x54,0x5C0917DBu},
         /* Where a stack's symbols are, and its label from the UI's side. */
         {0x11EC9B0,0x53,0xAF254492u}, {0xB11010,0x12,0x4563F16Eu}, {0x9B5064,0x31,0xFE7A8523u}, {0xB17290,0x12,0x8F0B2712u},
