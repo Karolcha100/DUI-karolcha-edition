@@ -24,6 +24,7 @@ static volatile u32 g_events_lock;
 static eq_mask g_events_once, g_events_pending;
 static u32 g_events_sound_tick, g_events_epoch, g_events_viewer, g_events_time;
 static int g_events_sounded;
+static u32 g_events_battle; /* game time at which the battle was first seen running (events_phase_run) */
 /* Pointers refer only to immutable startup configuration, never to engine/stack data. */
 static const es_sound *g_events_pending_sound[EQ_KINDS];
 
@@ -700,17 +701,26 @@ static void events_score(int own, const int *score)
     events_message(state == EP_AHEAD ? EQ_TEAM_WINNING : state == EP_BEHIND ? EQ_ENEMY_WINNING :
                    previous == EP_AHEAD ? EQ_TEAM_WINNING_LOST : EQ_ENEMY_WINNING_LOST,0,0);
 }
+/* Every opening zone changes hands in the battle's first seconds; those rows stay silent. */
+#define EVENTS_OPENING_MS 10000u
+#define EVENTS_OPENING_MUTE (EQ_BIT(EQ_OBJECTIVE_SECURED)|EQ_BIT(EQ_OBJECTIVE_LOST)| \
+                             EQ_BIT(EQ_OBJECTIVE_ENEMY)|EQ_BIT(EQ_OBJECTIVE_LOST_ENEMY))
 /* TUIWargame2CheckerModuleGamePhase's per-frame update (vtable 0x19FF30C slot 1), UI thread. It copies the game phase
  * (1 deployment, 2 battle) to +0x14 and drives the Launch Battle button, so the 1 -> 2 step is the end of deployment.
  * Pending cues play from here and nowhere else: until the battle starts both sides' starting objectives would
- * announce themselves, so every cue but a ping is dropped. */
+ * announce themselves, so every cue but a ping is dropped. For EVENTS_OPENING_MS after that, or after joining a running
+ * battle, objectives secured and lost are dropped too, before they can take the cooldown from another cue. */
 static void events_phase_run(u8 *module, u32 before)
 {
     if (!readable(module,0x1C)) return;
     if (g_events_match_start && before == 1 && *(u32 *)(module+0x14) == 2) events_message(EQ_MATCH_STARTED,0,0);
-    if (*(u32 *)(module+0x14) < 2) {
-        events_lock(); g_events_pending &= EQ_BIT(EQ_BEACON); events_unlock();
-    }
+    int battle = *(u32 *)(module+0x14) >= 2;
+    events_lock();
+    u32 now = events_now();
+    if (battle && before < 2) g_events_battle = now;
+    if (!battle) g_events_pending &= EQ_BIT(EQ_BEACON);
+    else if (now-g_events_battle < EVENTS_OPENING_MS) g_events_pending &= ~EVENTS_OPENING_MUTE;
+    events_unlock();
     events_audio();
 }
 static void THISCALL events_phase(void *module)

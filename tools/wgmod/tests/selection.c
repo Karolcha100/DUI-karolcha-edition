@@ -301,9 +301,40 @@ static void tracking(void)
     CHECK(FOLLOW(1200,3,4) == SL_CHANGED && t.n == 2 && on(&t) == 2);
 }
 
+/* The movement glyphs' two strokes meet in one point: the tip is filled up to its miter, with no notch above or below
+ * the middle. build/selection-glyphs.ppm has them all at three sizes, four times enlarged. */
+static void glyphs(void)
+{
+    static const int states[] = {SL_SMOKE,SL_HUNT,SL_FAST,SL_LANDING,SL_MOVE,SL_REVERSE,SL_HOVER,SL_LANDED};
+    static const int sizes[] = {22,28,34};
+    fill(0, 0, W, H, 0);
+    for (int s = 0; s < 3; s++) for (int i = 0; i < 8; i++) {
+        sl_status st; memset(&st, 0, sizeof st); st.state = states[i];
+        pdraw d; memset(&d, 0, sizeof d);
+        sl_status_tile(&d, 2+i*38, 2+s*38, sizes[s], &st, 1, 1);
+        flush();
+    }
+    for (int s = 0; s < 3; s++) {   /* SL_MOVE: every row near its tip is one unbroken run, each no shorter than the last */
+        int sz = sizes[s], x0 = 2+4*38, y0 = 2+s*38, last = 0;
+        for (int y = y0+sz/4; y < y0+sz/2; y++) {
+            int right = 0;
+            for (int x = x0+2; x < x0+sz-2; x++) if (fb[y][x][1] > 0.6f) right = x;
+            CHECK(right > last); last = right;
+        }
+        float g = sz*0.8f/20, tip = x0+sz*0.1f+13*g+lr_px(2.2f*g)*0.7071f;
+        CHECK(last >= tip-2 && last <= tip);
+    }
+    FILE *f = fopen("build/selection-glyphs.ppm", "wb");
+    fprintf(f, "P6\n%d %d\n255\n", 306*4, 116*4);
+    for (int y = 0; y < 116*4; y++) for (int x = 0; x < 306*4; x++) for (int k = 0; k < 3; k++)
+        fputc((int)(fb[y/4][x/4][k]*255+0.5f), f);
+    fclose(f);
+}
+
 int main(void)
 {
     tracking();
+    glyphs();
     g_pi_size = texture_size; g_pi_draw = texture_draw;
     rules();
     fill(0, 0, W, H, 0x5B6650);

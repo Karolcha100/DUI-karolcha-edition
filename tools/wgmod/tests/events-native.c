@@ -478,7 +478,24 @@ static void match_checks(void)
     assert(g_events.count == 1 && audio_calls == before);
     events_message(EQ_BEACON,"ping",0); events_phase(phase); assert(audio_calls == before+1);
     next_phase = 2; events_phase(phase); assert(audio_calls == before+1); /* no backlog */
-    events_message(EQ_OBJECTIVE_SECURED,"BRAVO",0); events_phase(phase); assert(audio_calls == before+2);
+    /* The battle's first 10 s of game time silence objectives secured and lost, and nothing else. */
+    static const u32 opening[] = {EQ_OBJECTIVE_SECURED,EQ_OBJECTIVE_LOST,EQ_OBJECTIVE_ENEMY,EQ_OBJECTIVE_LOST_ENEMY};
+    float start = *(float *)(world+0x98);
+    for (u32 i = 0; i < 4; i++) {
+        g_events_sound[opening[i]].cue = ES_ALARM;
+        events_message(opening[i],"BRAVO",0); events_phase(phase);
+    }
+    assert(audio_calls == before+1 && g_events.row[0].kind == EQ_OBJECTIVE_LOST_ENEMY);
+    g_events_sound[EQ_FOB_LOST].cue = ES_ALARM; g_events_sound_ms = 0;
+    events_message(EQ_OBJECTIVE_LOST,"CHARLIE",0); events_message(EQ_FOB_LOST,0,0);
+    events_phase(phase); assert(audio_calls == before+2);
+    *(float *)(world+0x98) = start+9.5f;
+    events_message(EQ_OBJECTIVE_SECURED,"DELTA",0); events_phase(phase); assert(audio_calls == before+2);
+    *(float *)(world+0x98) = start+10.5f; events_phase(phase); assert(audio_calls == before+2); /* no backlog */
+    events_message(EQ_OBJECTIVE_SECURED,"ECHO",0); events_phase(phase); assert(audio_calls == before+3);
+    /* Joining a running battle: its objectives arrive at once as well. */
+    memset(phase,0,sizeof phase);
+    events_message(EQ_OBJECTIVE_SECURED,"FOXTROT",0); events_phase(phase); assert(audio_calls == before+3);
 
     clear();
     *(void **)(world+0x3C) = rules; *(u32 *)(rules+4) = 1;

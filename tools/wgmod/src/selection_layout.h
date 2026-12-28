@@ -191,8 +191,23 @@ static void sl_stroke(pdraw *d, float ax, float ay, float bx, float by, float w,
     lr_convex(d,q,4,rgba);
 }
 
+/* Two strokes meeting at b, their edges carried on to one point: square ends would leave a notch in the tip. */
+static void sl_corner(pdraw *d, float ax, float ay, float bx, float by, float cx, float cy, float w, u32 rgba)
+{
+    float ux = bx-ax, uy = by-ay, vx = cx-bx, vy = cy-by, lu = wg_sqrt(ux*ux+uy*uy), lv = wg_sqrt(vx*vx+vy*vy);
+    if (!(lu > 0) || !(lv > 0)) return;
+    float h = w/2, px = -uy/lu*h, py = ux/lu*h, qx = -vy/lv*h, qy = vx/lv*h, k = 1+(px*qx+py*qy)/(h*h);
+    if (!(k > 0.1f)) { sl_stroke(d,ax,ay,bx,by,w,rgba); sl_stroke(d,bx,by,cx,cy,w,rgba); return; }   /* nearly turns back */
+    float mx = (px+qx)/k, my = (py+qy)/k;
+    float a[4][2] = {{ax+px,ay+py},{bx+mx,by+my},{bx-mx,by-my},{ax-px,ay-py}};
+    float c[4][2] = {{bx+mx,by+my},{cx+qx,cy+qy},{cx-qx,cy-qy},{bx-mx,by-my}};
+    lr_convex(d,a,4,rgba);
+    lr_convex(d,c,4,rgba);
+}
+
 /* The movement glyphs of the design, on its 20-unit grid: strokes, discs and boxes in the lock-on tile's dark tile. */
-typedef struct { signed char kind; float a, b, c, d; } sl_part;   /* 1 stroke a,b-c,d; 2 disc at a,b radii c..d; 3 box */
+typedef struct { signed char kind; float a, b, c, d; } sl_part;
+/* kind 1: stroke a,b-c,d, joined to the next one if that starts at c,d; 2: disc at a,b radii c..d; 3: box */
 static const sl_part *sl_glyph(int state)
 {
     static const sl_part smoke[] = {{2,6,12,0,4},{2,10.5f,8.5f,0,5},{2,14.6f,11.6f,0,4.4f},{3,6,10,14.6f,16},{0,0,0,0,0}};
@@ -236,7 +251,10 @@ static void sl_status_tile(pdraw *d, float x, float y, float sz, const sl_status
     pd_frame(d,x,y,x+sz,y+sz,1,GP_TEXT_4);
     float g = sz*0.8f/20, ox = x+sz*0.1f, oy = y+sz*0.1f, w = lr_px(2.2f*g);
     for (; p->kind; p++) {
-        if (p->kind == 1) sl_stroke(d,ox+p->a*g,oy+p->b*g,ox+p->c*g,oy+p->d*g,w,GP_LINE_1);
+        if (p->kind == 1 && p[1].kind == 1 && p[1].a == p->c && p[1].b == p->d) {
+            sl_corner(d,ox+p->a*g,oy+p->b*g,ox+p->c*g,oy+p->d*g,ox+p[1].c*g,oy+p[1].d*g,w,GP_LINE_1);
+            p++;
+        } else if (p->kind == 1) sl_stroke(d,ox+p->a*g,oy+p->b*g,ox+p->c*g,oy+p->d*g,w,GP_LINE_1);
         else if (p->kind == 2) lr_arc(d,ox+p->a*g,oy+p->b*g,p->c*g,p->d*g,0,1,GP_LINE_1);
         else pd_rect(d,snap(ox+p->a*g),snap(oy+p->b*g),snap(ox+p->c*g),snap(oy+p->d*g),GP_LINE_1);
     }
