@@ -16,17 +16,14 @@ Slopcode warning: vibe coded with Claude.
 
 ## Features
 ### Line of Sight Tool
-
 Hold down Alt to see a mesh showing the unit's exact line of sight. Double tap to toggle, or left click on the ground to freely move it around. If you additionally use the sidebar redesign (see below) you also get access to rings showing your unit's stealth/optics thresholds, weapons range, supply units' supply, and a cone showing the direction of armored units' front armor.
 
 Note: only works when a single unit is selected; having stacks or multiple units selected will not show any of the above.
 
 ### Visible orders
-
 Move/unload/attack/whatever orders will now visibly show on the ground, including queued orders. Styles/logic ported from Warno.
 
 ### Redesigned unit view UI
-
 Wargame's HUD is actually really good out of the box (unlike Warno's) but there are still certain things that are either arbitrarily hidden from the player, unclear, or require you to have a pre-existing understanding of game mechanics to interpret correctly. All that's been fixed:
 - See a unit's exact morale numbers (only for your own team)
 - See exact second numbers when a unit is aiming/reloading (no more guessing how much of an ATACMS's 240 second reload you have left from the aiming squares)
@@ -36,17 +33,18 @@ Wargame's HUD is actually really good out of the box (unlike Warno's) but there 
 - It now takes the same amount of space regardless of how many units are selected
 
 ### Redesigned siderail
-
 The base game's right side of HUD is atrocious. It takes up an enormous amount of space and never goes away, despite that most of the space is functionally useless. That part has been replaced with a slim siderail with an optional collapsible player list. The player list also clearly separates surrendered players from ones in-game and highlights players with high ping.
 
 ### Improved unit labels
-
 Base game's unit labels were done quite well, but certain things were inefficient.
 - Instead of the easily-missable panic indicator, units now have a morale ring surrounding the label.
 - The low ammo/health/fuel indicators have been slimmed down
 - The aiming indicator has been redesigned, and is much easier to make out now.
 - Crits now show a one-word description indicating exactly what the effect is instead of a lore-friendly-but-abstract effect
 - Stunned units now have a dashed label, with a timer indicating the duration of the stun
+
+### Improved multi-unit selection
+Redesigned the UI for multi-unit selection. Now, it shows you unit health and actions, stays out the way, and allows you to select the same kinds of unit easily and quickly. Also, shows graphically view your command groups.
 
 ### Artillery ring
 When either you or a player places down an artillery order, a ring is put on the map, showing the radius, exact number of shots, HE, and travel time for each round. No more having to remember where exactly you placed the order down.
