@@ -715,7 +715,7 @@ static void sl_draw_place(u8 *l, void *ctx)
     int seen = l[SL_L_VIEW_ON] != 0;
     if (g_sl_view_seen >= 0 && seen != g_sl_view_seen) g_sl_view_on = seen;
     m->view = g_sl_view_on;
-    l[SL_L_VIEW_ON] = (u8)(g_sl_view_seen = g_sl_view_on && one);
+    l[SL_L_VIEW_ON] = (u8)(g_sl_view_seen = g_sl_view_on && one && sl_view_room(m));
     m->view_w = m->view_h = 0;
     if (g_sl_view_seen) g_sl_frame.view = sl_view(l,&m->view_w,&m->view_h);
 

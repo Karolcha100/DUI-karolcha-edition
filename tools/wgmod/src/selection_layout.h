@@ -2,8 +2,8 @@
  * test (tests/selection.c) renders the code the game runs; selection.h fills the model and acts on the clicks.
  *
  * Bottom up, in the design's pixels (373 wide): the tab bar UNITS / GROUPS / AIRPORT, the open tab's body, over that
- * SELECT ALL while only a part of the selection is picked, and on top the unit's 3D view. That is no tab: the small 3D
- * button after UNITS turns it on and off, whichever tab is open. The bar takes the place and the look of the game's own
+ * SELECT ALL while only a part of the selection is picked. The small 3D button after UNITS is no tab: it turns the unit's
+ * 3D view on and off, which stands over the airport or, with nothing open, over the bar (sl_view_room). The bar takes the place and the look of the game's own
  * HQ / CHAT / AIR COMM buttons.
  *   UNITS    one row per stack: status tile, health segments, stack size; left of them one block per unit type that
  *            spans its rows. Picked ones get a white edge, the rest fade. As tall as its stacks need: up to ten rows of
@@ -83,6 +83,10 @@ static float sl_px(const sl_layout *l, float v) { float p = snap(v*l->s); return
 /* Whether the UNITS tab has something to pick from: not when all of the selection is one stack. */
 static int sl_choice(const sl_model *m) { return m->cards+m->more > 1 || (m->cards && m->partial); }
 
+/* Whether the 3D view may show: over the airport, or where the UNITS tab has no list. Never with a list of units or groups. */
+static int sl_view_room(const sl_model *m)
+{ return m->tab == SL_AIRPORT_TAB || (m->tab == SL_UNITS_TAB && !sl_choice(m)); }
+
 /* x0: the panel's left edge; bar: the rectangle the three tabs share; s: screen pixels per design pixel. */
 static void sl_arrange(sl_layout *l, float x0, const float *bar, float s, const sl_model *m)
 {
@@ -129,10 +133,9 @@ static void sl_arrange(sl_layout *l, float x0, const float *bar, float s, const 
         }
         pl_set(l->body,x0,y-pad,x1,top);
     }
-    if (m->view_w > 0 && m->view_h > 0) {
-        /* right above whatever is open; the game's widget keeps its own size */
-        float y1 = l->all[2] > l->all[0] ? l->all[1]-all_gap : l->body[2] > l->body[0] ? l->body[1]-all_gap :
-            m->tab == SL_AIRPORT_TAB && m->airport_top > 0 ? snap(m->airport_top)-all_gap : top;
+    if (m->view_w > 0 && m->view_h > 0 && sl_view_room(m)) {
+        /* the game's widget keeps its own size */
+        float y1 = m->tab == SL_AIRPORT_TAB && m->airport_top > 0 ? snap(m->airport_top)-all_gap : top;
         float edge = sl_px(l,1), in = sl_px(l,4), w = snap(m->view_w), h = snap(m->view_h), y0 = y1-h-2*in;
         if (y0 < 0) y0 = 0;
         float box = w+2*edge > x1-x0 ? w+2*edge : x1-x0, x = snap(x0+(box-w)/2);

@@ -767,9 +767,10 @@ The game's own strip of unit labels for a mixed selection, at the bottom centre,
 selected-unit panel appears there once a single stack or type is picked. `dui.log` has one `selection panel:` line per
 match, with the panel's place or the reason it is off.
 
-The small **3D** button between UNITS and GROUPS shows the game's 3D view of the selected unit, above whatever tab is
-open. It stays on until clicked again, also into the next match, but there is a view only while the game's selection is
-exactly one stack; one picked out of a larger selection counts. It does not depend on the rail.
+The small **3D** button between UNITS and GROUPS shows the game's 3D view of the selected unit: above the tabs, or above
+the airport while that is open. It stays on until clicked again, also into the next match, but there is a view only while
+the game's selection is exactly one stack (one plane), and never together with the list of units or of groups. It does not
+depend on the rail.
 
 Implementation: `src/selection.h`; findings in [the selection notes](../re/selection-notes.md). `sh tests/run-selection.sh`
 checks the executable's fingerprints, clicks, Tab order and how the list follows the game's selection, and renders

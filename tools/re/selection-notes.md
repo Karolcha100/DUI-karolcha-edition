@@ -113,8 +113,9 @@ height with the terrain. +0x1AC is the distance flown, not the altitude.
 - `dui.log`'s `selection panel: on` line (the block's and the title's rectangles), or its `off` line with the reason
 - a mixed selection: nothing at the bottom centre until a stack is picked, and clicks there reach the battlefield
 - the tabs on the game's three buttons, and the airport right above them
-- the 3D view above the open tab with the 3D button on (`3D view` line in `dui.log`): size, turning it with the mouse,
-  above the airport too, gone with several stacks or none selected, back with one
+- the 3D view with the 3D button on (`3D view` line in `dui.log`): size, turning it with the mouse; above the tabs with one
+  stack selected, above the airport with one plane (taken to be in the handler's committed ids like any other unit, not
+  proven); gone with several or none selected and while the list of units or of groups is open
 - movement icons (moving, fast, reverse, attack move, hovering, landed). An idle unit's tile is empty, as in the design.
   `dui.log`: a line per kind of order (`unit .., state .., its stack's order ..: move`), one per status the first time it is
   drawn (`status icon shown: move`), and `units without a state engine in the sim` if the lookup below fails
