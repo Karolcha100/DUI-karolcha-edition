@@ -24,6 +24,7 @@ static void events_config(const char *path);
 #include "minimap.h"
 #include "damage_tick.h"
 #include "labels.h"
+#include "selection.h"
 #include "zone_names.h"
 
 /* The settings that stop a feature's hooks acting, for the guards (fault_guard.h) and dui.fault. Before the
@@ -42,6 +43,7 @@ static void feature_disable(u32 feature)
     case WF_CAMERA: g_view_camera_ok = 0; break;       /* lines and captions are no longer pulled toward the eye */
     case WF_AIRPORT: g_countdown = 0; break;
     case WF_WEAPON_ICONS: g_weapon_icons = 0; break;
+    case WF_SELECTION: g_selection = 0; break;         /* the left block draws and clicks as the game made it */
     default: break;
     }
 }
@@ -81,7 +83,9 @@ static void install_game_features(void)
         log_s("dui: panel clicks disabled (no root input hook)\n");
     }
     patch_begin("labels"); install_labels();
-    if (!patch_commit()) g_label_redesign = 0;
+    if (!patch_commit()) { g_label_redesign = 0; orig_wpn_unit = 0; orig_wpn_label = 0; }
+    patch_begin("selection"); install_selection();
+    if (!patch_commit()) g_selection = 0;
 }
 
 BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)

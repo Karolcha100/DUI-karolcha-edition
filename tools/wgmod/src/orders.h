@@ -843,8 +843,10 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
 /* IA thread, inside the LoS cursor hooks: rebuild the order lines of the tracked units. Orders and artillery are
  * guarded apart (a faulting one is skipped, or switched off, without the other), and publishing is not guarded:
  * it only copies our own buffers under the exchange flag. */
+static void (*g_od_also)(void);   /* selection_sim.h's share of this thread; guards itself */
 static void od_update(void *cursor)
 {
+    if (g_od_also) g_od_also();
     if (!g_orders && !g_artillery) return;
     u32 tick = GetTickCount();
     if (tick-g_od_last < OD_PERIOD_MS) return;

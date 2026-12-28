@@ -22,6 +22,8 @@ typedef struct {
     int events_enabled;
     int own;   /* the local player's side (0 or 1), or -1 */
     const eq_queue *events;
+    int view;                 /* the unit's 3D view can open here (selection.h) */
+    float view_w, view_h;     /* its size on screen; 0 while no unit is selected */
 } rh_model;
 typedef struct {
     float rect[4], players[4], timer[4], button[RH_TIMER + 1][4];
@@ -142,8 +144,13 @@ static void rh_clock_text(sbuf *b, int seconds)
     sb_clock(b,(u32)seconds);
 }
 
-static int rh_cycle(int current, int events_enabled)
-{ return (current+1) % (events_enabled ? 3 : 2); }
+/* What the players button opens: 0 nothing, 1 the roster, 2 the event log, 3 the selected unit's 3D view. */
+static int rh_cycle(int current, int events_enabled, int view)
+{
+    if (current == 0) return 1;
+    if (current == 1 && events_enabled) return 2;
+    return current != 3 && view ? 3 : 0;
+}
 
 static int rh_contains(const float *r, float x, float y)
 { return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]; }
@@ -194,6 +201,11 @@ static int rh_arrange(rh_layout *l, float right, float top, float bottom, float 
         l->players[3] = top+(36+17*(l->event_count ? l->event_count : 1))*s;
         for (u32 i = 0; i < l->event_count; i++)
             if (m->events->row[i].located) l->navigable |= 1u<<i;
+    }
+    if (m->open == 3) {
+        int shown = m->view_w > 0 && m->view_h > 0;
+        l->players[0] = x-(shown ? snap(m->view_w)+8*s : 215*s);
+        l->players[3] = top+(shown ? snap(m->view_h)+34*s : 60*s);
     }
     return 1;
 }
@@ -361,7 +373,7 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
     if (m->los) sb_s(&b,"MESH");
     else {
         sb_s(&b,m->open ? "> " : "< ");
-        if (m->open == 2) sb_s(&b,"LOG"); else sb_i(&b,m->count[0]+m->count[1]);
+        if (m->open == 2) sb_s(&b,"LOG"); else if (m->open == 3) sb_s(&b,"3D"); else sb_i(&b,m->count[0]+m->count[1]);
     }
     rh_num(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,m->los && !mesh_on ? PL_OFF_T : PL_TEXT,1);
     if (hover == (m->los ? RH_MESH : RH_PLAYERS_TOGGLE) || (!m->los && m->open)) rh_hover(d,r,s);
@@ -391,6 +403,13 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
             }
             py += 4*s;
         }
+    }
+    if (m->open == 3) {
+        /* the view itself is the game's, drawn over this by rail.h */
+        rh_rect(d,l->players[0],top,l->players[2],l->players[3],PL_BG);
+        rh_frame(d,l->players[0],top,l->players[2],l->players[3],s,PL_EDGE);
+        rh_text(d,l->players[0]+10*s,top+17*s,170*s,11,"SELECTED UNIT",PL_TEXT,0);
+        if (!(m->view_w > 0)) rh_text(d,l->players[0]+10*s,top+42*s,190*s,11,"No unit selected",PL_MUTE,0);
     }
     if (m->open == 2) {
         float px = l->players[0], pr = l->players[2], py = top+30*s;
@@ -426,7 +445,9 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         float w = 140*s, tx = (m->open ? l->players[0] : x)-w-4*s;
         rh_rect(d,tx,h[1],tx+w,h[1]+24*s,PL_BG);
         rh_frame(d,tx,h[1],tx+w,h[1]+24*s,s,PL_EDGE);
-        const char *tip = hover == RH_PLAYERS_TOGGLE && m->events_enabled ? "PLAYERS / EVENT LOG" : rh_tip(hover);
+        const char *tip = hover != RH_PLAYERS_TOGGLE ? rh_tip(hover) :
+            m->view ? m->events_enabled ? "PLAYERS / LOG / 3D VIEW" : "PLAYERS / 3D VIEW" :
+            m->events_enabled ? "PLAYERS / EVENT LOG" : rh_tip(hover);
         if (hover == RH_TIMER) tip = rh_clock_shows_spent(m) ? "TIME ELAPSED" : "TIME REMAINING";
         rh_text(d,tx+4*s,h[1]+16*s,w-8*s,10,tip,PL_TEXT,1);
     }

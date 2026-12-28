@@ -289,7 +289,7 @@ Each place where a hook runs our code over such objects is guarded (`src/fault_g
 counter, which only repeats what the game's own code around it reads. If the code faults, the
 frame is cut short instead of the game crashing: a label tile, a panel frame or an order line is missing for a
 moment. `dui.log` starts with the mod's version and build stamp, and gets a `dui: FAULT ...` line either way, naming the feature (labels, los, orders, artillery,
-panel, rail, events, minimap, camera, airport, weapon icons) and whether it was recovered; map its address against `dui.map` of the same
+panel, rail, events, minimap, camera, airport, weapon icons, selection) and whether it was recovered; map its address against `dui.map` of the same
 build (attached to each release).
 
 Three faults of one feature within five seconds switch that feature off for the rest of the session (the game's own
@@ -313,8 +313,8 @@ memory; `fuzz-orders 1 SEED` replays one run.
 (a pointer-typed read, `ProxyModule`/`UnitMapFind`/`sim_module`/`module_view`/`od_object` results) must go through `mapped_ptr`,
 `readable` or `probe_copy` before it is dereferenced, and the probed size must cover the offset read. `heap_ptr`
 alone does not clear it. A pointer into memory we own, or one the game hands a hook on its own thread, takes a
-`/* lint: ok reason */` comment on the line that loads it; `labels.h`, `rail.h`, `panel.h`, `airport.h`, `income.h`
-and `weapon_icons.h` hold only such UI objects and are out of scope (`UI_OWNED` in the script).
+`/* lint: ok reason */` comment on the line that loads it; `labels.h`, `rail.h`, `panel.h`, `airport.h`, `income.h`,
+`weapon_icons.h` and `selection.h` hold only such UI objects and are out of scope (`UI_OWNED` in the script).
 
 ## Build
 
@@ -435,6 +435,8 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `damage_tick.h` | The sim-side damage tick shared by the panel's suppression and the labels' stun stripes |
 | `event_sound.h` / `event_objective.h` | Event cues and per-objective text/sound configuration |
 | `rail.h` / `rail_layout.h` | Native rail integration, drawing and hit geometry |
+| `selection.h` / `selection_layout.h` | Selection panel: native integration, clicks and Tab; its drawing and hit geometry |
+| `selection_track.h` / `selection_sim.h` | The whole selection against the picked part (pure); unit orders, turrets and helicopter heights published by the sim |
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
 | `labels.h` | Unit-label hooks and status rendering |
 | `zone_names.h` | Objective names from a chosen camp's list |
@@ -701,7 +703,7 @@ Bombardier font configuration, falling back to built-in Noto. The rail stays aga
 between the minimap and order selector. It follows the same `[panel] scale` as the selected-unit panel (125 by
 default: 55 px wide instead of the mockup's 44, times the game's HUD scale) and scales down uniformly if the gap
 is smaller than its height (400 HUD pixels at `scale=100`, 500 at the default 125).
-The player-count button cycles hidden → roster → event log → hidden; twenty rows fit with either speed-control
+The player-count button cycles hidden → roster → event log → the selected unit's 3D view (with `[selection] enabled=1`) → hidden; twenty rows fit with either speed-control
 visibility. Scores, score targets, gains, names and pings come from the native score widgets after
 their regular update. A side's total and bar are in its team colour only while it is winning, by the same
 victory margin as the score alerts; otherwise (drawing or losing) they are grey, with no delay. The gain numbers keep
@@ -738,6 +740,34 @@ collapsed/expanded rosters, LoS combinations, hidden speed controls and constrai
 renders previews to `build/rail-*.ppm` and checks FillRect against both batch index widths with no
 dropped rectangles. The bottom-panel and LoS regressions also pass. Native Windows playtesting of
 the new rail is still pending, particularly modal input, custom-message focus and live mode changes.
+
+### Selection panel
+
+`[selection] enabled=1` (default) puts three tabs at the bottom left, where the airport panel opens. Not yet tested in
+the game.
+
+- **UNITS**: one row per stack of the selection, stacks of a type together: status tile, health segments (of the stack's
+  worst unit) and the number of units; left of them the type with its NATO symbol, name and vehicle count. Click a stack
+  or a type to give orders to it alone. The rest stays listed, faded; **SELECT ALL** above the panel (or the UNITS tab)
+  takes everything back. Shift+click adds or removes a stack or type (needs `[los] enabled=1`, whose key reader it uses).
+  **Tab** picks the next stack down and wraps at the end, Shift+Tab goes up. Tab keeps the game's meaning with one stack
+  or none. Shift-selecting more on the battlefield while a part is picked adds to the list; any other selection there
+  replaces it. More than ten stacks make the rows thinner, past twenty the last row says how many are left out.
+- **GROUPS**: the control groups 1 to 9 and 0 with their unit types and counts. Click one to select it.
+- **AIRPORT**: the game's own airport panel, moved up by the tab bar's height. The game's airport button still works it.
+  The game opens it by itself when the airport becomes available; the panel stays on UNITS then.
+
+One status per stack, the first that applies: engaging (the labels' lock-on tile), laying smoke, out of fuel, repairing,
+rearming, refuelling, supplying (its load went down in the last three seconds), attack-moving, moving fast, landing,
+moving, reversing, hovering, landed; and when idle, low health, fuel or ammunition (below 25 %). Hovering and landed need
+`[los] enabled=1`, whose thread can ask for the terrain height. Only the player's own units are listed.
+
+The unit's 3D view is the rail's third drawer, so with `[rail] redraw=0` it is not shown. The game's button for it
+opens and closes that drawer.
+
+Implementation: `src/selection.h`; findings in [the selection notes](../re/selection-notes.md). `sh tests/run-selection.sh`
+checks the executable's fingerprints, clicks, Tab order and how the list follows the game's selection, and renders
+`build/selection.ppm`.
 
 ### Battlefield event log
 

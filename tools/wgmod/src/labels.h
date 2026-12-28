@@ -462,6 +462,9 @@ static float lr_sim_clock(void)   /* sim thread: the sim time, as 0xBB04D0 */
 static struct { void *rec; float now; lr_wpn_data d; } g_lr_wacc;
 typedef void(__attribute__((cdecl)) *lr_fn_wunit)(void *, void *, void *, void *);
 static lr_fn_wunit orig_wpn_unit;
+/* The selection panel's share of these two hooks (selection_sim.h). */
+static void sl_sim_unit(const u32 *units, const void *id, const void *rec);
+static void sl_sim_label(const void *l, const void *rec);
 static void lr_wpn_turret(u8 *T, lr_wpn_data *d)
 {
     d->target = *(u32 *)(T + LR_T_TARGET);
@@ -503,7 +506,8 @@ static void __attribute__((cdecl)) lr_wpn_unit(void *units, void *id, void *rec,
 {
     u8 before = flag ? *(u8 *)flag : 1;
     orig_wpn_unit(units, id, rec, flag);
-    WG_GUARD(WF_LABELS) { lr_wpn_unit_note(units, id, rec, flag, before); }
+    if (g_label_redesign) { WG_GUARD(WF_LABELS) { lr_wpn_unit_note(units, id, rec, flag, before); } }
+    if (g_selection) { WG_GUARD(WF_SELECTION) { sl_sim_unit(units, id, rec); } }
 }
 static lr_fn_2 orig_wpn_label;
 static void lr_wpn_label_note(void *mod, void *rec)
@@ -519,7 +523,8 @@ static void lr_wpn_label_note(void *mod, void *rec)
 static void THISCALL lr_wpn_label(void *mod, void *rec)
 {
     orig_wpn_label(mod, rec);
-    WG_GUARD(WF_LABELS) { lr_wpn_label_note(mod, rec); }
+    if (g_label_redesign) { WG_GUARD(WF_LABELS) { lr_wpn_label_note(mod, rec); } }
+    if (g_selection) { WG_GUARD(WF_SELECTION) { sl_sim_label(*(void **)((u8 *)mod + 0x10), rec); } }
 }
 
 /* ---- crit words ---- */
@@ -700,31 +705,6 @@ static u8 *lr_elem_k(void *e)
 static const float *lr_plate_rect(u8 *k) { return k == g_lp_plate_k ? g_lp_plate : (const float *)(k + LP_RECT); }
 
 /* ---- status tiles ---- */
-
-typedef struct { float x0, y0, x1, y1, t0, t1; } lr_part;   /* 24-unit glyph grid, as the spec's SVGs */
-typedef struct { u32 n; lr_part p[6]; } lr_glyph;
-static const lr_glyph lr_glyphs[7] = {
-    {3, {{5, 13, 19, 21, 0, 0}, {5, 8, 19, 13, 0, -5}, {7, 4, 12, 6.6f, 0, 0}}},                    /* 0 fuel: jerrycan */
-    {2, {{10, 3.5f, 14, 20.5f, 0, 0}, {3.5f, 10, 20.5f, 14, 0, 0}}},                                /* 1 repair: plus */
-    {0, {{0}}},                                                                                     /* 2 panic: never a tile */
-    {6, {{5, 9, 8.5f, 20, 0, 0}, {5, 7, 8.5f, 9, 1, -1}, {10.2f, 9, 13.7f, 20, 0, 0},               /* 3 bullets */
-         {10.2f, 7, 13.7f, 9, 1, -1}, {15.4f, 9, 18.9f, 20, 0, 0}, {15.4f, 7, 18.9f, 9, 1, -1}}},
-    {3, {{10.5f, 3, 13.5f, 7, 1.5f, -1.5f}, {10.5f, 7, 13.5f, 18, 0, 0}, {7, 15, 17, 20, 3.5f, -3.5f}}}, /* 4 missile */
-    {2, {{9, 4, 15, 10, 3, -3}, {9, 10, 15, 21, 0, 0}}},                                            /* 5 shell */
-    {2, {{4, 6, 20, 9, 0, 0}, {5, 10, 19, 20, 0, 0}}},                                              /* 6 supply: crate */
-};
-
-static void lr_tile(pdraw *d, float x, float y, float sz, u32 index, int refill)
-{
-    pd_rect(d, x, y, x + sz, y + sz, GP_BLOCK_22);
-    pd_rect(d, x + 1, y + 1, x + sz - 1, y + sz - 1, refill ? GP_BLOCK_30 : GP_TEXT_8);
-    const lr_glyph *g = &lr_glyphs[index];
-    float gs = sz * 0.7f / 24, gx = x + (sz - 24 * gs) / 2, gy = y + (sz - 24 * gs) / 2;
-    for (u32 i = 0; i < g->n; i++) {
-        const lr_part *p = &g->p[i];
-        lr_quad(d, gx + p->x0 * gs, gy + p->y0 * gs, gx + p->x1 * gs, gy + p->y1 * gs, p->t0 * gs, p->t1 * gs, GP_BLOCK_22);
-    }
-}
 
 static void lr_feedback_state(const u8 *fb, int have[8], int refill[8])
 {
@@ -1137,6 +1117,31 @@ static int lr_checks(void)
 }
 
 
+/* The hooks behind g_lr_wpn and the selection panel's unit states. 1 when both are in. */
+static int install_label_turrets(void)
+{
+    /* The turret lookup in 0xBFDF20 (M+0x20 turrets, 0x5BA420 = T+0x1B4) and T's UI copy (0xD8FD3E). */
+    static const u8 h_wunit[7] = {0x8B, 0x4C, 0x24, 0x04, 0x83, 0x39, 0x00};   /* mov ecx,[esp+4]; cmp dword [ecx],0 */
+    static const u8 h_wlbl[6] = {0x55, 0x8B, 0x69, 0x10, 0x85, 0xED};          /* push ebp; mov ebp,[ecx+0x10]; test */
+    static const u8 c_wtur[6] = {0x8B, 0x70, 0x20, 0x8B, 0x40, 0x24};          /* 0xBFDF5F */
+    static const u8 c_wui[7] = {0x8D, 0x81, 0xB4, 0x01, 0x00, 0x00, 0xC3};     /* 0x5BA420 */
+    static const u8 c_tpub[18] = {0x8B, 0xB3, 0x80, 0x00, 0x00, 0x00, 0x8B, 0xBB, 0x84, 0x00, 0x00, 0x00,
+                                  0x89, 0xBB, 0xB4, 0x01, 0x00, 0x00};         /* 0xD8FD3E */
+    static const u8 c_ttgt[7] = {0x83, 0xBE, 0x20, 0x01, 0x00, 0x00, 0xFF};     /* 0xD891F1 cmp [esi+0x120],-1 */
+    static const u8 c_taim[18] = {0xD9, 0x5B, 0x28, 0xE8, 0x6B, 0x27, 0xE2, 0xFF, 0xD9, 0x5B, 0x2C,
+                                  0xC7, 0x83, 0x84, 0x00, 0x00, 0x00, 0x02};   /* 0xD8DD5D end, start, state 2 */
+    static const u8 c_twpn[16] = {0x8B, 0x53, 0x24, 0x33, 0xC0, 0x85, 0xD2, 0x74, 0x19, 0x8B, 0x4B, 0x20,
+                                  0x66, 0x90, 0x3B, 0xCE};                     /* 0xD8FD62 weapons, count */
+    static const u8 c_wlast[5] = {0xF3, 0x0F, 0x11, 0x46, 0x30};               /* 0xCD75DA W+0x30 = last shot */
+    if (bytes_match(0xBFDF5F, c_wtur, 6) && bytes_match(0x5BA420, c_wui, 7) && bytes_match(0xD8FD3E, c_tpub, 18) &&
+        bytes_match(0xD891F1, c_ttgt, 7) && bytes_match(0xD8DD5D, c_taim, 18) && bytes_match(0xD8FD62, c_twpn, 16) &&
+        bytes_match(0xD8FD75, (const u8 *)"\x83\xC1\x70", 3) && bytes_match(0xCD75DA, c_wlast, 5)) {
+        orig_wpn_unit = (lr_fn_wunit)hook(LR_WPN_UNIT, h_wunit, 7, (void *)lr_wpn_unit);
+        if (orig_wpn_unit) orig_wpn_label = (lr_fn_2)hook(LR_WPN_LABEL, h_wlbl, 6, (void *)lr_wpn_label);
+    }
+    return orig_wpn_label != 0;
+}
+
 static void install_labels(void)
 {
     if (!g_label_redesign) return;
@@ -1186,25 +1191,7 @@ static void install_labels(void)
     if (g_label_lock_tile) {
         patch_u32(LP_ICON_VT + 8, (u32)lp_icon_draw);
         patch_u32(LR_AIM_VT + 8, (u32)lr_aim_draw);
-        /* The turret lookup in 0xBFDF20 (M+0x20 turrets, 0x5BA420 = T+0x1B4) and T's UI copy (0xD8FD3E). */
-        static const u8 h_wunit[7] = {0x8B, 0x4C, 0x24, 0x04, 0x83, 0x39, 0x00};   /* mov ecx,[esp+4]; cmp dword [ecx],0 */
-        static const u8 h_wlbl[6] = {0x55, 0x8B, 0x69, 0x10, 0x85, 0xED};          /* push ebp; mov ebp,[ecx+0x10]; test */
-        static const u8 c_wtur[6] = {0x8B, 0x70, 0x20, 0x8B, 0x40, 0x24};          /* 0xBFDF5F */
-        static const u8 c_wui[7] = {0x8D, 0x81, 0xB4, 0x01, 0x00, 0x00, 0xC3};     /* 0x5BA420 */
-        static const u8 c_tpub[18] = {0x8B, 0xB3, 0x80, 0x00, 0x00, 0x00, 0x8B, 0xBB, 0x84, 0x00, 0x00, 0x00,
-                                      0x89, 0xBB, 0xB4, 0x01, 0x00, 0x00};         /* 0xD8FD3E */
-        static const u8 c_ttgt[7] = {0x83, 0xBE, 0x20, 0x01, 0x00, 0x00, 0xFF};     /* 0xD891F1 cmp [esi+0x120],-1 */
-        static const u8 c_taim[18] = {0xD9, 0x5B, 0x28, 0xE8, 0x6B, 0x27, 0xE2, 0xFF, 0xD9, 0x5B, 0x2C,
-                                      0xC7, 0x83, 0x84, 0x00, 0x00, 0x00, 0x02};   /* 0xD8DD5D end, start, state 2 */
-        static const u8 c_twpn[16] = {0x8B, 0x53, 0x24, 0x33, 0xC0, 0x85, 0xD2, 0x74, 0x19, 0x8B, 0x4B, 0x20,
-                                      0x66, 0x90, 0x3B, 0xCE};                     /* 0xD8FD62 weapons, count */
-        static const u8 c_wlast[5] = {0xF3, 0x0F, 0x11, 0x46, 0x30};               /* 0xCD75DA W+0x30 = last shot */
-        if (bytes_match(0xBFDF5F, c_wtur, 6) && bytes_match(0x5BA420, c_wui, 7) && bytes_match(0xD8FD3E, c_tpub, 18) &&
-            bytes_match(0xD891F1, c_ttgt, 7) && bytes_match(0xD8DD5D, c_taim, 18) && bytes_match(0xD8FD62, c_twpn, 16) &&
-            bytes_match(0xD8FD75, (const u8 *)"\x83\xC1\x70", 3) && bytes_match(0xCD75DA, c_wlast, 5)) {
-            orig_wpn_unit = (lr_fn_wunit)hook(LR_WPN_UNIT, h_wunit, 7, (void *)lr_wpn_unit);
-            if (orig_wpn_unit) orig_wpn_label = (lr_fn_2)hook(LR_WPN_LABEL, h_wlbl, 6, (void *)lr_wpn_label);
-        }
+        install_label_turrets();
         log_s(orig_wpn_label ? "dui: label redesign: lock tile from the turret on\n"
                              : "dui: label redesign: lock tile from the turret off (game aim, shots from ammo only)\n");
     }

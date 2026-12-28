@@ -507,7 +507,17 @@ int main(void)
         CHECK(rh_hit(&log_layout,x,y) == (events.row[i].located ? RH_EVENT0+(int)i : RH_NONE));
     }
     CHECK(rh_event_hit(&log_layout,log_layout.players[0]+5,log_layout.players[1]+5) == -1);
-    CHECK(rh_cycle(0,1) == 1 && rh_cycle(1,1) == 2 && rh_cycle(2,1) == 0);
+    m.open = 3; m.view = 1; render_rail(&m,1,"3d-empty");
+    m.view_w = 400; m.view_h = 260;
+    {
+        rh_layout v;
+        CHECK(rh_arrange(&v,1280,200,700,1,&m) && v.players[2]-v.players[0] > m.view_w && v.players[3]-v.players[1] > m.view_h+30);
+        CHECK(rh_event_hit(&v,v.players[0]+50,v.players[1]+50) == -1);
+    }
+    render_rail(&m,1,"3d-view");
+    m.open = 0; m.view = 0; m.view_w = m.view_h = 0;
+    CHECK(rh_cycle(0,1,0) == 1 && rh_cycle(1,1,0) == 2 && rh_cycle(2,1,0) == 0);
+    CHECK(rh_cycle(1,1,1) == 2 && rh_cycle(2,1,1) == 3 && rh_cycle(3,1,1) == 0 && rh_cycle(1,0,1) == 3 && rh_cycle(3,1,0) == 0);
     test_clock();
     test_wide_text();
     {
@@ -517,7 +527,7 @@ int main(void)
         CHECK(rh_same_controls(&a,&b));
         b.los = !b.los; CHECK(!rh_same_controls(&a,&b));
     }
-    CHECK(rh_cycle(0,0) == 1 && rh_cycle(1,0) == 0);
+    CHECK(rh_cycle(0,0,0) == 1 && rh_cycle(1,0,0) == 0);
     rh_layout l;
     CHECK(rh_arrange(&l,1280,200,480,1.5f,&m));
     CHECK(l.rect[2] == 1280 && l.rect[3] <= 480.01f && l.s < 1);

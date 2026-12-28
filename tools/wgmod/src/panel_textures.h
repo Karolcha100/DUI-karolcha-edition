@@ -14,14 +14,15 @@ static fn_pi_draw g_pi_draw;
 static int readable(const void *p, u32 n);
 #endif
 typedef struct { void *texture; float r[4]; u32 rgba; } pi_icon;
-static pi_icon g_pi[3];
+#define PI_MAX 128   /* the selection panel's symbols; the unit panel has three */
+static pi_icon g_pi[PI_MAX];
 static u32 g_pi_n;
 
 /* Returns the width used, or zero for a missing/unavailable texture (leave the label's space intact). */
 static float pd_weapon_icon(u32 icon, float x, float y0, float y1, float maxw, float maxh, u32 rgba)
 {
     void *texture = (void *)(__SIZE_TYPE__)icon;
-    if (!icon || !g_pi_size || !g_pi_draw || g_pi_n >= 3 || !(maxw > 0 && maxh > 0)) return 0;
+    if (!icon || !g_pi_size || !g_pi_draw || g_pi_n >= PI_MAX || !(maxw > 0 && maxh > 0)) return 0;
 #ifndef PANEL_NO_GAME
     if (!readable(texture, 0x30)) return 0;
     const u32 *vt = *(const u32 *const *)texture;

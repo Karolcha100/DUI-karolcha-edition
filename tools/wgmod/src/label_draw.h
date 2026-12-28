@@ -105,6 +105,33 @@ static void lr_arc(pdraw *d, float cx, float cy, float ri, float ro, float a, fl
     }
 }
 
+/* ---- status tiles: labels.h (below 25 %, refilling) and the selection panel (selection_layout.h) ---- */
+
+typedef struct { float x0, y0, x1, y1, t0, t1; } lr_part;   /* 24-unit glyph grid, as the spec's SVGs */
+typedef struct { u32 n; lr_part p[6]; } lr_glyph;
+static const lr_glyph lr_glyphs[7] = {
+    {3, {{5, 13, 19, 21, 0, 0}, {5, 8, 19, 13, 0, -5}, {7, 4, 12, 6.6f, 0, 0}}},                    /* 0 fuel: jerrycan */
+    {2, {{10, 3.5f, 14, 20.5f, 0, 0}, {3.5f, 10, 20.5f, 14, 0, 0}}},                                /* 1 repair: plus */
+    {0, {{0}}},                                                                                     /* 2 panic: never a tile */
+    {6, {{5, 9, 8.5f, 20, 0, 0}, {5, 7, 8.5f, 9, 1, -1}, {10.2f, 9, 13.7f, 20, 0, 0},               /* 3 bullets */
+         {10.2f, 7, 13.7f, 9, 1, -1}, {15.4f, 9, 18.9f, 20, 0, 0}, {15.4f, 7, 18.9f, 9, 1, -1}}},
+    {3, {{10.5f, 3, 13.5f, 7, 1.5f, -1.5f}, {10.5f, 7, 13.5f, 18, 0, 0}, {7, 15, 17, 20, 3.5f, -3.5f}}}, /* 4 missile */
+    {2, {{9, 4, 15, 10, 3, -3}, {9, 10, 15, 21, 0, 0}}},                                            /* 5 shell */
+    {2, {{4, 6, 20, 9, 0, 0}, {5, 10, 19, 20, 0, 0}}},                                              /* 6 supply: crate */
+};
+
+static void lr_tile(pdraw *d, float x, float y, float sz, u32 index, int refill)
+{
+    pd_rect(d, x, y, x + sz, y + sz, GP_BLOCK_22);
+    pd_rect(d, x + 1, y + 1, x + sz - 1, y + sz - 1, refill ? GP_BLOCK_30 : GP_TEXT_8);
+    const lr_glyph *g = &lr_glyphs[index];
+    float gs = sz * 0.7f / 24, gx = x + (sz - 24 * gs) / 2, gy = y + (sz - 24 * gs) / 2;
+    for (u32 i = 0; i < g->n; i++) {
+        const lr_part *p = &g->p[i];
+        lr_quad(d, gx + p->x0 * gs, gy + p->y0 * gs, gx + p->x1 * gs, gy + p->y1 * gs, p->t0 * gs, p->t1 * gs, GP_BLOCK_22);
+    }
+}
+
 /* ---- lock-on tile ---- */
 
 /* The user's "Lock-on tile" design (label-notes.md "Redesign"). Timing: one phase is 0.4 s (picked on the design's

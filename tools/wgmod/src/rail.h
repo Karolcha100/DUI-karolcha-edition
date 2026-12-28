@@ -34,6 +34,11 @@ static rh_model g_rh_model;
 static rh_layout g_rh_layout;
 static rh_roster g_rh_roster;   /* who has left; per main container, i.e. per match */
 
+/* The selected unit's 3D view, the drawer's third mode (selection.h): whether there is one, and the widget holding it
+ * with its size, 0 while it is empty. */
+static int sl_view_available(void);
+static u8 *sl_view(float *w, float *h);
+
 static int rh_widget(u8 *w, u32 vt, u32 size)
 { return readable(w,size) && *(u32 *)w == vt; }
 
@@ -272,7 +277,11 @@ static int rh_collect(rh_model *m)
         m->dim[0] = state != EP_AHEAD; m->dim[1] = state != EP_BEHIND;
     }
     rh_roster_update(&g_rh_roster,m,GetTickCount());
+    m->view = sl_view_available();
+    if (g_rh_open == 3 && !m->view) g_rh_open = 0;
     m->open = g_rh_open;
+    m->view_w = m->view_h = 0;
+    if (m->open == 3) sl_view(&m->view_w,&m->view_h);
     rh_clock_read(m);
     m->events_enabled = g_events_active;
     m->events = &g_rh_events;
@@ -369,7 +378,8 @@ static void view_follow_minimap(u8 *w); /* minimap.h */
 /* What one frame's steps hand each other, around the native draw between them. In memory, as a guarded step can be
  * left from the middle. done: the rail is drawn. edit: the message editor to draw over it, moved to `to` first if move. */
 static struct { void *drawer; const float *screen; float top, bottom, scale; rh_layout previous;
-                u8 *edit; float to[4]; int move, done; } g_rh_frame;
+                u8 *edit; float to[4]; int move, done;
+                u8 *view; float view_to[4]; int view_move; } g_rh_frame;
 
 /* Before the native draw: find the widgets and decide whether the rail replaces them this frame. */
 static void rh_draw_before(void *root, void *ctx)
@@ -446,6 +456,16 @@ static void rh_draw_after(void *ctx)
         g_rh_frame.move = memcmp(to,r,sizeof to) != 0;
         g_rh_frame.edit = edit;
     }
+    float vw, vh;
+    u8 *view = g_rh_layout.open == 3 ? sl_view(&vw,&vh) : 0;
+    if (view) {
+        const float *r = (const float *)(view+0x14);
+        float to[4] = {snap(g_rh_layout.players[0]+4*d.s),snap(g_rh_layout.players[1]+30*d.s),0,0};
+        to[2] = to[0]+vw; to[3] = to[1]+vh;
+        memcpy(g_rh_frame.view_to,to,sizeof to);
+        g_rh_frame.view_move = memcmp(to,r,sizeof to) != 0;
+        g_rh_frame.view = view;
+    }
     g_rh_visible = 1; g_rh_tick = GetTickCount(); g_rh_drawn_events = g_ui_events;
     g_rh_frame.done = 1;
 }
@@ -455,7 +475,7 @@ static void rh_draw_after(void *ctx)
  * them is not the rail's. */
 static void THISCALL rh_draw_main(void *root, void *ctx)
 {
-    g_rh_replacing = g_rh_frame.done = 0; g_rh_frame.edit = 0;
+    g_rh_replacing = g_rh_frame.done = 0; g_rh_frame.edit = g_rh_frame.view = 0;
     WG_GUARD(WF_RAIL) { rh_draw_before(root,ctx); }
     rh_main_draw(root,ctx);
     if (!g_rh_replacing) { g_rh_visible = g_rh_pressed = 0; return; }
@@ -468,6 +488,10 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
         if (g_rh_flare) RH_CHILDREN(g_rh_flare,ctx);
         if (g_rh_speed) RH_CHILDREN(g_rh_speed,ctx);
         return;
+    }
+    if (g_rh_frame.view) {
+        if (g_rh_frame.view_move) RH_SET_RECT(g_rh_frame.view,g_rh_frame.view_to);
+        ((fn_panel_draw)(*(void ***)g_rh_frame.view)[2])(g_rh_frame.view,ctx);
     }
     if (g_rh_frame.edit) {
         if (g_rh_frame.move) RH_SET_RECT(g_rh_frame.edit,g_rh_frame.to);
@@ -482,7 +506,7 @@ static void rh_action(int action)
         return;
     }
     if (action == RH_PLAYERS_TOGGLE) {
-        g_rh_open = rh_cycle(g_rh_open,g_events_active);
+        g_rh_open = rh_cycle(g_rh_open,g_events_active,sl_view_available());
         g_rh_event_press = 0; return;
     }
     if (action == RH_TIMER) {

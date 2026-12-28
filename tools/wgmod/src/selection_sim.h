@@ -1,0 +1,118 @@
+/* What the sim says of the units the selection panel shows (selection.h): the order each carries out, its engaged
+ * turret, and how high a helicopter is. sl_sim_* run on the sim thread, from the label hooks in labels.h; sl_air_update
+ * on the orders' thread, where the terrain can be asked. Values are published by unit id, only for watched units. */
+#ifndef WGMOD_SELECTION_SIM_H
+#define WGMOD_SELECTION_SIM_H
+
+#define SL_HELI_VT   0x019BA3FCu    /* TMouvementHandlerHelicopter: state +160 */
+
+typedef struct { u32 label; lr_wpn_data d; u8 style, smoke, heli, moving; float written; } sl_sim_rec;
+typedef struct { float height; float written; } sl_air_rec;   /* metres above the ground */
+RECORD_TABLE(g_sl_sim, sl_sim_rec, 1024);
+RECORD_TABLE(g_sl_air, sl_air_rec, 256);
+static volatile u8 g_sl_watch[8192];   /* bit per id's low half */
+static u32 g_sl_watched[SL_UNITS];     /* UI thread: the bits to clear; g_sl_watched_n of them */
+static volatile u32 g_sl_watched_n;
+
+static const void *sl_key(u32 id) { return (const void *)(__SIZE_TYPE__)((id << 4) | 1); }   /* bank < 15 */
+static int sl_watched(u32 id) { return g_sl_watch[(id & 0xFFFF) >> 3] >> (id & 7) & 1; }
+
+/* The look (orders.h) of the order unit id carries out: a stack's follower has its stack's. */
+static u32 sl_order(u32 id)
+{
+    const u8 *se = sim_module(0,0xC8,id,OD_VT_STATE_ENGINE);
+    if (!mapped_ptr(se,0x1C)) return OD_NONE;
+    const u8 *queue = od_queue(id);
+    const u32 *group = mapped_ptr(queue,0x24) && *(const u32 *)(queue+0x20) ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
+    const u8 *front = mapped_ptr(group,4) ? sim_module(1,0x88,group[0],OD_VT_GROUP) : 0;
+    if (!mapped_ptr(front,OD_GROUP_OPTIONS+2)) front = 0;
+    u32 token = *(const u32 *)(se+0x10), offset;
+    const char *name;
+    u32 style = od_style(token,&offset,&name);
+    if (offset == 0x48 || offset == 0x40) return OD_ALTITUDE;
+    if (offset == 0x44) return OD_MOVE;     /* climbing */
+    if (front && offset == OD_TOKEN_FOLLOW) {
+        u32 look = od_style(od_group_token(front),&offset,&name);
+        if (look == OD_MOVE || look == OD_REVERSE || look == OD_HUNT || look == OD_SUPPLY || look == OD_UNLOAD) style = look;
+    }
+    if (style == OD_MOVE && front && !front[OD_GROUP_OPTIONS+1]) style = OD_QUICK_MOVE;   /* as od_unit draws it */
+    return style;
+}
+
+/* The engaged turret that fires next, and whether its weapon in use lays smoke. */
+static void sl_turret(const u32 *units, const void *id, sl_sim_rec *r)
+{
+    const u8 *m = lr_unit_module(units,id);
+    if (!mapped_ptr(m,0x28)) return;
+    u8 *const *tur = *(u8 *const *const *)(m+0x20);
+    u32 n = *(const u32 *)(m+0x24);
+    if (n > 16 || !mapped_ptr(tur,n*4)) return;
+    for (u32 t = 0; t < n; t++) {
+        u8 *T = tur[t];
+        if (!mapped_ptr(T,LR_T_UI+0x18)) continue;
+        const u8 *ui = T+LR_T_UI;
+        if (*(const int *)(ui+4) == -1 || (signed char)ui[0x14] >= 0) continue;   /* as lr_wpn_unit_note */
+        lr_wpn_turret(T,&r->d);
+        u32 active = *(const u32 *)(T+0x80);
+        const u8 *w = *(const u8 *const *)(T+LR_T_WEAPONS)+active*LR_W_SIZE;
+        const u8 *holder = active < 16 && mapped_ptr(w,LR_W_SIZE) ? *(const u8 *const *)(w+0x14) : 0;
+        const u8 *ammo = mapped_ptr(holder,0x10) ? *(const u8 *const *)(holder+0xC) : 0;
+        r->smoke = mapped_ptr(ammo,0x110) && *(const u32 *)(ammo+0x10C) != 0;
+        return;
+    }
+}
+
+/* Sim thread, per unit of a label and then once for the label: 0xC02C20 runs the pair for each label in turn. */
+static struct { const void *rec; u32 n; u32 id[8]; sl_sim_rec r[8]; } g_sl_acc;
+static void sl_sim_unit(const u32 *units, const void *id, const void *rec)
+{
+    u32 unit = *(const u32 *)id;
+    if (g_sl_acc.rec != rec) { g_sl_acc.rec = rec; g_sl_acc.n = 0; }
+    if (!sl_watched(unit) || g_sl_acc.n == 8) return;
+    sl_sim_rec *r = &g_sl_acc.r[g_sl_acc.n];
+    memset(r,0,sizeof *r);
+    r->d.target = LR_NO_TARGET; r->d.rounds = -1;
+    r->style = (u8)sl_order(unit);
+    const u8 *h = sim_module(0,0xA8,unit,SL_HELI_VT);
+    if (mapped_ptr(h,0x164)) {
+        u32 state = *(const u32 *)(h+0x160);
+        r->heli = 1;
+        r->moving = !(state == 2 || state == 3 || state == 10 || state == 17);   /* its own IsMoving, 0xCE1E60 */
+    }
+    sl_turret(units,id,r);
+    g_sl_acc.id[g_sl_acc.n++] = unit;
+}
+static void sl_sim_label(const void *l, const void *rec)
+{
+    u32 n = g_sl_acc.rec == rec ? g_sl_acc.n : 0;
+    float now = lr_sim_clock();
+    g_sl_acc.rec = 0; g_sl_acc.n = 0;
+    if (now < 0) return;
+    for (u32 i = 0; i < n && i < 8; i++) {
+        sl_sim_rec *r = &g_sl_acc.r[i];
+        r->label = (u32)l; r->written = now;
+        record_store(&g_sl_sim,sl_key(g_sl_acc.id[i]),0,r);
+    }
+}
+
+/* The orders' thread, where the terrain can be asked (orders.h): how high the watched helicopters are. */
+static void sl_air_update(void)
+{
+    static u32 last;
+    u32 tick = GetTickCount();
+    float metre = los_units_per_metre();
+    int ticks = sim_ticks();
+    if (!g_selection || tick-last < 250 || !(metre > 0) || ticks < 0) return;
+    last = tick;
+    for (u32 i = 0, n = g_sl_watched_n; i < n && i < SL_UNITS; i++) {
+        u32 id = g_sl_watched[i];
+        float at[3], ground;
+        if (!sim_module(0,0xA8,id,SL_HELI_VT) || !od_unit_position(od_object(id),id,at) ||
+            !los_ground_height(at[0],at[1],&ground)) continue;
+        sl_air_rec r = {(at[2]-ground)/metre,(float)ticks*0.2f};
+        record_store(&g_sl_air,sl_key(id),0,&r);
+    }
+}
+static void sl_air_hook(void) { WG_GUARD(WF_SELECTION) { sl_air_update(); } }
+
+#endif
