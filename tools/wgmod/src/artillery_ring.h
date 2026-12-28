@@ -45,6 +45,15 @@ static float ar_stroke_scale(float r, float u) { return r/AR_STROKE_DIV/ar_ring_
 
 enum { AR_ARC_COLOUR, AR_ARC_WHITE, AR_ARC_DARK };
 
+/* The AP value the weapon card shows for a damage family (TAmmunition Arme), 0 for a family without one. The
+ * families are two AP tables end to end, not AP values: 5..33 are kinetic AP 1..29, 34..64 HEAT and cluster
+ * AP 0..30 (0x11EF4BD fills the card's APPOWER this way). 1, 3 and 4 are small arms, HE and the like. */
+static u32 ar_card_ap(u32 family)
+{
+    if (family >= 34 && family <= 64) return family-34;
+    return family >= 5 && family < 34 ? family-4 : 0;
+}
+
 /* One round a gun fired: seconds of its flight time, seconds left (0 = landed). Fractions are kept, so the white
  * unit drains with every refresh instead of a step a second. */
 typedef struct { float travel, left; } ar_round_view;

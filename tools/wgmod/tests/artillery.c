@@ -19,6 +19,11 @@ static ar_layout l;
 
 int main(void)
 {
+    /* The weapon card's AP: cluster families (stock MLRS 37..44, the 2-round 54) count from 34, kinetic from 4. */
+    CHECK(ar_card_ap(37) == 3 && ar_card_ap(44) == 10 && ar_card_ap(54) == 20 && ar_card_ap(64) == 30);
+    CHECK(ar_card_ap(5) == 1 && ar_card_ap(33) == 29);
+    CHECK(!ar_card_ap(0) && !ar_card_ap(1) && !ar_card_ap(3) && !ar_card_ap(4) && !ar_card_ap(34) && !ar_card_ap(65));
+
     /* One gun aiming 4 s, 2 gone: half its ring filled, 4 notches (a closed ring has no end notch). */
     memset(p,0,sizeof p);
     p[0].total = 4; p[0].aim_units = 4; p[0].aim_done = 2;

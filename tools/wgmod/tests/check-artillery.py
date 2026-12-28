@@ -48,6 +48,13 @@ for name, offset in expected.items():
     assert fields.get(name) == offset, f'{name} at {fields.get(name)}, not {offset:#x}'
     assert re.search(rf'ammo(\+|\[)0x{offset:X}\b', source), f'{name} +{offset:#x} not read in artillery.h'
 
+# The weapon card's AP from Arme, as ar_card_ap has it: Arme-0x22 when that is 0..0x1E, else Arme-5+1.0 up to 0x3B.
+assert pe.d[pe.va2off(0x11EF4BD):pe.va2off(0x11EF4C8)] == bytes.fromhex('8d42fb 83c2de 83fa1e 762b'.replace(' ', ''))
+assert pe.d[pe.va2off(0x11EF4D5):pe.va2off(0x11EF4D8)] == bytes.fromhex('83f83b')
+assert pe.d[pe.va2off(0x11EF4E9):pe.va2off(0x11EF4F1)] == bytes.fromhex('f30f5815e8269301')
+assert struct.unpack('<f', pe.d[pe.va2off(0x19326E8):pe.va2off(0x19326E8) + 4])[0] == 1.0
+assert pe.cstr(0x1A01BC0) == 'APPOWER'
+
 # Globals: the projectile manager is the object 0xCF7FE0 appends to; G is copied at 0xCBA435.
 for call in (0xCDE829, 0xCDF2E3):
     code = pe.d[pe.va2off(call) - 0x20:pe.va2off(call)]
