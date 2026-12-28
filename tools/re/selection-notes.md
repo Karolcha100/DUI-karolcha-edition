@@ -1,6 +1,6 @@
 # Selection, control groups and the left HUD block
 
-Build 131544, static analysis only (2026-12-27); nothing here has been watched in a running game yet. Used by
+Build 131544, static analysis only (2026-12-27); in the first run the panel did not show (see the cells below). Used by
 `tools/wgmod/src/selection*.h`.
 
 ## Selection handler
@@ -46,15 +46,31 @@ update `0x11CFD90`, children. Input `0x11D0D00`: children, then consumes everyth
 | Offset | |
 |---|---|
 | +0xC0 | M |
-| +0xC4 | vertical list: 3D view's title, 3D view list, airport list, title, button bar |
+| +0xC4 | vertical list: 3D view's title, 3D view list, airport list, title, button bar, each in a cell |
 | +0xC8 / +0xCC | airport list / 3D view list; +0xC8 of a list is its item count |
 | +0xE0 | airport toggle (+5 checked); `0x1169490(button, on)` sets it without telling the listener |
 | +0xEC | the 3D view is wanted (setter `0x11CC850`); the update attaches or detaches it |
 | +0xEE | the player has an airport (`0x11C4F50`, which also opens the panel when that starts) |
 
+A list (`0x10CB2E0(list, widget)`) wraps every item in a cell of its own (`0x10C70A0`, vtable `0x19EA854`, item at +0x68
+and its only child). The list's children are the cells, so the item after the airport is the airport's cell's next
+sibling's child. Going from the airport itself gave nonsense, and the panel stayed off without a word.
+
 Open the airport: check the toggle, `0x11C5550(L)`. Close: uncheck, `0x10D0480(list)`, `0x10C11A0(L, 0)`. That is what the
 toggle's own listener does (`0x11CB0C0`). Neither the draw nor the input of children tests the parent's rectangle, so a
 child moved elsewhere with `0x10C3D20` still draws and takes clicks.
+
+## The game's own multi-selection strip
+
+`TUIWargame2InGameHUDSelectionPanel` (vtable `0x1A0185C`, draw `0x11F9E90` = update `0x11F8CE0` + children, input
+`0x10C5290`) sits at the bottom centre. The update gives it one of two contents:
+
+| Offset | |
+|---|---|
+| +0xB4 | `SelectedCompanyInfoPanel`, the selected-unit panel: one kind of unit selected, or hovered |
+| +0xB8 | `MultiSelectionPanel` (vtable `0x1A00824`): labels for a selection of several kinds |
+
+The mod runs the update and leaves the children out while +0xB8 is set and its own panel is up.
 
 ## Helicopters
 
@@ -64,6 +80,8 @@ height with the terrain. +0x1AC is the distance flown, not the altitude.
 
 ## To check in the game
 
+- `dui.log`'s `selection panel: on` line (the block's and the title's rectangles), or its `off` line with the reason
+- a mixed selection: nothing at the bottom centre until a stack is picked, and clicks there reach the battlefield
 - the panel's place and scale, and the airport moved above the tab bar
 - the 3D view in the rail: size, turning it with the mouse
 - picking, Tab and SELECT ALL; what the selected-unit panel focuses on meanwhile

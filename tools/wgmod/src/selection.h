@@ -34,13 +34,20 @@ typedef void (THISCALL *sl_recall_fn)(void *, int, int);
 /* The left HUD block L */
 #define SL_L_SIZE    0xF0
 #define SL_L_MANAGER 0xC0     /* +14 its resources (+44 drawer style), +B0 control groups */
-#define SL_L_COLUMN  0xC4     /* the vertical list of: view header, 3D view, airport, title, button bar */
+#define SL_L_COLUMN  0xC4     /* the vertical list of: view header, 3D view, airport, title, button bar; each in a cell */
 #define SL_L_AIRPORT 0xC8
 #define SL_L_VIEW    0xCC
 #define SL_L_BUTTON  0xE0     /* the airport toggle; +5 checked */
 #define SL_L_VIEW_ON 0xEC     /* the 3D view is wanted */
 #define SL_L_PLANES  0xEE     /* the player has an airport */
 #define SL_LIST_COUNT 0xC8
+#define SL_CELL_VT    0x019EA854u     /* what a list wraps every item in (0x10C70A0): the item is its only child */
+
+/* TUIWargame2InGameHUDSelectionPanel, bottom centre: holds the selected-unit panel, or for a mixed selection the game's
+ * strip of unit labels (TUIWargame2InGameHUDMultiSelectionPanel), which this panel replaces. */
+#define SL_HOLDER_VT     0x01A0185Cu
+#define SL_HOLDER_UPDATE ((fn_void)0x011F8CE0)   /* its draw (0x11F9E90) is this, then the children */
+#define SL_H_STRIP       0xB8
 
 /* Selection handler: committed ids +84, count +88. Module keys (offsets in the table at PM_KEYS). */
 #define SL_KEY_TEAM    0x088
@@ -67,6 +74,8 @@ static sl_model g_sl_model;
 static sl_layout g_sl_layout;
 static int g_sl_tab, g_sl_active, g_sl_pressed, g_sl_hover, g_sl_planes, g_sl_view_seen;
 static u32 g_sl_tick, g_sl_drawn_events, g_sl_groups_tick;
+static u32 g_sl_noted;                 /* dui.log lines written for this block */
+static const void *g_sl_strip_off;     /* the holder whose strip is hidden; compared, never followed */
 static float g_sl_airport_rect[4], g_sl_bar_top;     /* where we put the airport list; the native title's top */
 
 static void sl_watch_clear(void)
@@ -96,7 +105,7 @@ static void sl_reset(u8 *left)
     g_sl_tab = SL_UNITS_TAB;
     g_sl_active = g_sl_pressed = g_sl_hover = g_sl_planes = 0;
     g_sl_view_seen = -1;
-    g_sl_groups_tick = 0;
+    g_sl_groups_tick = g_sl_noted = 0;
     memset(&g_sl_model,0,sizeof g_sl_model);
     memset(&g_sl_layout,0,sizeof g_sl_layout);
     memset(g_sl_memory,0,sizeof g_sl_memory);
@@ -447,6 +456,31 @@ static u8 *sl_child(const u8 *w)
 static u8 *sl_sibling(const u8 *w, const u8 *child)
 { u8 *node = readable(child,0x14) ? *(u8 **)(child+0x10) : 0; return node && node != w+0x54 && readable(node-8,0x28) ? node-8 : 0; }
 
+/* The next item of a list after one of its items: they are not each other's siblings, their cells are. */
+static u8 *sl_next_item(const u8 *list, const u8 *item)
+{
+    const u8 *up = readable(item,0x28) ? *(const u8 *const *)(item+8) : 0, *cell = up ? up-0x54 : 0;
+    if (!readable(cell,0x60) || *(const u32 *)cell != SL_CELL_VT || *(const u8 *const *)(cell+8) != list+0x54) return 0;
+    u8 *next = sl_sibling(list,cell);
+    return next && *(const u32 *)next == SL_CELL_VT ? sl_child(next) : 0;
+}
+
+/* One line per block and kind: what the panel stands on, or why it is not there. */
+static void sl_note(u32 kind, const char *what, const float *r, const float *r2, float s)
+{
+    if (!first_time(&g_sl_noted,kind)) return;
+    sbuf b = SBUF(240);
+    sb_s(&b,"dui: selection panel: "); sb_s(&b,what);
+    for (int k = 0; k < 2; k++) {
+        const float *q = k ? r2 : r;
+        if (!q) continue;
+        sb_s(&b,k ? "; " : " ");
+        for (int i = 0; i < 4; i++) { if (i) sb_s(&b,","); sb_f(&b,q[i],1); }
+    }
+    sb_s(&b,", scale "); sb_f(&b,s,2);
+    sb_log(&b);
+}
+
 static int sl_left(const u8 *l)
 {
     return readable(l,SL_L_SIZE) && *(const u32 *)l == SL_LEFT_VT && readable(*(u8 *const *)(l+SL_L_MANAGER),0xB4) &&
@@ -479,7 +513,7 @@ static void sl_draw_before(u8 *l)
 {
     if (g_sl_left != l) sl_reset(l);
     g_sl_active = 0;
-    if (!sl_left(l)) return;
+    if (!sl_left(l)) { sl_note(0,"off, unexpected left block",0,0,0); return; }
     int planes = l[SL_L_PLANES] != 0, open = sl_airport_open(l);
     /* The game opens the airport by itself when the first plane can come: the player opens the tab instead. */
     if (planes && !g_sl_planes && open && g_sl_tab != SL_AIRPORT_TAB) g_sl_frame.close = 1;
@@ -498,15 +532,21 @@ static void sl_draw_place(u8 *l, void *ctx)
 {
     u8 *column = *(u8 **)(l+SL_L_COLUMN), *airport = *(u8 **)(l+SL_L_AIRPORT), *manager = *(u8 **)(l+SL_L_MANAGER);
     const float *at = (const float *)(l+0x14);
-    u8 *head = sl_child(column), *title = sl_sibling(column,airport), *resources = *(u8 **)(manager+0x14);
+    u8 *head = sl_child(column), *title = sl_next_item(column,airport), *resources = *(u8 **)(manager+0x14);
     void *textures;
     float s;
     void *drawer = pd_drawer(readable(resources,0x48) ? *(u8 **)(resources+0x44) : 0,&s,&textures);
-    if (!drawer || !(s > 0 && s <= 8) || !title) { g_sl_active = 0; return; }
+    if (!drawer || !(s > 0 && s <= 8) || !title) {
+        sl_note(1,!title ? "off, no title under the airport's place" : "off, no drawer",at,0,s);
+        g_sl_active = 0; return;
+    }
     float bottom = ((const float *)(title+0x14))[1], k = (at[2]-at[0])/SL_WIDTH;
     if (!(k > 0.5f*s && k < 2*s)) k = s;
-    if (!(bottom > 200*s && bottom < 20000)) { g_sl_active = 0; return; }
-    if (head && head != *(u8 **)(l+SL_L_VIEW) && head != airport) head[0x27] |= 1;   /* the 3D view's title */
+    if (!(bottom > 200*s && bottom < 20000)) {
+        sl_note(2,"off, title out of place: block, title",at,(const float *)(title+0x14),s);
+        g_sl_active = 0; return;
+    }
+    if (head && sl_child(head) != *(u8 **)(l+SL_L_VIEW) && sl_child(head) != airport) head[0x27] |= 1;   /* the 3D view's title */
     g_sl_bar_top = bottom;
 
     sl_game g;
@@ -527,6 +567,8 @@ static void sl_draw_place(u8 *l, void *ctx)
     if (next.tab != g_sl_layout.tab || next.shown != g_sl_layout.shown || memcmp(next.tabs,g_sl_layout.tabs,sizeof next.tabs))
         g_sl_pressed = g_sl_hover = 0;
     g_sl_layout = next;
+    sl_note(3,"on: block, title",at,(const float *)(title+0x14),k);
+    if (sl_airport_open(l)) sl_note(4,"airport's own place",(const float *)(airport+0x14),0,k);
     /* The airport's own panel stands where the tab bar is: move it above. The game's layout puts it back now and then. */
     if (sl_airport_open(l)) {
         const float *r = (const float *)(airport+0x14);
@@ -587,6 +629,36 @@ static void THISCALL sl_left_draw(void *l, void *ctx)
     RH_CHILDREN(l,ctx);
     if (hide) hide[0x26] |= 1;
     if (g_sl_frame.draw) { WG_GUARD(WF_SELECTION) { sl_draw_panel(); } }
+}
+
+/* ---- UI thread: the game's own strip for a mixed selection ---- */
+
+/* Whether the panel shows this selection. Read from the game and not from what the panel last drew: the strip must not
+ * flash on the first frame of a new selection. Someone else's units are not the panel's, so theirs stays. */
+static int sl_strip_replaced(const u8 *holder)
+{
+    static u32 id[SL_UNITS];
+    sl_game g;
+    return readable(holder,SL_H_STRIP+4) && *(void *const *)(holder+SL_H_STRIP) && g_sl_tick &&
+        ui_fresh(g_sl_tick,g_sl_drawn_events) && sl_left(g_sl_left) && sl_open(&g) && sl_committed(&g,id);
+}
+
+/* The holder's draw (0x11F9E90), without its children while the strip is one of them. The update always runs: it is what
+ * swaps the strip for the selected-unit panel. */
+static void THISCALL sl_holder_draw(void *holder, void *ctx)
+{
+    volatile int hide = 0;
+    SL_HOLDER_UPDATE(holder);
+    if (g_selection && !WG_FEATURE_OFF(WF_SELECTION)) { WG_GUARD(WF_SELECTION) { hide = sl_strip_replaced(holder); } }
+    g_sl_strip_off = hide ? holder : 0;
+    if (!hide) RH_CHILDREN(holder,ctx);
+}
+
+/* Nor does the hidden strip take the mouse: the battlefield is under it now. */
+static void THISCALL sl_holder_input(void *holder, void *input, u8 *event)
+{
+    if (holder == g_sl_strip_off && *(void **)((u8 *)holder+SL_H_STRIP) && !WG_FEATURE_OFF(WF_SELECTION)) return;
+    SL_CONTAINER_INPUT(holder,input,event);
 }
 
 /* ---- UI thread: clicks and Tab ---- */
@@ -713,6 +785,11 @@ static void install_selection(void)
         {0x11C5550,0x80,0x02CA730Au}, {0x11C4F50,0xA1,0xE03447BEu}, {0x11CB0C0,0xC0,0x054ABA74u}, {0x11CC850,0xD,0x9AD2DD66u},
         {0x1169490,0x16,0x275F312Au}, {0x10D0480,0x27,0x9FC12EE0u}, {0x10C4250,0x60,0x31D9389Eu}, {0x10C5290,0xC8,0x4DA4FCEDu},
         {0x10C4B90,0x100,0x51AB6AA0u}, {0x10C3D20,0x32,0x544093D1u}, {0x10C11A0,0x58,0x80D3281Au},
+        /* A list wraps each item in a cell; the column's items in the order its constructors add them. */
+        {0x10CB2E0,0xE8,0x27685D97u}, {0x10C70A0,0x9D,0xBAD23E1Fu}, {0x19EA854,0x3C,0x01E5204Bu},
+        {0x11C9C46,0xC,0xEDDEF534u}, {0x11C9CFC,0x11,0x1CC5DE3Au}, {0x11C9DB7,0x11,0x97D548C9u}, {0x11C6744,0xE,0x9B534DADu}, {0x11C7044,0xC,0x86B2B9A2u},
+        /* The holder of the selected-unit panel and the multi-selection strip: vtable, draw, update; the parent lookup. */
+        {0x1A0185C,0x3C,0xEEEA0E00u}, {0x11F9E90,0x17,0xDBDE3EB3u}, {0x11F8CE0,0x414,0x10818EA7u}, {0x10C1EC0,0x4,0x15B675A2u},
         /* Selection handler: vtable (selectable test in slot 16), clear, add, commit, Tab and what it forwards to. */
         {0x1987E84,0x4C,0x59E7FEF2u}, {0x9935F0,0x8,0x3EF0FE1Cu}, {0x991C00,0x60,0xC8B10336u}, {0x996EC0,0x60,0xAF1AE1F6u},
         {0x99E4B0,0x31,0x0905A4D4u}, {0x9AB920,0x68,0x949E8FA6u}, {0x586670,0x4,0x6148CE64u}, {0x99A090,0x20,0xDACBAFA0u},
@@ -731,6 +808,8 @@ static void install_selection(void)
     if (!orig_wpn_label && !install_label_turrets()) log_s("dui: selection panel: no unit states (label hooks unavailable)\n");
     patch_u32(SL_LEFT_VT+8,(u32)sl_left_draw);
     patch_u32(SL_LEFT_VT+12,(u32)sl_left_input);
+    patch_u32(SL_HOLDER_VT+8,(u32)sl_holder_draw);
+    patch_u32(SL_HOLDER_VT+12,(u32)sl_holder_input);
     orig_sl_key = (sl_key_fn)hook(SL_TAB_KEY,b_key,7,(void *)sl_key_event);
     if (g_los_overlay) g_od_also = sl_air_hook;
     log_s("dui: selection panel on\n");

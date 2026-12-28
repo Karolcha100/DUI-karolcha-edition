@@ -35,4 +35,10 @@ assert code(0x9AB947, 4) == bytes.fromhex('807b0800')
 assert code(0x99E4D4, 3) == bytes.fromhex('8b5140')
 # A digit key's control group is the digit: key - '0', ids at group * 16 + 2C.
 assert code(0xAC9D1E, 3) == bytes.fromhex('8d6ad0')
+# The holder of the game's multi-selection strip, and the cell a list wraps its items in.
+assert pe.u32(0x1A0185C + 8) == 0x11F9E90 and pe.u32(0x1A0185C + 12) == 0x10C5290
+assert code(0x10C70D3, 6) == bytes.fromhex('c70654a89e01') and code(0x11F8F66, 6) == bytes.fromhex('8bb3b8000000')
+# The column's items in order: view header, 3D view (+CC), airport (+C8), title, button bar, all through AddItem.
+for at in (0x11C9C4D, 0x11C9D08, 0x11C9DC3, 0x11C674D, 0x11C704B):
+    assert code(at, 1) == b'\xe8' and (at + 5 + int.from_bytes(code(at + 1, 4), 'little')) & 0xffffffff == 0x10CB2E0, hex(at)
 print(f'selection: {len(guards)} native fingerprints and all patched sites match')

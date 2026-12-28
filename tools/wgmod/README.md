@@ -762,6 +762,10 @@ rearming, refuelling, supplying (its load went down in the last three seconds), 
 moving, reversing, hovering, landed; and when idle, low health, fuel or ammunition (below 25 %). Hovering and landed need
 `[los] enabled=1`, whose thread can ask for the terrain height. Only the player's own units are listed.
 
+The game's own strip of unit labels for a mixed selection, at the bottom centre, is hidden while the panel is up. The
+selected-unit panel appears there once a single stack or type is picked. `dui.log` has one `selection panel:` line per
+match, with the panel's place or the reason it is off.
+
 The unit's 3D view is the rail's third drawer, so with `[rail] redraw=0` it is not shown. The game's button for it
 opens and closes that drawer.
 

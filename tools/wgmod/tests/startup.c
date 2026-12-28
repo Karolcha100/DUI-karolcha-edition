@@ -1175,6 +1175,48 @@ static void los_root_input_checks(void)
     puts("LOS root input: standalone hook, native forwarding, UI consumption and mouse transitions pass");
 }
 
+static void divert(u32 at, void *to)
+{
+    u32 page = at&~4095u;
+    assert(!mprotect((void *)page,8192,PROT_READ|PROT_WRITE|PROT_EXEC));
+    *(u8 *)at = 0xE9; *(u32 *)(at+1) = (u32)to-at-5;
+}
+
+/* The left block's column as the game builds it (0x11C9820, 0x11C6660): every item in a cell of its own. And the holder
+ * of the game's strip for a mixed selection, whose children are left out only while the panel stands in for them. */
+static u32 sl_updates, sl_children, sl_inputs;
+static void THISCALL sl_mock_update(void *w) { (void)w; sl_updates++; }
+static void THISCALL sl_mock_children(void *w, void *ctx) { (void)w; (void)ctx; sl_children++; }
+static void THISCALL sl_mock_input(void *w, void *in, u8 *event) { (void)w; (void)in; (void)event; sl_inputs++; }
+static void selection_checks(void)
+{
+    fixture(); g_selection = 1;
+    static u8 column[0x100], cell[5][0x90], item[5][0x100];
+    void **last = (void **)(column+0x5C);
+    for (int i = 0; i < 5; i++) {
+        *(u32 *)cell[i] = SL_CELL_VT;
+        *(void **)(cell[i]+8) = column+0x54; *last = cell[i]+8; last = (void **)(cell[i]+0x10);
+        *(void **)(item[i]+8) = cell[i]+0x54; *(void **)(cell[i]+0x5C) = item[i]+8; *(void **)(item[i]+0x10) = cell[i]+0x54;
+    }
+    *last = column+0x54;
+    for (int i = 0; i < 5; i++) assert(sl_next_item(column,item[i]) == (i < 4 ? item[i+1] : 0));
+    assert(sl_child(sl_child(column)) == item[0]);
+    assert(!sl_sibling(column,item[2]) || sl_sibling(column,item[2]) != item[3]);   /* what the panel once went by */
+    *(u32 *)cell[2] = 0; assert(!sl_next_item(column,item[2])); *(u32 *)cell[2] = SL_CELL_VT;
+
+    divert(0x11F8CE0,(void *)sl_mock_update); divert(0x10C4B90,(void *)sl_mock_children); divert(0x10C5290,(void *)sl_mock_input);
+    static u8 holder[0x100], event[0x40];
+    g_sl_tick = 0; g_sl_strip_off = 0;
+    *(void **)(holder+SL_H_STRIP) = item[0];
+    sl_holder_draw(holder,event); sl_holder_input(holder,0,event);          /* the panel is not up: the strip stays */
+    assert(sl_updates == 1 && sl_children == 1 && sl_inputs == 1 && !g_sl_strip_off);
+    g_sl_strip_off = holder; sl_holder_input(holder,0,event); assert(sl_inputs == 1);
+    *(void **)(holder+SL_H_STRIP) = 0; sl_holder_input(holder,0,event); assert(sl_inputs == 2);   /* the unit panel's turn */
+    g_sl_strip_off = 0;
+    fixture();
+    puts("selection panel: list cells, and the game's strip kept or hidden pass");
+}
+
 int main(void)
 {
     assert(sizeof(void *) == 4);
@@ -1183,7 +1225,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks(); zone_name_checks(); feature_off_checks();
+    panel_texture_dependency_checks(); selection_checks(); zone_name_checks(); feature_off_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }
