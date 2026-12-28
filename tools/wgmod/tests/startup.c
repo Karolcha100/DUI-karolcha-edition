@@ -1497,9 +1497,16 @@ static void selection_key_checks(void)
     for (u32 i = 0; i < 0x40; i++) sl_t_tokens[i] = i-3;
     static u32 tokens_p; tokens_p = (u32)sl_t_tokens; g_od_tokens = &tokens_p;
     u8 *engine[3];
-    for (u32 i = 0; i < 3; i++) {
-        engine[i] = sl_t_put(ENGINE,0x11+i,OD_VT_STATE_ENGINE); *(u32 *)(engine[i]+0x10) = 2;
-        u8 *q = sl_t_put(QUEUE,0x11+i,OD_VT_GROUPABLE); *(void **)(q+0x1C) = front; *(u32 *)(q+0x20) = 1;
+    for (u32 i = 0; i < 6; i++) {
+        /* the sim's ids are not the UI's: units 11..13 are 21..23 there, and its 11..13 are other, idle units */
+        u32 id = i < 3 ? 0x21+i : 0x11+i-3, shown = i < 3 ? 0x11+i : 0x31+i;
+        u8 *se = sl_t_put(ENGINE,id,OD_VT_STATE_ENGINE), *bridge = calloc(1,0x24), *data = calloc(1,0x1C);
+        *(u32 *)(se+0x10) = 2; *(void **)(se+0xC) = bridge;
+        *(u32 *)bridge = SL_STATE_BRIDGE_VT; *(void **)(bridge+0x1C) = data;
+        *(u32 *)data = SL_STATE_DATA_VT; *(u32 *)(data+0x14) = shown;
+        if (i >= 3) continue;
+        engine[i] = se;
+        u8 *q = sl_t_put(QUEUE,id,OD_VT_GROUPABLE); *(void **)(q+0x1C) = front; *(u32 *)(q+0x20) = 1;
     }
     u8 *group = sl_t_put(GROUP,front[0],OD_VT_GROUP);
     *(u32 *)(group+0x88) = 3; *(u32 *)(group+0x8C) = 4; group[OD_GROUP_OPTIONS+1] = 1;
@@ -1520,6 +1527,11 @@ static void selection_key_checks(void)
         sl_card_unit(&g,&card,&mem,&engaged,&supply,sl_own(&g,0x13),0x13,sim_now());
         assert(card.status.state == move[i].state);
     }
+    /* a unit whose sim id went to another one is looked up again */
+    assert(g_sl_link[2].shown == 0x13 && g_sl_link[2].sim == 0x23);
+    sl_t_modules[ENGINE][0x23] = 0; *(u32 *)(engine[2]+8) = 0x25; sl_t_modules[ENGINE][0x25] = (u32)engine[2];
+    test_ms += SL_ORDERS_MS; sl_order_hook();
+    assert(g_sl_link[2].sim == 0x25 && g_sl_link[0].sim == 0x21);
     puts("selection panel: a unit's order, followed or its stack's, becomes its movement icon");
     fixture();
     puts("selection panel: Tab through the game's handler picks one stack after the other");

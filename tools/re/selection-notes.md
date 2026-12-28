@@ -27,11 +27,19 @@ game's own code is marked (run). Used by `tools/wgmod/src/selection*.h`.
 - A key's way there: the window's messages (`0x7CBDC0`, `0x7CB140`) turn the scan code into a key (table built at
   `0x7CEB00`: 0x0F -> 9), set the key table (los-notes.md) and queue an event; `0x7CB5F0` hands every event to every active
   layer (`0x7D3490`), and the selection's listener (`0x99B0B0`) calls `H->vt[3]` for each keyboard event, used up or not.
-  Nothing read there drops Tab, yet the hook left no line in the log of the third test. The panel therefore also looks at
-  the key table once a frame.
+  The hook left no line in the log of the third test, but did in the fourth, where Tab works. The panel also looks at the
+  key table once a frame.
 - The key table has the left and right Shift (0xA0, 0xA1) only; 0x10 is never set.
 
 A unit is the player's own when its link-team proxy (key table offset 0x88) +0x18 is the local team's id.
+
+## A unit's two ids
+
+The UI's id of a unit (selection, unit map, `0xC000002F`) is not the sim's (`0x0000001D`), and neither half of it matches.
+The fourth test showed empty tiles because the panel asked the sim's collections with the UI's id. The link: a sim module's
+bridge (+0xC) has the sim's copy of the UI data at +0x1C, and every such data object has the UI's id at +0x14 (`0x131B3E6`
+looks a unit up by it). `0xAF86E0` makes the bridge, the UI's copy and the entry in the unit's module map from the same id.
+The panel uses the state engine: bridge vtable `0x19A2764`, data `0x1A12268`, current order token at data +0x18.
 
 ## Control groups
 
@@ -106,10 +114,9 @@ height with the terrain. +0x1AC is the distance flown, not the altitude.
 - a mixed selection: nothing at the bottom centre until a stack is picked, and clicks there reach the battlefield
 - the tabs on the game's three buttons, and the airport right above them
 - the 3D view in the rail and nowhere else: size, turning it with the mouse
-- movement icons: attack and resupply showed in the third run, movement did not. The way from the sim's modules to the card
-  is right in the host test. One gap was in the log: a stack with a Move at the front of its queue whose unit says it does
-  nothing (state 2); it now shows the queue's order. If icons are still missing, `dui.log` has a line per kind of order
-  (`unit .., state .., its stack's order ..: move`) and one per status the first time it is drawn (`status icon shown: move`)
+- movement icons (moving, fast, reverse, attack move, hovering, landed). An idle unit's tile is empty, as in the design.
+  `dui.log`: a line per kind of order (`unit .., state .., its stack's order ..: move`), one per status the first time it is
+  drawn (`status icon shown: move`), and `units without a state engine in the sim` if the lookup below fails
 - Tab: `Tab reached the game's handler`, `Tab seen in the key table only`, `Tab picks stacks` or `Tab left to the game: why`
 - picking (Shift+click too, which never worked before) and SELECT ALL; what the selected-unit panel focuses on meanwhile
 - hovering / landed / landing, laying smoke
