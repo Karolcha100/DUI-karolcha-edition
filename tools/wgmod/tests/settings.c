@@ -1,0 +1,282 @@
+/* Host render and tests of the options page (src/settings_layout.h), no game needed: the steps each row takes, what a
+ * click changes, that the page stays on screen, and build/settings.ppm.
+ * Usage: tests/run-settings.sh */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+typedef unsigned int u32;
+typedef unsigned char u8;
+#define THISCALL
+typedef void (*fn_void)(void *);
+typedef void *(*fn_ptr)(void *);
+typedef float (*fn_float)(void *);
+
+#define W 1280
+#define H 1500
+static float fb[H][W][3];
+
+static void blend(int x, int y, u32 argb)
+{
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    float a = (argb >> 24) / 255.0f;
+    float c[3] = {((argb >> 16) & 255) / 255.0f, ((argb >> 8) & 255) / 255.0f, (argb & 255) / 255.0f};
+    for (int k = 0; k < 3; k++) fb[y][x][k] = fb[y][x][k] * (1 - a) + c[k] * a;
+}
+static void host_fill(void *drawer, void *ctx, const float *r, const u8 *c, int layer)
+{
+    (void)drawer; (void)ctx; (void)r; (void)c; (void)layer;
+}
+#define FillRect host_fill
+static float snap(float v) { return (float)(int)(v + 0.5f); }
+static int heap_ptr(const void *p) { return p != 0; }
+#define IMAGE_LO 0x00400000u
+#define IMAGE_HI 0x02268000u
+static void log_s(const char *s) { fputs(s, stdout); }
+static int bytes_match(u32 a, const u8 *e, u32 n) { (void)a; (void)e; (void)n; return 1; }
+static void *hook(u32 a, const u8 *e, u32 n, void *to) { (void)a; (void)e; (void)n; (void)to; return 0; }
+static void QueryPerformanceCounter(long long *t) { *t = 0; }
+static void QueryPerformanceFrequency(long long *t) { *t = 1; }
+#define WINAPI
+typedef void *HANDLE;
+static HANDLE GetModuleHandleA(const char *n) { (void)n; return 0; }
+static void *GetProcAddress(HANDLE h, const char *n) { (void)h; (void)n; return 0; }
+static int g_panel_redraw = 1;
+static int g_panel_batch = 1;
+#define PANEL_NO_GAME
+static int g_panel_detail_always;
+static u32 g_panel_scale = 100;
+#define PB_SPILL(d) 0
+
+#define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
+#include "../src/fault_guard.h"
+#include "../src/panel.h"
+#include "../src/event_queue.h"
+#include "../src/los_controls.h"
+#include "../src/rail_layout.h"
+static int g_rail_redraw = 1, g_rail_timer = 1, g_los_overlay = 1, g_los_alt_double_tap = 1;
+static u32 g_los_overlay_opacity = 100, g_los_overlay_grid_metres = 100, g_los_overlay_cells = 512, g_los_overlay_budget = 3000;
+static int g_selection = 1, g_minimap_compass = 1, g_income_decimals = 1, g_countdown = 1, g_weapon_icons, g_orders = 1, g_artillery = 1;
+static int g_label_redesign = 1, g_label_tiles = 1, g_label_lock_tile = 1, g_label_crit_line = 1, g_label_stun_stripes = 1, g_label_morale_ring = 1;
+static int g_events_enabled = 1, g_events_offscreen = 1, g_events_match_start, g_events_match_end, g_events_score_margin = 1;
+static u32 g_events_merge_ms = 15000, g_events_sound_ms = 1500, g_events_damage_min = 2, g_events_suppression_min = 200, g_events_hit_ms = 6000;
+#include "../src/settings_layout.h"
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+static float edge(const float *a, const float *b, float px, float py)
+{
+    return (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]);
+}
+static void tri(const float *a, const float *b, const float *c, u32 argb, int closed)
+{
+    float x0 = a[0], x1 = a[0], y0 = a[1], y1 = a[1];
+    const float *p[2] = {b, c};
+    for (int i = 0; i < 2; i++) {
+        if (p[i][0] < x0) x0 = p[i][0];
+        if (p[i][0] > x1) x1 = p[i][0];
+        if (p[i][1] < y0) y0 = p[i][1];
+        if (p[i][1] > y1) y1 = p[i][1];
+    }
+    for (int y = (int)y0; y <= (int)y1; y++)
+        for (int x = (int)x0; x <= (int)x1; x++) {
+            float px = x + 0.5f, py = y + 0.5f;
+            float e0 = edge(a, b, px, py), e1 = edge(b, c, px, py), e2 = edge(c, a, px, py);
+            /* a pixel centre on a quad's diagonal belongs to its first triangle only */
+            if (closed ? (e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0)
+                       : (e0 > 0 && e1 > 0 && e2 > 0) || (e0 < 0 && e1 < 0 && e2 < 0))
+                blend(x, y, argb);
+        }
+}
+static void flush(void)
+{
+    u32 n = g_pb_n;
+    float *v = malloc(16 * 4 * n + 16);
+    u32 *idx = malloc(4 * 6 * n + 4);
+    pb_write(g_pb, n, v, idx, 0, 0, 0);
+    for (u32 k = 0; k < n; k++) {
+        const u32 *t = idx + 6 * k;
+        u32 argb = ((u32 *)(v + 4 * t[0]))[3];
+        tri(v + 4 * t[0], v + 4 * t[1], v + 4 * t[2], argb, 1);
+        tri(v + 4 * t[3], v + 4 * t[4], v + 4 * t[5], argb, 0);
+    }
+    free(v); free(idx);
+    g_pb_n = 0;
+}
+
+static void fill(float x0, float y0, float x1, float y1, u32 rgb)
+{
+    for (int y = (int)y0; y < (int)y1; y++) for (int x = (int)x0; x < (int)x1; x++) blend(x, y, 0xFF000000u | rgb);
+}
+
+static u32 at(const char *section, const char *key)
+{
+    for (u32 i = 0; i < ST_ROWS; i++) if (!strcmp(g_st_rows[i].key, key) && !strcmp(g_st_rows[i].section, section)) return i;
+    printf("no row %s\n", key); exit(1);
+}
+static const st_row *find(const char *key)
+{
+    for (u32 i = 0; i < ST_ROWS; i++) if (!strcmp(g_st_rows[i].key, key)) return &g_st_rows[i];
+    printf("no row %s\n", key); exit(1);
+}
+
+/* A press and a release at the middle of r, as the page's input does it. */
+static int click(const st_layout *l, const float *r)
+{
+    static int pressed;
+    float x = (r[0]+r[2])/2, y = (r[1]+r[3])/2;
+    int hit = st_hit(l, x, y);
+    rh_click(&pressed, hit, 1, 0);
+    return rh_click(&pressed, hit, 2, 0);
+}
+
+static void steps(void)
+{
+    const st_row *scale = find("scale"), *opacity = find("opacity"), *grid = find("grid_m"), *cells = find("cells");
+    CHECK(st_next(scale, 125, 1) == 130 && st_next(scale, 125, -1) == 120);
+    CHECK(st_next(scale, 200, 1) == 200 && st_next(scale, 75, -1) == 75);
+    CHECK(st_next(scale, 127, 1) == 130 && st_next(scale, 127, -1) == 125);
+    CHECK(st_next(opacity, 5, 1) == 10 && st_next(opacity, 5, -1) == 10 && st_next(opacity, 100, 1) == 100);
+    CHECK(st_next(grid, 0, -1) == 0 && st_next(grid, 0, 1) == 25 && st_next(grid, 100, 1) == 200 && st_next(grid, 70, -1) == 50);
+    CHECK(st_next(grid, 1000, 1) == 1000 && st_next(cells, 512, 1) == 512 && st_next(cells, 16, -1) == 16);
+    for (u32 i = 0; i < ST_ROWS; i++) {   /* every step can be reached, and both directions end */
+        const st_row *r = &g_st_rows[i];
+        if (r->kind == ST_TOGGLE) { CHECK(st_next(r, 0, 1) == 1 && st_next(r, 1, 1) == 0); continue; }
+        u32 v = r->listed ? r->list[0] : r->lo, n = 0, next;
+        while ((next = st_next(r, v, 1)) != v) { CHECK(next > v && st_next(r, next, -1) == v); v = next; if (++n > 100) break; }
+        CHECK(n && n <= 100 && v == (r->listed ? r->list[r->listed-1] : r->hi));
+    }
+}
+
+static void clicks(void)
+{
+    float screen[4] = {0, 0, 1920, 1080}, page[4] = {710, 300, 1210, 780};
+    st_layout l, o;
+    u32 seen = 0;
+    CHECK(st_arrange(&l, page, screen, 1, 0, 0));
+    for (int sub = 0; sub < ST_SUBS; sub++) {
+        CHECK(st_arrange(&o, page, screen, 1, 1, sub));
+        CHECK(!memcmp(l.tab, o.tab, sizeof l.tab));      /* the tab stays under the mouse */
+        CHECK(l.tab[3] <= page[1] && click(&l, l.tab) == ST_TAB && click(&o, o.tab) == ST_TAB);
+        CHECK(!st_over(&l, 960, 500) && st_over(&o, 960, 500));
+        for (int k = 0; k < ST_SUBS; k++) {
+            CHECK(click(&o, o.sub[k]) == ST_SUB0+k && click(&l, o.sub[k]) == ST_NONE && st_apply(ST_SUB0+k) == -1);
+            CHECK(o.sub[k][0] >= o.body[0] && o.sub[k][2] <= o.body[2] && (!k || o.sub[k][0] >= o.sub[k-1][2]));
+        }
+        const float *before_row = 0;
+        for (u32 i = 0; i < ST_ROWS; i++) {
+            const st_row *r = &g_st_rows[i];
+            if (r->sub != sub) { CHECK(o.row[i][2] == 0 && o.up[i][2] == 0 && o.down[i][2] == 0); continue; }
+            seen++;
+            u32 *value = st_value(i), before = *value, running = *r->value;
+            CHECK(click(&l, o.up[i]) == ST_NONE);        /* nothing of the page is live while it is closed */
+            CHECK(o.row[i][3] <= o.body[3]-ST_FOOT && o.row[i][0] >= o.body[0] && o.up[i][2] <= o.body[2]);
+            CHECK(o.row[i][1] >= (before_row ? before_row[3] : o.sub[0][3]));
+            before_row = o.row[i];
+            CHECK(st_row_at(&o, o.row[i][0]+1, o.row[i][1]+1) == (int)i);
+            int hit = click(&o, r->kind == ST_TOGGLE || st_next(r, before, 1) != before ? o.up[i] : o.down[i]);
+            CHECK(st_apply(hit) == (int)i && *value != before);
+            if (r->when == ST_RESTART) CHECK(*r->value == running && st_pending(i));   /* what runs is left alone */
+            else CHECK(*r->value != running && !st_pending(i));
+            for (u32 k = 0; k < ST_ROWS; k++) if (k != i) CHECK(!st_pending(k));
+            *value = before;
+            CHECK(!st_pending(i));
+        }
+    }
+    CHECK(seen == ST_ROWS);
+    CHECK(st_apply(ST_NONE) == -1 && st_apply(ST_TAB) == -1 && st_apply(ST_HITS) == -1);
+    u32 i = at("panel","scale"), was = g_panel_scale;
+    g_panel_scale = 200; CHECK(st_apply(ST_UP0+(int)i) == -1 && g_panel_scale == 200); g_panel_scale = was;   /* at the end: no write */
+}
+
+static int hint_is(u32 row, int unsaved, const char *part)
+{
+    sbuf b = SBUF(160);
+    st_hint(&b, (int)row, unsaved);
+    if (strstr(b.b, part)) return 1;
+    printf("hint: %s\n", b.b); return 0;
+}
+static int ini_is(u32 row, const char *text) { sbuf b = SBUF(64); st_ini_text(&b, row); return !strcmp(b.b, text); }
+static int shows(u32 row, const char *text) { sbuf b = SBUF(24); st_value_text(&b, row); return !strcmp(b.b, text); }
+
+static void words(void)
+{
+    u32 los = at("los","enabled"), tap = at("los","alt_double_tap"), orders = at("orders","enabled"), rail = at("rail","redraw");
+    u32 log = at("events","enabled"), hits = at("events","offscreen_only"), font = at("panel","font"), names = at("objectives","names");
+    CHECK(hint_is((u32)-1, 0, "Changes are saved") && hint_is((u32)-1, 1, "could not") && hint_is(tap, 0, "Double-tap again"));
+    /* switched off for the next start: what runs keeps working, what will not start says so */
+    g_st_want[los] = 0;
+    CHECK(st_blocker(tap, 1) < 0 && st_blocker(orders, 0) == (int)los && hint_is(orders, 0, "without \"Line of sight tool\""));
+    CHECK(hint_is((u32)-1, 0, "AFTER RESTART"));
+    /* and the other way round */
+    g_st_want[los] = 1; g_st_was[los] = 0; g_los_overlay = 0;
+    CHECK(st_blocker(tap, 1) == (int)los && hint_is(tap, 0, "restarted with") && st_blocker(orders, 0) < 0 && st_pending(los));
+    CHECK(hint_is(los, 0, "Hold left Alt"));
+    /* on in dui.ini, switched off by a failed install or a fault guard */
+    g_st_was[los] = 1;
+    CHECK(hint_is(los, 0, "because of a problem") && hint_is(orders, 0, "The current order"));
+    g_los_overlay = 1;
+    /* two levels up */
+    g_rail_redraw = 0; CHECK(st_blocker(hits, 1) == (int)rail && st_blocker(log, 0) < 0); g_rail_redraw = 1;
+    g_st_want[font] = 0; CHECK(ini_is(font, "") && shows(font, "BUILT-IN"));
+    g_st_want[font] = 1; CHECK(ini_is(font, "BOMBARD_.ttf") && shows(font, "BOMBARDIER"));
+    CHECK(ini_is(names, "0")); g_st_want[names] = 1; CHECK(ini_is(names, "blue")); g_st_want[names] = 2; CHECK(ini_is(names, "red"));
+    st_remember("own.ttf", 1); CHECK(ini_is(font, "own.ttf") && ini_is(names, "red") && !st_pending(names));
+    st_remember("", -1); CHECK(ini_is(font, "") && ini_is(names, "0"));
+    g_st_want[font] = 1; CHECK(ini_is(font, "own.ttf") && st_pending(font));
+    memcpy(g_st_font_file, "BOMBARD_.ttf", 13); st_remember("BOMBARD_.ttf", -1);
+    CHECK(shows(at("events","merge_ms"), "15 s") && shows(at("events","sound_cooldown_ms"), "1.5 s") && shows(at("los","budget_us"), "3 ms"));
+    u32 keep = g_events_merge_ms; g_events_merge_ms = 0; CHECK(shows(at("events","merge_ms"), "OFF")); g_events_merge_ms = keep;
+}
+
+static void bounds(void)   /* odd windows and native rectangles: always on screen, or refused */
+{
+    static const float screens[][2] = {{800,600},{1024,768},{1280,720},{1920,1080},{2560,1440},{3840,2160},{5120,1440}};
+    for (u32 k = 0; k < sizeof screens/sizeof screens[0]; k++) for (int s4 = 3; s4 <= 12; s4++) for (int p = 0; p < 5; p++) for (int sub = 0; sub < ST_SUBS; sub++) {
+        float w = screens[k][0], h = screens[k][1], s = s4/4.0f, screen[4] = {0, 0, w, h};
+        const float pages[5][4] = {{w/2-250,h/4,w/2+250,h*3/4}, {0,0,w,h}, {w/2-250,10,w/2+250,h-10},
+                                   {w-120,h/3,w+300,h/2}, {-400,h-20,-10,h+300}};
+        st_layout l;
+        if (!st_arrange(&l, pages[p], screen, s, 1, sub)) { CHECK(w < 1024); continue; }
+        CHECK(l.tab[0] >= 0 && l.tab[1] >= 0 && l.tab[2] <= w && l.tab[3] <= h);
+        CHECK(l.body[0] >= 0 && l.body[1] >= l.tab[3] && l.body[2] <= w+.5f && l.body[3] <= h+.5f);
+        for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].sub == sub)
+            CHECK(l.row[i][3] <= l.body[3]-1 && l.row[i][1] >= l.sub[0][3] && l.row[i][0] >= l.body[0] && l.row[i][2] <= l.body[2]);
+        CHECK(l.sub[ST_SUBS-1][2] <= l.body[2]);
+    }
+}
+
+static void show(const float *page, float s, int open, int sub, int hover, int row, int unsaved)
+{
+    static float screen[4] = {0, 0, W, H};
+    st_layout l;
+    CHECK(st_arrange(&l, page, screen, s, open, sub));
+    pdraw d = {0, 0, l.s, 0, 0};
+    g_pb_n = g_pb_dropped = 0;
+    if (!open) fill(page[0], page[1], page[2], page[3], 0x303828);
+    st_draw(&d, &l, hover, row, unsaved);
+    CHECK(!g_pb_dropped);
+    flush();
+}
+
+int main(void)
+{
+    st_remember("BOMBARD_.ttf", -1);
+    steps(); clicks(); words(); bounds();
+    fill(0, 0, W, H, 0x5B6650);
+    u32 compass = at("minimap","compass"), los = at("los","enabled"), opacity = at("los","opacity");
+    g_st_want[compass] = 0; g_st_want[at("panel","font")] = 0;
+    show((float[4]){20, 30, 620, 700}, 1, 1, ST_HUD, ST_UP0+(int)compass, (int)compass, 0);
+    show((float[4]){650, 30, 1250, 700}, 1, 1, ST_LABELS, ST_SUB0+ST_FIELD, -1, 0);
+    g_st_want[los] = 0; g_los_overlay = 0; g_los_overlay_grid_metres = 0;
+    show((float[4]){20, 740, 620, 1400}, 1, 1, ST_FIELD, ST_UP0+(int)opacity, (int)opacity, 0);
+    show((float[4]){650, 740, 1250, 1400}, 1, 1, ST_EVENTS, ST_NONE, -1, 1);
+    FILE *f = fopen("build/settings.ppm", "wb");
+    fprintf(f, "P6\n%d %d\n255\n", W, H);
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) for (int k = 0; k < 3; k++) fputc((int)(fb[y][x][k]*255+0.5f), f);
+    fclose(f);
+    if (!fails) puts("options page: steps, clicks and bounds checked; render in build/settings.ppm");
+    return fails ? 1 : 0;
+}

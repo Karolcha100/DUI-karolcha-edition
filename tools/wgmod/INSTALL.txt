@@ -19,7 +19,9 @@ CHECK
   it as dui.ini.txt.
 
 SETTINGS
-  Edit dui.ini with the game closed. Every setting is explained there.
+  In the game: options menu, DOSTOYEVSKY UI tab. Some changes apply after a
+  restart; the page marks them. Event sounds are set in dui.ini, with the game
+  closed. Every setting is explained there.
 
 FONT (optional)
   The mod uses a built-in font unless BOMBARD_.ttf, the Bombardier font, is next

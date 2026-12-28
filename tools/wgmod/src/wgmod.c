@@ -26,6 +26,7 @@ static void events_config(const char *path);
 #include "labels.h"
 #include "selection.h"
 #include "zone_names.h"
+#include "settings.h"
 
 /* The settings that stop a feature's hooks acting, for the guards (fault_guard.h) and dui.fault. Before the
  * installers that is a plain "off"; after them the hooks read these flags on every call and forward to the game. */
@@ -86,6 +87,7 @@ static void install_game_features(void)
     if (!patch_commit()) { g_label_redesign = 0; orig_wpn_unit = 0; orig_wpn_label = 0; }
     patch_begin("selection"); install_selection();
     if (!patch_commit()) g_selection = 0;
+    patch_begin("options page"); install_settings(); patch_commit();
 }
 
 BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
@@ -94,6 +96,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
     if (reason == 1 /*DLL_PROCESS_ATTACH*/) {
         DisableThreadLibraryCalls(self);
         load_config(self);
+        st_remember(g_panel_font,g_zone_names);
         install_fault_log(self);
         log_hex("dui: Dostoyevsky UI " WG_VERSION ", build ",g_fault_self_stamp);
         if (!validate_game_image()) {

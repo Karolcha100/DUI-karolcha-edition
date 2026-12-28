@@ -26,10 +26,10 @@
 
 /* The features a guard can name; the order is the dui.fault vocabulary, names below. */
 enum { WF_NONE, WF_LABELS, WF_LOS, WF_ORDERS, WF_ARTILLERY, WF_PANEL, WF_RAIL, WF_EVENTS, WF_MINIMAP,
-       WF_CAMERA, WF_AIRPORT, WF_WEAPON_ICONS, WF_SELECTION, WF_COUNT };
+       WF_CAMERA, WF_AIRPORT, WF_WEAPON_ICONS, WF_SELECTION, WF_SETTINGS, WF_COUNT };
 static const char *const g_feature_name[WF_COUNT] = {
     "none", "labels", "los", "orders", "artillery", "panel", "rail", "events", "minimap",
-    "camera", "airport", "weapon icons", "selection"};
+    "camera", "airport", "weapon icons", "selection", "settings"};
 
 #define WG_STRIKES        3       /* faults within the window that switch a feature off */
 #define WG_STRIKE_WINDOW  5000    /* milliseconds */

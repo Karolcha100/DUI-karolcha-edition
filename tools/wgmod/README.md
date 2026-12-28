@@ -289,7 +289,7 @@ Each place where a hook runs our code over such objects is guarded (`src/fault_g
 counter, which only repeats what the game's own code around it reads. If the code faults, the
 frame is cut short instead of the game crashing: a label tile, a panel frame or an order line is missing for a
 moment. `dui.log` starts with the mod's version and build stamp, and gets a `dui: FAULT ...` line either way, naming the feature (labels, los, orders, artillery,
-panel, rail, events, minimap, camera, airport, weapon icons, selection) and whether it was recovered; map its address against `dui.map` of the same
+panel, rail, events, minimap, camera, airport, weapon icons, selection, settings) and whether it was recovered; map its address against `dui.map` of the same
 build (attached to each release).
 
 Three faults of one feature within five seconds switch that feature off for the rest of the session (the game's own
@@ -314,7 +314,7 @@ memory; `fuzz-orders 1 SEED` replays one run.
 `readable` or `probe_copy` before it is dereferenced, and the probed size must cover the offset read. `heap_ptr`
 alone does not clear it. A pointer into memory we own, or one the game hands a hook on its own thread, takes a
 `/* lint: ok reason */` comment on the line that loads it; `labels.h`, `rail.h`, `panel.h`, `airport.h`, `income.h`,
-`weapon_icons.h` and `selection.h` hold only such UI objects and are out of scope (`UI_OWNED` in the script).
+`weapon_icons.h`, `selection.h` and `settings.h` hold only such UI objects and are out of scope (`UI_OWNED` in the script).
 
 ## Build
 
@@ -440,6 +440,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
 | `labels.h` | Unit-label hooks and status rendering |
 | `zone_names.h` | Objective names from a chosen camp's list |
+| `settings.h` / `settings_layout.h` | The mod's page in the options menu: native integration and saving; its rows, drawing and hit geometry |
 
 Panel lifecycle integration follows `panel.h`, so teardown can clear its click bindings;
 weapon prediction follows that lifecycle integration. All feature hooks use `patch.h` for executable
@@ -772,6 +773,29 @@ opens and closes that drawer.
 Implementation: `src/selection.h`; findings in [the selection notes](../re/selection-notes.md). `sh tests/run-selection.sh`
 checks the executable's fingerprints, clicks, Tab order and how the list follows the game's selection, and renders
 `build/selection.ppm`.
+
+### Options page
+
+A **DOSTOYEVSKY UI** tab in the top right corner of the game's options pages, inside the laptop's screen, opens the mod's
+own page, from the main menu and from the Escape menu in battle. Its sub-tabs (HUD, LABELS, BATTLEFIELD, EVENTS) hold every
+setting except the event sounds, the `[objective:...]` overrides, `[los] profile` and `[panel] font_face`, which stay in
+`dui.ini`.
+
+A click is written to `dui.ini` right away, whose comments and other settings stay. Sizes, line of sight details, event
+thresholds and the like also apply at once. Whole features, the parts of the labels, the font and the objective names are
+set up when the game starts: such a row says AFTER RESTART while the file and the running game differ. A greyed row
+belongs to a feature that is off; the line at the bottom names it. That line also tells when a feature is on in the file
+but was switched off by a failed check or a fault, and when the file can't be written.
+
+Choosing the built-in font writes an empty `[panel] font`. The way back restores the file name `dui.ini` had when the game
+started, or `BOMBARD_.ttf`.
+
+The tab again, or any of the menu's own tabs, goes back to the game's page. The menu's Apply and default buttons do not
+affect the mod's settings.
+
+Implementation: `src/settings.h`; findings in [the options menu notes](../re/options-menu-notes.md).
+`sh tests/run-settings.sh` checks the executable's fingerprints, the steps and clicks, and that the page stays on screen,
+and renders `build/settings.ppm`; the startup test runs the installed hooks over a made-up page.
 
 ### Battlefield event log
 

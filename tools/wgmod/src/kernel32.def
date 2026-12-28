@@ -11,6 +11,7 @@ EXPORTS
     GetModuleFileNameA@12
     GetPrivateProfileIntA@16
     GetPrivateProfileStringA@24
+    WritePrivateProfileStringA@16
     CreateFileA@28
     WriteFile@20
     CloseHandle@4

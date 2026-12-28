@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/mman.h>
 #include "../src/wgmod.c"
 
@@ -59,6 +60,14 @@ u32 WINAPI GetShortPathNameW(const unsigned short *a, unsigned short *b, u32 n) 
 int WINAPI WideCharToMultiByte(u32 cp, u32 flags, const unsigned short *s, int n, char *out, int cap, const char *def, BOOL *used)
 { (void)cp; (void)flags; (void)s; (void)n; (void)out; (void)cap; (void)def; (void)used; return 0; }
 u32 WINAPI GetTickCount(void) { return 1000; }
+static char saved[3][64];
+static int save_works = 1;
+BOOL WINAPI WritePrivateProfileStringA(const char *section, const char *key, const char *value, const char *path)
+{
+    assert(strstr(path,"dui.ini"));
+    snprintf(saved[0],64,"%s",section); snprintf(saved[1],64,"%s",key); snprintf(saved[2],64,"%s",value);
+    return save_works;
+}
 BOOL WINAPI QueryPerformanceCounter(long long *t) { *t = 1000000; return 1; }
 BOOL WINAPI QueryPerformanceFrequency(long long *t) { *t = 1000000; return 1; }
 BOOL WINAPI IsBadReadPtr(const void *p, u32 n) { (void)n; return (u32)p < 0x10000; }
@@ -608,6 +617,7 @@ static void executable_checks(void)
     assert(*(u32 *)(LR_FEEDBACK_VT+8) == (u32)lr_feedback_draw && *(u32 *)(LR_AIM_VT+8) == (u32)lr_aim_draw);
     assert(*(u32 *)(LP_ICON_VT+8) == (u32)lp_icon_draw && *(u32 *)(LR_TEXT_VT+8) == (u32)lr_text_draw);
     assert(*(u32 *)(RH_MAIN_VT+8) == (u32)rh_draw_main);
+    assert(*(u32 *)(ST_LISTENER_VT) == (u32)st_menu_button);
     assert(*(u32 *)(MM_VT+8) == (u32)mm_draw_minimap);
     for (u32 i = 0; i < 3; i++)
         assert(g_income_calls[i]+5+*(u32 *)(g_income_calls[i]+1) ==
@@ -1175,11 +1185,130 @@ static void los_root_input_checks(void)
     puts("LOS root input: standalone hook, native forwarding, UI consumption and mouse transitions pass");
 }
 
+/* The options page: its hooks run for real over a made-up page, container and style; the game functions they reach are
+ * replaced by the mocks below. */
+static u32 st_native_draws, st_native_inputs, st_native_buttons, st_fills;
+static void THISCALL st_mock_draw(void *w, void *ctx) { (void)w; assert(ctx); st_native_draws++; }
+static void THISCALL st_mock_input(void *w, void *in, u8 *event) { (void)w; (void)in; (void)event; st_native_inputs++; }
+static void THISCALL st_mock_button(void *l, void *b, u32 id) { (void)l; (void)b; (void)id; st_native_buttons++; }
+static void THISCALL st_mock_fill(void *drawer, void *ctx, const float *r, const u8 *c, int layer)
+{ (void)drawer; (void)ctx; (void)r; (void)c; assert(layer == -1); st_fills++; }
+static float THISCALL st_mock_scale(void *so) { (void)so; return 1; }
+
 static void divert(u32 at, void *to)
 {
     u32 page = at&~4095u;
     assert(!mprotect((void *)page,8192,PROT_READ|PROT_WRITE|PROT_EXEC));
     *(u8 *)at = 0xE9; *(u32 *)(at+1) = (u32)to-at-5;
+}
+
+static void st_mouse(u8 *w, const float *r, int phase, int modal)
+{
+    u8 event[0x40] = {0};
+    *(float *)(event+0x20) = (r[0]+r[2])/2+277; *(float *)(event+0x24) = (r[1]+r[3])/2+283;   /* on the screen */
+    *(int *)(event+0x38) = phase; event[0x2C] = (u8)modal;
+    ((st_input_fn)(*(void ***)w)[3])(w,0,event);
+}
+static void st_click(u8 *w, const float *r) { st_mouse(w,r,1,0); st_mouse(w,r,2,0); }
+static void st_frame(u8 *w) { static u8 ctx[0x80]; ((fn_panel_draw)(*(void ***)w)[2])(w,ctx); }
+
+static void options_page_checks(void)
+{
+    fixture();
+    patch_begin("options page"); install_settings(); assert(g_patch_count == 2*ST_PAGES+1 && patch_commit());
+    for (u32 i = 0; i < ST_PAGES; i++)
+        assert(*(u32 *)(g_st_pages[i].vt+8) == (u32)st_page_draw && *(u32 *)(g_st_pages[i].vt+12) == (u32)st_page_input);
+    assert(*(u32 *)ST_LISTENER_VT == (u32)st_menu_button);
+    divert(0x1243220,(void *)st_mock_draw); divert(0x1243410,(void *)st_mock_draw);
+    divert(0x10D4780,(void *)st_mock_input); divert(0x10C5290,(void *)st_mock_input);
+    divert(ST_LISTENER,(void *)st_mock_button); divert(0x10DF610,(void *)st_mock_fill);
+    /* the style's scale object needs a vtable inside the image: borrow an entry of the replaced listener's jump table */
+    u32 vt = 0x1238FFC;
+    assert(!mprotect((void *)(vt&~4095u),4096,PROT_READ|PROT_WRITE|PROT_EXEC));
+    *(u32 *)vt = (u32)st_mock_scale;
+    static u8 top[0x100], page[2][0x154], container[0x20], res[0x74], guide[0x14], parts[0x20], drawer[0x10];
+    static u32 so, style;
+    so = vt; style = (u32)guide;
+    *(void **)(guide+0x10) = parts; *(void **)(parts+0x10) = drawer; *(void **)(parts+0x1C) = &so;
+    *(void **)(res+0x70) = &style; *(void **)(container+0x1C) = res;
+    /* page -> the picture's container -> its place on the screen -> the whole UI, as the game logged them */
+    static u8 box[0x100], place[0x100];
+    float screen_r[4] = {0,0,1920,1200}, box_r[4] = {0,0,919,725}, place_r[4] = {277,283,1196,1008};
+    memcpy(top+0x14,screen_r,16); memcpy(box+0x14,box_r,16); memcpy(place+0x14,place_r,16);
+    *(u32 *)box = ST_OFFSCREEN_VT; *(void **)(box+8) = place+0x54; *(void **)(place+8) = top+0x54;
+    int batch = g_panel_batch; g_panel_batch = 0;
+    g_panel_scale = 125; g_panel_detail_always = 0; g_minimap_compass = 1;
+    st_remember("BOMBARD_.ttf",-1);
+    u32 scale = 0, detail = 0, compass = 0, font = 0;
+    for (u32 i = 0; i < ST_ROWS; i++) {
+        if (!strcmp(g_st_rows[i].key,"scale")) scale = i;
+        if (!strcmp(g_st_rows[i].key,"fire_detail")) detail = i;
+        if (!strcmp(g_st_rows[i].key,"compass")) compass = i;
+        if (!strcmp(g_st_rows[i].key,"font")) font = i;
+    }
+    for (u32 k = 0; k < ST_PAGES; k++) {
+        u8 *w = page[0];
+        memset(w,0,sizeof page[0]);
+        *(u32 *)w = g_st_pages[k].vt; *(void **)(w+8) = box+0x54; *(void **)(w+g_st_pages[k].container) = container;
+        float r[4] = {0,0,919,725}; memcpy(w+0x14,r,sizeof r);
+        memset(&g_st,0,sizeof g_st);
+        st_native_draws = st_native_inputs = st_native_buttons = st_fills = 0;
+        st_frame(w); assert(st_native_draws == 1 && st_fills && g_st.drawn && !g_st.open);
+        assert(g_st.at[0] == 277 && g_st.at[1] == 283 && g_st.l.tab[0] > 28 && g_st.l.tab[1] >= 28 && g_st.l.tab[2] <= 891);
+        st_mouse(w,r,0,0); assert(st_native_inputs == 1);            /* closed: the page works as before */
+        st_mouse(w,g_st.l.tab,1,1); st_mouse(w,g_st.l.tab,2,1);      /* a modal window has the mouse */
+        assert(!g_st.open);
+        u32 inputs = st_native_inputs;
+        st_click(w,g_st.l.tab); assert(g_st.open && st_native_inputs == inputs);
+        st_mouse(w,r,1,0); assert(st_native_inputs == inputs);       /* open, not drawn yet: nothing gets through */
+        st_frame(w); assert(st_native_draws == 1 && g_st.drawn && g_st.l.open);
+        assert(g_st.l.body[0] >= 28 && g_st.l.body[1] >= 28 && g_st.l.body[2] <= 891 && g_st.l.body[3] <= 697);
+        /* the page on the screen itself: no offset, no frame around it */
+        float seen[4], at[2];
+        *(void **)(w+8) = top+0x54; assert(st_visible(w,1,seen,at) && !at[0] && !at[1] && seen[2] == 1920 && seen[3] == 1200);
+        *(void **)(w+8) = box+0x54;
+        st_click(w,g_st.l.up[scale]); assert(g_panel_scale == 130 && !strcmp(saved[0],"panel") && !strcmp(saved[1],"scale") && !strcmp(saved[2],"130"));
+        st_click(w,g_st.l.down[scale]); assert(g_panel_scale == 125 && !strcmp(saved[2],"125") && !g_st.unsaved);
+        save_works = 0; st_click(w,g_st.l.up[detail]); assert(g_panel_detail_always == 1 && !strcmp(saved[1],"fire_detail") && g_st.unsaved);
+        save_works = 1; st_click(w,g_st.l.up[detail]); assert(!g_panel_detail_always && !g_st.unsaved);
+        /* for the next start: saved, and what runs is left alone */
+        st_click(w,g_st.l.up[compass]); assert(g_minimap_compass == 1 && !strcmp(saved[1],"compass") && !strcmp(saved[2],"0") && st_pending(compass));
+        st_click(w,g_st.l.up[compass]); assert(!strcmp(saved[2],"1") && !st_pending(compass));
+        st_click(w,g_st.l.down[font]); assert(!strcmp(saved[1],"font") && !saved[2][0]);
+        st_click(w,g_st.l.up[font]); assert(!strcmp(saved[2],"BOMBARD_.ttf"));
+        /* another sub-tab; nothing gets through before its first draw */
+        st_click(w,g_st.l.sub[ST_EVENTS]); assert(g_st.open && g_st.sub == ST_EVENTS && g_st.l.shown == ST_HUD);
+        st_mouse(w,r,1,0); assert(st_native_inputs == inputs);
+        st_frame(w); assert(g_st.l.shown == ST_EVENTS && !g_st.l.up[scale][2]);
+        st_click(w,g_st.l.sub[ST_HUD]); st_frame(w); assert(g_st.l.shown == ST_HUD);
+        st_mouse(w,g_st.l.up[scale],1,0); st_mouse(w,g_st.l.down[scale],2,0); assert(g_panel_scale == 125);   /* dragged off */
+        assert(st_native_inputs == inputs);
+        void *button_vt = *(void **)ST_LISTENER_VT;
+        ((st_listener_fn)button_vt)(0,0,8); assert(g_st.open && st_native_buttons == 1);
+        ((st_listener_fn)button_vt)(0,0,2); assert(!g_st.open && st_native_buttons == 2);
+        st_frame(w); assert(st_native_draws == 2);
+        st_click(w,g_st.l.tab); st_frame(w); st_click(w,g_st.l.tab); assert(!g_st.open);
+        st_frame(w); assert(st_native_draws == 3);
+        /* another page starts closed */
+        st_click(w,g_st.l.tab); assert(g_st.open);
+        memcpy(page[1],w,sizeof page[1]); st_frame(page[1]); assert(!g_st.open && st_native_draws == 4);
+        /* without a style there is no tab, and an open page falls back to the native one */
+        st_click(page[1],g_st.l.tab); assert(g_st.open);
+        *(void **)(page[1]+g_st_pages[k].container) = 0;
+        st_frame(page[1]); assert(!g_st.open && !g_st.drawn);
+        st_frame(page[1]); assert(st_native_draws == 5);
+        st_mouse(page[1],r,1,0); assert(st_native_inputs == inputs+1);
+    }
+    g_panel_batch = batch;
+    static const u32 broken[] = {0x122C3E0,0x1238C80,0x1243410};
+    for (u32 i = 0; i < 3; i++) {
+        fixture();
+        assert(!mprotect((void *)(broken[i]&~4095u),4096,PROT_READ|PROT_WRITE));
+        *(u8 *)broken[i] ^= 1;
+        patch_begin("options page dependency"); install_settings(); assert(!g_patch_count && patch_commit());
+    }
+    fixture();
+    puts("options page: five pages, clicks, saving, native tabs, fallbacks and dependency rejection pass");
 }
 
 /* The left block's column as the game builds it (0x11C9820, 0x11C6660): every item in a cell of its own. And the holder
@@ -1225,7 +1354,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks(); selection_checks(); zone_name_checks(); feature_off_checks();
+    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); zone_name_checks(); feature_off_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }
