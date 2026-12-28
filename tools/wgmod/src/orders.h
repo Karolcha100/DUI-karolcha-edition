@@ -304,6 +304,8 @@ static struct { u32 token, look, vt; int road, fast; } g_od_seen[48];
 static u32 g_od_seen_count;
 /* look_name: the order a follower shows (its stack's), or 0 when it shows its own. options1: the group's options byte
  * +1, -1 when the order has no group. */
+static const char *const g_od_style_names[OD_STYLES] = {"none","move","quick move","reverse","hunt","attack","unload",
+                                                       "load","altitude","evacuate","supply","other (gray)"};
 static void od_log_order(u32 token, u32 look, const char *name, const char *look_name, const u8 *params, int road,
                          int options1, u32 style, int queued)
 {
@@ -315,9 +317,6 @@ static void od_log_order(u32 token, u32 look, const char *name, const char *look
     g_od_seen[g_od_seen_count].token = token; g_od_seen[g_od_seen_count].look = look;
     g_od_seen[g_od_seen_count].vt = vt; g_od_seen[g_od_seen_count].road = road;
     g_od_seen[g_od_seen_count++].fast = options1;
-    static const char *const styles[OD_STYLES] = {"none","move","quick move","reverse","hunt","attack","unload",
-                                                  "load","altitude","evacuate","supply",
-                                                  "other (gray)"};
     sbuf b = SBUF(224);
     sb_s(&b,"dui: orders: "); sb_s(&b,queued ? "queued " : ""); sb_s(&b,name);
     sb_s(&b," order (token "); sb_x(&b,token); sb_s(&b,")");
@@ -325,7 +324,7 @@ static void od_log_order(u32 token, u32 look, const char *name, const char *look
     sb_s(&b,", parameters "); sb_x(&b,vt);
     if (road >= 0) { sb_s(&b,", road policy "); sb_i(&b,road & 7); }
     if (options1 >= 0) { sb_s(&b,", options +1 = "); sb_i(&b,options1 > 9 ? 9 : options1); }
-    sb_s(&b,", drawn as "); sb_s(&b,styles[style < OD_STYLES ? style : OD_OTHER]); sb_log(&b);
+    sb_s(&b,", drawn as "); sb_s(&b,g_od_style_names[style < OD_STYLES ? style : OD_OTHER]); sb_log(&b);
 }
 
 /* Ground height at (x,y) through a cell cache: 1 terrain, 2 none, 0 not known yet (query budget spent). */

@@ -19,25 +19,42 @@ static volatile u32 g_sl_watched_n;
 static const void *sl_key(u32 id) { return (const void *)(__SIZE_TYPE__)((id << 4) | 1); }   /* bank < 15 */
 static int sl_watched(u32 id) { return g_sl_watch[(id & 0xFFFF) >> 3] >> (id & 7) & 1; }
 
-/* The look (orders.h) of the order unit id carries out: a stack's follower has its stack's. */
+/* Each distinct pair of a unit's own state and its stack's order once, with what becomes of it. */
+static void sl_order_say(u32 id, u32 state, u32 order, u32 style)
+{
+    static struct { u32 state, order, style; } seen[24];
+    static u32 n;
+    for (u32 i = 0; i < n; i++) if (seen[i].state == state && seen[i].order == order && seen[i].style == style) return;
+    if (n == sizeof seen/sizeof seen[0]) return;
+    seen[n].state = state; seen[n].order = order; seen[n++].style = style;
+    sbuf b = SBUF(200);
+    sb_s(&b,"dui: selection panel: unit "); sb_x(&b,id); sb_s(&b,", state "); sb_x(&b,state);
+    sb_s(&b,", its stack's order "); sb_x(&b,order); sb_s(&b,": ");
+    sb_s(&b,g_od_style_names[style < OD_STYLES ? style : OD_OTHER]);
+    sb_log(&b);
+}
+
+/* The look (orders.h) of the order unit id carries out: a stack's follower has its stack's, and so has a unit that says
+ * it does nothing while its stack's queue still holds an order to go somewhere (2026-12-27 log: a Move at the front of
+ * the queue, state DoNothing). */
 static u32 sl_order(u32 id)
 {
     const u8 *se = sim_module(0,0xC8,id,OD_VT_STATE_ENGINE);
-    if (!mapped_ptr(se,0x1C)) return OD_NONE;
+    if (!mapped_ptr(se,0x1C)) se = 0;
     const u8 *queue = od_queue(id);
     const u32 *group = mapped_ptr(queue,0x24) && *(const u32 *)(queue+0x20) ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
     const u8 *front = mapped_ptr(group,4) ? sim_module(1,0x88,group[0],OD_VT_GROUP) : 0;
     if (!mapped_ptr(front,OD_GROUP_OPTIONS+2)) front = 0;
-    u32 token = *(const u32 *)(se+0x10), offset;
+    u32 token = se ? *(const u32 *)(se+0x10) : ~0u, order = front ? od_group_token(front) : ~0u, offset = 0, front_offset = 0;
     const char *name;
-    u32 style = od_style(token,&offset,&name);
-    if (offset == 0x48 || offset == 0x40) return OD_ALTITUDE;
-    if (offset == 0x44) return OD_MOVE;     /* climbing */
-    if (front && offset == OD_TOKEN_FOLLOW) {
-        u32 look = od_style(od_group_token(front),&offset,&name);
-        if (look == OD_MOVE || look == OD_REVERSE || look == OD_HUNT || look == OD_SUPPLY || look == OD_UNLOAD) style = look;
-    }
+    u32 style = se ? od_style(token,&offset,&name) : OD_NONE;
+    u32 look = front ? od_style(order,&front_offset,&name) : OD_NONE;
+    int goes = look == OD_MOVE || look == OD_REVERSE || look == OD_HUNT || look == OD_SUPPLY || look == OD_UNLOAD;
+    if (offset == OD_TOKEN_FOLLOW && goes) style = look;
+    if (style == OD_NONE && (goes || look == OD_LOAD || look == OD_EVACUATE || look == OD_ALTITUDE)) { style = look; offset = front_offset; }
+    if (offset == 0x44) style = OD_MOVE;     /* climbing */
     if (style == OD_MOVE && front && !front[OD_GROUP_OPTIONS+1]) style = OD_QUICK_MOVE;   /* as od_unit draws it */
+    sl_order_say(id,token,order,style);
     return style;
 }
 

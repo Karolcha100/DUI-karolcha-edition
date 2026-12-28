@@ -16,9 +16,10 @@
 #define WGMOD_SELECTION_LAYOUT_H
 
 #define SL_WIDTH     373
-#define SL_TAB_H     36      /* the game's buttons, for when theirs cannot be measured: height, inset, gap */
-#define SL_TAB_INSET 9
-#define SL_TAB_GAP   7
+#define SL_TAB_H     42      /* the game's own buttons, in the interface's units (373 of ours are 426 of them): height, */
+#define SL_TAB_INSET 10      /* margin from the block's sides, */
+#define SL_TAB_TOP   4       /* from the top of their row, */
+#define SL_TAB_GAP   7       /* and gap, in the design's pixels */
 #define SL_ALL_H     30
 #define SL_PAD       8
 #define SL_ROW       32
@@ -172,6 +173,14 @@ static void sl_pick(sl_model *m, int hit, int add)
 
 /* ---- drawing ---- */
 
+/* The baseline that puts capitals and digits in the middle of y0..y1. The unit panel's pl_base goes by the font's whole
+ * ascent, which leaves room for accents, so its text stands about 3 px lower at this size. */
+static float sl_base(const pf_size *f, float y0, float y1)
+{
+    const pf_glyph *h = pf_glyph_for(f,'H');
+    return snap((y0+y1)/2-(h->y+h->h/2.0f));
+}
+
 /* A stroke from a to b, w wide, square ends. */
 static void sl_stroke(pdraw *d, float ax, float ay, float bx, float by, float w, u32 rgba)
 {
@@ -249,13 +258,13 @@ static void sl_symbol(pdraw *d, const pf_size *f, u32 icon, const char *name, fl
     }
     char s[4] = {0};
     for (int i = 0; i < 3 && name[i] > ' ' && name[i] < 127; i++) s[i] = name[i];
-    pd_text(d,f,snap((x0+x1-pl_text_w(f,s))/2),pl_base(f,y0,y1),s,lr_fade(PL_MUTE,fade));
+    pd_text(d,f,snap((x0+x1-pl_text_w(f,s))/2),sl_base(f,y0,y1),s,lr_fade(PL_MUTE,fade));
 }
 
 static void sl_centre(pdraw *d, const pf_size *f, const float *r, const char *s, u32 ink)
 {
     float w = pl_text_w(f,s), room = r[2]-r[0];
-    pl_text_fit(d,f,w < room ? snap((r[0]+r[2]-w)/2) : r[0],pl_base(f,r[1],r[3]),s,room,ink);
+    pl_text_fit(d,f,w < room ? snap((r[0]+r[2]-w)/2) : r[0],sl_base(f,r[1],r[3]),s,room,ink);
 }
 
 static void sl_count(sbuf *b, int n) { sb_clear(b); sb_s(b,"x"); sb_i(b,n); }
@@ -283,10 +292,10 @@ static void sl_draw_units(pdraw *d, const sl_layout *l, const sl_model *m)
         float line = r[3];
         int many = g->cards > 1 && h > 40*l->s;
         if (many) line = snap((r[1]+r[3])/2);
-        pl_text_fit(d,name,sx+t,pl_base(name,many ? line-sl_px(l,18) : r[1],line),g->name,r[2]-sx-pad,lr_fade(PX_NAME,fade));
+        pl_text_fit(d,name,sx+t,sl_base(name,many ? line-sl_px(l,18) : r[1],line),g->name,r[2]-sx-pad,lr_fade(PX_NAME,fade));
         if (many) {
             sl_count(&b,g->size);
-            pd_text(d,count,sx+t,pl_base(count,line,line+sl_px(l,24)),b.b,lr_fade(PL_TEXT,fade));
+            pd_text(d,count,sx+t,sl_base(count,line,line+sl_px(l,24)),b.b,lr_fade(PL_TEXT,fade));
         }
     }
     for (int i = 0; i < l->shown; i++) {
@@ -328,12 +337,12 @@ static void sl_draw_groups(pdraw *d, const sl_layout *l, const sl_model *m)
         if (g->types) sl_fill(d,kr,PL_HEAD);
         char k[2] = {(char)('0'+(i+1)%10),0};
         sl_centre(d,key,kr,k,g->types ? PX_NAME : PL_MUTE);
-        if (!g->types) { pd_text(d,name,kr[2]+pad,pl_base(name,r[1],r[3]),"EMPTY",PL_MUTE); continue; }
+        if (!g->types) { pd_text(d,name,kr[2]+pad,sl_base(name,r[1],r[3]),"EMPTY",PL_MUTE); continue; }
         sl_count(&b,g->size);
-        float right = pd_text_r(d,num,r[2]-pad,pl_base(num,r[1],r[3]),b.b,PL_TEXT)-pad, x = kr[2]+pad;
+        float right = pd_text_r(d,num,r[2]-pad,sl_base(num,r[1],r[3]),b.b,PL_TEXT)-pad, x = kr[2]+pad;
         if (g->types == 1) {
             sl_symbol(d,name,g->type[0].icon,g->type[0].name,x,x+symw,r[1],r[3],symw,symh,1);
-            pl_text_fit(d,name,x+symw+pad,pl_base(name,r[1],r[3]),g->type[0].name,right-x-symw-pad,PX_NAME);
+            pl_text_fit(d,name,x+symw+pad,sl_base(name,r[1],r[3]),g->type[0].name,right-x-symw-pad,PX_NAME);
         } else {
             /* the count column keeps a fixed width, so the grid lines up from group to group */
             float cell = (r[2]-pad-sl_px(l,34)-x)/5;
@@ -344,7 +353,7 @@ static void sl_draw_groups(pdraw *d, const sl_layout *l, const sl_model *m)
                 float sw = sl_px(l,27);
                 sl_symbol(d,name,g->type[k2].icon,g->type[k2].name,cx,cx+sw,y0,y1,sw,y1-y0 < symh ? y1-y0 : symh,1);
                 sb_clear(&b); sb_i(&b,g->type[k2].size);
-                pd_text(d,num,cx+sw+sl_px(l,3),pl_base(num,y0,y1),b.b,PL_TEXT);
+                pd_text(d,num,cx+sw+sl_px(l,3),sl_base(num,y0,y1),b.b,PL_TEXT);
             }
         }
         sl_edge(d,r,g->active ? t2 : t,g->active ? PX_NAME : PL_LINE);

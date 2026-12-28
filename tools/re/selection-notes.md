@@ -24,6 +24,12 @@ game's own code is marked (run). Used by `tools/wgmod/src/selection*.h`.
 - Tab: `0x9AB920(H, key event, byte *consumed)`, which moves the focus to the next type (`0x992F50`, Shift `0x993330`)
   and hands the key on to `0x99A090`. Bound key: `[[[H+0x160]+0x48]+0x68]+0xC`. Event: +0 Ctrl, +1 Alt, +2 Shift, +4 key,
   +8 pressed.
+- A key's way there: the window's messages (`0x7CBDC0`, `0x7CB140`) turn the scan code into a key (table built at
+  `0x7CEB00`: 0x0F -> 9), set the key table (los-notes.md) and queue an event; `0x7CB5F0` hands every event to every active
+  layer (`0x7D3490`), and the selection's listener (`0x99B0B0`) calls `H->vt[3]` for each keyboard event, used up or not.
+  Nothing read there drops Tab, yet the hook left no line in the log of the third test. The panel therefore also looks at
+  the key table once a frame.
+- The key table has the left and right Shift (0xA0, 0xA1) only; 0x10 is never set.
 
 A unit is the player's own when its link-team proxy (key table offset 0x88) +0x18 is the local team's id.
 
@@ -72,7 +78,9 @@ list, and the list's `vt[14]` (`0x10D4730`) drops its own layout, so the next dr
 a layout pass) set around the call the list is not told and keeps the rectangle (run): `rh_move_list` in `rail.h`.
 
 A widget with +0x27 bit 0 (hidden by its parent) is neither drawn (`0x10C4B90`) nor given input (`0x10C5290`). The panel
-sets it on the title "GAME PANEL" and the HQ / CHAT / AIR COMM bar and puts its tabs on the bar's buttons.
+sets it on the title "GAME PANEL" and the HQ / CHAT / AIR COMM bar and puts its tabs on the bar's buttons. Those are not
+laid out any more once hidden, so their place is worked out from the bar's row: 10 in from both sides of the block, 4 below
+the row's top, 42 high (at interface scale 1, block 426 wide; measured in the third test's log).
 
 ## The game's own multi-selection strip
 
@@ -98,8 +106,10 @@ height with the terrain. +0x1AC is the distance flown, not the altitude.
 - a mixed selection: nothing at the bottom centre until a stack is picked, and clicks there reach the battlefield
 - the tabs on the game's three buttons, and the airport right above them
 - the 3D view in the rail and nowhere else: size, turning it with the mouse
-- status icons: none were seen in the second run and the cause was not found. The orders now come from the orders' thread
-  and the label from the UI's side; `dui.log`'s `unit states: ... there: N` line adds up what arrives (7: everything).
-  A unit that stands still with nothing to report has an empty tile by design
-- picking, Tab and SELECT ALL; what the selected-unit panel focuses on meanwhile
+- movement icons: attack and resupply showed in the third run, movement did not. The way from the sim's modules to the card
+  is right in the host test. One gap was in the log: a stack with a Move at the front of its queue whose unit says it does
+  nothing (state 2); it now shows the queue's order. If icons are still missing, `dui.log` has a line per kind of order
+  (`unit .., state .., its stack's order ..: move`) and one per status the first time it is drawn (`status icon shown: move`)
+- Tab: `Tab reached the game's handler`, `Tab seen in the key table only`, `Tab picks stacks` or `Tab left to the game: why`
+- picking (Shift+click too, which never worked before) and SELECT ALL; what the selected-unit panel focuses on meanwhile
 - hovering / landed / landing, laying smoke

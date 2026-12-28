@@ -62,7 +62,8 @@ u32 WINAPI GetModuleFileNameW(HANDLE h, unsigned short *path, u32 cap) { (void)h
 u32 WINAPI GetShortPathNameW(const unsigned short *a, unsigned short *b, u32 n) { (void)a; (void)b; (void)n; return 0; }
 int WINAPI WideCharToMultiByte(u32 cp, u32 flags, const unsigned short *s, int n, char *out, int cap, const char *def, BOOL *used)
 { (void)cp; (void)flags; (void)s; (void)n; (void)out; (void)cap; (void)def; (void)used; return 0; }
-u32 WINAPI GetTickCount(void) { return 1000; }
+static u32 test_ms = 1000;
+u32 WINAPI GetTickCount(void) { return test_ms; }
 static char saved[3][64];
 static int save_works = 1;
 BOOL WINAPI WritePrivateProfileStringA(const char *section, const char *key, const char *value, const char *path)
@@ -1400,6 +1401,17 @@ static void sl_t_press(u8 *handler, u32 key, int shift, int down, u8 *used)
     *used = 0;
     ((sl_key_fn)(*(void ***)handler)[3])(handler,event,used);
 }
+/* A moving unit's tile, from the sim's modules to the card: its state engine follows the stack's Move. */
+static struct { u32 vt, key; } sl_t_collection[4];
+static u32 sl_t_modules[4][256], sl_t_collection_vt[0x11], sl_t_tables[0x202], sl_t_tokens[0x40];
+static void THISCALL sl_mock_spans(void *self, module_span *a, module_span *b)
+{ a->p = (u32)sl_t_modules[((u32 *)self)[1]]; a->n = 256; b->p = b->n = 0; }
+static u8 *sl_t_put(u32 key, u32 id, u32 vtable)
+{
+    u8 *m = calloc(1,0x200);
+    *(u32 *)m = vtable; *(u32 *)(m+8) = id; sl_t_modules[key][id & 0xFF] = (u32)m;
+    return m;
+}
 static void selection_key_checks(void)
 {
     fixture(); g_selection = 1; sl_t_fs();
@@ -1444,7 +1456,71 @@ static void selection_key_checks(void)
     g_sl_todo.select = 0;
     assert(!sl_tab(handler,tab) && !g_sl_todo.select && *(u32 *)(handler+0x58) == 2);
     m->cards = 2; assert(sl_tab(handler,tab) && g_sl_todo.select == handler);
+
+    /* The same from the key table alone, once per press, and not twice when the hook reports it as well. */
+    static u8 adapter[0x18+1+256];
+    static u8 *adapter_p = adapter;
+    u8 *const *game_adapter = g_los_input_adapter;
+    g_los_input_adapter = &adapter_p;
+#define frame(ms) (test_ms += (ms), g_sl_tick = test_ms, g_sl_todo.select = 0, sl_tab_poll(), g_sl_todo.select == handler)
+    assert(!frame(10));                                                /* not pressed */
+    adapter[0x18+1+9] = 1; assert(!frame(10) && !frame(10));           /* the hook gets its chance first */
+    int first = m->card[0].on;
+    assert(frame(SL_TAB_MS) && m->card[0].on != first && !frame(500));
+    g_sl_todo.select = 0; assert(sl_tab(handler,tab) && !g_sl_todo.select);
+    adapter[0x18+1+9] = 0; assert(!frame(10));
+    adapter[0x18+1+9] = 1; assert(sl_tab(handler,tab) && g_sl_todo.select == handler && !frame(10) && !frame(SL_TAB_MS));
+    adapter[0x18+1+9] = 0; assert(!frame(10));
+    adapter[0x18+1+9] = adapter[0x18+1+0xA4] = 1; assert(!frame(10) && !frame(SL_TAB_MS));   /* Alt+Tab */
+    assert(!sl_shift()); adapter[0x18+1+0xA1] = 1; assert(sl_shift());
+#undef frame
+    g_los_input_adapter = game_adapter;
+
+    static const float block[4] = {16,1088,442,1184}, row[4] = {16,1134,442,1184};      /* as measured in the game */
+    float o[4];
+    sl_bar_rect(block,row,1,o);
+    assert(o[0] == 26 && o[1] == 1138 && o[2] == 432 && o[3] == 1180);
 #undef pending
+
+    enum { ENGINE = 1, QUEUE, GROUP };
+    static u8 mkeys[0x200], clock[0xD8];
+    static u32 front[1] = {0x10020};
+    static void *mkeys_p = mkeys;
+    memset(mkeys,0xFF,sizeof mkeys);
+    *(u32 *)(mkeys+0xC8) = ENGINE; *(u32 *)(mkeys+0x80) = QUEUE; *(u32 *)(mkeys+0x88) = GROUP;
+    sl_t_collection_vt[0x10] = 0x401000; divert(0x401000,(void *)sl_mock_spans);
+    memcpy((void *)0x402000,sl_t_collection_vt,sizeof sl_t_collection_vt);
+    for (u32 k = 1; k < 4; k++) { sl_t_collection[k].vt = 0x402000; sl_t_collection[k].key = k; }
+    sl_t_tables[ENGINE] = (u32)&sl_t_collection[ENGINE]; sl_t_tables[QUEUE] = (u32)&sl_t_collection[QUEUE];
+    sl_t_tables[0x101+GROUP] = (u32)&sl_t_collection[GROUP];
+    g_module_keys = &mkeys_p; g_module_tables = sl_t_tables;
+    for (u32 i = 0; i < 0x40; i++) sl_t_tokens[i] = i-3;
+    static u32 tokens_p; tokens_p = (u32)sl_t_tokens; g_od_tokens = &tokens_p;
+    u8 *engine[3];
+    for (u32 i = 0; i < 3; i++) {
+        engine[i] = sl_t_put(ENGINE,0x11+i,OD_VT_STATE_ENGINE); *(u32 *)(engine[i]+0x10) = 2;
+        u8 *q = sl_t_put(QUEUE,0x11+i,OD_VT_GROUPABLE); *(void **)(q+0x1C) = front; *(u32 *)(q+0x20) = 1;
+    }
+    u8 *group = sl_t_put(GROUP,front[0],OD_VT_GROUP);
+    *(u32 *)(group+0x88) = 3; *(u32 *)(group+0x8C) = 4; group[OD_GROUP_OPTIONS+1] = 1;
+    *(void **)SIM_CLOCK = clock; *(int *)(clock+0xD0) = 500;
+    sl_watch();
+    static const struct { u32 token, order; u8 fast; int state; } move[] = {
+        {2,9,1,SL_IDLE}, {2,3,1,SL_MOVE}, {2,3,0,SL_FAST}, {8,3,1,SL_MOVE}, {8,3,0,SL_FAST}, {8,0x13,1,SL_REVERSE}, {8,0x10,1,SL_HUNT}, {3,3,1,SL_MOVE}, {3,3,0,SL_FAST}};
+    for (u32 i = 0; i < sizeof move/sizeof move[0]; i++) {
+        for (u32 k = 0; k < 3; k++) *(u32 *)(engine[k]+0x10) = move[i].token;
+        *(u32 *)(group+0x88) = move[i].order; group[OD_GROUP_OPTIONS+1] = move[i].fast;
+        test_ms += SL_ORDERS_MS;
+        sl_order_hook();
+        sl_order_rec r;
+        assert(record_get(&g_sl_orders,sl_key(0x13),&r));
+        assert(sl_move_state(&r) == move[i].state);
+        sl_card card; sl_memory mem; sl_sim_rec engaged; float supply = -1;
+        memset(&card,0,sizeof card); memset(&mem,0,sizeof mem); engaged.d.target = LR_NO_TARGET;
+        sl_card_unit(&g,&card,&mem,&engaged,&supply,sl_own(&g,0x13),0x13,sim_now());
+        assert(card.status.state == move[i].state);
+    }
+    puts("selection panel: a unit's order, followed or its stack's, becomes its movement icon");
     fixture();
     puts("selection panel: Tab through the game's handler picks one stack after the other");
 }

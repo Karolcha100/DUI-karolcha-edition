@@ -141,10 +141,11 @@ static void sync_types(sl_model *m)
 }
 static int picked(const sl_model *m) { int n = 0; for (int i = 0; i < m->cards; i++) n += m->card[i].on; return n; }
 
-/* The tab bar as the game's buttons stand: 9 design pixels in from both sides of the block, 36 high, top at y. */
+/* The tab bar as the game's buttons stand: 10 of its units in from both sides of the block, 42 high, top at y. */
+#define UNIT (SL_WIDTH/426.0f)
 static void arrange(sl_layout *l, float x, float y, float s, const sl_model *m)
 {
-    const float bar[4] = {x+9*s, y, x+(SL_WIDTH-9)*s, y+36*s};
+    const float bar[4] = {x+10*UNIT*s, y, x+(SL_WIDTH-10*UNIT)*s, y+42*UNIT*s};
     sl_arrange(l, x, bar, s, m);
 }
 
@@ -174,7 +175,7 @@ static void rules(void)
         arrange(&l, 0, 900, s, &m);
         CHECK(m.partial && l.all[2] > l.all[0] && l.all[3] < l.body[1] && l.body[3] < l.tabs[0][1]);
         /* the tabs share the game's row: equal, apart, flush with both ends */
-        CHECK(l.tabs[0][0] == snap(9*s) && l.tabs[2][2] == snap(364*s) && l.tabs[0][1] == 900);
+        CHECK(l.tabs[0][0] == snap(10*UNIT*s) && l.tabs[2][2] == snap((SL_WIDTH-10*UNIT)*s) && l.tabs[0][1] == 900);
         for (int t = 0; t < 2; t++) CHECK(l.tabs[t][2] < l.tabs[t+1][0]);
         CHECK(fabsf((l.tabs[0][2]-l.tabs[0][0])-(l.tabs[2][2]-l.tabs[2][0])) <= 2);
         /* as many rows as stacks, and no more height than they take */
@@ -192,6 +193,16 @@ static void rules(void)
         for (int t = 0; t < SL_TABS; t++) CHECK(sl_hit(&l, &m, l.tabs[t][0]+5, l.tabs[t][1]+5) == SL_TAB0+t);
         CHECK(!sl_over(&l, l.body[2]+5, l.body[1]+5) && sl_over(&l, l.body[0]+1, l.body[1]+1));
     }
+    /* capitals and digits stand in the middle of their box, whatever the font's size */
+    for (int px = PF_MIN_PX; px <= PF_MAX_PX; px++) {
+        const pf_size *f = pf_pick((float)px);
+        for (const char *c = "HE1"; *c; c++) {
+            const pf_glyph *g = pf_glyph_for(f, *c);
+            float base = sl_base(f, 100, 140), above = base+g->y-100, below = 140-(base+g->y+g->h);
+            CHECK(fabsf(above-below) <= 2);
+        }
+    }
+
     m.airport = 0;
     CHECK(sl_hit(&l, &m, l.tabs[2][0]+5, l.tabs[2][1]+5) == SL_NONE);
 

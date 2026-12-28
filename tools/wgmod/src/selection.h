@@ -75,7 +75,7 @@ static sl_model g_sl_model;
 static sl_layout g_sl_layout;
 static int g_sl_tab, g_sl_active, g_sl_pressed, g_sl_hover, g_sl_planes, g_sl_view_seen;
 static u32 g_sl_tick, g_sl_drawn_events, g_sl_groups_tick;
-static u32 g_sl_noted;                 /* dui.log lines written for this block */
+static u32 g_sl_noted, g_sl_shown;     /* dui.log lines written for this block, and statuses named there */
 static const void *g_sl_strip_off;     /* the holder whose strip is hidden; compared, never followed */
 static float g_sl_bar_top;             /* the tab bar's top: the block takes the clicks from there down */
 static u32 g_sl_since;                 /* when the current whole was selected; 0 once its records were looked at */
@@ -107,7 +107,7 @@ static void sl_reset(u8 *left)
     g_sl_tab = SL_UNITS_TAB;
     g_sl_active = g_sl_pressed = g_sl_hover = g_sl_planes = 0;
     g_sl_view_seen = -1;
-    g_sl_groups_tick = g_sl_noted = 0;
+    g_sl_groups_tick = g_sl_noted = g_sl_shown = 0;
     memset(&g_sl_model,0,sizeof g_sl_model);
     memset(&g_sl_layout,0,sizeof g_sl_layout);
     memset(g_sl_memory,0,sizeof g_sl_memory);
@@ -233,7 +233,7 @@ static void sl_follow(const sl_game *g)
 /* ---- UI thread: the model ---- */
 
 /* One dui.log line per kind and block. */
-enum { SL_SAY_ICON = 8, SL_SAY_STATES, SL_SAY_NO_STATES, SL_SAY_TAB, SL_SAY_NO_TAB };
+enum { SL_SAY_ICON = 8, SL_SAY_STATES, SL_SAY_NO_STATES, SL_SAY_TAB, SL_SAY_NO_TAB, SL_SAY_TAB_SEEN, SL_SAY_TAB_POLLED };
 static void sl_say(u32 kind, const char *what, const char *name, int n)
 {
     if (!first_time(&g_sl_noted,kind)) return;
@@ -477,6 +477,20 @@ static void sl_collect(const sl_game *g, sl_model *m)
     }
 }
 
+/* The first time a status shows in a match, by name: dui.log then says whether an icon that was not seen was drawn. */
+static void sl_say_status(const sl_model *m)
+{
+    static const char *const name[SL_STATES] = {"none","combat","smoke","out of fuel","repair","rearm","refuel","supply","hunt",
+        "fast move","landing","move","reverse","hover","landed","low health","low fuel","low ammunition"};
+    for (int i = 0; i < m->cards; i++) {
+        int state = m->card[i].status.state;
+        if (state <= SL_IDLE || state >= SL_STATES || !first_time(&g_sl_shown,(u32)state)) continue;
+        sbuf b = SBUF(160);
+        sb_s(&b,"dui: selection panel: status icon shown: "); sb_s(&b,name[state]);
+        sb_s(&b,", stack "); sb_x(&b,m->card[i].stack); sb_log(&b);
+    }
+}
+
 /* One line a second after the first selection, and again if it was bad: whether the units' states arrive. */
 static void sl_check_states(const sl_model *m)
 {
@@ -594,17 +608,12 @@ static void sl_native_parts(u8 *l, int hidden)
     for (int i = 0; i < 3; i++) if (part[i]) part[i][0x27] = (u8)((part[i][0x27] & ~1u) | (hidden ? 1u : 0u));
 }
 
-/* Where the game has its three buttons: the third one's rectangle (the airport's) gives the row, and its distance from
- * the block's right edge the margin on both sides. The bar's own rectangle when the button has none. */
-static void sl_bar_rect(const u8 *l, const u8 *bar, float k, float *o)
+/* Where the game has its three buttons, from their row: measured on 2026-12-27, the same as the order buttons on the
+ * right. Not asked of the buttons themselves, which are not laid out any more once hidden. s: the interface's scale. */
+static void sl_bar_rect(const float *at, const float *row, float s, float *o)
 {
-    const float *at = (const float *)(l+0x14), *row = (const float *)(bar+0x14);
-    const u8 *w = *(const u8 *const *)(l+SL_L_BUTTON)+8;
-    const float *b = readable(w,0x28) ? (const float *)(w+0x14) : row;
-    float h = b[3]-b[1], in = at[2]-b[2];
-    if (h > 18*k && h < 60*k && in >= 0 && in < 40*k && b[2]-b[0] > 60*k && b[2]-b[0] < 160*k &&
-        b[1] > row[1]-h && b[3] < row[3]+h) { o[0] = at[0]+in; o[1] = b[1]; o[2] = b[2]; o[3] = b[3]; return; }
-    o[0] = at[0]+SL_TAB_INSET*k; o[1] = row[1]; o[2] = at[2]-SL_TAB_INSET*k; o[3] = row[1]+SL_TAB_H*k;
+    o[0] = at[0]+SL_TAB_INSET*s; o[1] = row[1]+SL_TAB_TOP*s;
+    o[2] = at[2]-SL_TAB_INSET*s; o[3] = o[1]+SL_TAB_H*s;
 }
 
 /* Off again: what the panel hid comes back. */
@@ -649,7 +658,7 @@ static void sl_draw_place(u8 *l, void *ctx)
     }
     float k = (at[2]-at[0])/SL_WIDTH, place[4];
     if (!(k > 0.5f*s && k < 2*s)) k = s;
-    sl_bar_rect(l,bar,k,place);
+    sl_bar_rect(at,(const float *)(bar+0x14),s,place);
     if (!(place[1] > 200*s && place[1] < 20000)) {
         sl_note(2,"off, buttons out of place: block, buttons",at,place,s);
         sl_draw_undo(l); return;
@@ -664,6 +673,7 @@ static void sl_draw_place(u8 *l, void *ctx)
         sl_follow(&g);
         sl_collect(&g,m);
         sl_check_states(m);
+        if (m->tab == SL_UNITS_TAB && sl_choice(m)) sl_say_status(m);
         u32 tick = GetTickCount();
         if (g_sl_tab == SL_GROUPS_TAB && (!g_sl_groups_tick || tick-g_sl_groups_tick >= SL_GROUPS_MS)) {
             g_sl_groups_tick = tick | 1;
@@ -695,6 +705,8 @@ static void sl_draw_panel(void)
     pi_flush(d);
 }
 
+static void sl_tab_poll(void);
+
 /* The game's draw of the block (0x11D0A30) step by step, ours between them; the native calls stay out of the guards. */
 static void THISCALL sl_left_draw(void *l, void *ctx)
 {
@@ -718,7 +730,12 @@ static void THISCALL sl_left_draw(void *l, void *ctx)
     if (hide) hide[0x26] &= (u8)~1u;
     RH_CHILDREN(l,ctx);
     if (hide) hide[0x26] |= 1;
-    if (g_sl_frame.draw) { WG_GUARD(WF_SELECTION) { sl_draw_panel(); } }
+    if (g_sl_frame.draw) {
+        WG_GUARD(WF_SELECTION) { sl_draw_panel(); }
+        g_sl_todo.select = 0;
+        WG_GUARD(WF_SELECTION) { sl_tab_poll(); }
+        sl_apply_native();
+    }
 }
 
 /* ---- UI thread: the game's own strip for a mixed selection ---- */
@@ -807,6 +824,10 @@ static void sl_action(int hit, int add)
     }
 }
 
+/* The game's key table (los.h) knows the left and the right Shift, never the one for both (0x10). */
+static int sl_key_down(u32 key) { return (los_game_key_state((int)key) & 0x8000) != 0; }
+static int sl_shift(void) { return sl_key_down(0xA0) || sl_key_down(0xA1); }
+
 static void sl_input_ours(u8 *l, u8 *event)
 {
     if (l != g_sl_left || !g_sl_active || !ui_fresh(g_sl_tick,g_sl_drawn_events) || !readable(event,0x40)) {
@@ -817,7 +838,7 @@ static void sl_input_ours(u8 *l, u8 *event)
     int hit = sl_hit(&g_sl_layout,&g_sl_model,x,y), over = sl_over(&g_sl_layout,x,y);
     g_sl_hover = blocked ? SL_NONE : hit;
     int action = rh_click(&g_sl_pressed,hit,left,blocked);
-    if (action) sl_action(action,g_los_key_state && (g_los_key_state(0x10) & 0x8000));
+    if (action) sl_action(action,sl_shift());
     /* Every picked unit died: a click on the battlefield drops the rest of the whole too. */
     if (!blocked && !over && left == 1 && !g_sl.sent_n) sl_whole_clear();
     /* As the game's block, a click on it goes no further; but not on the room the 3D view has left. */
@@ -839,24 +860,64 @@ static void THISCALL sl_left_input(void *l, void *input, u8 *event)
     if (g_sl_todo.airport) sl_airport_set(l,g_sl_todo.airport > 0);
 }
 
-/* Tab: the next stack down, Shift+Tab the next one up. 1 when it was ours. The key is the game's hotkey for moving the
- * focus through a mixed selection (HK_ChangeFocusFilter, Tab unless the player changed it). */
-static int sl_tab(const u8 *handler, const u8 *event)
+/* Tab: the next stack down, Shift+Tab the next one up. Two ways lead here. The game's own handler for the key
+ * (0x9AB920), hooked. And the game's key table, looked at once a frame: in the test of 2026-12-27 Tab did nothing and
+ * the hook left no line in dui.log, for a reason not found, so a press it does not report within SL_TAB_MS counts too. */
+#define SL_TAB_VK 9u
+#define SL_TAB_MS 50
+enum { SL_TAB_UP, SL_TAB_DOWN, SL_TAB_HOOKED, SL_TAB_POLLED };
+static int g_sl_press;                 /* the key's state, and who has answered the press */
+static u32 g_sl_press_tick;
+
+/* The player's key for moving the focus through a mixed selection (HK_ChangeFocusFilter); Tab when it is unreadable. */
+static u32 sl_tab_key(const u8 *handler)
+{
+    const u8 *keys = readable(handler,0x164) ? *(const u8 *const *)(handler+0x160) : 0;
+    for (int i = 0; i < 2; i++) keys = readable(keys,0x6C) ? *(const u8 *const *)(keys+(i ? 0x68 : 0x48)) : 0;
+    u32 key = readable(keys,0x10) ? *(const u32 *)(keys+0xC) : 0;
+    return key && key < 256 ? key : SL_TAB_VK;
+}
+
+/* Picks the next stack; 0 when there is nothing for the panel to do. */
+static int sl_tab_step(const u8 *handler, int back)
 {
     sl_game g;
-    if (!readable(event,9) || !event[8] || !readable(handler,0x164)) return 0;
-    const u8 *keys = *(const u8 *const *)(handler+0x160);
-    for (int i = 0; i < 2; i++) keys = readable(keys,0x6C) ? *(const u8 *const *)(keys+(i ? 0x68 : 0x48)) : 0;
-    if (!readable(keys,0x10) || *(const u32 *)(keys+0xC) != *(const u32 *)(event+4)) return 0;
+    int next = -1;
     const char *why = !g_sl_active ? "the panel is off" : !ui_fresh(g_sl_tick,g_sl_drawn_events) ? "the panel is not drawn" :
-        !sl_choice(&g_sl_model) ? 0 : !sl_open(&g) || g.handler != handler ? "no match" : "";
-    if (!why || *why) { if (why) sl_say(SL_SAY_NO_TAB,"Tab left to the game: ",why,-1); return 0; }
-    int next = sl_next_card(&g_sl_model,event[2] ? -1 : 1);
-    if (next < 0) return 0;
+        !sl_choice(&g_sl_model) ? "fewer than two stacks" : !sl_open(&g) || g.handler != handler ? "no match" :
+        (next = sl_next_card(&g_sl_model,back ? -1 : 1)) < 0 ? "no stacks" : 0;
+    if (why) { sl_say(SL_SAY_NO_TAB,"Tab left to the game: ",why,-1); return 0; }
     sl_say(SL_SAY_TAB,"Tab picks stacks; how many there are: ","",g_sl_model.cards);
     sl_pick(&g_sl_model,SL_CARD0+next,0);
     sl_take(&g);
     return 1;
+}
+
+/* From the hook. 1 when the press was ours. */
+static int sl_tab(const u8 *handler, const u8 *event)
+{
+    if (!readable(event,9)) return 0;
+    u32 key = *(const u32 *)(event+4), bound = sl_tab_key(handler);
+    if (key != bound && key != SL_TAB_VK) return 0;
+    if (!event[8]) { g_sl_press = SL_TAB_UP; return 0; }
+    sl_say(SL_SAY_TAB_SEEN,"Tab reached the game's handler; the key it is bound to: ","",(int)bound);
+    if (g_sl_press == SL_TAB_POLLED) return 1;   /* late: this press has been answered */
+    g_sl_press = SL_TAB_HOOKED;
+    return sl_tab_step(handler,event[2]);
+}
+
+/* Once a frame, from the key table. Alt+Tab is Windows'. */
+static void sl_tab_poll(void)
+{
+    const u8 *handler = *(const u8 *const *)SEL_HANDLER;
+    u32 now = GetTickCount();
+    if (!sl_key_down(SL_TAB_VK) && !sl_key_down(sl_tab_key(handler))) { g_sl_press = SL_TAB_UP; return; }
+    if (g_sl_press == SL_TAB_UP) { g_sl_press = SL_TAB_DOWN; g_sl_press_tick = now; return; }
+    if (g_sl_press != SL_TAB_DOWN || now-g_sl_press_tick < SL_TAB_MS) return;
+    g_sl_press = SL_TAB_POLLED;
+    if (sl_key_down(0xA4) || sl_key_down(0xA5)) return;
+    sl_say(SL_SAY_TAB_POLLED,"Tab seen in the key table only; the key it is bound to: ","",(int)sl_tab_key(handler));
+    sl_tab_step(handler,sl_shift());
 }
 static sl_key_fn orig_sl_key;
 static void THISCALL sl_key_event(void *handler, void *event, u8 *consumed)
