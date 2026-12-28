@@ -436,7 +436,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `event_sound.h` / `event_objective.h` | Event cues and per-objective text/sound configuration |
 | `rail.h` / `rail_layout.h` | Native rail integration, drawing and hit geometry |
 | `selection.h` / `selection_layout.h` | Selection panel: native integration, clicks and Tab; its drawing and hit geometry |
-| `selection_track.h` / `selection_sim.h` | The whole selection against the picked part (pure); unit orders, turrets and helicopter heights published by the sim |
+| `selection_track.h` / `selection_sim.h` | The whole selection against the picked part (pure); unit orders and helicopter heights (both need the LoS overlay on) and turrets, published by the sim |
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
 | `labels.h` | Unit-label hooks and status rendering |
 | `zone_names.h` | Objective names from a chosen camp's list |

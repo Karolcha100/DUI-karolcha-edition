@@ -1,15 +1,17 @@
 /* What the sim says of the units the selection panel shows (selection.h): the order each carries out, its engaged
- * turret, and how high a helicopter is. sl_sim_* run on the sim thread, from the label hooks in labels.h; sl_air_update
- * on the orders' thread, where the terrain can be asked. Values are published by unit id, only for watched units. */
+ * turret, and how high a helicopter is. sl_sim_* run on the sim thread, from the label hooks in labels.h; sl_order_update
+ * on the orders' thread (orders.h), where the terrain can be asked. Values are published by unit id, only for watched
+ * units. */
 #ifndef WGMOD_SELECTION_SIM_H
 #define WGMOD_SELECTION_SIM_H
 
 #define SL_HELI_VT   0x019BA3FCu    /* TMouvementHandlerHelicopter: state +160 */
 
-typedef struct { u32 label; lr_wpn_data d; u8 style, smoke, heli, moving; float written; } sl_sim_rec;
-typedef struct { float height; float written; } sl_air_rec;   /* metres above the ground */
+typedef struct { u32 label; lr_wpn_data d; u8 smoke; float written; } sl_sim_rec;
+/* style: an order look (orders.h). height: metres above the ground, known when there is a ground there. */
+typedef struct { u8 style, heli, moving, known; float height, written; } sl_order_rec;
 RECORD_TABLE(g_sl_sim, sl_sim_rec, 1024);
-RECORD_TABLE(g_sl_air, sl_air_rec, 256);
+RECORD_TABLE(g_sl_orders, sl_order_rec, 1024);
 static volatile u8 g_sl_watch[8192];   /* bit per id's low half */
 static u32 g_sl_watched[SL_UNITS];     /* UI thread: the bits to clear; g_sl_watched_n of them */
 static volatile u32 g_sl_watched_n;
@@ -72,13 +74,6 @@ static void sl_sim_unit(const u32 *units, const void *id, const void *rec)
     sl_sim_rec *r = &g_sl_acc.r[g_sl_acc.n];
     memset(r,0,sizeof *r);
     r->d.target = LR_NO_TARGET; r->d.rounds = -1;
-    r->style = (u8)sl_order(unit);
-    const u8 *h = sim_module(0,0xA8,unit,SL_HELI_VT);
-    if (mapped_ptr(h,0x164)) {
-        u32 state = *(const u32 *)(h+0x160);
-        r->heli = 1;
-        r->moving = !(state == 2 || state == 3 || state == 10 || state == 17);   /* its own IsMoving, 0xCE1E60 */
-    }
     sl_turret(units,id,r);
     g_sl_acc.id[g_sl_acc.n++] = unit;
 }
@@ -95,24 +90,32 @@ static void sl_sim_label(const void *l, const void *rec)
     }
 }
 
-/* The orders' thread, where the terrain can be asked (orders.h): how high the watched helicopters are. */
-static void sl_air_update(void)
+/* The orders' thread: what the watched units are told to do, and how high the helicopters are. */
+#define SL_ORDERS_MS 100
+static void sl_order_update(void)
 {
     static u32 last;
     u32 tick = GetTickCount();
-    float metre = los_units_per_metre();
     int ticks = sim_ticks();
-    if (!g_selection || tick-last < 250 || !(metre > 0) || ticks < 0) return;
+    if (!g_selection || tick-last < SL_ORDERS_MS || ticks < 0) return;
     last = tick;
+    float metre = los_units_per_metre();
     for (u32 i = 0, n = g_sl_watched_n; i < n && i < SL_UNITS; i++) {
         u32 id = g_sl_watched[i];
-        float at[3], ground;
-        if (!sim_module(0,0xA8,id,SL_HELI_VT) || !od_unit_position(od_object(id),id,at) ||
-            !los_ground_height(at[0],at[1],&ground)) continue;
-        sl_air_rec r = {(at[2]-ground)/metre,(float)ticks*0.2f};
-        record_store(&g_sl_air,sl_key(id),0,&r);
+        sl_order_rec r = {(u8)sl_order(id),0,0,0,0,(float)ticks*0.2f};
+        const u8 *h = sim_module(0,0xA8,id,SL_HELI_VT);
+        if (mapped_ptr(h,0x164)) {
+            u32 state = *(const u32 *)(h+0x160);
+            float at[3], ground;
+            r.heli = 1;
+            r.moving = !(state == 2 || state == 3 || state == 10 || state == 17);   /* its own IsMoving, 0xCE1E60 */
+            if (metre > 0 && od_unit_position(od_object(id),id,at) && los_ground_height(at[0],at[1],&ground)) {
+                r.known = 1; r.height = (at[2]-ground)/metre;
+            }
+        }
+        record_store(&g_sl_orders,sl_key(id),0,&r);
     }
 }
-static void sl_air_hook(void) { WG_GUARD(WF_SELECTION) { sl_air_update(); } }
+static void sl_order_hook(void) { WG_GUARD(WF_SELECTION) { sl_order_update(); } }
 
 #endif

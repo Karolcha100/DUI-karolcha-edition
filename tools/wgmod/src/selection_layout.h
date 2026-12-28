@@ -2,11 +2,13 @@
  * test (tests/selection.c) renders the code the game runs; selection.h fills the model and acts on the clicks.
  *
  * Bottom up, in the design's pixels (373 wide): the tab bar UNITS / GROUPS / AIRPORT, the open tab's body, and over
- * that SELECT ALL while only a part of the selection is picked.
+ * that SELECT ALL while only a part of the selection is picked. The bar takes the place and the look of the game's own
+ * HQ / CHAT / AIR COMM buttons.
  *   UNITS    one row per stack: status tile, health segments, stack size; left of them one block per unit type that
- *            spans its rows. Picked ones get a white edge, the rest fade. More than ten stacks make the rows thinner.
+ *            spans its rows. Picked ones get a white edge, the rest fade. As tall as its stacks need: up to ten rows of
+ *            full height, then thinner ones in the same room. Nothing for a single stack, the unit panel shows that.
  *   GROUPS   the control groups 1..9, 0: what is in each.
- *   AIRPORT  the game's own airport panel, which selection.h moves above the tab bar.
+ *   AIRPORT  the game's own airport panel, in its own place right above the bar.
  * Colours are the game's olive HUD palette, as the unit panel's and the rail's (panel_layout.h); the status tiles are
  * the battlefield labels' (label_draw.h): the lock-on tile while a target is engaged, the fuel, repair and ammunition
  * tiles, yellow while being refilled. Requires panel.h and label_draw.h. */
@@ -14,14 +16,16 @@
 #define WGMOD_SELECTION_LAYOUT_H
 
 #define SL_WIDTH     373
-#define SL_TAB_H     34
+#define SL_TAB_H     36      /* the game's buttons, for when theirs cannot be measured: height, inset, gap */
+#define SL_TAB_INSET 9
+#define SL_TAB_GAP   7
 #define SL_ALL_H     30
 #define SL_PAD       8
 #define SL_ROW       32
 #define SL_ROW_TALL  46      /* a control group of more than one line of types */
 #define SL_GAP       3
 #define SL_TYPE_W    163
-#define SL_ROWS      10      /* the design's rows, always laid out */
+#define SL_ROWS      10      /* rows of full height; more share their room */
 #define SL_MAX_ROWS  20      /* past these the last row says how many are left out */
 #define SL_CARDS     40
 #define SL_GROUPS    10
@@ -69,23 +73,29 @@ typedef struct {
 
 static float sl_px(const sl_layout *l, float v) { float p = snap(v*l->s); return p < 1 ? 1 : p; }
 
-/* x0, bottom: the bottom left corner; s: screen pixels per design pixel. */
-static void sl_arrange(sl_layout *l, float x0, float bottom, float s, const sl_model *m)
+/* Whether the UNITS tab has something to pick from: not when all of the selection is one stack. */
+static int sl_choice(const sl_model *m) { return m->cards+m->more > 1 || (m->cards && m->partial); }
+
+/* x0: the panel's left edge; bar: the rectangle the three tabs share; s: screen pixels per design pixel. */
+static void sl_arrange(sl_layout *l, float x0, const float *bar, float s, const sl_model *m)
 {
     memset(l,0,sizeof *l);
     l->s = s; l->tab = m->tab;
-    x0 = snap(x0); bottom = snap(bottom);
-    float x1 = l->x0 = x0, gap = sl_px(l,SL_GAP), pad = sl_px(l,SL_PAD), tabgap = sl_px(l,2);
+    x0 = snap(x0);
+    float x1 = l->x0 = x0, gap = sl_px(l,SL_GAP), pad = sl_px(l,SL_PAD), tabgap = sl_px(l,SL_TAB_GAP), all_gap = sl_px(l,2);
     x1 = l->x1 = x0+snap(SL_WIDTH*s);
-    float top = bottom-sl_px(l,SL_TAB_H), width = (x1-x0-2*tabgap)/3;
-    for (int i = 0; i < SL_TABS; i++)
-        pl_set(l->tabs[i],snap(x0+i*(width+tabgap)),top,i == SL_TABS-1 ? x1 : snap(x0+i*(width+tabgap)+width),bottom);
+    float b0 = snap(bar[0]), b1 = snap(bar[2]), width = (b1-b0-2*tabgap)/3, top = snap(bar[1])-gap;
+    for (int i = 0; i < SL_TABS; i++) {
+        float x = snap(b0+i*(width+tabgap));
+        pl_set(l->tabs[i],x,snap(bar[1]),i == SL_TABS-1 ? b1 : snap(x+width),snap(bar[3]));
+    }
     float ix0 = x0+pad, ix1 = x1-pad;
-    if (m->tab == SL_UNITS_TAB && m->cards) {
+    if (m->tab == SL_UNITS_TAB && sl_choice(m)) {
         int all = m->cards+m->more;
-        l->rows = all > SL_MAX_ROWS ? SL_MAX_ROWS : all > SL_ROWS ? all : SL_ROWS;
+        l->rows = all > SL_MAX_ROWS ? SL_MAX_ROWS : all;
         l->shown = all > SL_MAX_ROWS ? SL_MAX_ROWS-1 : m->cards;
-        float room = sl_px(l,SL_ROW)*SL_ROWS+gap*(SL_ROWS-1);
+        int full = l->rows < SL_ROWS ? l->rows : SL_ROWS;
+        float room = sl_px(l,SL_ROW)*full+gap*(full-1);
         if (l->rows > SL_ROWS) gap = sl_px(l,2);
         float y0 = top-pad-room, split = ix0+sl_px(l,SL_TYPE_W);
         pl_set(l->body,x0,y0-pad,x1,top);
@@ -98,7 +108,7 @@ static void sl_arrange(sl_layout *l, float x0, float bottom, float s, const sl_m
             if (a < b) pl_set(l->type[t],ix0,SL_Y0(a),split,SL_Y1(b-1));
         }
         if (l->shown < all) pl_set(l->rest,ix0,SL_Y0(l->shown),ix1,SL_Y1(l->shown));
-        if (m->partial) pl_set(l->all,x0,l->body[1]-tabgap-sl_px(l,SL_ALL_H),x1,l->body[1]-tabgap);
+        if (m->partial) pl_set(l->all,x0,l->body[1]-all_gap-sl_px(l,SL_ALL_H),x1,l->body[1]-all_gap);
 #undef SL_Y0
 #undef SL_Y1
     } else if (m->tab == SL_GROUPS_TAB) {
@@ -302,11 +312,6 @@ static void sl_draw_units(pdraw *d, const sl_layout *l, const sl_model *m)
     if (l->rest[2] > l->rest[0]) {
         sb_clear(&b); sb_s(&b,"+"); sb_i(&b,m->cards+m->more-l->shown); sb_s(&b," MORE");
         sl_centre(d,name,l->rest,b.b,PL_MUTE);
-        return;
-    }
-    for (int i = l->shown; i < l->rows; i++) {
-        float h = sl_px(l,SL_ROW), y = l->card[0][1]+i*(h+sl_px(l,SL_GAP));
-        pd_rect(d,l->type[0][0],y,l->card[0][2],y+h,PL_HEAD);
     }
 }
 
@@ -368,10 +373,10 @@ static void sl_draw(pdraw *d, const sl_layout *l, const sl_model *m, int hover)
     for (int i = 0; i < SL_TABS; i++) {
         const float *r = l->tabs[i];
         int open = m->tab == i, off = i == SL_AIRPORT_TAB && !m->airport;
-        sl_fill(d,r,open ? PL_BG : PL_HEAD);
-        if (open) sl_fill(d,r,PL_BTN);
-        sl_edge(d,r,t,open ? PL_EDGE : PL_OFF_EDGE);
-        sl_centre(d,f,r,tab[i],off ? PL_OFF_T : open ? PX_NAME : PL_MUTE);
+        /* the game's buttons: olive with a light edge; the open one white and black; one that is off grey */
+        sl_fill(d,r,off ? PL_OFF : open ? GP_BLOCK_2 : PL_BTN);
+        sl_edge(d,r,open && !off ? sl_px(l,2) : t,open || off ? GP_LINE_2 : PL_BTN_EDGE);
+        sl_centre(d,f,r,tab[i],off ? PL_OFF_T : open ? GP_TEXT_1 : PL_TEXT);
     }
     const float *h = hover >= SL_TAB0 && hover < SL_ALL ? l->tabs[hover-SL_TAB0] : hover == SL_ALL ? l->all :
         hover >= SL_GROUP0 && hover < SL_HITS ? l->group[hover-SL_GROUP0] : hover >= SL_TYPE0 && hover < SL_GROUP0 ?

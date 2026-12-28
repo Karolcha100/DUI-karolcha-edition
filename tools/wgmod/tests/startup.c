@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <asm/ldt.h>
 #include "../src/wgmod.c"
 
 static u32 mock_base = WG_IMAGE_BASE;
@@ -1346,6 +1349,106 @@ static void selection_checks(void)
     puts("selection panel: list cells, and the game's strip kept or hidden pass");
 }
 
+/* The 3D view's list, moved by the game's own code: SetRect alone makes it forget the rectangle, rh_move_list does not. */
+static void selection_view_checks(void)
+{
+    static u8 list[0x200], cell[0x200];
+    static const float to[4] = {1500,200,1800,400};
+    for (int fixed = 0; fixed < 2; fixed++) {
+        memset(list,0,sizeof list); memset(cell,0,sizeof cell);
+        *(u32 *)list = 0x19EA3B0; *(u32 *)cell = 0x19EA854;
+        list[0x26] = cell[0x26] = 0xB;
+        *(void **)(list+0x54) = list+0x54; *(void **)(list+0x58) = *(void **)(list+0x5C) = cell+8;   /* its one child */
+        *(void **)(cell+8) = *(void **)(cell+0xC) = list+0x54;
+        *(void **)(cell+0x54) = *(void **)(cell+0x58) = *(void **)(cell+0x5C) = cell+0x54;
+        if (fixed) rh_move_list(list,to,1); else RH_SET_RECT(list,to);
+        assert(!memcmp(list+0x14,to,16) && !(cell[0x26] & 8));          /* the cell will lay itself out at the new place */
+        assert(!!(list[0x26] & 8) == fixed && !(list[0x26] & 0x10));
+    }
+    puts("selection panel: a moved 3D view keeps its rectangle");
+}
+
+/* A key press through the game's own Tab handler (0x9AB920, hooked) and its own bulk select (0x993030), with three units
+ * in two stacks. That one links an exception record into fs:[0], so the process gets an fs segment to keep it in. */
+static u32 sl_t_teb[64];
+static void sl_t_fs(void)
+{
+    struct user_desc d = {.entry_number = ~0u, .base_addr = (unsigned long)sl_t_teb, .limit = 0xFFFFF, .seg_32bit = 1, .limit_in_pages = 1, .useable = 1};
+    assert(!syscall(SYS_set_thread_area,&d));
+    unsigned short selector = (unsigned short)(d.entry_number*8+3);
+    __asm__ volatile("movw %0, %%fs" : : "r"(selector));
+}
+static void *THISCALL sl_mock_alloc(void *array, u32 n) { (void)array; return malloc(n*4); }
+static void sl_mock_free(void *zero, void *p) { (void)zero; free(p); }
+static u8 sl_t_proxy[3][0x20], sl_t_team[0x20], sl_t_company[3][0x20], sl_t_map[0x40];
+static u32 sl_t_loaded;                                                                  /* id of a unit out of reach */
+static void *THISCALL sl_mock_find(void *m, u32 id) { (void)m; return id >= 0x11 && id < 0x14 ? sl_t_proxy[id-0x11] : 0; }
+static void *THISCALL sl_mock_module(void *unit, u32 key)
+{
+    u32 i = (u32)((u8 *)unit-sl_t_proxy[0])/sizeof sl_t_proxy[0];
+    return key == SL_KEY_TEAM ? sl_t_team : key == SL_KEY_COMPANY ? sl_t_company[i] : 0;
+}
+static u8 THISCALL sl_mock_selectable(void *h, void *unit) { (void)h; return unit != sl_t_proxy[sl_t_loaded-0x11]; }
+static void THISCALL sl_mock_key_base(void *h, void *e, u8 *used) { (void)h; (void)e; (void)used; }
+static void *THISCALL sl_mock_logic(void *holder);
+static u8 sl_t_logic[0x40];
+static void *THISCALL sl_mock_logic(void *holder) { (void)holder; return sl_t_logic; }
+static void sl_t_press(u8 *handler, u32 key, int shift, int down, u8 *used)
+{
+    u8 event[0x10] = {0};
+    event[2] = (u8)shift; *(u32 *)(event+4) = key; event[8] = (u8)down;
+    *used = 0;
+    ((sl_key_fn)(*(void ***)handler)[3])(handler,event,used);
+}
+static void selection_key_checks(void)
+{
+    fixture(); g_selection = 1; sl_t_fs();
+    patch_begin("selection key"); install_selection(); assert(patch_commit()); assert(g_selection && orig_sl_key);
+    divert(0x131B350,(void *)sl_mock_find); divert(0x131B2E0,(void *)sl_mock_module);
+    divert(0x99E780,(void *)sl_mock_selectable); divert(0x99A090,(void *)sl_mock_key_base);
+    divert(0x51F2E0,(void *)sl_mock_alloc); divert(0x528B40,(void *)sl_mock_free);
+    static u8 handler[0x200], res[0x100], map48[0x100], bound[0x20], keys[0x200], local[0x20];
+    static u32 committed[3] = {0x11,0x12,0x13};
+    static void *logic_vt[2]; static void *holder[1]; static void **holder_p;
+    logic_vt[1] = (void *)sl_mock_logic; holder[0] = logic_vt; holder_p = holder;
+    *(u32 *)handler = SL_HANDLER_VT; *(void **)(handler+HANDLER_HOLDER) = holder_p;
+    *(void **)(handler+0x160) = res; *(void **)(res+0x48) = map48; *(void **)(map48+0x68) = bound; *(u32 *)(bound+0xC) = 9;
+#define pending (*(u32 **)(handler+0x54))      /* the game allocates it on the first select */
+    *(u32 **)(handler+0x84) = committed; *(u32 *)(handler+0x88) = 3;
+    *(void **)(sl_t_logic+LOGIC_MAP) = sl_t_map; *(void **)(sl_t_logic+0x28) = local; *(u32 *)(local+8) = 7;
+    *(u32 *)(sl_t_team+0x18) = 7;
+    for (u32 i = 0; i < 0x200; i += 4) *(u32 *)(keys+i) = i;
+    *(u32 *)(sl_t_company[0]+0x18) = 0x50; *(u32 *)(sl_t_company[1]+0x18) = 0x50; *(u32 *)(sl_t_company[2]+0x18) = 0x51;
+    sl_t_loaded = 0x11+3;
+    assert(!mprotect((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE|PROT_EXEC));
+    *(void **)SEL_HANDLER = handler; *(void **)PM_KEYS = keys;
+
+    sl_game g;
+    assert(sl_open(&g));
+    sl_follow(&g);
+    assert(g_sl.n == 3);
+    sl_model *m = &g_sl_model;
+    m->cards = 2; m->card[0].stack = 0x50; m->card[1].stack = 0x51; m->card[0].on = m->card[1].on = 1;
+    g_sl_active = 1; g_sl_tick = GetTickCount();
+    u8 used;
+    sl_t_press(handler,'A',0,1,&used); assert(!used && !*(u32 *)(handler+0x58));
+    sl_t_press(handler,9,0,1,&used);                                   /* the whole is picked: the first stack */
+    assert(used && *(u32 *)(handler+0x58) == 2 && pending[0] == 0x11 && pending[1] == 0x12);
+    sl_t_press(handler,9,0,0,&used);                                   /* letting go of the key */
+    memcpy(committed,pending,8); *(u32 *)(handler+0x88) = 2; sl_follow(&g);
+    assert(g_sl.n == 3);
+    sl_t_press(handler,9,0,1,&used); assert(used && *(u32 *)(handler+0x58) == 1 && pending[0] == 0x13);
+    sl_t_press(handler,9,1,1,&used); assert(used && *(u32 *)(handler+0x58) == 2 && pending[0] == 0x11);
+    m->cards = 1;                                                      /* one stack: Tab stays the game's */
+    u8 tab[0x10] = {0}; *(u32 *)(tab+4) = 9; tab[8] = 1;
+    g_sl_todo.select = 0;
+    assert(!sl_tab(handler,tab) && !g_sl_todo.select && *(u32 *)(handler+0x58) == 2);
+    m->cards = 2; assert(sl_tab(handler,tab) && g_sl_todo.select == handler);
+#undef pending
+    fixture();
+    puts("selection panel: Tab through the game's handler picks one stack after the other");
+}
+
 int main(void)
 {
     assert(sizeof(void *) == 4);
@@ -1354,7 +1457,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); zone_name_checks(); feature_off_checks();
+    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

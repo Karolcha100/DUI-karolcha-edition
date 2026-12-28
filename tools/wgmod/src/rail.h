@@ -470,6 +470,20 @@ static void rh_draw_after(void *ctx)
     g_rh_frame.done = 1;
 }
 
+/* Moves a list (vtable 0x19EA3B0) and everything in it. SetRect alone does not last: it tells the children to lay
+ * themselves out again, a child outside a layout pass tells its parent, and the list's answer (0x10D4730) is to give up
+ * the rectangle it was just given, so the next draw puts it back where the game had it. During its own layout a list is
+ * not told (flags +26 bit 4), so it is moved as if in one. One that waits to be laid out is, first: its cells need it. */
+static void rh_move_list(void *list, const float *to, int move)
+{
+    u8 *flags = (u8 *)list+0x26;
+    if (!(*flags & 8)) { WbLayout(list); move = 1; }
+    if (!move) return;
+    *flags |= 0x10;
+    RH_SET_RECT(list,to);
+    *flags &= (u8)~0x10u;
+}
+
 /* The rail replaces the game's right HUD while it is up. Switched off, or a frame in which it faulted: the game's
  * own draw, and the click paths go back to the native widgets. The native draws run outside the guards: a crash in
  * them is not the rail's. */
@@ -490,7 +504,7 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
         return;
     }
     if (g_rh_frame.view) {
-        if (g_rh_frame.view_move) RH_SET_RECT(g_rh_frame.view,g_rh_frame.view_to);
+        rh_move_list(g_rh_frame.view,g_rh_frame.view_to,g_rh_frame.view_move);
         ((fn_panel_draw)(*(void ***)g_rh_frame.view)[2])(g_rh_frame.view,ctx);
     }
     if (g_rh_frame.edit) {

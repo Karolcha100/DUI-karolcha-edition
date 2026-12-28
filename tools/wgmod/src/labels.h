@@ -641,9 +641,20 @@ static int lr_stripes(const u8 *l, float stun_left, float *f, u32 *col)
     return 1;
 }
 
+/* The symbols the player has on the labels, for the selection panel: K's icon (+C4) +CC, set from the option IconType
+ * (0x11BC7D0 picks the texture by it): 1 RTS, 2 NATO; 0 no symbols, which keeps the last one seen. */
+static u32 g_lr_icon_style;
+static void lr_note_icon_style(const u8 *k)
+{
+    const u8 *icon = *(const u8 *const *)(k+0xC4);
+    if (!readable(icon,0xD0) || *(const u32 *)icon != LP_ICON_VT) return;
+    u32 style = *(const u32 *)(icon+0xCC);
+    if (style == 1 || style == 2) g_lr_icon_style = style;
+}
 static void lr_plate(u8 *k, void *ctx, const float *r)
 {
     lr_scan(k);
+    lr_note_icon_style(k);
     u8 *l = lr_label(k);
     g_lr_n[LR_PLATES]++;
     lr_diag();

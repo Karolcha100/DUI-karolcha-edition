@@ -21,8 +21,7 @@
 #define SL_LAYOUT       ((fn_void)0x010C4250)
 #define SL_LEFT_UPDATE  ((fn_void)0x011CFD90)
 #define SL_CONTAINER_INPUT ((rh_input_fn)0x010C5290)
-#define SL_CLEAR        ((fn_void)0x009935F0)
-#define SL_ADD          ((fn_ptr_u32)0x00991C00)
+#define SL_SELECT       ((sl_select_fn)0x00993030)   /* what a control group's recall ends in: mode 0 replaces */
 #define SL_KEY_BASE     ((sl_key_fn)0x0099A090)   /* what the Tab handler hands every key on to */
 #define SL_RECALL       ((sl_recall_fn)0x00ACA6C0)
 #define SL_SET_CHECKED  ((fn_void_int)0x01169490) /* a toggle's state, without telling its listener */
@@ -30,6 +29,8 @@
 #define SL_EMPTY_LIST   ((fn_void)0x010D0480)
 typedef void (THISCALL *sl_key_fn)(void *, void *, u8 *);
 typedef void (THISCALL *sl_recall_fn)(void *, int, int);
+typedef struct { u32 room, unused; const u32 *id; u32 n; } sl_ids;   /* the engine's array: capacity, -, data, count */
+typedef void (THISCALL *sl_select_fn)(void *handler, const u32 *mode, const sl_ids *ids);
 
 /* The left HUD block L */
 #define SL_L_SIZE    0xF0
@@ -60,7 +61,7 @@ typedef void (THISCALL *sl_recall_fn)(void *, int, int);
 
 /* ---- UI thread: state ---- */
 
-typedef struct { const void *map; char name[64]; u32 icon; int plane; } sl_known;   /* a unit type */
+typedef struct { const void *map; char name[64]; u32 nato, rts; int plane; } sl_known;   /* a unit type */
 typedef struct { u32 stack, seen, supply_ms; float supply; int size; lr_aim_mem aim; } sl_memory;   /* a card's, between frames */
 
 static u8 *g_sl_left;                  /* the block this state belongs to: one per match */
@@ -76,7 +77,8 @@ static int g_sl_tab, g_sl_active, g_sl_pressed, g_sl_hover, g_sl_planes, g_sl_vi
 static u32 g_sl_tick, g_sl_drawn_events, g_sl_groups_tick;
 static u32 g_sl_noted;                 /* dui.log lines written for this block */
 static const void *g_sl_strip_off;     /* the holder whose strip is hidden; compared, never followed */
-static float g_sl_airport_rect[4], g_sl_bar_top;     /* where we put the airport list; the native title's top */
+static float g_sl_bar_top;             /* the tab bar's top: the block takes the clicks from there down */
+static u32 g_sl_since;                 /* when the current whole was selected; 0 once its records were looked at */
 
 static void sl_watch_clear(void)
 {
@@ -109,7 +111,7 @@ static void sl_reset(u8 *left)
     memset(&g_sl_model,0,sizeof g_sl_model);
     memset(&g_sl_layout,0,sizeof g_sl_layout);
     memset(g_sl_memory,0,sizeof g_sl_memory);
-    memset(g_sl_airport_rect,0,sizeof g_sl_airport_rect);
+    g_sl_since = 0;
 }
 
 /* What this frame reads the game through; 0 when a match's objects are not all there. */
@@ -172,13 +174,24 @@ static u32 sl_committed(const sl_game *g, u32 *out)
     return k;
 }
 
-/* Hands the picked units to the game, whose next tick makes them its selection. */
+/* What a click or a key leaves for the game's own code, which runs outside the guard. */
+static struct { int airport, group; void *groups, *select; } g_sl_todo;
+
+/* Hands the picked units to the game, whose next tick makes them its selection. The mouse's own way in, one id at a time
+ * (0x991C00), is no good for this: it leaves out, without a word, any unit that has no shape or label registered. */
 static void sl_apply(const sl_game *g)
 {
     static u32 now[SL_UNITS];
-    if (!sl_track_send(&g_sl,now,sl_committed(g,now),GetTickCount())) return;
-    SL_CLEAR(g->handler);
-    for (u32 i = 0; i < g_sl.sent_n; i++) SL_ADD(g->handler,g_sl.sent[i]);
+    if (sl_track_send(&g_sl,now,sl_committed(g,now),GetTickCount())) g_sl_todo.select = g->handler;
+}
+static void sl_apply_native(void)
+{
+    void *handler = g_sl_todo.select;
+    g_sl_todo.select = 0;
+    if (!handler || !g_sl.sent_n) return;
+    u32 replace = 0;
+    sl_ids ids = {g_sl.sent_n,0,g_sl.sent,g_sl.sent_n};
+    SL_SELECT(handler,&replace,&ids);
 }
 
 static const u8 *sl_groups(void)   /* the control groups; group n's ids at +2C+16n, their count at +30+16n */
@@ -213,11 +226,22 @@ static void sl_follow(const sl_game *g)
     static u32 now[SL_UNITS];
     u32 n = sl_committed(g,now);
     int what = sl_track_follow(&g_sl,now,n,sl_alive,sl_is_group,g,GetTickCount());
-    if (what == SL_NEW) g_sl_order_n = 0;
-    if (what) sl_watch();
+    if (what == SL_NEW) { g_sl_order_n = 0; g_sl_since = GetTickCount() | 1; }
+    if (what || g_sl_watched_n != g_sl.n) sl_watch();
 }
 
 /* ---- UI thread: the model ---- */
+
+/* One dui.log line per kind and block. */
+enum { SL_SAY_ICON = 8, SL_SAY_STATES, SL_SAY_NO_STATES, SL_SAY_TAB, SL_SAY_NO_TAB };
+static void sl_say(u32 kind, const char *what, const char *name, int n)
+{
+    if (!first_time(&g_sl_noted,kind)) return;
+    sbuf b = SBUF(200);
+    sb_s(&b,"dui: selection panel: "); sb_s(&b,what); sb_s(&b,name);
+    if (n >= 0) sb_i(&b,n);
+    sb_log(&b);
+}
 
 static const sl_known *sl_type_of(const sl_game *g, void *unit)
 {
@@ -232,17 +256,26 @@ static const sl_known *sl_type_of(const sl_game *g, void *unit)
     pm_name(map,g->keys,k->name,sizeof k->name,&cache);
     pm_strip_tags(k->name);
     pl_up(k->name,sizeof k->name,k->name);
-    u32 key = *(const u32 *)(g->keys+SL_KEY_LABEL);
-    const u8 *e = DescFind(map,&key);
+    /* The label's settings, symbols among them, belong to the stack's descriptor, not the unit's (as 0x11EC9B0). */
+    u32 stack_key = *(const u32 *)(g->keys+SL_KEY_COMPANY), key = *(const u32 *)(g->keys+SL_KEY_LABEL);
+    const u8 *link = DescFind(map,&stack_key);
+    void *stack = readable(link,0x1C) ? *(void *const *)(link+0x18) : 0;
+    const u8 *e = readable(stack,0x34) ? DescFind(stack,&key) : 0;
     if (readable(e,0x40)) {
         k->plane = e[0x21] != 0;
-        k->icon = *(const u32 *)(e+0x38);              /* NATO symbol, else the plain one */
-        if (!readable((void *)k->icon,0x30)) k->icon = *(const u32 *)(e+0x3C);
+        k->nato = *(const u32 *)(e+0x38); k->rts = *(const u32 *)(e+0x3C);
+        if (!readable((void *)k->nato,0x30)) k->nato = 0;
+        if (!readable((void *)k->rts,0x30)) k->rts = 0;
     }
+    if (!k->nato && !k->rts) sl_say(SL_SAY_ICON,"no symbol for ",k->name,-1);
     k->map = map;
     g_sl_known_n++;
     return k;
 }
+
+/* The symbol the player has the battlefield labels show (g_lr_icon_style, labels.h). */
+static u32 sl_icon(const sl_known *k)
+{ return g_lr_icon_style == 1 ? (k->rts ? k->rts : k->nato) : (k->nato ? k->nato : k->rts); }
 
 /* Health as the unit panel shows it (pm_unit_read). */
 static int sl_health(const sl_game *g, void *unit, float *hp, float *max)
@@ -300,14 +333,13 @@ static int sl_label_state(const u8 *l, int *ammo)
     return state;
 }
 
-static int sl_move_state(const sl_sim_rec *r, u32 id, float now)
+static int sl_move_state(const sl_order_rec *r)
 {
     if (r->heli) {
-        sl_air_rec a;
-        int known = record_get(&g_sl_air,sl_key(id),&a) && now-a.written < 3, up = !known || a.height > 4;
+        int up = !r->known || r->height > 4;
         if (r->style == OD_ALTITUDE) return up ? SL_LANDING : SL_LANDED;
         if ((r->style == OD_NONE || r->style == OD_OTHER || r->style == OD_UNLOAD) && !r->moving)
-            return !known ? SL_IDLE : up ? SL_HOVER : SL_LANDED;
+            return !r->known ? SL_IDLE : up ? SL_HOVER : SL_LANDED;
     }
     switch (r->style) {
     case OD_HUNT: return SL_HUNT;
@@ -316,6 +348,33 @@ static int sl_move_state(const sl_sim_rec *r, u32 id, float now)
     case OD_MOVE: case OD_ATTACK: case OD_UNLOAD: case OD_LOAD: case OD_EVACUATE: case OD_SUPPLY: return SL_MOVE;
     default: return SL_IDLE;
     }
+}
+
+/* Whether what the sim published at `written` still holds. */
+static int sl_recent(float written, float now) { return now >= 0 && now-written <= 2 && now+1 >= written; }
+enum { SL_SEEN_ORDER = 1, SL_SEEN_SIM = 2, SL_SEEN_LABEL = 4 };
+static u32 g_sl_seen;                  /* which sources of unit states this frame's cards had */
+
+/* The label of a stack as the UI knows it: the label module of the stack's own proxy, +48 (native 0x9B5081). */
+static const u8 *sl_stack_label(const sl_game *g, u32 stack)
+{
+    void *proxy = UnitMapFind(g->map,stack);
+    const u8 *m = readable(proxy,8) ? sl_module(g,proxy,SL_KEY_LABEL,0x4C) : 0;
+    const u8 *l = m ? *(const u8 *const *)(m+0x48) : 0;
+    return readable(l,0x1B8) && *(const u32 *)l == LP_LABEL_VT ? l : 0;
+}
+
+/* What the stack's label says, with or without the sim's record: refills, low levels, the engaged target. */
+static void sl_card_label(const sl_game *g, sl_card *c, sl_sim_rec *engaged, float now)
+{
+    const u8 *l = sl_stack_label(g,c->stack);
+    if (!l) return;
+    g_sl_seen |= SL_SEEN_LABEL;
+    int ammo = 3, state = sl_label_state(l,&ammo);
+    lr_wpn_rec w;
+    if (engaged->d.target == LR_NO_TARGET && record_get(&g_lr_wpn,l,&w) && sl_recent(w.written,now) &&
+        w.d.target != LR_NO_TARGET && c->status.state != SL_SMOKE) { engaged->d = w.d; state = sl_first(state,SL_COMBAT); }
+    if (sl_first(state,c->status.state) != c->status.state) { c->status.state = state; c->status.ammo = ammo; }
 }
 
 /* Adds unit id to its card: the worst health of the stack, the highest state. */
@@ -327,13 +386,20 @@ static void sl_card_unit(const sl_game *g, sl_card *c, sl_memory *mem, sl_sim_re
     const u8 *load = sl_module(g,unit,PM_KEY_SUPPLY,0x24);
     if (load) *supply = (*supply > 0 ? *supply : 0)+pm_f(load,0x20);
     sl_sim_rec r;
-    if (!record_get(&g_sl_sim,sl_key(id),&r) || now < 0 || now-r.written > 2 || now+1 < r.written) return;
-    int ammo = 3, state = sl_label_state((const u8 *)r.label,&ammo);
+    sl_order_rec order;
+    int state = SL_IDLE, ammo = 3;
+    if (record_get(&g_sl_orders,sl_key(id),&order) && sl_recent(order.written,now)) {
+        state = sl_move_state(&order);
+        g_sl_seen |= SL_SEEN_ORDER;
+    }
+    c->status.state = sl_first(c->status.state,state);
+    if (!record_get(&g_sl_sim,sl_key(id),&r) || !sl_recent(r.written,now)) return;
+    g_sl_seen |= SL_SEEN_SIM;
+    state = sl_label_state((const u8 *)r.label,&ammo);
     if (r.d.target != LR_NO_TARGET) {
         state = sl_first(state,r.smoke ? SL_SMOKE : SL_COMBAT);
         if (!r.smoke && (engaged->d.target == LR_NO_TARGET || r.d.turret == mem->aim.turret)) *engaged = r;
     }
-    state = sl_first(state,sl_move_state(&r,id,now));
     if (sl_first(state,c->status.state) != c->status.state) { c->status.state = state; c->status.ammo = ammo; }
 }
 
@@ -346,6 +412,7 @@ static void sl_collect(const sl_game *g, sl_model *m)
     int order = -1;
     float now = sim_now();
     m->cards = m->size = m->partial = m->more = m->types = 0;
+    g_sl_seen = 0;
     for (u32 i = 0; i < g_sl.n; i++) {
         void *unit = sl_own(g,g_sl.unit[i].id);
         of[i] = ~0u;
@@ -378,7 +445,7 @@ static void sl_collect(const sl_game *g, sl_model *m)
             sl_type *t = &m->type[m->types++];
             memset(t,0,sizeof *t);
             memcpy(t->name,type->name,sizeof t->name);
-            t->icon = type->icon; t->first = m->cards; t->on = 1;
+            t->icon = sl_icon(type); t->first = m->cards; t->on = 1;
             order = stack[best].order;
         }
         sl_type *t = &m->type[m->types-1];
@@ -392,6 +459,7 @@ static void sl_collect(const sl_game *g, sl_model *m)
         float supply = -1;
         for (u32 i = 0; i < g_sl.n; i++)
             if (of[i] == best) sl_card_unit(g,c,mem,&engaged,&supply,sl_own(g,g_sl.unit[i].id),g_sl.unit[i].id,now);
+        sl_card_label(g,c,&engaged,now);
         /* handing out supply: the stack's load went down a moment ago, with as many trucks as before */
         if (supply >= 0 && supply < mem->supply && c->size == mem->size) mem->supply_ms = tick | 1;
         mem->supply = supply; mem->size = c->size;
@@ -407,6 +475,14 @@ static void sl_collect(const sl_game *g, sl_model *m)
         c->status.aim = o.p; c->status.flashing = o.flashing; c->status.dimmed = o.dimmed;
         m->cards++;
     }
+}
+
+/* One line a second after the first selection, and again if it was bad: whether the units' states arrive. */
+static void sl_check_states(const sl_model *m)
+{
+    if (!g_sl_since || !m->cards || GetTickCount()-g_sl_since < 1000) return;
+    g_sl_since = 0;
+    sl_say(g_sl_seen == 7 ? SL_SAY_STATES : SL_SAY_NO_STATES,"unit states: orders 1, turrets 2, labels 4; there: ","",(int)g_sl_seen);
 }
 
 static void sl_collect_groups(const sl_game *g, sl_model *m)
@@ -428,7 +504,7 @@ static void sl_collect_groups(const sl_game *g, sl_model *m)
             if (at == o->types) {
                 type[o->types++] = t;
                 memcpy(o->type[at].name,t->name,sizeof t->name);
-                o->type[at].icon = t->icon; o->type[at].size = 0;
+                o->type[at].icon = sl_icon(t); o->type[at].size = 0;
             }
             o->type[at].size++;
         }
@@ -506,7 +582,37 @@ static u8 *sl_view(float *w, float *h)
 }
 
 /* What the guarded steps of one draw leave for the native calls between them. */
-static struct { u8 *hide; int close; u8 *shift; float shift_to[4]; pdraw d; int draw; } g_sl_frame;
+static struct { u8 *hide; int close; pdraw d; int draw; } g_sl_frame;
+
+/* The parts of the block the panel stands in for: the 3D view's title (the rail has one), "GAME PANEL" and its three
+ * buttons. "Hidden by its parent" (+27) keeps a widget from being drawn and from taking the mouse. */
+static void sl_native_parts(u8 *l, int hidden)
+{
+    u8 *column = *(u8 **)(l+SL_L_COLUMN), *airport = *(u8 **)(l+SL_L_AIRPORT), *head = sl_child(column);
+    u8 *title = sl_next_item(column,airport), *part[3] = {head,title,title ? sl_next_item(column,title) : 0};
+    if (head && (sl_child(head) == *(u8 **)(l+SL_L_VIEW) || sl_child(head) == airport)) part[0] = 0;
+    for (int i = 0; i < 3; i++) if (part[i]) part[i][0x27] = (u8)((part[i][0x27] & ~1u) | (hidden ? 1u : 0u));
+}
+
+/* Where the game has its three buttons: the third one's rectangle (the airport's) gives the row, and its distance from
+ * the block's right edge the margin on both sides. The bar's own rectangle when the button has none. */
+static void sl_bar_rect(const u8 *l, const u8 *bar, float k, float *o)
+{
+    const float *at = (const float *)(l+0x14), *row = (const float *)(bar+0x14);
+    const u8 *w = *(const u8 *const *)(l+SL_L_BUTTON)+8;
+    const float *b = readable(w,0x28) ? (const float *)(w+0x14) : row;
+    float h = b[3]-b[1], in = at[2]-b[2];
+    if (h > 18*k && h < 60*k && in >= 0 && in < 40*k && b[2]-b[0] > 60*k && b[2]-b[0] < 160*k &&
+        b[1] > row[1]-h && b[3] < row[3]+h) { o[0] = at[0]+in; o[1] = b[1]; o[2] = b[2]; o[3] = b[3]; return; }
+    o[0] = at[0]+SL_TAB_INSET*k; o[1] = row[1]; o[2] = at[2]-SL_TAB_INSET*k; o[3] = row[1]+SL_TAB_H*k;
+}
+
+/* Off again: what the panel hid comes back. */
+static void sl_draw_undo(u8 *l)
+{
+    g_sl_active = 0;
+    if (sl_left(l)) sl_native_parts(l,0);
+}
 
 /* Once the game has updated the block: the tab against the airport's own button, and the 3D view against the rail. */
 static void sl_draw_before(u8 *l)
@@ -532,22 +638,24 @@ static void sl_draw_place(u8 *l, void *ctx)
 {
     u8 *column = *(u8 **)(l+SL_L_COLUMN), *airport = *(u8 **)(l+SL_L_AIRPORT), *manager = *(u8 **)(l+SL_L_MANAGER);
     const float *at = (const float *)(l+0x14);
-    u8 *head = sl_child(column), *title = sl_next_item(column,airport), *resources = *(u8 **)(manager+0x14);
+    u8 *title = sl_next_item(column,airport), *bar = title ? sl_next_item(column,title) : 0;
+    u8 *resources = *(u8 **)(manager+0x14);
     void *textures;
     float s;
     void *drawer = pd_drawer(readable(resources,0x48) ? *(u8 **)(resources+0x44) : 0,&s,&textures);
-    if (!drawer || !(s > 0 && s <= 8) || !title) {
-        sl_note(1,!title ? "off, no title under the airport's place" : "off, no drawer",at,0,s);
-        g_sl_active = 0; return;
+    if (!drawer || !(s > 0 && s <= 8) || !bar) {
+        sl_note(1,!bar ? "off, no title and buttons under the airport's place" : "off, no drawer",at,0,s);
+        sl_draw_undo(l); return;
     }
-    float bottom = ((const float *)(title+0x14))[1], k = (at[2]-at[0])/SL_WIDTH;
+    float k = (at[2]-at[0])/SL_WIDTH, place[4];
     if (!(k > 0.5f*s && k < 2*s)) k = s;
-    if (!(bottom > 200*s && bottom < 20000)) {
-        sl_note(2,"off, title out of place: block, title",at,(const float *)(title+0x14),s);
-        g_sl_active = 0; return;
+    sl_bar_rect(l,bar,k,place);
+    if (!(place[1] > 200*s && place[1] < 20000)) {
+        sl_note(2,"off, buttons out of place: block, buttons",at,place,s);
+        sl_draw_undo(l); return;
     }
-    if (head && sl_child(head) != *(u8 **)(l+SL_L_VIEW) && sl_child(head) != airport) head[0x27] |= 1;   /* the 3D view's title */
-    g_sl_bar_top = bottom;
+    sl_native_parts(l,1);
+    g_sl_bar_top = place[1];
 
     sl_game g;
     sl_model *m = &g_sl_model;
@@ -555,6 +663,7 @@ static void sl_draw_place(u8 *l, void *ctx)
     if (sl_open(&g)) {
         sl_follow(&g);
         sl_collect(&g,m);
+        sl_check_states(m);
         u32 tick = GetTickCount();
         if (g_sl_tab == SL_GROUPS_TAB && (!g_sl_groups_tick || tick-g_sl_groups_tick >= SL_GROUPS_MS)) {
             g_sl_groups_tick = tick | 1;
@@ -563,22 +672,12 @@ static void sl_draw_place(u8 *l, void *ctx)
     } else { m->cards = m->types = m->size = m->partial = m->more = 0; memset(m->group,0,sizeof m->group); }
 
     sl_layout next;
-    sl_arrange(&next,at[0],bottom,k,m);
+    sl_arrange(&next,at[0],place,k,m);
     if (next.tab != g_sl_layout.tab || next.shown != g_sl_layout.shown || memcmp(next.tabs,g_sl_layout.tabs,sizeof next.tabs))
         g_sl_pressed = g_sl_hover = 0;
     g_sl_layout = next;
-    sl_note(3,"on: block, title",at,(const float *)(title+0x14),k);
+    sl_note(3,"on: block, buttons",at,place,k);
     if (sl_airport_open(l)) sl_note(4,"airport's own place",(const float *)(airport+0x14),0,k);
-    /* The airport's own panel stands where the tab bar is: move it above. The game's layout puts it back now and then. */
-    if (sl_airport_open(l)) {
-        const float *r = (const float *)(airport+0x14);
-        if (memcmp(r,g_sl_airport_rect,sizeof g_sl_airport_rect)) {
-            float up = r[3]-next.tabs[0][1];
-            for (int i = 0; i < 4; i++) g_sl_airport_rect[i] = r[i]-(i & 1 ? up : 0);
-            memcpy(g_sl_frame.shift_to,g_sl_airport_rect,sizeof g_sl_airport_rect);
-            if (up > 0) g_sl_frame.shift = airport;
-        }
-    } else memset(g_sl_airport_rect,0,sizeof g_sl_airport_rect);
     u8 *view = *(u8 **)(l+SL_L_VIEW);
     if (view[0x26] & 1) g_sl_frame.hide = view;   /* the rail draws it */
     pf_load_once();
@@ -594,14 +693,6 @@ static void sl_draw_panel(void)
     sl_draw(d,&g_sl_layout,&g_sl_model,g_sl_hover);
     if (pd_submit(d,"selection panel")) { g_pi_n = 0; sl_draw(d,&g_sl_layout,&g_sl_model,g_sl_hover); }
     pi_flush(d);
-}
-
-/* Off again: the header the panel hid comes back. */
-static void sl_draw_undo(u8 *l)
-{
-    g_sl_active = 0;
-    u8 *head = sl_left(l) ? sl_child(*(u8 **)(l+SL_L_COLUMN)) : 0;
-    if (head) head[0x27] &= (u8)~1u;
 }
 
 /* The game's draw of the block (0x11D0A30) step by step, ours between them; the native calls stay out of the guards. */
@@ -623,7 +714,6 @@ static void THISCALL sl_left_draw(void *l, void *ctx)
         if (!(((u8 *)l)[0x26] & 8)) SL_LAYOUT(l);
         WG_GUARD(WF_SELECTION) { sl_draw_place(l,ctx); }
     }
-    if (g_sl_frame.shift) RH_SET_RECT(g_sl_frame.shift,g_sl_frame.shift_to);
     u8 *hide = g_sl_frame.hide;
     if (hide) hide[0x26] &= (u8)~1u;
     RH_CHILDREN(l,ctx);
@@ -691,9 +781,8 @@ static void sl_all(const sl_game *g)
     sl_apply(g);
 }
 
-/* What a click does; the airport's opening or closing and a control group's recall run the game's code, so they are
- * only noted here (g_sl_todo) and done outside the guard. */
-static struct { int airport, group; void *groups; } g_sl_todo;
+/* What a click does; handing over a selection, the airport's opening or closing and a control group's recall run the
+ * game's code, so they are only noted here (g_sl_todo) and done outside the guard. */
 static void sl_action(int hit, int add)
 {
     sl_game g;
@@ -743,23 +832,28 @@ static void THISCALL sl_left_input(void *l, void *input, u8 *event)
     if (!g_selection || WG_FEATURE_OFF(WF_SELECTION) || !g_sl_active || l != g_sl_left) {
         ((rh_input_fn)SL_LEFT_INPUT)(l,input,event); return; }
     SL_CONTAINER_INPUT(l,input,event);
-    g_sl_todo.airport = 0; g_sl_todo.groups = 0;
+    g_sl_todo.airport = 0; g_sl_todo.groups = g_sl_todo.select = 0;
     WG_GUARD(WF_SELECTION) { sl_input_ours(l,event); }
+    sl_apply_native();
     if (g_sl_todo.groups) SL_RECALL(g_sl_todo.groups,g_sl_todo.group,1);
     if (g_sl_todo.airport) sl_airport_set(l,g_sl_todo.airport > 0);
 }
 
-/* Tab: the next stack down, Shift+Tab the next one up. 1 when it was ours. */
+/* Tab: the next stack down, Shift+Tab the next one up. 1 when it was ours. The key is the game's hotkey for moving the
+ * focus through a mixed selection (HK_ChangeFocusFilter, Tab unless the player changed it). */
 static int sl_tab(const u8 *handler, const u8 *event)
 {
     sl_game g;
-    if (!g_sl_active || !ui_fresh(g_sl_tick,g_sl_drawn_events) || g_sl_model.cards < 2 || !readable(event,9) || !event[8] ||
-        !sl_open(&g) || g.handler != handler) return 0;
+    if (!readable(event,9) || !event[8] || !readable(handler,0x164)) return 0;
     const u8 *keys = *(const u8 *const *)(handler+0x160);
     for (int i = 0; i < 2; i++) keys = readable(keys,0x6C) ? *(const u8 *const *)(keys+(i ? 0x68 : 0x48)) : 0;
     if (!readable(keys,0x10) || *(const u32 *)(keys+0xC) != *(const u32 *)(event+4)) return 0;
+    const char *why = !g_sl_active ? "the panel is off" : !ui_fresh(g_sl_tick,g_sl_drawn_events) ? "the panel is not drawn" :
+        !sl_choice(&g_sl_model) ? 0 : !sl_open(&g) || g.handler != handler ? "no match" : "";
+    if (!why || *why) { if (why) sl_say(SL_SAY_NO_TAB,"Tab left to the game: ",why,-1); return 0; }
     int next = sl_next_card(&g_sl_model,event[2] ? -1 : 1);
     if (next < 0) return 0;
+    sl_say(SL_SAY_TAB,"Tab picks stacks; how many there are: ","",g_sl_model.cards);
     sl_pick(&g_sl_model,SL_CARD0+next,0);
     sl_take(&g);
     return 1;
@@ -768,8 +862,10 @@ static sl_key_fn orig_sl_key;
 static void THISCALL sl_key_event(void *handler, void *event, u8 *consumed)
 {
     volatile int ours = 0;
+    g_sl_todo.select = 0;
     if (g_selection) { WG_GUARD(WF_SELECTION) { ours = sl_tab(handler,event); } }
     if (!ours) { orig_sl_key(handler,event,consumed); return; }
+    sl_apply_native();
     *consumed = 1;
     SL_KEY_BASE(handler,event,consumed);
 }
@@ -788,10 +884,14 @@ static void install_selection(void)
         /* A list wraps each item in a cell; the column's items in the order its constructors add them. */
         {0x10CB2E0,0xE8,0x27685D97u}, {0x10C70A0,0x9D,0xBAD23E1Fu}, {0x19EA854,0x3C,0x01E5204Bu},
         {0x11C9C46,0xC,0xEDDEF534u}, {0x11C9CFC,0x11,0x1CC5DE3Au}, {0x11C9DB7,0x11,0x97D548C9u}, {0x11C6744,0xE,0x9B534DADu}, {0x11C7044,0xC,0x86B2B9A2u},
+        /* A list's vtable, its answer to a child that wants laying out, and its layout (rail.h moves the 3D view's). */
+        {0x19EA3B0,0x3C,0x60C46627u}, {0x10D4730,0x16,0x2DBC3B94u}, {0x10D5400,0x7B,0xA980BA01u}, {0x10C1120,0x7A,0xBA9BDE56u}, {0x10C4E60,0x54,0x5C0917DBu},
+        /* Where a stack's symbols are, and its label from the UI's side. */
+        {0x11EC9B0,0x53,0xAF254492u}, {0xB11010,0x12,0x4563F16Eu}, {0x9B5064,0x31,0xFE7A8523u}, {0xB17290,0x12,0x8F0B2712u},
         /* The holder of the selected-unit panel and the multi-selection strip: vtable, draw, update; the parent lookup. */
         {0x1A0185C,0x3C,0xEEEA0E00u}, {0x11F9E90,0x17,0xDBDE3EB3u}, {0x11F8CE0,0x414,0x10818EA7u}, {0x10C1EC0,0x4,0x15B675A2u},
-        /* Selection handler: vtable (selectable test in slot 16), clear, add, commit, Tab and what it forwards to. */
-        {0x1987E84,0x4C,0x59E7FEF2u}, {0x9935F0,0x8,0x3EF0FE1Cu}, {0x991C00,0x60,0xC8B10336u}, {0x996EC0,0x60,0xAF1AE1F6u},
+        /* Selection handler: vtable (selectable test in slot 16), select (and its use in the recall), commit, Tab and what it forwards to. */
+        {0x1987E84,0x4C,0x59E7FEF2u}, {0x993030,0x2F3,0xC0DA3966u}, {0x98CB50,0x130,0x9D811E76u}, {0x975FC0,0x91,0xAB329D9Au}, {0x9A5BEF,0xE,0x02234981u}, {0x996EC0,0x60,0xAF1AE1F6u},
         {0x99E4B0,0x31,0x0905A4D4u}, {0x9AB920,0x68,0x949E8FA6u}, {0x586670,0x4,0x6148CE64u}, {0x99A090,0x20,0xDACBAFA0u},
         /* Control groups: vtable, key handler (digit -> group, ids at +2C + 16n), recall. */
         {0x19B4608,0xC,0xAC1C1B54u}, {0xAC9C80,0x1F0,0x1D9393B8u}, {0xACA6C0,0x33,0x13214B78u},
@@ -811,6 +911,6 @@ static void install_selection(void)
     patch_u32(SL_HOLDER_VT+8,(u32)sl_holder_draw);
     patch_u32(SL_HOLDER_VT+12,(u32)sl_holder_input);
     orig_sl_key = (sl_key_fn)hook(SL_TAB_KEY,b_key,7,(void *)sl_key_event);
-    if (g_los_overlay) g_od_also = sl_air_hook;
+    if (g_los_overlay) g_od_also = sl_order_hook;
     log_s("dui: selection panel on\n");
 }

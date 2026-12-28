@@ -1,7 +1,7 @@
 # Selection, control groups and the left HUD block
 
-Build 131544, static analysis only (2026-12-27); in the first run the panel did not show (see the cells below). Used by
-`tools/wgmod/src/selection*.h`.
+Build 131544 (2026-12-27). Static analysis, corrected after two runs in the game; what `tests/startup.c` runs against the
+game's own code is marked (run). Used by `tools/wgmod/src/selection*.h`.
 
 ## Selection handler
 
@@ -15,7 +15,10 @@ Build 131544, static analysis only (2026-12-27); in the first run the panel did 
 | +0x15C | logic holder: `[holder]->vt[1]()` = logic; +0x2C unit map, `[+0x28]+8` the local team's id |
 | +0x160 | resources (key bindings) |
 
-- `0x9935F0(H)` clears the pending ids, `0x991C00(H, id)` adds one, `0x99D040(H, id)` toggles one.
+- `0x993030(H, const int *mode, const array *ids)` sets the pending ids, mode 0 replaces (run). Array: capacity, -, data,
+  count. A control group's recall ends in it, through `H->vt[10]` = `0x9A5AA0`.
+- `0x9935F0(H)` clears the pending ids, `0x99D040(H, id)` toggles one. `0x991C00(H, id)` is the mouse's way to add one: it
+  does nothing, without a word, for an id that is not in the map at H+0x110 (run), so it cannot hand over a selection.
 - `0x996EC0` commits every manager tick: drops units that cannot be selected (`H->vt[16](unit proxy)`, used at
   `0x99E4D1`), completes stacks, sorts, tells the listeners.
 - Tab: `0x9AB920(H, key event, byte *consumed)`, which moves the focus to the next type (`0x992F50`, Shift `0x993330`)
@@ -35,8 +38,12 @@ A unit is the player's own when its link-team proxy (key table offset 0x88) +0x1
 0x3C damage, 0x80 HP descriptor, 0x88 link team (+0x18 team), 0x138 company (+0x18 stack id), 0x164 fuel, 0x174 label,
 0x188 supply (+0x1C max, +0x20 now), 0x1A0 transporter, 0x1AC company's units.
 
-Label descriptor (`DescFind([unit+4], key 0x174)`): +0x1D supply, +0x20 command, +0x21 plane, +0x28 company name token,
+Label descriptor: it belongs to the stack's descriptor, not the unit's. `D = DescFind([unit+4], key 0x138)`, then
+`DescFind([D+0x18], key 0x174)` (as `0x11EC9B0`): +0x1D supply, +0x20 command, +0x21 plane, +0x28 company name token,
 +0x38 NATO symbol texture, +0x3C the plain one. Both textures are of the kind the weapon icons are.
+Which one the player has on the labels: TUnitIcon +0xCC, 1 plain (RTS), 2 NATO (`0x11BC7D0`, option IconType).
+
+The label of a stack from the UI's side: `[module(proxy of the stack id, key 0x174)+0x48]` (as `0x9B5081`).
 
 ## Left HUD block
 
@@ -58,7 +65,14 @@ sibling's child. Going from the airport itself gave nonsense, and the panel stay
 
 Open the airport: check the toggle, `0x11C5550(L)`. Close: uncheck, `0x10D0480(list)`, `0x10C11A0(L, 0)`. That is what the
 toggle's own listener does (`0x11CB0C0`). Neither the draw nor the input of children tests the parent's rectangle, so a
-child moved elsewhere with `0x10C3D20` still draws and takes clicks.
+child can stand elsewhere.
+
+Moving a list takes more than `0x10C3D20` (SetRect). That tells the children to lay themselves out again, they tell the
+list, and the list's `vt[14]` (`0x10D4730`) drops its own layout, so the next draw puts it back (run). With +0x26 bit 4 (in
+a layout pass) set around the call the list is not told and keeps the rectangle (run): `rh_move_list` in `rail.h`.
+
+A widget with +0x27 bit 0 (hidden by its parent) is neither drawn (`0x10C4B90`) nor given input (`0x10C5290`). The panel
+sets it on the title "GAME PANEL" and the HQ / CHAT / AIR COMM bar and puts its tabs on the bar's buttons.
 
 ## The game's own multi-selection strip
 
@@ -82,7 +96,10 @@ height with the terrain. +0x1AC is the distance flown, not the altitude.
 
 - `dui.log`'s `selection panel: on` line (the block's and the title's rectangles), or its `off` line with the reason
 - a mixed selection: nothing at the bottom centre until a stack is picked, and clicks there reach the battlefield
-- the panel's place and scale, and the airport moved above the tab bar
-- the 3D view in the rail: size, turning it with the mouse
+- the tabs on the game's three buttons, and the airport right above them
+- the 3D view in the rail and nowhere else: size, turning it with the mouse
+- status icons: none were seen in the second run and the cause was not found. The orders now come from the orders' thread
+  and the label from the UI's side; `dui.log`'s `unit states: ... there: N` line adds up what arrives (7: everything).
+  A unit that stands still with nothing to report has an empty tile by design
 - picking, Tab and SELECT ALL; what the selected-unit panel focuses on meanwhile
 - hovering / landed / landing, laying smoke

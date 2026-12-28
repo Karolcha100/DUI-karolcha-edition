@@ -141,11 +141,18 @@ static void sync_types(sl_model *m)
 }
 static int picked(const sl_model *m) { int n = 0; for (int i = 0; i < m->cards; i++) n += m->card[i].on; return n; }
 
+/* The tab bar as the game's buttons stand: 9 design pixels in from both sides of the block, 36 high, top at y. */
+static void arrange(sl_layout *l, float x, float y, float s, const sl_model *m)
+{
+    const float bar[4] = {x+9*s, y, x+(SL_WIDTH-9)*s, y+36*s};
+    sl_arrange(l, x, bar, s, m);
+}
+
 static void show(float x, float bottom, float s, const sl_model *m, int hover)
 {
     sl_layout l;
     pdraw d = {(void *)1, (void *)2, s, 0, (void *)3};
-    sl_arrange(&l, x, bottom, s, m);
+    arrange(&l, x, bottom-44*s, s, m);
     g_pb_n = 0;
     sl_draw(&d, &l, m, hover);
     printf("selection: tab %d, %d stacks: %u rectangles, %u symbols\n", m->tab, m->cards, g_pb_n, g_pi_n);
@@ -164,8 +171,14 @@ static void rules(void)
         float s = k == 0 ? 0.75f : k == 1 ? 1 : 1.6f;
         for (int i = 0; i < m.cards; i++) m.card[i].on = i == 1;
         sync_types(&m);
-        sl_arrange(&l, 0, 900, s, &m);
-        CHECK(m.partial && l.all[2] > l.all[0] && l.all[3] < l.body[1] && l.body[3] == l.tabs[0][1]);
+        arrange(&l, 0, 900, s, &m);
+        CHECK(m.partial && l.all[2] > l.all[0] && l.all[3] < l.body[1] && l.body[3] < l.tabs[0][1]);
+        /* the tabs share the game's row: equal, apart, flush with both ends */
+        CHECK(l.tabs[0][0] == snap(9*s) && l.tabs[2][2] == snap(364*s) && l.tabs[0][1] == 900);
+        for (int t = 0; t < 2; t++) CHECK(l.tabs[t][2] < l.tabs[t+1][0]);
+        CHECK(fabsf((l.tabs[0][2]-l.tabs[0][0])-(l.tabs[2][2]-l.tabs[2][0])) <= 2);
+        /* as many rows as stacks, and no more height than they take */
+        CHECK(l.rows == m.cards && fabsf(l.body[3]-l.body[1]-(2*8+32*6+3*5)*s) <= 8);
         for (int i = 0; i < m.cards; i++) {
             float x = (l.card[i][0]+l.card[i][2])/2, y = (l.card[i][1]+l.card[i][3])/2;
             CHECK(sl_hit(&l, &m, x, y) == SL_CARD0+i);
@@ -206,19 +219,28 @@ static void rules(void)
 
     /* nothing selected: only the tab bar */
     memset(&m, 0, sizeof m);
-    sl_arrange(&l, 0, 900, 1, &m);
-    CHECK(l.body[2] <= l.body[0] && !sl_over(&l, 100, 800) && sl_over(&l, 100, 890));
+    arrange(&l, 0, 900, 1, &m);
+    CHECK(l.body[2] <= l.body[0] && !sl_over(&l, 100, 880) && sl_over(&l, 100, 910));
     CHECK(sl_next_card(&m, 1) == -1);
+
+    /* one stack: nothing to pick from, so only the tab bar; but it stays while it is one picked out of more */
+    add(&m, "A", 1, 4, 10); sync_types(&m);
+    arrange(&l, 0, 900, 1, &m);
+    CHECK(l.body[2] <= l.body[0] && !l.shown && sl_hit(&l, &m, 100, 880) == SL_NONE);
+    add(&m, "B", 1, 4, 10); m.card[0].on = 0; sync_types(&m);
+    arrange(&l, 0, 900, 1, &m);
+    CHECK(l.rows == 2 && l.shown == 2 && l.all[2] > l.all[0]);
 
     /* more stacks than the design's ten: thinner rows in the same height, then a last row for the rest */
     memset(&m, 0, sizeof m);
     add(&m, "A", 9, 1, 10); add(&m, "B", 6, 1, 10);
     sync_types(&m);
-    sl_arrange(&l, 0, 900, 1, &m);
+    arrange(&l, 0, 900, 1, &m);
     float top = l.body[1];
+    CHECK(fabsf(l.body[3]-top-(2*8+32*10+3*9)) <= 2);
     CHECK(l.rows == 15 && l.shown == 15 && l.rest[2] <= l.rest[0] && l.card[14][3] <= l.body[3]-7);
     add(&m, "C", 20, 1, 10); m.more = 3;
-    sl_arrange(&l, 0, 900, 1, &m);
+    arrange(&l, 0, 900, 1, &m);
     CHECK(l.rows == 20 && l.shown == 19 && l.rest[2] > l.rest[0] && l.rest[1] > l.card[18][3] && l.body[1] == top);
 }
 
