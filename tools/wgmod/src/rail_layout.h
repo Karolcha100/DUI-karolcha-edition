@@ -6,7 +6,7 @@
 #define RH_PING_HIGH_INK GP_BLOCK_18  /* dull red #8C5151: close to the muted ping, just warmer */
 #define RH_GONE_INK GP_TEXT_21        /* grey #878787, the panel's "off" text (PX_DIM) */
 enum { RH_NONE, RH_FASTER, RH_SLOWER, RH_MARK0, RH_MARK1, RH_MARK2, RH_MARK3,
-       RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_MESH, RH_TIMER, RH_EVENT0 };
+       RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_MESH, RH_TIMER, RH_RULER, RH_EVENT0 };
 /* state: the player's TTeam+0x13C (RH_TEAM_*), or -1 when the rail could not link the row to its team. */
 #define RH_NAME 100   /* bytes: 32 characters of three */
 typedef struct { char name[RH_NAME]; int score, ping, state, gone; } rh_player;
@@ -18,15 +18,20 @@ typedef struct {
     int speed, speeds, markers, marker, los, open;
     /* Game clock, whole seconds. Hidden unless the match has a clock; clickable when both readings exist. */
     int has_left, has_spent, timer_left, timer_spent, timer_view;   /* timer_view: 0 = time left, 1 = elapsed */
-    u32 controls;
+    int wide;       /* the LoS layers have a column of their own; los is then never set: nothing swaps with the markers */
+    u32 controls;   /* LoS layers on now */
+    u32 pinned;     /* those that stay on without Alt */
+    int ruler, ruler_on;   /* the distance tool: there, in use */
     int events_enabled;
+    char alert[96];   /* a warning beside the rail, "" for none */
     int own;   /* the local player's side (0 or 1), or -1 */
     const eq_queue *events;
 } rh_model;
 typedef struct {
-    float rect[4], players[4], timer[4], button[RH_TIMER + 1][4];
+    float rect[4], players[4], timer[4], button[RH_RULER + 1][4];
     float s, head;   /* head: height of the clock block above the speed arrows (0 without a clock) */
-    int los, open;
+    float x;         /* left edge of the rail's own column; rect starts further left when the rail is wide */
+    int los, open, wide;
     u32 event_count, navigable;
 } rh_layout;
 
@@ -157,12 +162,14 @@ static int rh_arrange(rh_layout *l, float right, float top, float bottom, float 
     float height = 400; /* keep room for all twenty players when speed is unavailable */
     int clock = m->has_left || m->has_spent;
     if (clock) height += 30;
+    if (m->ruler && !m->wide) height += 27;
     if (scale <= 0 || bottom <= top) return 0;
     if (height * scale > bottom - top) scale = (bottom - top) / height;
     if (scale < 0.5f) return 0;
-    l->s = scale; l->los = m->los; l->open = m->open;
+    l->s = scale; l->los = m->los; l->open = m->open; l->wide = m->wide;
     float x = right - 44 * scale, y = top, s = scale;
-    l->rect[0] = x; l->rect[1] = y; l->rect[2] = right; l->rect[3] = top + height * s;
+    l->x = x;
+    l->rect[0] = m->wide ? x - 43 * scale : x; l->rect[1] = y; l->rect[2] = right; l->rect[3] = top + height * s;
     if (clock) {
         float a[4] = {x+4*s,y+5*s,right-4*s,y+27*s};
         memcpy(l->timer, a, sizeof a);
@@ -185,11 +192,20 @@ static int rh_arrange(rh_layout *l, float right, float top, float bottom, float 
     }
     float a[4] = {x+5*s,y+117*s,right-5*s,y+141*s};
     memcpy(l->button[m->los ? RH_MESH : RH_PLAYERS_TOGGLE], a, sizeof a);
-    l->players[0] = x-215*s; l->players[1] = top;
-    l->players[2] = x+s; l->players[3] = top+(52+17*(m->count[0]+m->count[1]))*s;
+    if (m->wide) for (int i = 0; i < 5; i++) {   /* SLT, OPT, WPN, FA, MESH */
+        float b[4] = {l->rect[0]+5*s,top+(24+i*27)*s,l->rect[0]+39*s,top+(48+i*27)*s};
+        memcpy(l->button[i < 4 ? RH_LOS0+i : RH_MESH], b, sizeof b);
+    }
+    if (m->ruler) {   /* under the LoS layers, else under the players button */
+        float b[4] = {a[0],a[1]+27*s,a[2],a[3]+27*s};
+        if (m->wide) { b[0] = l->rect[0]+5*s; b[1] = top+171*s; b[2] = l->rect[0]+39*s; b[3] = top+195*s; }
+        memcpy(l->button[RH_RULER], b, sizeof b);
+    }
+    l->players[0] = l->rect[0]-215*s; l->players[1] = top;
+    l->players[2] = l->rect[0]+s; l->players[3] = top+(52+17*(m->count[0]+m->count[1]))*s;
     if (l->players[3] > l->rect[3]) l->players[3] = l->rect[3];
     if (m->open == 2) {
-        l->players[0] = x-360*s;
+        l->players[0] = l->rect[0]-360*s;
         l->event_count = m->events ? m->events->count : 0;
         if (l->event_count > EQ_CAPACITY) l->event_count = EQ_CAPACITY;
         l->players[3] = top+(36+17*(l->event_count ? l->event_count : 1))*s;
@@ -208,7 +224,7 @@ static int rh_event_hit(const rh_layout *l, float x, float y)
 
 static int rh_hit(const rh_layout *l, float x, float y)
 {
-    for (int i = 1; i <= RH_TIMER; i++)
+    for (int i = 1; i <= RH_RULER; i++)
         if (rh_contains(l->button[i],x,y)) return i;
     int row = rh_event_hit(l,x,y);
     return row >= 0 ? RH_EVENT0+row : RH_NONE;
@@ -217,7 +233,7 @@ static int rh_hit(const rh_layout *l, float x, float y)
 /* Whether a press in one layout still means the same control in the other. The event list may have grown meanwhile. */
 static int rh_same_controls(const rh_layout *a, const rh_layout *b)
 {
-    return a->los == b->los && a->open == b->open && !memcmp(a->rect,b->rect,sizeof a->rect) &&
+    return a->los == b->los && a->wide == b->wide && a->open == b->open && !memcmp(a->rect,b->rect,sizeof a->rect) &&
         !memcmp(a->button,b->button,sizeof a->button);
 }
 
@@ -262,8 +278,8 @@ static const char *rh_tip(int id)
 {
     static const char *const tip[] = {"FASTER","SLOWER","ATTACK","DEFEND","HELP","CUSTOM MESSAGE",
                                       "STEALTH / EXPOSURE","OPTICS / SPOTTING","WEAPON RANGES","FRONT ARMOR",
-                                      "PLAYERS","LINE OF SIGHT MESH","TIME"};
-    return id >= RH_FASTER && id <= RH_TIMER ? tip[id-RH_FASTER] : 0;
+                                      "PLAYERS","LINE OF SIGHT MESH","TIME","MEASURE DISTANCE"};
+    return id >= RH_FASTER && id <= RH_RULER ? tip[id-RH_FASTER] : 0;
 }
 
 /* Small bitmap symbols stay crisp at HUD scales, independent of font coverage. */
@@ -286,12 +302,32 @@ static void rh_icon(pdraw *d, const float *r, int icon, u32 color)
     }
 }
 
+static const char *const rh_layer_name[] = {"SLT","OPT","WPN","FA","MESH"};
+/* The wide rail's column of LoS layers: lit while on screen, with a bar down the left edge while pinned. */
+static void rh_draw_layers(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
+{
+    float s = l->s, x = l->rect[0], top = l->rect[1];
+    rh_text(d,x,top+16*s,44*s,10,"LOS",PL_MUTE,1);
+    rh_rect(d,l->x-s,top+6*s,l->x,l->rect[3]-6*s,PL_LINE);
+    for (int i = 0; i < 5; i++) {
+        int id = i < 4 ? RH_LOS0+i : RH_MESH;
+        u32 bit = i < 4 ? 1u<<i : LOS_CONTROL_MESH;
+        const float *r = l->button[id];
+        int on = (m->controls & bit) != 0;
+        rh_button(d,r[0],r[1],r[2],r[3],s,!on);
+        if (m->pinned & bit) rh_rect(d,r[0]+2*s,r[1]+3*s,r[0]+4*s,r[3]-3*s,PL_TEXT);
+        rh_text(d,r[0]+2*s,r[1]+16*s,r[2]-r[0]-2*s,10,rh_layer_name[i],on ? PL_TEXT : PL_OFF_T,1);
+        if (hover == id) rh_hover(d,r,s);
+    }
+}
+
 static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
 {
-    float s = l->s, x = l->rect[0], top = l->rect[1], right = l->rect[2];
+    float s = l->s, x = l->x, top = l->rect[1], right = l->rect[2];
     d->s = s;
-    rh_rect(d,x,top,right,l->rect[3],PL_BG);
-    rh_frame(d,x,top,right,l->rect[3],s,PL_EDGE);
+    rh_rect(d,l->rect[0],top,right,l->rect[3],PL_BG);
+    rh_frame(d,l->rect[0],top,right,l->rect[3],s,PL_EDGE);
+    if (l->wide) rh_draw_layers(d,l,m,hover);
     float ty = top+l->head;   /* the rest of the rail hangs below the clock block */
     if (l->timer[2] > l->timer[0]) {
         const float *t = l->timer;
@@ -342,7 +378,6 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
     rh_num(d,x+s,bar+147*s,42*s,9,b.b,PL_MUTE,1);
     y = ty+(m->speeds ? 250 : 194)*s;
     rh_rect(d,x+7*s,y-8*s,right-7*s,y-7*s,PL_LINE);
-    static const char *const los[] = {"SLT","OPT","WPN","FA"};
     for (int i = 0; i < 4; i++) {
         int id = (m->los ? RH_LOS0 : RH_MARK0)+i;
         const float *r = l->button[id];
@@ -350,7 +385,7 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
         int on = m->los ? (m->controls & (1u<<i)) != 0 : m->marker == i;
         /* Idle markers are available actions; only LoS toggles use the grey off state. */
         rh_button(d,r[0],r[1],r[2],r[3],s,m->los && !on);
-        if (m->los) rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,los[i],on ? PL_TEXT : PL_OFF_T,1);
+        if (m->los) rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,rh_layer_name[i],on ? PL_TEXT : PL_OFF_T,1);
         else rh_icon(d,r,i,PL_TEXT);
         if (hover == id || (!m->los && on)) rh_hover(d,r,s);
     }
@@ -366,6 +401,13 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
     }
     rh_num(d,r[0],r[1]+16*s,r[2]-r[0],10,b.b,m->los && !mesh_on ? PL_OFF_T : PL_TEXT,1);
     if (hover == (m->los ? RH_MESH : RH_PLAYERS_TOGGLE) || (!m->los && m->open)) rh_hover(d,r,s);
+    if (m->ruler) {
+        const float *q = l->button[RH_RULER];
+        if (l->wide) rh_rect(d,l->rect[0]+7*s,q[1]-6*s,l->x-7*s,q[1]-5*s,PL_LINE);
+        rh_button(d,q[0],q[1],q[2],q[3],s,!m->ruler_on);
+        rh_text(d,q[0],q[1]+16*s,q[2]-q[0],10,"DIST",m->ruler_on ? PL_TEXT : PL_OFF_T,1);
+        if (hover == RH_RULER) rh_hover(d,q,s);
+    }
     if (m->open == 1) {
         float px = l->players[0], pr = l->players[2], py = top+6*s;
         rh_rect(d,px,top,pr,l->players[3],PL_BG);
@@ -421,15 +463,27 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
             }
         }
     }
+    if (m->alert[0]) {
+        /* Beside the rail's top, left of an open roster or log. Red edge and bar: read at a glance. */
+        const pf_size *font = pf_pick(12*s);
+        float w = pl_text_w(font,m->alert)+26*s, most = 330*s;
+        if (w > most) w = most;
+        float ax = (m->open ? l->players[0] : l->rect[0])-6*s-w;
+        rh_rect(d,ax,top,ax+w,top+26*s,GP_BLOCK_10);
+        rh_frame(d,ax,top,ax+w,top+26*s,s,PL_BAD);
+        rh_rect(d,ax,top,ax+5*s,top+26*s,PL_BAD);
+        rh_text(d,ax+13*s,top+17*s,w-18*s,12,m->alert,PL_TEXT,0);
+    }
     int speed_off = (hover == RH_FASTER && m->speed >= m->speeds-1) || (hover == RH_SLOWER && m->speed <= 0);
     if (rh_tip(hover) && !speed_off && !(hover == RH_PLAYERS_TOGGLE && m->open)) {
         const float *h = l->button[hover];
-        float w = 140*s, tx = (m->open ? l->players[0] : x)-w-4*s;
+        float w = 140*s, tx = (m->open ? l->players[0] : l->rect[0])-w-4*s;
         rh_rect(d,tx,h[1],tx+w,h[1]+24*s,PL_BG);
         rh_frame(d,tx,h[1],tx+w,h[1]+24*s,s,PL_EDGE);
         const char *tip = hover != RH_PLAYERS_TOGGLE ? rh_tip(hover) :
             m->events_enabled ? "PLAYERS / EVENT LOG" : rh_tip(hover);
         if (hover == RH_TIMER) tip = rh_clock_shows_spent(m) ? "TIME ELAPSED" : "TIME REMAINING";
+        if (hover == RH_RULER && m->ruler_on) tip = "CLICK TWO POINTS";
         rh_text(d,tx+4*s,h[1]+16*s,w-8*s,10,tip,PL_TEXT,1);
     }
 }

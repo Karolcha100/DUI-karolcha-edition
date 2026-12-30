@@ -6,4 +6,8 @@ mkdir -p build
 clang -O2 -g -ffreestanding -fno-builtin -fno-strict-aliasing -fno-stack-protector -fno-pie -no-pie \
     -Wall -Wextra -Wno-unused-function -Wno-ignored-attributes -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast \
     -Wno-unused-parameter tests/fuzz-orders.c -o build/fuzz-orders
+clang -O2 -g -DFUZZ_AIRCRAFT -ffreestanding -fno-builtin -fno-strict-aliasing -fno-stack-protector -fno-pie -no-pie \
+    -Wall -Wextra -Wno-unused-function -Wno-ignored-attributes -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast \
+    -Wno-unused-parameter tests/fuzz-orders.c -o build/fuzz-aircraft
 ./build/fuzz-orders "${1:-40000}" "${2:-1}"
+./build/fuzz-aircraft "${1:-40000}" "${2:-1}"

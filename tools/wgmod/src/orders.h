@@ -35,7 +35,9 @@
 #include "text.h"
 #include "sim_modules.h"
 
-#define OD_MAX_UNITS      128     /* tracked units (selected or fading) */
+#define OD_MAX_UNITS      384     /* tracked units (selected, fading, or all own ones with [orders] always) */
+#define OD_ALWAYS_ALPHA   150     /* of 255: [orders] always, a unit that is not selected */
+#define OD_ALWAYS_SCAN_MS 250
 #define OD_MAX_QUEUED     8       /* Shift orders drawn after the current one */
 #define OD_MAX_PATH       130     /* route points per leg: the unit, then waypoints */
 #define OD_MAX_SAMPLES    1024    /* ground samples per leg */
@@ -47,7 +49,8 @@
 #define OD_PERIOD_MS      33      /* producer refresh */
 #define OD_EXPIRY_MS      1000    /* the renderer drops a frame this old */
 #define OD_QUERIES        256     /* new terrain heights per refresh; the rest come from the cache */
-#define OD_CACHE          16384   /* power of two */
+#define OD_CACHE_BITS     16
+#define OD_CACHE          (1u << OD_CACHE_BITS)
 /* Display choices in tactical metres (los_units_per_metre), not game rules. WARNO's sizes are kept as ratios: its
  * LineThickness 2000 is OD_HALF_WIDTH_M*2, CircleDestinationThickness 1000 half of that, CircleDestinationRadius
  * 2000 OD_RING_M (3000 and 4000 scale it). */
@@ -107,7 +110,9 @@ enum { OD_NONE, OD_MOVE, OD_QUICK_MOVE, OD_REVERSE, OD_HUNT, OD_ATTACK, OD_UNLOA
        OD_SUPPLY, OD_OTHER, OD_STYLES };
 
 typedef struct { u32 start, pairs, colour; } od_strip;
-typedef struct { u32 tick, strips, next, sequence, texts, orders; } od_header;   /* strips [0,orders) are orders', the rest artillery's */
+/* strips [0,orders) are orders', [orders,rings) artillery's, [rings,air) aircraft's and the rest the ruler's; texts
+ * [0,ring_texts) artillery's, [ring_texts,air_texts) aircraft's, the rest the ruler's */
+typedef struct { u32 tick, strips, next, sequence, texts, orders, rings, ring_texts, air, air_texts; } od_header;
 typedef struct { los_overlay_point c[4]; u32 plate, rgb[3]; char s[24]; u8 colour[24]; } od_text;
 typedef struct {
     od_header h;
@@ -119,7 +124,8 @@ static od_frame g_od_work, g_od_published, g_od_render;
 static volatile u32 g_od_exchange;
 static u32 g_od_sequence, g_od_last;
 
-typedef struct { u32 id, seen; const u8 *unit; } od_track;   /* unit: valid during one refresh only */
+/* seen: last selected. kept: last found by the scan for [orders] always. unit: valid during one refresh only */
+typedef struct { u32 id, seen, kept; const u8 *unit; } od_track;
 static od_track g_od_track[OD_MAX_UNITS];
 static u32 g_od_tracked;
 
@@ -191,8 +197,8 @@ static int od_aim_point(u32 target, u32 team, float out[3], u32 *unit_target)
 
 /* Each order's look, from WARNO's OrderDisplay.ndf (TOrderDisplayDrawInfo per EOrderType). Colours are the nearest
  * game_palette.h entries to WARNO's: light blue (128,187,255) cyan, quick move's dark blue (0,119,255) the palette's
- * steel blue, reverse the HUD's burnt orange (the user's request, 2026-12-24: WARNO's very light blue,
- * as the bluish white text, was hard to tell from a move's cyan), hunt's orange (255,153,51) orange, attack
+ * steel blue, reverse dark violet, not from
+ * the palette (the user's request, 2026-12-30; WARNO's very light blue was hard to tell from a move's cyan), hunt's orange (255,153,51) orange, attack
  * red (240,0,0) red, unload green (150,209,79) green, load light green (204,255,153) the HUD's pale green, evacuate
  * gold (255,204,0) gold. WARNO's purple for an order it has no entry for is not in the palette: gray. */
 typedef struct {
@@ -209,7 +215,7 @@ typedef struct {
 static const od_look g_od_looks[OD_STYLES] = {
     [OD_MOVE]       = {GP_TEXT_9 >> 8,   1,1,1,0, 50,  0,0,2},
     [OD_QUICK_MOVE] = {GP_BLOCK_14 >> 8, 1,1,1,0, 50,  0,0,2},
-    [OD_REVERSE]    = {GP_TEXT_10 >> 8,  1,2,1,0, 50,  0,0,2},
+    [OD_REVERSE]    = {GP_VIOLET >> 8,   1,2,1,0, 50,  0,0,2},
     [OD_HUNT]       = {GP_TEXT_3 >> 8,   1,1,1,1, 50,  0,0,2},
     [OD_ATTACK]     = {GP_TEXT_11 >> 8,  1,0,0,0, 50,180,0,2},
     [OD_UNLOAD]     = {GP_TEXT_12 >> 8,  1,0,1,0, 50,160,0,2},   /* in place: the circle alone */
@@ -335,7 +341,7 @@ static u32 od_height(float x, float y, float *z)
     int qx = (int)(fx+(fx >= 0 ? .5f : -.5f)), qy = (int)(fy+(fy >= 0 ? .5f : -.5f));
     if (qx < -32000 || qx > 32000 || qy < -32000 || qy > 32000) return 2;
     u32 key = ((u32)(qx+32768) << 16 | (u32)(qy+32768)) + 1;
-    u32 h = (key*2654435761u) >> 18, slot = OD_CACHE;
+    u32 h = (key*2654435761u) >> (32-OD_CACHE_BITS), slot = OD_CACHE;
     for (u32 i = 0; i < 8; i++) {
         od_height_entry *e = &g_od_heights[(h+i) & (OD_CACHE-1)];
         if (e->key == key) { *z = e->z; return e->state; }
@@ -750,19 +756,50 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
     }
 }
 
-static void od_track_unit(const u8 *unit, u32 tick, const u8 *player)
+/* selected: else found by od_track_all. */
+static void od_track_unit(const u8 *unit, u32 tick, const u8 *player, int selected)
 {
     if (!mapped_ptr(unit,0x24)) return;
     u32 id = *(const u32 *)(unit+0x20);
     for (u32 i = 0; i < g_od_tracked; i++)
-        if (g_od_track[i].id == id) { g_od_track[i].seen = tick; g_od_track[i].unit = unit; return; }
+        if (g_od_track[i].id == id) {
+            if (selected) g_od_track[i].seen = tick; else g_od_track[i].kept = tick;
+            g_od_track[i].unit = unit; return;
+        }
     if (g_od_tracked == OD_MAX_UNITS || !player || od_owner(id) != player) return;
     od_log_once(OD_DIAG_OWN,"dui: orders: own unit selected\n");
     od_track *t = &g_od_track[g_od_tracked++];
-    t->id = id; t->seen = tick; t->unit = unit;
+    t->id = id; t->unit = unit;
+    t->seen = selected ? tick : tick-(OD_HOLD_MS+OD_FADE_MS);
+    t->kept = selected ? tick-(OD_HOLD_MS+OD_FADE_MS) : tick;
 }
 
 #include "artillery.h"
+#include "aircraft.h"
+static int g_ct_ok;   /* the scan's code is the one contacts.h comes from */
+#include "contacts.h"
+#include "incoming.h"
+#include "ruler.h"
+
+/* [orders] always: every own unit is tracked, found through its stack module as ar_scan does. */
+static u32 g_od_last_all;
+static void od_track_all(u32 tick, const u8 *player)
+{
+    module_span spans[2];
+    if (tick-g_od_last_all < OD_ALWAYS_SCAN_MS) return;
+    g_od_last_all = tick;
+    if (!module_spans(module_collection(0,OD_KEY_COMPANY_UNIT),spans)) return;
+    for (u32 s = 0; s < 2; s++) {
+        if (spans[s].n > 65536 || !mapped_ptr((const void *)spans[s].p,spans[s].n*4)) continue;
+        const u32 *list = (const u32 *)spans[s].p;
+        for (u32 i = 0; i < spans[s].n; i++) {
+            const u8 *cm = (const u8 *)list[i];
+            if (!mapped_ptr(cm,0x14) || *(const u32 *)cm != OD_VT_COMPANY_UNIT) continue;
+            const u8 *unit = od_object(*(const u32 *)(cm+8));
+            if (unit) od_track_unit(unit,tick,player,0);
+        }
+    }
+}
 
 static void od_copy_frame(od_frame *to, const od_frame *from)
 {
@@ -782,6 +819,9 @@ static void od_publish(u32 tick)
     __sync_lock_release(&g_od_exchange);
 }
 
+/* Whom a fault in the steps the producers share is counted against: a feature that is on. */
+#define OD_OWNER (g_orders ? WF_ORDERS : g_artillery ? WF_ARTILLERY : g_air_ok ? WF_AIRCRAFT : WF_RULER)
+
 /* What the producer found this round. The guarded steps below hand it on through memory: a block that faults is
  * left from the middle, so it cannot assign locals the code after it reads (fault_guard.h). */
 static struct { const u8 *world, *player; u32 team; } g_od_round;
@@ -789,7 +829,7 @@ static struct { const u8 *world, *player; u32 team; } g_od_round;
 /* Forgets everything that belongs to one match. The next can have its world at the same address, so an absent player
  * and a sim clock that went back mean a new one as well. */
 static int g_od_clock;
-static void od_match_over(void) { g_od_world = g_ar_world = 0; g_od_tracked = 0; g_od_clock = 0; }
+static void od_match_over(void) { g_ct_enemies = 0; g_od_world = g_ar_world = 0; g_od_tracked = 0; g_od_clock = 0; air_forget(); in_forget(); }
 
 /* The match's world, the local player and team; forgets tracked ids when the match or the distance scale changed.
  * Leaves g_od_round.player 0 when there is nothing to show. */
@@ -825,16 +865,20 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
         const u32 *list = (const u32 *)*(const u32 *)(selected+0x2C);
         u32 count = *(const u32 *)(selected+0x30);
         if (count <= 4096 && mapped_ptr(list,count*4))
-            for (u32 i = 0; i < count; i++) od_track_unit((const u8 *)list[i],tick,player);
+            for (u32 i = 0; i < count; i++) od_track_unit((const u8 *)list[i],tick,player,1);
     }
+    if (g_orders_always) od_track_all(tick,player);
+    if (g_orders_incoming && g_in_ok) { in_scan(player,tick); in_draw(f,player); } else g_in_n = 0;
     for (u32 i = 0; i < g_od_tracked;) {
         od_track *t = &g_od_track[i];
         u32 age = tick-t->seen;
+        int kept = g_orders_always && tick-t->kept <= 4*OD_ALWAYS_SCAN_MS;
         const u8 *unit = t->unit ? t->unit : od_object(t->id);
-        if (age >= OD_HOLD_MS+OD_FADE_MS || !unit || od_owner(t->id) != player) {   /* or given away */
+        if ((age >= OD_HOLD_MS+OD_FADE_MS && !kept) || !unit || od_owner(t->id) != player) {   /* or given away */
             *t = g_od_track[--g_od_tracked]; continue; }
-        u32 alpha = age <= OD_HOLD_MS ? 255 : 255-(age-OD_HOLD_MS)*255/OD_FADE_MS;
-        od_unit(f,unit,t->id,alpha,team);
+        u32 alpha = age <= OD_HOLD_MS ? 255 : age >= OD_HOLD_MS+OD_FADE_MS ? 0 : 255-(age-OD_HOLD_MS)*255/OD_FADE_MS;
+        if (kept && alpha < OD_ALWAYS_ALPHA) alpha = OD_ALWAYS_ALPHA;   /* a deselected unit fades to this, not away */
+        if (!in_waiting(t->id)) od_unit(f,unit,t->id,alpha,team);
         i++;
     }
 }
@@ -846,16 +890,18 @@ static void (*g_od_also)(void);   /* selection_sim.h's share of this thread; gua
 static void od_update(void *cursor)
 {
     if (g_od_also) g_od_also();
-    if (!g_orders && !g_artillery) return;
+    int aircraft = g_air_ok && (g_air_bombs || g_air_path || g_air_heli_path || g_air_alert);
+    int contacts = g_ct_ok && g_uw[UW_EYES].count;
+    if (!g_orders && !g_artillery && !aircraft && !contacts && !g_rule_on) return;
     u32 tick = GetTickCount();
     if (tick-g_od_last < OD_PERIOD_MS) return;
     g_od_last = tick;
     od_log_once(OD_DIAG_PRODUCER,"dui: orders: producer reached\n");
     od_frame *f = &g_od_work;
-    f->h.strips = f->h.next = f->h.texts = f->h.orders = 0;
+    f->h.strips = f->h.next = f->h.texts = f->h.orders = f->h.rings = f->h.ring_texts = f->h.air = f->h.air_texts = 0;
     g_od_queries = 0;   /* one budget per refresh, shared by both producers */
     g_od_round.player = 0;
-    WG_GUARD(g_orders ? WF_ORDERS : WF_ARTILLERY) { od_round_begin(); }
+    WG_GUARD(OD_OWNER) { od_round_begin(); }
     if (!g_od_round.player) { od_match_over(); od_publish(tick); return; }
     if (g_orders) { WG_GUARD(WF_ORDERS) { od_orders(cursor,f,tick); } }
     else g_od_tracked = 0;
@@ -863,7 +909,14 @@ static void od_update(void *cursor)
     if (g_artillery) {
         WG_GUARD(WF_ARTILLERY) { ar_update(f,g_od_round.world,g_od_round.player,g_od_round.team,tick); }
     }
+    f->h.rings = f->h.strips; f->h.ring_texts = f->h.texts;
+    if (aircraft) {
+        WG_GUARD(WF_AIRCRAFT) { air_update(f,g_od_round.world,g_od_round.player,g_od_round.team,tick); }
+    }
+    f->h.air = f->h.strips; f->h.air_texts = f->h.texts;
+    WG_GUARD(WF_RULER) { rule_update(f,cursor,tick); }
     od_publish(tick);
+    if (contacts) { WG_GUARD(WF_CONTACTS) { ct_update(g_od_round.player,g_od_round.team,tick); } }
 }
 
 /* Render thread: the eye od_render took for this frame's quads; g_od_pull 0 draws without the pull. */
@@ -902,7 +955,7 @@ static int od_draw_strip(void *batch, const od_frame *f, const od_strip *s, u32 
 /* Render thread, in the LoS render task: draw the newest published lines, queued legs under current ones. */
 static void od_render(void *batch)
 {
-    if ((!g_orders && !g_artillery) || !los_render_enter()) return;
+    if ((!g_orders && !g_artillery && !g_air_ok && !g_rule_on) || !los_render_enter()) return;
     od_frame *f = &g_od_render;
     /* A busy exchange keeps this thread's previous copy, as los_render_overlay. */
     if (__sync_bool_compare_and_swap(&g_od_exchange,0,1)) {
@@ -921,7 +974,7 @@ static void od_render(void *batch)
         quads = 0;
         if (g_artillery) {
             WG_GUARD(WF_ARTILLERY) {
-                for (u32 i = f->h.strips; i-- > f->h.orders;)
+                for (u32 i = f->h.rings; i-- > f->h.orders;)
                     if (!od_draw_strip(batch,f,&f->strip[i],&quads)) { quads = 0; break; }
             }
         }
@@ -933,11 +986,27 @@ static void od_render(void *batch)
         }
         if (g_artillery) {
             WG_GUARD(WF_ARTILLERY) {
-                for (u32 i = 0; i < f->h.texts; i++)
+                for (u32 i = 0; i < f->h.ring_texts; i++)
                     if (!ar_draw_text(batch,&f->text[i],&quads)) { quads = 0; break; }
             }
         }
-        if (quads) { WG_GUARD(g_orders ? WF_ORDERS : WF_ARTILLERY) { los_overlay_flush(batch,quads); } }
+        if (g_air_ok) {
+            WG_GUARD(WF_AIRCRAFT) {
+                u32 i = f->h.air, ok = 1;
+                while (ok && i-- > f->h.rings) ok = (u32)od_draw_strip(batch,f,&f->strip[i],&quads);
+                for (i = f->h.ring_texts; ok && i < f->h.air_texts; i++) ok = (u32)ar_draw_text(batch,&f->text[i],&quads);
+                if (!ok) quads = 0;
+            }
+        }
+        if (f->h.strips > f->h.air || f->h.texts > f->h.air_texts) {
+            WG_GUARD(WF_RULER) {
+                u32 i = f->h.strips, ok = 1;
+                while (ok && i-- > f->h.air) ok = (u32)od_draw_strip(batch,f,&f->strip[i],&quads);
+                for (i = f->h.air_texts; ok && i < f->h.texts; i++) ok = (u32)ar_draw_text(batch,&f->text[i],&quads);
+                if (!ok) quads = 0;
+            }
+        }
+        if (quads) { WG_GUARD(OD_OWNER) { los_overlay_flush(batch,quads); } }
     }
     __sync_lock_release(&g_los_overlay_render_busy);
 }
@@ -945,7 +1014,6 @@ static void od_render(void *batch)
 /* Called from install_los once its hooks and render task are in: the orders reuse both. */
 static void install_orders(void)
 {
-    if (!g_orders && !g_artillery) { if (!WG_FEATURE_OFF(WF_ORDERS) && !WG_FEATURE_OFF(WF_ARTILLERY)) log_s("dui: orders and artillery markers off in dui.ini\n"); return; }
     if (!g_los_overlay) { g_orders = g_artillery = 0; log_s("dui: orders off (they need the LoS hooks: [los] enabled=1)\n"); return; }
     static const wg_fingerprint guards[] = {
         /* Token singleton constructor: names and field offsets. */
@@ -971,6 +1039,16 @@ static void install_orders(void)
         log_s("dui: artillery markers disabled (ammunition/projectile layout fingerprint mismatch)\n");
         g_artillery = 0;
     }
+    /* The aircraft markers also read stacks, weapons and the projectile queue through artillery's layouts. Checked even
+     * while they are off: the options page switches them during a match. */
+    g_air_ok = !WG_FEATURE_OFF(WF_AIRCRAFT) && images_match(g_ar_guards,sizeof g_ar_guards/sizeof g_ar_guards[0]) &&
+        images_match(g_air_guards,sizeof g_air_guards/sizeof g_air_guards[0]);
+    log_s(g_air_ok ? "dui: aircraft: bomb markers, flight paths and spotting ready\n" :
+          "dui: aircraft markers disabled (switched off after faults, or an airplane/bomb layout fingerprint mismatch)\n");
+    g_ct_ok = g_air_ok && !WG_FEATURE_OFF(WF_CONTACTS) && images_match(g_ct_guards,sizeof g_ct_guards/sizeof g_ct_guards[0]);
+    if (!g_ct_ok) log_s("dui: contacts: the binoculars are off (faults, or a scanner layout fingerprint mismatch)\n");
+    g_in_ok = images_match(g_in_guards,sizeof g_in_guards/sizeof g_in_guards[0]);
+    if (!g_in_ok) log_s("dui: orders: bought units' way in is off (purchase layout fingerprint mismatch)\n");
     /* Camera chain for the ribbons' pull toward the eye (camera.h): HUD getter, Space descriptor, camera
      * layouts and the world-to-clip matrix at camera +10. Without them lines keep the fixed lift only. */
     static const wg_fingerprint camera[] = {
@@ -980,6 +1058,7 @@ static void install_orders(void)
     g_view_camera_ok = images_match(camera,sizeof camera/sizeof camera[0]);
     if (!g_view_camera_ok) log_s("dui: orders: camera layout fingerprint mismatch, lines not pulled toward the eye\n");
     if (g_artillery) log_s("dui: artillery: own and allied stacks' salvo markers on\n");
-    if (!g_orders) return;
-    log_s("dui: orders: own units' current and queued orders shown while selected\n");
+    if (!g_orders) { if (!WG_FEATURE_OFF(WF_ORDERS)) log_s("dui: orders off in dui.ini\n"); return; }
+    log_s(g_orders_always ? "dui: orders: all own units' current and queued orders shown\n" :
+          "dui: orders: own units' current and queued orders shown while selected\n");
 }

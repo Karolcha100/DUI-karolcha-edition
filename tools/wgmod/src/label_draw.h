@@ -10,6 +10,16 @@ static float lr_unit(float plate_h)   /* mockup pixels -> screen pixels: the moc
     float u = plate_h / 34.0f;
     return u < 0.5f ? 0.5f : u > 4 ? 4 : u;
 }
+/* A tile's side in whole pixels: natural, the size that goes with the plate, but no smaller than least, below which its
+ * symbol cannot be made out (plates shrink with distance, and a tile fit to a small one was a few pixels); then the
+ * player's own scale ([labels] tile_scale). */
+#define LR_STATUS_LEAST 11.0f     /* times the HUD's scale */
+#define LR_LOCK_LEAST   15.0f
+static float lr_tile_side(float natural, float least, u32 percent)
+{
+    float side = snap((natural > least ? natural : least) * (float)percent / 100);
+    return side < 6 ? 6 : side;
+}
 static float lr_px(float v) { float r = snap(v); return r < 1 ? 1 : r; }
 static u32 lr_fade(u32 rgba, float f) { return (rgba & ~0xFFu) | (u32)((rgba & 0xFF) * f + 0.5f); }
 

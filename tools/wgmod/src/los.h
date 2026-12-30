@@ -85,16 +85,21 @@ static u32 los_controls_sync(void)
         if (!held)
             after = los_controls_ended(before);
         else if (!(before & LOS_CONTROL_HELD))
-            after = (before & (LOS_CONTROL_SAVED | LOS_CONTROL_LATCHED)) | LOS_CONTROL_HELD |
+            after = (before & (LOS_CONTROL_SAVED | LOS_CONTROL_LATCHED | LOS_CONTROL_PINNED)) | LOS_CONTROL_HELD |
                 (before & LOS_CONTROL_SAVED) >> LOS_CONTROL_SAVED_SHIFT;
         if (after == before || __sync_bool_compare_and_swap(&g_los_controls,before,after))
             return held ? after & LOS_CONTROL_TOGGLES : 0;
     }
 }
 
+/* The layers on screen now, whether Alt or a pin holds them. Outside a battle there are none. */
+static u32 los_layers(void)
+{ los_controls_sync(); return g_los_battle ? los_controls_shown_of(los_controls_raw()) : 0; }
+
+/* Detection rings and mesh share one sweep: what it is for. */
 static u32 los_input_mode(void)
 {
-    u32 controls = los_controls_sync();
+    u32 controls = los_layers();
     if (controls & LOS_CONTROL_STEALTH) return LOS_MODE_EXPOSURE;
     if (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_MESH)) return LOS_MODE_SPOTTING;
     return LOS_MODE_NONE;
@@ -103,6 +108,9 @@ static u32 los_input_mode(void)
 /* Alt held or latched: the rail shows the LoS buttons even when every toggle is off. */
 static int los_input_active(void)
 { los_controls_sync(); return (los_controls_state() & LOS_CONTROL_HELD) != 0; }
+
+/* A session is open or a layer is pinned: there is something to follow and draw. */
+static int los_tool_active(void) { return los_input_active() || los_layers(); }
 
 /* One line per runtime milestone/reason, shared safely by query and render threads.
  * Hook installation alone does not establish that either callback is running. */

@@ -1156,6 +1156,13 @@ static void feature_off_checks(void)
     puts("features off mid-match: stun icon, sounds, HQ, Space, native HUD and panel input pass");
 }
 
+/* The native widgets, then the ruler, as in rh_input_main; whether the event was taken. */
+static int rh_input_ours_off(u8 *event)
+{
+    follow_native_input(0,0,event);
+    rh_rule_input(event);
+    return event[0x33];
+}
 static void los_root_input_checks(void)
 {
     /* Click tracking must work with both replacement HUDs disabled. */
@@ -1184,6 +1191,22 @@ static void los_root_input_checks(void)
     *(int *)(event+0x38) = 2; rh_input_main(0,0,event);
     *(int *)(event+0x38) = 0; *(int *)(event+0x3C) = 1; rh_input_main(0,0,event);
     assert(follow_native_calls == 4 && !(los_controls_raw() & LOS_FOLLOW_CLICK));
+    /* The ruler: free presses are its points and stop there, a drag gives both, the HUD's stay the HUD's, right clicks
+     * and plain movement pass. Off, or with the rail gone, it takes nothing. */
+#define ruler(b,x,ui) (memset(event,0,sizeof event), *(int *)(event+0x38) = (b), *(float *)(event+0x20) = (x), \
+        follow_native_consumed = (ui), rh_input_ours_off(event))
+    g_los_controls = 0; g_rule_on = 1; g_rh_visible = 1;
+    u32 marks = g_rule_marks;
+    assert(ruler(1,100,0) && g_rule_marks == marks+1 && g_ui_mouse_field);
+    assert(ruler(2,103,0) && g_rule_marks == marks+1);
+    assert(!ruler(0,200,0) && ruler(1,200,0) && ruler(2,400,0) && g_rule_marks == marks+3);
+    ruler(1,100,1); assert(g_rule_marks == marks+3 && !g_ui_mouse_field);
+    ruler(2,900,0); assert(g_rule_marks == marks+3 && !event[0x33]);
+    memset(event,0,sizeof event); *(int *)(event+0x3C) = 1; rh_rule_input(event); assert(!event[0x33]);
+    g_rule_on = 0; assert(!ruler(1,100,0) && g_rule_marks == marks+3);
+    g_rule_on = 1; g_rh_visible = 0; assert(!ruler(1,100,0)); g_rule_on = 0;
+#undef ruler
+    follow_native_consumed = 0;
     g_los_controls = 0; rh_main_input = saved_input;
     fixture();
     puts("LOS root input: standalone hook, native forwarding, UI consumption and mouse transitions pass");
@@ -1445,7 +1468,9 @@ static void selection_key_checks(void)
     *(u32 *)(sl_t_team+0x18) = 8; assert(sl_one_stack(&g)); *(u32 *)(sl_t_team+0x18) = 7;
     *(u32 *)(handler+0x88) = 0; assert(!sl_one_stack(&g));
     *(u32 *)(handler+0x88) = 3;
-    sl_action(SL_3D,0); assert(g_sl_view_on); sl_reset(0); assert(g_sl_view_on); sl_action(SL_3D,0); assert(!g_sl_view_on);
+    sl_action(SL_3D,0); assert(g_sl_view_on); sl_action(SL_3D,0); assert(!g_sl_view_on);
+    g_start_3d = g_start_groups = 1; sl_reset(0); assert(g_sl_view_on && g_sl_tab == SL_GROUPS_TAB);
+    g_start_3d = g_start_groups = 0; sl_reset(0); assert(!g_sl_view_on && g_sl_tab == SL_UNITS_TAB);
     sl_follow(&g); assert(g_sl.n == 3);
     sl_model *m = &g_sl_model;
     m->cards = 2; m->card[0].stack = 0x50; m->card[1].stack = 0x51; m->card[0].on = m->card[1].on = 1;
@@ -1545,6 +1570,25 @@ static void selection_key_checks(void)
     puts("selection panel: Tab through the game's handler picks one stack after the other");
 }
 
+/* [debug] sync_log: the order of the units does not matter, any unit's smallest change does, one line per 10 s. */
+static u32 sync_run(int swap, u32 nudge, int from)
+{
+    u32 a[5] = {0x44800000,0x44C00000,0x447A0000,0,0}, b[5] = {0xC4800000,0x43000000,0x447A0000,0x3F800000,0x41200000}, sum;
+    a[1] += nudge;
+    g_sync.tick = g_sync.last = -1; memset(g_sync.sum,0,sizeof g_sync.sum);
+    if (swap) { sync_unit(from,b); sync_unit(from,a); } else { sync_unit(from,a); sync_unit(from,b); }
+    sum = g_sync.sum[0]; assert(g_sync.sum[1] && g_sync.sum[2]);
+    sync_unit(from+1,a);   /* the next step writes it, and adds nothing */
+    assert(g_sync.last == from && g_sync.tick == -1 && !g_sync.sum[0] && !g_sync.sum[1]);
+    return sum;
+}
+static void sync_checks(void)
+{
+    u32 base = sync_run(0,0,50);
+    assert(base && base == sync_run(1,0,50) && base != sync_run(0,1,50));
+    puts("sync log: order-independent, sensitive to one bit, one number per step");
+}
+
 int main(void)
 {
     assert(sizeof(void *) == 4);
@@ -1553,7 +1597,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks();
+    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); sync_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

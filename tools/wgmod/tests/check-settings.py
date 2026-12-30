@@ -39,7 +39,7 @@ for kind, args in re.findall(r'^    ST_(SWITCH|STEPS|LIST|PICK)\((.*)\),$', layo
     a = re.findall(rf'{text}|[^,]+', args)
     rows.append((kind, a[2].strip('"'), a[3].strip('"'), a[6:]))
 assert len(rows) == layout[layout.index('g_st_rows[] = {'):layout.index('#define ST_ROWS')].count('\n    ST_')
-kept = {'scale': lambda v: 75 <= v <= 200, 'opacity': lambda v: 1 <= v <= 100, 'budget_us': lambda v: 1000 <= v <= 10000,
+kept = {'tile_name_ms': lambda v: v <= 10000, 'tile_scale': lambda v: 50 <= v <= 300, 'scale': lambda v: 75 <= v <= 200, 'opacity': lambda v: 1 <= v <= 100, 'budget_us': lambda v: 1000 <= v <= 10000,
         'grid_m': lambda v: v == 0 or 25 <= v <= 1000, 'cells': lambda v: 16 <= v <= 512 and v % 2 == 0,
         'merge_ms': lambda v: v <= 60000, 'sound_cooldown_ms': lambda v: v <= 60000,
         'threshold_window_ms': lambda v: 1 <= v <= 60000, 'damage_threshold': lambda v: v <= 1000000,
@@ -66,5 +66,5 @@ for kind, section, key, rest in rows:
 offered = {(section, key) for _, section, key, _ in rows}
 assert len(offered) == len(rows)
 read = set(re.findall(r'GetPrivateProfile(?:Int|String)A\(\s*"(\w+)"\s*,\s*"(\w+)"', config))
-assert read - offered == {('los', 'profile'), ('panel', 'font_face')}, read - offered
+assert read - offered == {('los', 'profile'), ('panel', 'font_face'), ('debug', 'sync_log')}, read - offered
 print(f'options page: {len(guards)} native fingerprints, {len(pages)} pages and {len(rows)} rows match')

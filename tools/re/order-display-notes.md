@@ -387,3 +387,24 @@ Press, drag, release is a stock order: the default mouse policy (`0x1207250`) se
   wgmod's queued movement legs until they took the unit's slot
   (`od_group_slot`; +0xBC is now only the fallback). wgmod's current-order line uses the unit's own
   parameters, i.e. its slot, so it should end at the press point.
+
+## Bought units, 2026-12-30, static reading only
+
+`TProductionRenfort` (vtable `0x19AD28C`, 0xB4 bytes, created by `0xBD6480`, called from `0xC0AF27`) is a purchase whose units
+are not on the map yet. Planes have a class of their own (`TProductionAvionWargame`), and so has deployment
+(`TProductionDeploiement`).
+
+| Field | Meaning |
+|---|---|
+| +0x38 | the order: +8 the buyer's TTeam, +0xC the unit's descriptor |
+| +0x3C / +0x40 / +0x44 | the stacks that will come, transport and passengers (which is which not established) |
+| +0x48 | destination, XYZ and a kind at +0x54; `0xBD5300` changes it when the ghost is moved |
+| +0x8C | its ghosts' ids: data +0x98, count +0x9C |
+| +0xA4 | where it enters the map, XYZ; +0xB0 the kind of entry. +inf until worked out |
+
+- `0xBD6480` ends in the virtual at +0x24 (`0xBD7EB0`), which asks the game phase for the entry (`0xAA2380`) and hands the
+  stacks their Move at once. So +0xA4 is there from the start; `0xBD7770` copies it out for the arrival.
+- `0xBD6E30` makes the ghosts, only for the local player's side (`0xB7FF70`, alliance table).
+- A ghost is a unit with a `TGhostManager` module (key +0x7C, vtable `0x19B3F18`): +0x30 its unit, +0x3C the production.
+  `0xC6F8F0` sets it, and the delivery (`0xBDF070`) clears it before the production is freed.
+- wgmod walks the ghost modules (`incoming.h`) and reads the production; it calls none of this.

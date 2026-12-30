@@ -16,6 +16,7 @@ static u32 tick = 100000;
 static long long counter;
 static void *memset(void *d,int c,u32 n) { u8 *p=d; while(n--) *p++=(u8)c; return d; }
 static void *memcpy(void *d,const void *s,u32 n) { u8 *p=d; const u8 *q=s; while(n--) *p++=*q++; return d; }
+static int memcmp(const void *a,const void *b,u32 n) { const u8 *p=a,*q=b; for (; n--; p++,q++) if (*p!=*q) return *p-*q; return 0; }
 static void log_s(const char *s) { (void)s; }
 static void log_hex(const char *s,u32 v) { (void)s; (void)v; }
 #define IMAGE_LO 0x00400000u
@@ -36,9 +37,9 @@ typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 1; }
 static int g_los_overlay = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
-static int g_los_profile, g_los_alt_double_tap;
-static int g_artillery;
-static int g_orders = 1;
+static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
+static int g_artillery, g_air_bombs, g_air_path, g_air_heli_path, g_air_alert, g_orders_always;
+static int g_orders = 1, g_orders_incoming = 1;
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"
 static const u8 *g_ar_test_clock;
@@ -61,14 +62,14 @@ static u8 THISCALL mock_terrain(void *self,const float *from,const float *to,flo
     return 1;
 }
 
-enum { K_STATE = 1, K_GROUPABLE, K_GROUP, K_HANDLER, K_LINK };
+enum { K_STATE = 1, K_GROUPABLE, K_GROUP, K_HANDLER, K_LINK, K_GHOST, K_STACK };
 #define OWN 5u
 #define ENEMY 6u
 #define TEAM_ID 16u
 #define OTHER_TEAM_ID 17u
 #define GROUP0 0x10020u
 #define GROUP1 0x10021u
-static u8 keys[0x100];
+static u8 keys[0x150];
 static void *keys_ptr = keys;
 static u32 tables[0x202];
 static u8 world[0x70], player[0x60], other_player[0x60];
@@ -87,8 +88,8 @@ static u8 cursor[0x40], selection[0x34];
 static u32 selected[2];
 
 /* One collection per key: its virtual +40 fills the first span with that key's modules, indexed by id & FFFF. */
-static u32 span_data[6][64];
-static struct { u32 vt; u32 key; } collections[6];
+static u32 span_data[8][64];
+static struct { u32 vt; u32 key; } collections[8];
 static void THISCALL spans(void *self, module_span *first, module_span *second)
 {
     u32 key = ((u32 *)self)[1];
@@ -114,6 +115,23 @@ static void put_unit(u32 i, u32 id, float x, float y, u32 team_object)
     *(u32 *)(link[i]+0x10) = team_object;
 }
 
+#define GHOST 9u
+#define STACK 11u
+static u8 ghost[0x54], production[0xB4], purchase[0x10], company[0x14];
+/* A purchase of the player's: from (-300,50) to (200,50), stack STACK. */
+static void put_ghost(void)
+{
+    *(u32 *)(keys+0x7C) = K_GHOST; *(u32 *)(keys+OD_KEY_COMPANY_UNIT) = K_STACK;
+    tables[K_GHOST] = (u32)&collections[K_GHOST]; tables[K_STACK] = (u32)&collections[K_STACK];
+    put_module(K_GHOST,GHOST,ghost,IN_VT_GHOST);
+    *(u32 *)(ghost+0x3C) = (u32)production;
+    *(u32 *)production = IN_VT_PRODUCTION; *(u32 *)(production+0x38) = (u32)purchase; *(u32 *)(production+0x3C) = STACK;
+    *(u32 *)(purchase+8) = (u32)player;
+    float *to = (float *)(production+0x48), *from = (float *)(production+0xA4);
+    to[0] = 200; to[1] = 50; to[2] = 1000; from[0] = -300; from[1] = 50; from[2] = 1000;
+    g_in_ok = 1; g_in_last = 0;
+}
+
 static void set_selection(u32 n, u32 a, u32 b)
 {
     selected[0] = a; selected[1] = b;
@@ -130,7 +148,7 @@ static void setup(void)
     *(u32 *)(keys+0xC8) = K_STATE; *(u32 *)(keys+0x80) = K_GROUPABLE; *(u32 *)(keys+0x88) = K_GROUP;
     *(u32 *)(keys+0xA8) = K_HANDLER; *(u32 *)(keys+0x98) = K_LINK;
     collection_vt[0x10] = (u32)spans;
-    for (u32 k = 1; k < 6; k++) { collections[k].vt = (u32)collection_vt; collections[k].key = k; }
+    for (u32 k = 1; k < 8; k++) { collections[k].vt = (u32)collection_vt; collections[k].key = k; }
     tables[K_STATE] = (u32)&collections[K_STATE]; tables[K_GROUPABLE] = (u32)&collections[K_GROUPABLE];
     tables[K_HANDLER] = (u32)&collections[K_HANDLER]; tables[K_LINK] = (u32)&collections[K_LINK];
     tables[0x101+K_GROUP] = (u32)&collections[K_GROUP];        /* the group modules are bank 1 */
@@ -422,7 +440,7 @@ static int orders_test_main(void)
     *(u32 *)(group0+0x88) = tokens[0x58/4];
     refresh();
     f = published();
-    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xDE5A0F));
+    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0x7A3D9C));
     CHECK(los_close(centre(f,&f->strip[2],0,0),400,.01f) && los_close(centre(f,&f->strip[2],0,1),100,.01f));   /* reversed */
     *(u32 *)(group0+0x88) = tokens[0x4C/4];
     refresh();
@@ -448,12 +466,12 @@ static int orders_test_main(void)
     refresh();
     CHECK(published()->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xCDD700));
 
-    /* Reverse: burnt orange, two wide heads turned back: the far one wide at the route's end, each one's point a head's
+    /* Reverse: dark violet, two wide heads turned back: the far one wide at the route's end, each one's point a head's
      * length nearer the unit, the near one's on the ribbon's end. */
     *(u32 *)(state[0]+0x10) = tokens[0x58/4];
     refresh();
     f = published();
-    CHECK(f->h.strips == 5 && f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xDE5A0F));
+    CHECK(f->h.strips == 5 && f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0x7A3D9C));
     for (u32 k = 0; k < 2; k++) {
         const od_strip *h = &f->strip[2-k];
         float wx = centre(f,h,0,0), wy = centre(f,h,0,1), px = centre(f,h,1,0), py = centre(f,h,1,1);
@@ -718,7 +736,7 @@ static int orders_test_main(void)
     g_ar_test_clock = 0;
     refresh(); CHECK(!g_od_queries && !published()->h.orders);
     od_frame *marks = &g_od_published;
-    marks->h.strips = 2; marks->h.orders = 1; marks->h.next = 8; marks->h.texts = 0;
+    marks->h.strips = marks->h.rings = marks->h.air = 2; marks->h.orders = 1; marks->h.next = 8; marks->h.texts = 0;
     for (u32 i = 0; i < 2; i++) {
         marks->strip[i].start = i*4; marks->strip[i].pairs = 2; marks->strip[i].colour = i ? 0xFF112233u : 0xFF445566u;
         for (u32 k = 0; k < 4; k++) od_point(&marks->p[i*4+k],100+k*10.0f,100,1000,1);
@@ -749,6 +767,49 @@ static int orders_test_main(void)
         g_ar_markers[2].lingering = 1;
         CHECK(ar_evict() == 2);
         memset(g_ar_markers,0,sizeof g_ar_markers);
+    }
+    {   /* A bought unit's way in: dashed, in the side's colour, an arrowhead where it was sent. */
+        g_ar_test_clock = 0;
+        g_artillery = 0; set_selection(0,0,0); g_od_tracked = 0;
+        refresh();
+        u32 bare = published()->h.strips;
+        put_ghost();
+        for (u32 i = 0; i < 4; i++) refresh();
+        const od_frame *p = published();
+        CHECK(!bare && p->h.strips == 2 && p->h.orders == 2 && p->h.air == 2);
+        CHECK(p->strip[0].colour == (OD_ALPHA_CURRENT << 24 | IN_BLUE) && gaps(p,&p->strip[0]) > 3 && strip_known(p,&p->strip[0]));
+        CHECK(los_close(centre(p,&p->strip[0],0,0),-300,.01f) && los_close(p->p[p->strip[1].start+2].position[0],200,.01f));
+        g_in_side = 1; refresh();
+        CHECK(p->strip[0].colour == (OD_ALPHA_CURRENT << 24 | IN_RED));
+        g_in_side = -1;
+        /* Its units' own orders wait until they are there; another stack's do not. */
+        put_module(K_STACK,OWN,company,OD_VT_COMPANY_UNIT); *(u32 *)(company+0x10) = STACK;
+        CHECK(in_waiting(OWN) && in_waiting(STACK) && !in_waiting(ENEMY));
+        *(u32 *)(company+0x10) = STACK+1; CHECK(!in_waiting(OWN));
+        /* Not another player's, not one without an entry, and gone when delivered, at once. */
+        *(u32 *)(purchase+8) = (u32)other_player; refresh(); CHECK(!p->h.strips);
+        *(u32 *)(purchase+8) = (u32)player; refresh(); CHECK(p->h.strips == 2);
+        *(u32 *)(production+0xA4) = 0x7F800000; refresh(); CHECK(!p->h.strips);
+        put_ghost(); refresh(); CHECK(p->h.strips == 2);
+        *(u32 *)(ghost+0x3C) = 0; refresh(); CHECK(!p->h.strips);
+        put_ghost(); g_orders_incoming = 0; refresh(); CHECK(!p->h.strips && !in_waiting(STACK)); g_orders_incoming = 1;
+        *(u32 *)(ghost+0x3C) = 0;
+
+        /* The ruler: first click, the line follows the mouse, second click fixes it, a third starts over. */
+        float *mouse = (float *)(cursor+0x0C);
+        g_orders = 0;
+        mouse[0] = 0; mouse[1] = 0; mouse[2] = 1000;
+        g_rule_on = 1; refresh(); refresh(); CHECK(!p->h.strips && !p->h.texts);
+        g_rule_marks++; refresh();
+        mouse[0] = 300; mouse[1] = 400; refresh();
+        CHECK(p->h.strips == 6 && p->h.air == 0 && p->h.texts == 1 && !memcmp(p->text[0].s,"500 m",6));
+        render(); CHECK(quads_submitted > 20 && submitted_colour(RULE_COLOUR));
+        g_rule_marks++; refresh();
+        mouse[0] = 30; mouse[1] = 40; refresh(); CHECK(!memcmp(p->text[0].s,"500 m",6));
+        g_rule_marks++; refresh(); mouse[0] = 30; mouse[1] = 1240; refresh(); CHECK(!memcmp(p->text[0].s,"1200 m",7));
+        *(u32 *)mouse = 0x7F800000; refresh(); CHECK(!p->h.strips);   /* off the map */
+        mouse[0] = 0; g_rule_on = 2; refresh(); CHECK(!p->h.strips);  /* turned off and on again: nothing left of it */
+        g_rule_on = 0; g_orders = 1;
     }
     puts("orders: route, WARNO looks per order, Shift queue, ownership, target sight, height cache, fade and submission pass");
     return 0;

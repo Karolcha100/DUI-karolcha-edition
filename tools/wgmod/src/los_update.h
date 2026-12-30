@@ -43,7 +43,7 @@ static int los_watch_changed(const los_overlay_frame *frame, const los_ground_co
         const los_overlay_point *old = &published->points[index];
         if (old->state != 1 && old->state != 2) continue;
         los_overlay_point fresh = *old;
-        los_overlay_classify_disk(h,&fresh,ground);
+        los_overlay_classify_disk(h,&fresh,ground,1);   /* the ground itself does not move */
         probed++;
         if ((fresh.state == 1 || fresh.state == 2) && fresh.state != old->state && ++g_los_watch_changes >= 2) {
             g_los_watch_changes = 0;
@@ -94,6 +94,16 @@ static void los_update_none(void)
     los_update_stop();
 }
 
+/* The selection's first unit while weapon ranges or the armor cone are pinned to it, if the team has identified it. */
+static const u8 *los_pinned_unit(const u8 *selected)
+{
+    u32 pins = los_controls_shown_of(los_controls_raw() & LOS_CONTROL_PINNED);
+    const u32 *list = (const u32 *)*(const u32 *)(selected+0x2C);
+    if (!(pins & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR)) || !*(const u32 *)(selected+0x30) || !mapped_ptr(list,4)) return 0;
+    const u8 *unit = (const u8 *)*list;
+    return mapped_ptr(unit,0x144) && los_selection_identified(unit) ? unit : 0;
+}
+
 static void los_update(void *cursor, const float *position)
 {
     /* The ids the renderer may draw keep their last values until this callback has decided: clearing them first
@@ -101,17 +111,20 @@ static void los_update(void *cursor, const float *position)
     u8 *c = cursor;
     u8 *selected = (u8 *)*(u32 *)(c+0x3C);
     u32 mode = los_input_mode();
-    if (!los_input_active()) {
+    int session = los_input_active();
+    u32 layers = los_layers();
+    if (!session && !layers) {
         los_update_none(); return;
     }
-    los_log_once(LOS_DIAG_ALT,"dui: LOS Alt detected on query thread\n");
-    if (!c[0x70]) {
+    los_log_once(LOS_DIAG_ALT,"dui: LOS Alt or a pinned layer detected on query thread\n");
+    if (session && !c[0x70]) {
         los_log_once(LOS_DIAG_INACTIVE,"dui: LOS waiting: cursor active flag is zero while Alt held\n");
         los_update_none(); return;
     }
     if (!mapped_ptr(selected,0x34)) { los_update_none(); return; }
     u32 selected_count = *(u32 *)(selected+0x30);
-    int detached = los_follow_detached(c,selected);
+    /* Pinned layers belong to the selection: its first unit when it has several, and never the mouse. */
+    int detached = session && los_follow_detached(c,selected);
     void *shooter = 0;
     los_ground_context ground;
     los_unit unit;
@@ -124,7 +137,7 @@ static void los_update(void *cursor, const float *position)
         }
         los_log_once(LOS_DIAG_CURSOR_OBSERVER,"dui: LOS cursor observer accepted\n");
     } else {
-        if (selected_count != 1 || !mapped_ptr((void *)*(u32 *)(selected+0x2C),4)) {
+        if (!selected_count || (session && selected_count != 1) || !mapped_ptr((void *)*(u32 *)(selected+0x2C),4)) {
             los_log_once(LOS_DIAG_SELECTION,"dui: LOS waiting: single selection has no unit list\n");
             los_update_none(); return;
         }
@@ -144,11 +157,11 @@ static void los_update(void *cursor, const float *position)
         /* Suppliers with optics (trucks) get the normal tool. Blind ones (FOBs,
          * supply helicopters) and planes keep only their range overlays. */
         if (blind || !mode) {
-            los_extras_update(shooter,start);
+            los_extras_update(shooter,start,layers);
             los_update_stop(); return;
         }
         if (!los_ground_prepare(&ground,shooter,0,mode)) {
-            los_extras_update(shooter,start);
+            los_extras_update(shooter,start,layers);
             los_overlay_reject("no ground/helicopter sight module or no ground optics"); return;
         }
         los_capture_unit(&unit,shooter,ground.snapshot);
@@ -158,9 +171,17 @@ static void los_update(void *cursor, const float *position)
     /* The free (cursor) observer draws only the mesh: no weapon, optics or
      * stealth rings, and nothing at all with MESH off. Its mode is fixed, so
      * the ring toggles never restart its sweep. */
-    g_los_extras_authorized_id = detached ? 0xFFFFFFFFu : unit.id;
-    u32 extra_slots = detached ? 0 : los_extras_update(shooter,start);
-    if (detached) mode = los_controls_state() & LOS_CONTROL_MESH ? LOS_MODE_SPOTTING : LOS_MODE_NONE;
+    u32 extra_slots = 0;
+    if (detached) {
+        /* Weapon ranges and the armor cone pinned to the selection stay with it meanwhile. */
+        const u8 *pinned = los_pinned_unit(selected);
+        g_los_extras_authorized_id = pinned ? *(const u32 *)(pinned+0x20) : 0xFFFFFFFFu;
+        if (pinned) extra_slots = los_extras_update(pinned,start,los_controls_raw() >> LOS_CONTROL_PIN_SHIFT);
+        mode = layers & LOS_CONTROL_MESH ? LOS_MODE_SPOTTING : LOS_MODE_NONE;
+    } else {
+        g_los_extras_authorized_id = unit.id;
+        extra_slots = los_extras_update(shooter,start,layers);
+    }
     if (!mode) { los_update_stop(); return; }
     los_detection_profile detection;
     if (!los_detection_prepare(&detection,mode,shooter,&ground)) {
@@ -181,7 +202,7 @@ static void los_update(void *cursor, const float *position)
     if (moved || !same_unit) memcpy(g_los_motion_position,ground.snapshot,sizeof g_los_motion_position);
     g_los_motion_id = unit.id;
     float radius = detached ? g_los_reference_ground_sight : los_detection_radius(&detection);
-    u32 controls = los_controls_state();
+    u32 controls = layers;
     u32 mesh = (controls & LOS_CONTROL_MESH) != 0;
     /* Keep the spotting radius, but spend no terrain slots on disabled rings. */
     if (detached || !(controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH))) detection.count = 0;

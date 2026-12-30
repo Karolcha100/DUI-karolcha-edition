@@ -455,6 +455,7 @@ static int pm_collect(const u8 *panel, pm_model *pm)
     /* own and allied units are always identified; the flag is only refreshed while a visibility module exists */
     int allied = panel[PM_ALLIED] != 0, identified = panel[PM_IDENTIFIED] || allied;
     pm->enemy = !allied;
+    pm->own = panel[PM_OWN] != 0;
     for (u32 i = 0; i < n; i++) {
         void *unit = UnitMapFind(map, ids[i]);
         if (!readable(unit, 8)) continue;

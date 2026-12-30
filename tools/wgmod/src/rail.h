@@ -4,6 +4,7 @@
  * All pointers below belong to this UI callback; none crosses to the IA/LoS thread.
  * See tools/re/rail-notes.md for recovered layouts and fingerprint coverage. */
 #include "rail_layout.h"
+#include "tile_names.h"
 
 #define RH_MAIN_VT    0x01A024D8u
 #define RH_SCORE_VT   0x01A00D70u
@@ -28,6 +29,8 @@ static int g_rh_replacing, g_rh_visible, g_rh_open, g_rh_pressed, g_rh_hover, g_
 static int g_rh_los_open;   /* the LoS tool was open on the last frame */
 static u32 g_rh_tick, g_rh_drawn_events, g_rh_nodes;
 static int g_rh_clock_ran;
+static int g_rh_rule_press;     /* the ruler took this press: its release is ours too */
+static float g_rh_rule_at[2];
 static eq_queue g_rh_events;
 static u32 g_rh_event_press;
 static rh_model g_rh_model;
@@ -111,6 +114,11 @@ static void rh_clock_read(rh_model *m)
 
 /* The LoS tool is open, so the rail shows and serves its buttons. */
 static int rh_los_active(void) { return g_los_overlay && g_los_key_state && los_input_active(); }
+
+/* The LoS layers have their own column, on whether Alt is held or not. */
+static int rh_wide(void) { return g_rail_wide && g_los_overlay && g_los_key_state; }
+/* Otherwise they take the markers' place while the tool is open. */
+static int rh_los_swapped(void) { return !rh_wide() && rh_los_active(); }
 
 /* The stock manager computes +A6 before creating/attaching its speed dropdown
  * (1206F9D..1206FC4, 120A3EA..120A412). Respect that capability AND the native
@@ -266,6 +274,8 @@ static int rh_collect(rh_model *m)
         }
     }
     if (sides == 2) m->own = own;
+    if (m->own >= 0) g_in_side = m->own;
+    m->ruler = g_los_overlay && g_rule_ok; m->ruler_on = g_rule_on != 0;
     float margin = sides == 2 ? events_win_margin() : 0;
     if (margin) {
         int state = ep_score_state(m->score[0],m->score[1],margin);   /* team 0's standing */
@@ -274,10 +284,12 @@ static int rh_collect(rh_model *m)
     rh_roster_update(&g_rh_roster,m,GetTickCount());
     m->open = g_rh_open;
     rh_clock_read(m);
+    if (g_events_active && !events_alert(m->alert,sizeof m->alert,GetTickCount())) m->alert[0] = 0;
     m->events_enabled = g_events_active;
     m->events = &g_rh_events;
-    m->los = rh_los_active();
-    m->controls = los_controls_state() & LOS_CONTROL_TOGGLES;
+    m->los = rh_los_swapped(); m->wide = rh_wide();
+    m->controls = m->wide ? los_layers() : los_controls_state() & LOS_CONTROL_TOGGLES;
+    m->pinned = m->wide ? los_controls_raw() >> LOS_CONTROL_PIN_SHIFT & LOS_CONTROL_TOGGLES : 0;
     if (rh_widget(g_rh_flare,RH_FLARE_VT,0xE5)) {
         m->markers = 1;
         int marker = *(int *)(g_rh_flare+0xDC);
@@ -350,11 +362,13 @@ static void THISCALL rh_score_children(void *w, void *ctx)
 static void rh_reset(void)
 {
     wb_controls_clear();
+    uw_clear();   /* the next match reuses the ids */
     events_reset();
     g_rh_event_press = 0;
     g_rh_visible = g_rh_replacing = g_rh_open = g_rh_pressed = g_rh_hover = g_rh_custom_placing = 0;
     g_rh_los_open = 0;
     g_rh_clock_ran = 0;
+    g_rule_on = 0; g_rh_rule_press = g_ui_mouse_field = 0; g_in_side = -1;
     for (int i = 0; i < 20; i++) ar_team_name_put(i,"");   /* artillery tags: not the last match's players */
     g_rh_timer_view = 0;   /* a new match starts on the countdown */
     memset(&g_rh_roster,0,sizeof g_rh_roster);
@@ -430,8 +444,13 @@ static void rh_draw_after(void *ctx)
     pf_load_once();
     pdraw d = {g_rh_frame.drawer,ctx,g_rh_layout.s,0,0};
     g_pb_n = 0;
+    const char *name = tn_due();
     rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
-    if (pd_submit(&d,"rail")) rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
+    if (name) tn_draw(&d,name,g_rh_layout.s,g_rh_frame.screen[2]);
+    if (pd_submit(&d,"rail")) {
+        rh_draw(&d,&g_rh_layout,&g_rh_model,g_rh_hover);
+        if (name) tn_draw(&d,name,g_rh_layout.s,g_rh_frame.screen[2]);
+    }
     u8 *edit = rh_editor();
     if (edit) {
         /* Left of MSG (FA while LoS is open), top-aligned with it. SetRect re-lays out the editor's children
@@ -440,7 +459,8 @@ static void rh_draw_after(void *ctx)
         const float *button = g_rh_layout.button[g_rh_layout.los ? RH_LOS0+3 : RH_MARK3];   /* the same place */
         const float *r = (const float *)(edit+0x14);
         float w = r[2]-r[0], h = r[3]-r[1];
-        float to[4] = {snap(button[0]-4*d.s-w),snap(button[1]),0,0};
+        float left = g_rh_layout.wide ? g_rh_layout.rect[0] : button[0];   /* clear of the LoS column */
+        float to[4] = {snap(left-4*d.s-w),snap(button[1]),0,0};
         to[2] = to[0]+w; to[3] = to[1]+h;
         memcpy(g_rh_frame.to,to,sizeof to);
         g_rh_frame.move = memcmp(to,r,sizeof to) != 0;
@@ -477,8 +497,19 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
 
 static void rh_action(int action)
 {
+    if (rh_wide() && (action == RH_MESH || (action >= RH_LOS0 && action <= RH_LOS3))) {
+        los_input_active();   /* settles whether a session is open */
+        los_layer_click(action == RH_MESH ? LOS_CONTROL_MESH : 1u<<(action-RH_LOS0));
+        return;
+    }
     if (action == RH_MESH) {
         if (rh_los_active()) los_toggle_mesh();
+        return;
+    }
+    if (action == RH_RULER) {
+        static u32 turned;
+        g_rule_on = g_rule_on ? 0 : ++turned;
+        g_rh_rule_press = 0;
         return;
     }
     if (action == RH_PLAYERS_TOGGLE) {
@@ -520,6 +551,7 @@ static int g_rh_input_ok;   /* the root input hook is in: the bottom panel's wea
 static void rh_input_panel(void *root, void *input, u8 *event)
 {
     wb_controls_input(root,input,event);
+    wb_watch_input(event);
     if (readable(event,0x40)) {
         /* for hover highlights; a modal window blocks them */
         g_ui_mouse[0] = *(float *)(event+0x20); g_ui_mouse[1] = *(float *)(event+0x24);
@@ -533,7 +565,7 @@ static void rh_input_ours(void *root, u8 *event)
         u32 owner = *(u32 *)(event+0x34);
         int blocked = event[0x2C] || ((event[0x33] || owner) && owner != 2);
         float x = *(float *)(event+0x20), y = *(float *)(event+0x24);
-        int current_los = rh_los_active();
+        int current_los = rh_los_swapped();
         int hit = current_los == g_rh_layout.los ? rh_hit(&g_rh_layout,x,y) : 0;
         int left = *(int *)(event+0x38);
         int row = rh_event_hit(&g_rh_layout,x,y);
@@ -557,6 +589,27 @@ static void rh_input_ours(void *root, u8 *event)
     } else { g_rh_pressed = g_rh_hover = 0; g_rh_event_press = 0; }
 }
 
+/* The ruler's share: while it is on, left presses nothing else wanted are its points, and do not reach the battlefield.
+ * Everything else does: orders, the camera, the mouse's own movement, which the game's ground point follows. */
+static void rh_rule_input(u8 *event)
+{
+    if (!readable(event,0x40)) return;
+    u32 owner = *(u32 *)(event+0x34);
+    int left = *(int *)(event+0x38), ours = 0;
+    g_ui_mouse_field = !event[0x2C] && !event[0x33] && (!owner || owner == 2);
+    if (!g_rule_on || !g_rh_visible) { g_rh_rule_press = 0; return; }
+    float x = *(float *)(event+0x20), y = *(float *)(event+0x24);
+    if (left == 1 && g_ui_mouse_field) {
+        g_rule_marks++; g_rh_rule_press = ours = 1;
+        g_rh_rule_at[0] = x; g_rh_rule_at[1] = y;
+    } else if (g_rh_rule_press && left == 2) {
+        float dx = x-g_rh_rule_at[0], dy = y-g_rh_rule_at[1];
+        g_rh_rule_press = 0; ours = !event[0x2C];
+        if (g_ui_mouse_field && dx*dx+dy*dy > RULE_DRAG_PX*RULE_DRAG_PX) g_rule_marks++;
+    }
+    if (ours) { event[0x33] = 1; *(u32 *)(event+0x34) = 0; }
+}
+
 static void rh_follow_click(u8 *event)
 {
     if (readable(event,0x40))
@@ -573,6 +626,7 @@ static void THISCALL rh_input_main(void *root, void *input, u8 *event)
     rh_main_input(root,input,event);
     WG_GUARD(WF_PANEL) { rh_input_panel(root,input,event); }
     WG_GUARD(WF_RAIL) { rh_input_ours(root,event); }
+    WG_GUARD(WF_RAIL) { rh_rule_input(event); }
     /* Let native widgets, the panel and our rail act first: a press any of them
      * consumed is passed as over_ui, which LoS tracking ignores. */
     WG_GUARD(WF_LOS) { rh_follow_click(event); }

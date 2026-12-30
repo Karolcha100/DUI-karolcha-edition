@@ -24,7 +24,7 @@ static int los_extras_draw_strip(void *batch, const los_extras_frame *frame,
 
 static void los_render_extras(void *batch)
 {
-    if (!los_input_active()) return;
+    if (!los_tool_active()) return;
     if (!los_render_enter()) return;
     los_extras_frame *frame = &g_los_extras_render;
     /* A busy exchange keeps this thread's previous copy, as los_render_overlay; a stale one is rejected below. */
@@ -33,11 +33,11 @@ static void los_render_extras(void *batch)
         __sync_lock_release(&g_los_extras_exchange);
     }
     const los_extras_header *h = &frame->header;
-    u32 controls = los_controls_state();
-    u32 flags = controls & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);
-    if (!(controls & LOS_CONTROL_HELD) || !flags ||
-        h->flags != flags || h->id != g_los_extras_authorized_id ||
-        GetTickCount()-h->tick > 250) goto done;
+    /* The frame's layers must all still be on; one just switched on joins with the next frame. Pinned layers stay up
+     * while the mouse is on the HUD, where the cursor hooks that refresh them may not run. */
+    u32 flags = los_layers() & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);
+    if (!h->flags || (h->flags & ~flags) || h->id != g_los_extras_authorized_id ||
+        GetTickCount()-h->tick > (los_input_active() ? 250u : 2000u)) goto done;
     u32 quads = 0;
     if (h->armor) {
         if (!los_extras_draw_strip(batch,frame,0,25,0xFFFFFFFFu,0,&quads) ||

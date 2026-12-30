@@ -128,13 +128,13 @@ static const char *es_pick(const es_sound *sound)
     for (u32 i = g_es_random%sound->files; i; i--) path += slen(path)+1;
     return path;
 }
-/* First pending kind wins: match, score, death, losses, hits, gains, players, beacon, timers.
+/* First pending kind wins: match, score, watched units, enemy planes (there is still time to act), death, losses, hits, gains, players, beacon, timers.
  * A spawn point outranks its parent objective, so its own cue is the one heard when it has one. */
 static u32 es_choose(eq_mask pending)
 {
     static const u32 order[EQ_KINDS] = {
         EQ_MATCH_WON, EQ_MATCH_LOST, EQ_MATCH_DRAW, EQ_MATCH_ENDED, EQ_MATCH_STARTED, EQ_ENEMY_WINNING, EQ_TEAM_WINNING_LOST, EQ_TEAM_WINNING,
-        EQ_ENEMY_WINNING_LOST, EQ_DESTROYED, EQ_SPAWN_LOST, EQ_SPAWN_ENEMY, EQ_OBJECTIVE_LOST, EQ_OBJECTIVE_CONTESTED,
+        EQ_ENEMY_WINNING_LOST, EQ_UNDER_ATTACK, EQ_CONTACT, EQ_ENEMY_AIRCRAFT, EQ_DESTROYED, EQ_SPAWN_LOST, EQ_SPAWN_ENEMY, EQ_OBJECTIVE_LOST, EQ_OBJECTIVE_CONTESTED,
         EQ_OBJECTIVE_ENEMY, EQ_FOB_LOST, EQ_SUPPLY_LOST,
         EQ_BOAT_LOST, EQ_AIR_LOST, EQ_NAVAL_LOST, EQ_DAMAGED, EQ_SUPPRESSED,
         EQ_SPAWN_SECURED, EQ_OBJECTIVE_SECURED, EQ_FOB_CAPTURED, EQ_SUPPLY_CAPTURED, EQ_BOAT_CAPTURED,

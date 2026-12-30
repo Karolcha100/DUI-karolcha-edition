@@ -6,6 +6,8 @@ static int g_countdown = 1;   /* [airport] countdown */
 static int g_label_redesign;     /* [labels] redesign: the redesigned label status elements (labels.h) */
 static int g_label_tiles = 1;        /* [labels] tiles: packed status tiles instead of vanilla's squares */
 static int g_label_lock_tile = 1;    /* [labels] lock_tile: lock-on tile left of the plate instead of the crosshair */
+static u32 g_label_tile_scale = 100; /* [labels] tile_scale: status and lock-on tiles, percent of the size that fits the plate */
+static u32 g_label_tile_name_ms = 500; /* [labels] tile_name_ms: the mouse on a tile this long shows its name, 0 never */
 static int g_label_crit_line = 1;    /* [labels] crit_line: one line of crit words instead of the crit list */
 static int g_label_morale_ring = 1;  /* [labels] morale_ring: morale-coloured plate edge */
 static int g_label_stun_stripes = 1; /* [labels] stun_stripes: stun timer stripes instead of STUNNED; needs crit_line */
@@ -16,16 +18,27 @@ static u32 g_los_overlay_budget = 3000;
 static u32 g_los_overlay_opacity = 100;
 static u32 g_los_overlay_grid_metres = 100; /* [los] grid_m: hidden-ground grid spacing */
 static int g_los_profile;        /* [los] profile: bounded query/render timing logs */
+static int g_sync_log;           /* [debug] sync_log: the simulation's state as numbers in dui.log (sync_log.h) */
 static int g_los_alt_double_tap = 1; /* [los] alt_double_tap: double-tapping left Alt latches the tool */
 static int g_artillery = 1;      /* [artillery] enabled: salvo markers for own and allied stacks (artillery.h) */
+static int g_air_bombs = 1;      /* [aircraft] bombs: where own and allied planes will bomb, and when (aircraft.h) */
+static int g_air_path = 1;       /* [aircraft] path: own planes' planned flight path */
+static int g_air_heli_path = 1;  /* [aircraft] helicopters: own helicopters' way to where they were sent */
+static int g_air_alert = 1;      /* [events] enemy_aircraft: an enemy plane came into sight */
+static int g_orders_always;      /* [orders] always: every own unit's orders, not only the selected ones' */
+static int g_orders_incoming = 1; /* [orders] incoming: arrows for bought units that have not come yet (incoming.h) */
 static int g_orders = 1;         /* [orders] enabled: own selected units' current and queued orders (orders.h) */
 static int g_panel_redraw;      /* [panel] redraw: selected-unit panel replacement */
 static int g_panel_batch = 1;   /* one vertex batch per frame; 0 (one FillRect per rectangle) only as the fallback when the batch path does not match the exe */
 static int g_panel_detail_always;   /* [panel] fire_detail=1: fire detail above every weapon, not only engaged ones */
 static u32 g_panel_scale = 125;     /* [panel] scale: percentage of the redesigned panel's original size */
 static int g_selection;         /* [selection] enabled: unit, control group and airport tabs on the left (selection.h) */
+static int g_start_3d;          /* [selection] start_3d: a match starts with the 3D view on */
+static int g_start_groups;      /* [selection] start_groups: ... with the GROUPS tab open */
+static int g_start_airport = 1; /* [selection] start_airport: ... with the AIRPORT tab, once there are planes */
 static int g_rail_redraw;       /* [rail] redraw: right-side score/marker/player rail */
 static int g_rail_timer;        /* [rail] timer: game clock at the top of the rail */
+static int g_rail_wide = 1;     /* [rail] wide: a second column of LoS layers that stay on without Alt (los_controls.h) */
 static int g_minimap_compass = 1; /* [minimap] compass: upright N/E/S/W on the minimap rim */
 static int g_income_decimals = 1; /* [income] decimals: one decimal place on purchase-button counters */
 static int g_zone_names = -1;     /* [objectives] names: -1 by side, 0 blue (NATO), 1 red (PACT) */
@@ -77,6 +90,10 @@ static void load_config(HANDLE self)
     g_label_redesign = (int)GetPrivateProfileIntA("labels", "redesign", 1, path);
     g_label_tiles = (int)GetPrivateProfileIntA("labels", "tiles", 1, path) != 0;
     g_label_lock_tile = (int)GetPrivateProfileIntA("labels", "lock_tile", 1, path) != 0;
+    g_label_tile_scale = GetPrivateProfileIntA("labels", "tile_scale", 100, path);
+    if (g_label_tile_scale < 50 || g_label_tile_scale > 300) g_label_tile_scale = 100;
+    g_label_tile_name_ms = GetPrivateProfileIntA("labels", "tile_name_ms", 500, path);
+    if (g_label_tile_name_ms > 10000) g_label_tile_name_ms = 500;
     g_label_crit_line = (int)GetPrivateProfileIntA("labels", "crit_line", 1, path) != 0;
     g_label_morale_ring = (int)GetPrivateProfileIntA("labels", "morale_ring", 1, path) != 0;
     g_label_stun_stripes = (int)GetPrivateProfileIntA("labels", "stun_stripes", 1, path) != 0;
@@ -87,21 +104,32 @@ static void load_config(HANDLE self)
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 100, path);
     g_los_overlay_grid_metres = GetPrivateProfileIntA("los", "grid_m", 100, path);
     g_los_profile = (int)GetPrivateProfileIntA("los", "profile", 0, path);
+    g_sync_log = (int)GetPrivateProfileIntA("debug", "sync_log", 0, path) != 0;
     g_los_alt_double_tap = (int)GetPrivateProfileIntA("los", "alt_double_tap", 1, path) != 0;
     g_orders = (int)GetPrivateProfileIntA("orders", "enabled", 1, path) != 0;
+    g_orders_always = (int)GetPrivateProfileIntA("orders", "always", 0, path) != 0;
+    g_orders_incoming = (int)GetPrivateProfileIntA("orders", "incoming", 1, path) != 0;
     g_artillery = (int)GetPrivateProfileIntA("artillery", "enabled", 1, path) != 0;
+    g_air_bombs = (int)GetPrivateProfileIntA("aircraft", "bombs", 1, path) != 0;
+    g_air_path = (int)GetPrivateProfileIntA("aircraft", "path", 1, path) != 0;
+    g_air_heli_path = (int)GetPrivateProfileIntA("aircraft", "helicopters", 1, path) != 0;
+    g_air_alert = (int)GetPrivateProfileIntA("events", "enemy_aircraft", 1, path) != 0;
     g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 1, path);
     g_panel_detail_always = (int)GetPrivateProfileIntA("panel", "fire_detail", 0, path) == 1;
     g_panel_scale = GetPrivateProfileIntA("panel", "scale", 125, path);
     if (g_panel_scale > 200) g_panel_scale = 125;
     if (g_panel_scale < 75) g_panel_scale = 75;   /* smaller, the text can't shrink any more and overlaps */
     g_selection = (int)GetPrivateProfileIntA("selection", "enabled", 1, path) != 0;
+    g_start_3d = (int)GetPrivateProfileIntA("selection", "start_3d", 0, path) != 0;
+    g_start_groups = (int)GetPrivateProfileIntA("selection", "start_groups", 0, path) != 0;
+    g_start_airport = (int)GetPrivateProfileIntA("selection", "start_airport", 1, path) != 0;
     g_rail_redraw = (int)GetPrivateProfileIntA("rail", "redraw", 1, path);
     g_rail_timer = (int)GetPrivateProfileIntA("rail", "timer", 1, path);
+    g_rail_wide = (int)GetPrivateProfileIntA("rail", "wide", 1, path) != 0;
     g_minimap_compass = (int)GetPrivateProfileIntA("minimap", "compass", 1, path);
     g_income_decimals = (int)GetPrivateProfileIntA("income", "decimals", 1, path);
     char names[8];
-    GetPrivateProfileStringA("objectives", "names", "0", names, sizeof names, path);
+    GetPrivateProfileStringA("objectives", "names", "blue", names, sizeof names, path);
     for (char *c = names; *c; c++) *c |= 0x20; /* BLUE = blue */
     g_zone_names = !memcmp(names, "blue", 5) ? 0 : !memcmp(names, "red", 4) ? 1 : -1;
     GetPrivateProfileStringA("panel", "font", "BOMBARD_.ttf", g_panel_font, sizeof g_panel_font, path);

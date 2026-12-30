@@ -249,6 +249,10 @@ int main(void)
 
     state_tests();
 
+    /* Tile size: fits the plate, never below what can be read, then the player's percentage. */
+    CHECK(lr_tile_side(16, 11, 100) == 16 && lr_tile_side(5, 11, 100) == 11 && lr_tile_side(16, 11, 150) == 24);
+    CHECK(lr_tile_side(5, 11, 200) == 22 && lr_tile_side(16, 11, 50) == 8 && lr_tile_side(5, 5, 50) == 6);
+
     /* plate snapping: a plate sliding across sub-pixel positions keeps its pixel width, ring band widths and inner
      * span, with pixel centres at n + 0.5 (this rasteriser) or at n (D3D9) */
     for (int conv = 0; conv < 2; conv++) {

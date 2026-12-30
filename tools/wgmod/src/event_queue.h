@@ -14,7 +14,7 @@ enum {
     EQ_MATCH_STARTED, EQ_MATCH_ENDED, EQ_TEAM_WINNING, EQ_TEAM_WINNING_LOST, EQ_ENEMY_WINNING,
     EQ_ENEMY_WINNING_LOST, EQ_SPAWN_SECURED, EQ_SPAWN_LOST,
     EQ_OBJECTIVE_CONTESTED, EQ_OBJECTIVE_LOST_ENEMY, EQ_SPAWN_ENEMY, EQ_SPAWN_LOST_ENEMY,
-    EQ_MATCH_WON, EQ_MATCH_LOST, EQ_MATCH_DRAW, EQ_KINDS
+    EQ_MATCH_WON, EQ_MATCH_LOST, EQ_MATCH_DRAW, EQ_ENEMY_AIRCRAFT, EQ_UNDER_ATTACK, EQ_CONTACT, EQ_KINDS
 };
 /* A set of kinds. */
 typedef unsigned long long eq_mask;
@@ -30,14 +30,14 @@ static const char *const eq_keys[EQ_KINDS] = {
     "spawn_point_secured", "spawn_point_lost",
     "objective_contested", "objective_lost_by_enemy",
     "spawn_point_secured_by_enemy", "spawn_point_lost_by_enemy",
-    "match_won", "match_lost", "match_draw"
+    "match_won", "match_lost", "match_draw", "enemy_aircraft_spotted", "watched_unit_attacked", "watched_unit_contact"
 };
 /* Sounds of keys missing from dui.ini: the shipped values, in eq_keys order (tests/check-config.py compares). */
 static const char *const eq_default_sounds[EQ_KINDS] = {
     "native", "0", "0", "1", "native", "native", "native", "0", "1", "0", "1",
     "0", "1", "0", "1", "0", "1", "1", "1", "0", "0", "0",
     "0", "0", "0", "0", "0", "0", "0", "native", "0", "0", "0",
-    "0", "0", "0"
+    "0", "0", "0", "1", "1", "1"
 };
 static const char *const eq_labels[EQ_KINDS] = {
     "Beacon placed", "Half of battle time elapsed", "Quarter of battle time remaining", "Unit destroyed",
@@ -49,7 +49,7 @@ static const char *const eq_labels[EQ_KINDS] = {
     "Enemy team is winning", "Enemy team is no longer winning", "Spawn point secured", "Spawn point lost",
     "Objective contested", "Objective lost by enemy",
     "Spawn point secured by enemy", "Spawn point lost by enemy",
-    "Match won", "Match lost", "Match drawn"
+    "Match won", "Match lost", "Match drawn", "Enemy aircraft", "Under attack", "Contact"
 };
 typedef struct {
     u32 revision, time_ms, count, kind, subject;
@@ -88,6 +88,9 @@ static u32 eq_family(u32 kind)
     case EQ_NAVAL_SECURED: case EQ_NAVAL_LOST: return 6;
     case EQ_SPAWN_SECURED: case EQ_SPAWN_LOST:
     case EQ_SPAWN_ENEMY: case EQ_SPAWN_LOST_ENEMY: return 7;
+    case EQ_ENEMY_AIRCRAFT: return 8;   /* identifying a plane replaces its "unidentified" row */
+    case EQ_UNDER_ATTACK: return 9;     /* a row per unit, also for two of a name */
+    case EQ_CONTACT: return 10;
     default: return 0;
     }
 }

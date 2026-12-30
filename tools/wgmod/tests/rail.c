@@ -146,6 +146,7 @@ static void backdrop(void)
 }
 
 
+static int g_rail_wide;
 #include "../src/los_controls.h"
 #include "../src/rail_layout.h"
 #include "../src/minimap_layout.h"
@@ -166,7 +167,7 @@ static void render_rail_h(rh_model *m, float scale, const char *name, int hover)
         CHECK(rh_hit(&l,(r[0]+r[2])/2,(r[1]+r[3])/2) == i);
     }
     CHECK(rh_hit(&l,W-7,25) == RH_NONE);
-    CHECK(l.button[m->los ? RH_MARK0 : RH_LOS0][2] == 0);
+    CHECK(m->wide || l.button[m->los ? RH_MARK0 : RH_LOS0][2] == 0);
     if (!m->speeds) CHECK(l.button[RH_FASTER][2] == 0);
     if (m->open == 1 && m->count[0]+m->count[1] == 20)
         CHECK(l.players[3] >= l.players[1]+392*l.s);
@@ -357,6 +358,74 @@ static void test_clock(void)
     up.speeds = 0; render_rail(&up,1,"clock-count-up");
 }
 
+/* The wide rail: both button sets at once, layers pinned without Alt, and the roster and tips clear of the new column. */
+static void test_wide_rail(const rh_model *base)
+{
+    u32 saved = g_los_controls;
+    rh_model m = *base;
+    rh_layout narrow, l;
+    CHECK(rh_arrange(&narrow,W-8,24,H-24,1,&m));
+    m.wide = 1;
+    CHECK(rh_arrange(&l,W-8,24,H-24,1,&m));
+    CHECK(l.rect[2] == narrow.rect[2] && l.rect[0] == narrow.rect[0]-43 && l.x == narrow.x);
+    CHECK(l.players[2] <= l.rect[0]+1 && !rh_same_controls(&narrow,&l));
+    for (int id = RH_FASTER; id <= RH_TIMER; id++) {   /* nothing of the old column moved, and nothing overlaps */
+        if (id >= RH_LOS0 && id <= RH_LOS3) continue;
+        if (id != RH_MESH) CHECK(!memcmp(l.button[id],narrow.button[id],sizeof l.button[id]));
+    }
+    static const int layer[5] = {RH_LOS0,RH_LOS1,RH_LOS2,RH_LOS3,RH_MESH};
+    for (int i = 0; i < 5; i++) {
+        const float *r = l.button[layer[i]];
+        CHECK(r[0] > l.rect[0] && r[2] < l.x && r[1] > l.rect[1] && r[3] < l.rect[3]);
+        CHECK(rh_hit(&l,(r[0]+r[2])/2,(r[1]+r[3])/2) == layer[i]);
+        if (i) CHECK(r[1] >= l.button[layer[i-1]][3]);
+    }
+    {   /* the ruler's button: a place of its own in both rails, nothing else moves */
+        rh_layout n, w;
+        rh_model u = *base;
+        u.ruler = 1; CHECK(rh_arrange(&n,W-8,24,H-24,1,&u));
+        u.wide = 1; CHECK(rh_arrange(&w,W-8,24,H-24,1,&u));
+        const rh_layout *both[2] = {&n,&w};
+        for (int k = 0; k < 2; k++) {
+            const float *q = both[k]->button[RH_RULER];
+            CHECK(q[2] > q[0] && q[1] > both[k]->rect[1] && q[3] < both[k]->rect[3] && q[0] > both[k]->rect[0] && q[2] < both[k]->rect[2]);
+            CHECK(rh_hit(both[k],(q[0]+q[2])/2,(q[1]+q[3])/2) == RH_RULER);
+        }
+        CHECK(n.button[RH_RULER][1] >= n.button[RH_PLAYERS_TOGGLE][3] && w.button[RH_RULER][1] >= w.button[RH_MESH][3]);
+        CHECK(!narrow.button[RH_RULER][2] && !memcmp(w.button[RH_MESH],l.button[RH_MESH],sizeof l.button[0]));
+        u.ruler_on = 1; render_rail_h(&u,1.5f,"ruler",RH_RULER);
+        u.wide = 0; render_rail_h(&u,1,"ruler-narrow",0);
+    }
+    g_rail_wide = 1; g_los_controls = LOS_CONTROL_MESH << LOS_CONTROL_SAVED_SHIFT;
+    CHECK(!los_controls_shown_of(g_los_controls));
+    /* Without Alt a click pins; spotting and exposure share a sweep, so one replaces the other; the rest add up. */
+    los_layer_click(LOS_CONTROL_ARMOR); los_layer_click(LOS_CONTROL_OPTICS); los_layer_click(LOS_CONTROL_WEAPONS);
+    CHECK(los_controls_shown_of(g_los_controls) == (LOS_CONTROL_ARMOR|LOS_CONTROL_OPTICS|LOS_CONTROL_WEAPONS));
+    CHECK(!los_controls_state());   /* no session: the narrow rail's word is untouched */
+    los_layer_click(LOS_CONTROL_STEALTH);
+    CHECK(los_controls_shown_of(g_los_controls) == (LOS_CONTROL_ARMOR|LOS_CONTROL_STEALTH|LOS_CONTROL_WEAPONS));
+    /* A session adds its own; its detection rings win over pinned ones; a click takes a layer off altogether. */
+    g_los_controls |= LOS_CONTROL_HELD|LOS_CONTROL_MESH;
+    CHECK(los_controls_shown_of(g_los_controls) == (LOS_CONTROL_ARMOR|LOS_CONTROL_STEALTH|LOS_CONTROL_WEAPONS|LOS_CONTROL_MESH));
+    los_layer_click(LOS_CONTROL_OPTICS);
+    CHECK(los_controls_shown_of(g_los_controls) == (LOS_CONTROL_ARMOR|LOS_CONTROL_OPTICS|LOS_CONTROL_WEAPONS|LOS_CONTROL_MESH));
+    los_layer_click(LOS_CONTROL_WEAPONS);
+    CHECK(!(los_controls_shown_of(g_los_controls) & LOS_CONTROL_WEAPONS));
+    m.controls = los_controls_shown_of(g_los_controls); m.pinned = g_los_controls >> LOS_CONTROL_PIN_SHIFT & LOS_CONTROL_TOGGLES;
+    render_rail(&m,1.5f,"wide-session");
+    /* The session ends, also with the match: what it had is saved, the pins stay. */
+    los_controls_end();
+    CHECK(los_controls_shown_of(g_los_controls) == (LOS_CONTROL_ARMOR|LOS_CONTROL_STEALTH));
+    CHECK((g_los_controls & LOS_CONTROL_SAVED) == (LOS_CONTROL_MESH|LOS_CONTROL_OPTICS) << LOS_CONTROL_SAVED_SHIFT);
+    m.controls = m.pinned = LOS_CONTROL_ARMOR|LOS_CONTROL_OPTICS;
+    render_rail_h(&m,1.5f,"wide-pinned",RH_LOS3);
+    strcpy(m.alert,"Enemy aircraft: SU-24MK");
+    render_rail(&m,1.5f,"alert"); m.alert[0] = 0;
+    m.open = 1; render_rail(&m,1,"wide-roster");
+    g_rail_wide = 0; CHECK(!los_controls_shown_of(g_los_controls));   /* the narrow rail has no way to take pins off */
+    g_los_controls = saved;
+}
+
 int main(void)
 {
     test_minimap();
@@ -440,11 +509,12 @@ int main(void)
         render_rail(&g,1.25f,"roster-wide");
     }
     render_rail(&m,1,"collapsed-s100");
+    test_wide_rail(&m);
     m.dim[1] = 1; render_rail(&m,1.5f,"score-leading"); m.dim[0] = 1; render_rail(&m,1.5f,"score-draw");
     m.dim[0] = m.dim[1] = 0;
     render_rail_h(&m,1,"hover-speed",RH_FASTER);
     render_rail_h(&m,1,"hover-players",RH_PLAYERS_TOGGLE);
-    for (int id = RH_FASTER; id <= RH_TIMER; id++) CHECK(rh_tip(id) != 0);
+    for (int id = RH_FASTER; id <= RH_RULER; id++) CHECK(rh_tip(id) != 0);
     CHECK(rh_tip(RH_NONE) == 0);
     m.open = 1; render_rail(&m,1,"roster-s100");
     render_rail(&m,1.5f,"roster-s150");

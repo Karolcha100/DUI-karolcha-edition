@@ -231,7 +231,7 @@ A unit moving in its stack's formation shows its stack's order (move, fast move,
 | move, follow | cyan | arrowhead |
 | supply (resupply a unit, ask for or fetch supply) | supply yellow, as the LoS supply ring | arrowhead |
 | fast move | steel blue | arrowhead |
-| reverse | burnt orange, solid | two wide arrowheads (`<<`) pointing back towards the unit |
+| reverse | dark violet, solid | two wide arrowheads (`<<`) pointing back towards the unit |
 | hunt (attack-move) | orange, hatched (45 m dashes, 30 m gaps) | arrowhead |
 | attack, fire position | red, straight | circle on the target, no arrowhead |
 | unload | none in place; green if it has somewhere to go | green circle |
@@ -281,6 +281,60 @@ regression coverage; native Windows performance and visual validation are still 
 The ground target's sight offset uses the stock game data (0,0,520 engine units); data mods changing
 that offset require a corresponding code change. The old probes, test shapes, tracing and compatibility
 modes have been removed.
+
+**Bombing markers** (`[aircraft] bombs=1`, the default; needs `[los] enabled=1`). A red X lies where your own or an
+ally's plane will bomb, sized by the bombs' blast radius (25 to 70 m), with `DROP Ns` until the first bomb leaves the
+plane, `HIT Ns` until it lands, the bombs and their HE, and an ally's name. The times solve the game's own release
+condition along the plane's planned path, turns included; `--` means its present course does not pass over the target.
+The X appears with the order: while the attack is still queued behind the take-off the times are `~`, by distance alone.
+Once bombs are falling, `HIT` counts down the game's own impact tick, and the X goes with the last one. Planes at one
+spot share an X. Bomb racks only: missiles have no marker. Enemy bombing is never shown.
+
+**Flight paths** (`[aircraft] path=1`, the default). White dashes along each of your planes' planned path, at the height
+it flies, independent of `[orders]` and of the selection, with an arrowhead at the end. `[aircraft] helicopters=1` (the
+default) does the same for your helicopters: straight to where they were sent, at their height over the ground below.
+
+**Orders always on** (`[orders] always=1`, off by default). The orders of all your units stay on screen, a little fainter
+for those not selected.
+
+**Enemy aircraft warning** (`[events] enemy_aircraft=1`, the default; needs the event log). When your side comes to see an
+enemy plane: an alarm (`enemy_aircraft_spotted`), a row in the log and a banner beside the rail for six seconds. The type
+is named once the plane is identified. A plane out of sight for 30 s is announced again.
+
+**Watched units.** Two buttons stand left of the unit panel for your own units (they need the event log). While the bell is lit, any
+damage or suppression to a unit of that stack, on screen or off, gives an alarm (`watched_unit_attacked`), a log row and the
+banner: at the first hit, again after 10 s without one, and every 30 s of a lasting attack. Units are forgotten when they
+die and at the end of the match.
+
+The binoculars above it report enemies that very unit sees (`watched_unit_contact`): "Contact: SCOUT sees T-72 +2", and Space
+goes there. An enemy it has not seen for 30 s is news again; one unit reports at most every 10 s; what it already saw when
+you switched it on is not reported. "Sees" is the game's own record of who found the enemy or, when somebody else did, the
+same test the LoS tool makes with the unit's optics, the enemy's stealth and the line of sight. Only enemies your side sees
+are considered. Planes count only when this unit is the one that found them.
+
+**Bought units on their way** (`[orders] incoming=1`). From the purchase until the units appear, a dashed arrow runs from
+where they will enter the map to where you sent them, blue on the left team of the score and red on the right one. It is
+straight: the game plans the route when they set off. Your own purchases only, not planes.
+
+**Ruler** (DIST on the rail). Click two points on the battlefield, or drag from one to the other, for the ground distance in
+metres that ranges in the game go by. Another click starts over, DIST again ends it. Meanwhile left clicks do not select;
+right clicks still give orders.
+
+**Tile names** (`[labels] tile_name_ms=500`, 0 = never). Rest the mouse on a status or lock-on tile, or on a status tile of
+the selection panel, to see what it means. The rail draws the box, so it needs `[rail] redraw=1`.
+
+**Open when a match starts** (`[selection] start_airport=1`, `start_groups=0`, `start_3d=0`). The airport tab opens once
+there are planes. It shares its place with the control groups, which show until then if both are on.
+
+**Tile size** (`[labels] tile_scale=100`, 50 to 300 percent) sizes the status and lock-on tiles apart from the label. Tiles
+no longer shrink below about 11 (status) and 15 pixels (lock-on), times the HUD's scale, on distant, small labels.
+
+**Wide rail** (`[rail] wide=1`, the default). SLT, OPT, WPN, FA and MESH have a column of their own. A layer clicked on
+without Alt stays on for the selected unit (the first one of a stack), marked by a bar, until clicked off; ring sets can be
+combined except SLT with OPT. While Alt is held a click works on that session, as before. `wide=0` restores the slim rail.
+
+The mechanics are in `../re/aircraft-notes.md`. `dui.log` of two matches (Linux, Proton) shows bomb markers, both kinds of path and enemy planes
+coming into sight, without faults; the bell, the binoculars, tile sizes and native Windows are pending.
 
 ## Faults
 
@@ -348,6 +402,9 @@ target sight, a route that belongs to another order, each order type's look (col
 arrowhead, circles), stop orders, fading and render expiry, bounded
 terrain queries with a cached steady state, and water without terrain. Engine design and addresses are in
 [the order display notes](../re/order-display-notes.md).
+
+`sh tests/run-aircraft.sh` checks the bomb markers, paths and spotting on a mock match, then the fall and the moment of
+release against the game's own machine code, run in the unicorn emulator (`pip install unicorn`; skipped without it).
 
 `sh tests/run-artillery.sh` checks the salvo marker's fingerprints, class vtables, module keys, the ammunition
 fields it reads (decoded from the property registration) and its globals against the executable. It then tests
@@ -428,6 +485,11 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `weapon_icons.h` | Weapons-off icon prediction and installation |
 | `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
 | `orders.h` | Visible orders: sim-side order/route/queue capture, ground ribbons and their submission |
+| `aircraft.h` | Bomb markers, flight paths and enemy planes coming into sight |
+| `incoming.h` / `ruler.h` | Bought units' way in; the distance tool |
+| `tile_names.h` | The name of the status tile under the mouse |
+| `unit_watch.h` / `contacts.h` | The units whose bell or binoculars are on; what a watched unit sees |
+| `los_record.h` | The LoS mesh kept as finished quads; joined grid lines; off-screen culling |
 | `artillery.h` / `artillery_ring.h` | Artillery salvo marker: stack orders, guns and rounds; the ring's layout |
 | `panel*.h` | Selected-unit model, simulation snapshots, input, layout and rendering |
 | `events.h` / `event_queue.h` / `event_policy.h` | Native event collection, admission filters and bounded copied-data history |
@@ -664,7 +726,9 @@ sample stacks (one unit, one unit firing, four units firing with two carrying pa
 (the batched one by rasterising the vertex and index buffers), checks they're identical and writes the images to
 `build/panel-*.ppm`.
 
-None of the features change the simulation, so multiplayer sync shouldn't be affected (untested).
+None of the features change the simulation. One network match has been played against a player without the mod, and it stayed in sync; what else was checked
+is in `../re/sync-notes.md`. To check a match of your own, set `[debug] sync_log=1` in `dui.ini`, play it, watch its replay
+in the same session and run `python3 tests/compare-sync.py dui.log`: the numbers of both must be the same.
 Reverse-engineering notes and helper scripts are in `../re/`.
 
 ### Line of sight

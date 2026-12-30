@@ -391,10 +391,10 @@ static u32 los_extras_update_candidate(los_extras_header candidate, long long st
     return frame->header.next-before;
 }
 
-static u32 los_extras_update(const u8 *shooter, long long start)
+static u32 los_extras_update(const u8 *shooter, long long start, u32 layers)
 {
     los_extras_header candidate;
-    if (!los_extras_prepare(&candidate,shooter,los_controls_state())) {
+    if (!los_extras_prepare(&candidate,shooter,layers)) {
         g_los_extras_authorized_id = 0xFFFFFFFFu; return 0;
     }
     return los_extras_update_candidate(candidate,start);

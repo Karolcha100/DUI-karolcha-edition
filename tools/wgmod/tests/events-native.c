@@ -102,6 +102,9 @@ static u32 GetPrivateProfileIntA(const char *section, const char *key, int fallb
     if (!strcmp(key,"merge_ms")) return 999999; /* invalid setting falls back */
     return (u32)fallback;
 }
+static void (*g_air_spotted)(const u8 *, int, int);   /* aircraft.h */
+static void (*g_ct_contact)(const u8 *, const u8 *, int, u32);   /* contacts.h */
+static int g_ct_ok;
 #include "../src/events.h"
 
 static u8 local[0x60], ally[0x60], manager[0x50], unit[0x100], module[0x240];
@@ -322,6 +325,69 @@ static void *producer(void *arg)
     for (int i = 0; i < 1000; i++) events_message(kind,"Concurrent",0);
     return 0;
 }
+/* The bell: a watched unit's first hit is announced, on screen and below every threshold; a lasting attack again only
+ * after a while, a new one after a quiet spell; its death ends the watch. */
+static void watch_checks(void)
+{
+    char banner[96];
+    clear(); g_events_sound[EQ_UNDER_ATTACK].cue = ES_ALARM;
+    int cues = audio_calls; float hit = .5f;
+    float *time = (float *)(world+0x98), start = *time;
+    *(float *)(module+0x190) = *(float *)(module+0x19C) = 0; *(float *)(module+0x194) = 100;
+    g_events_damage_min = 1000; g_events_suppression_min = 1000; g_events_offscreen = 1;
+    events_batch(module,&hit,0); assert(!g_events.count);   /* nobody asked */
+    u32 id = 41; assert(uw_toggle(UW_BELL,&id,1) && uw_all(UW_BELL,&id,1));
+    wall_tick += 5000; events_batch(module,&hit,0); events_audio();
+    assert(g_events.count == 1 && g_events.row[0].kind == EQ_UNDER_ATTACK && audio_calls == cues+1);
+    assert(!strcmp(g_events.row[0].text,"Under attack: Leopard 2") && g_events.row[0].located);
+    assert(events_alert(banner,sizeof banner,GetTickCount()) && !strcmp(banner,"Under attack: Leopard 2"));
+    u32 serial = g_events.serial;
+    for (int i = 0; i < 28; i++) { *time += 1; events_batch(module,&hit,0); }
+    assert(g_events.serial == serial);                     /* the same attack */
+    *time += 3; events_batch(module,&hit,0); assert(g_events.serial == serial+1);   /* half a minute of it */
+    *time += 11; events_batch(module,&hit,0); assert(g_events.serial == serial+2);  /* quiet, then a new one */
+    float none = 0; *time += 60; events_batch(module,&none,0); assert(g_events.serial == serial+2);   /* no effect, no news */
+    next_damage = 200; events_batch(module,&none,0); assert(g_events.serial == serial+3 && !uw_all(UW_BELL,&id,1) && !g_uw[UW_BELL].count);
+    /* A stack: one click for all, and the rest of a half-watched one first. */
+    u32 stack[3] = {1,2,3};
+    uw_add(UW_BELL,2); assert(uw_toggle(UW_BELL,stack,3) && g_uw[UW_BELL].count == 3 && uw_all(UW_BELL,stack,3) && !uw_all(UW_EYES,stack,3));
+    assert(!uw_toggle(UW_BELL,stack,3) && !g_uw[UW_BELL].count);
+    for (u32 i = 0; i < UW_MAX; i++) assert(uw_add(UW_BELL,100+i));
+    assert(!uw_add(UW_BELL,7) && !uw_toggle(UW_BELL,stack,3)); uw_clear(); assert(!g_uw[UW_BELL].count && !uw_find(UW_BELL,100));
+    *(float *)(module+0x190) = *(float *)(module+0x19C) = 0; *time = start; audio_calls = cues; clear();
+}
+/* The binoculars' report: names, the count of others, an unidentified enemy left unnamed, one alarm each. */
+static void contact_checks(void)
+{
+    char banner[96];
+    clear(); g_events_sound[EQ_CONTACT].cue = ES_ALARM;
+    int cues = audio_calls; wall_tick += 5000;
+    events_contact(unit,unit,1,2); events_audio();
+    assert(g_events.count == 1 && audio_calls == cues+1 && !strcmp(g_events.row[0].text,"Contact: Leopard 2 sees Leopard 2 +2"));
+    assert(g_events.row[0].located && events_alert(banner,sizeof banner,GetTickCount()) && !strcmp(banner,g_events.row[0].text));
+    wall_tick += 5000; events_contact(unit,unit,0,0); events_audio();
+    assert(audio_calls == cues+2 && !strcmp(g_events.row[0].text,"Contact: Leopard 2 sees an unidentified unit"));
+    audio_calls = cues; clear();
+}
+/* An enemy plane: unnamed until identified, one alarm, one row per plane, and the banner's few seconds. */
+static void aircraft_checks(void)
+{
+    char banner[96];
+    clear(); g_events_sound[EQ_ENEMY_AIRCRAFT].cue = ES_ALARM;
+    int cues = audio_calls; wall_tick += 5000;
+    assert(!events_alert(banner,sizeof banner,GetTickCount()));
+    events_aircraft(unit,0,1); events_audio();
+    assert(g_events.count == 1 && audio_calls == cues+1 && !strcmp(g_events.row[0].text,"Enemy aircraft: unidentified"));
+    assert(g_events.row[0].located && events_alert(banner,sizeof banner,GetTickCount()) && !strcmp(banner,"Enemy aircraft: unidentified"));
+    wall_tick += 2000; events_aircraft(unit,1,0); events_audio();   /* its name replaces the row, silently */
+    assert(g_events.count == 1 && audio_calls == cues+1 && !strcmp(g_events.row[0].text,"Enemy aircraft: Leopard 2"));
+    assert(events_alert(banner,sizeof banner,GetTickCount()) && !strcmp(banner,"Enemy aircraft: Leopard 2"));
+    *(u32 *)(unit+0x20) = 77; events_aircraft(unit,1,1); *(u32 *)(unit+0x20) = 41;   /* another of the type: its own row */
+    assert(g_events.count == 2);
+    wall_tick += EVENTS_ALERT_MS; assert(!events_alert(banner,sizeof banner,GetTickCount()));
+    g_events_active = 0; events_aircraft(unit,1,1); g_events_active = 1; assert(g_events.count == 2);
+    audio_calls = cues; clear();
+}
 static void config_checks(void)
 {
     config_mode = 1; events_config("mock.ini");
@@ -529,7 +595,7 @@ static void sound_checks(void)
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_AIR_LOST, ES_ALARM, ES_NAVAL_LOST,
         ES_ALARM, ES_SUPPLY_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM,
         ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM,
-        ES_OBJECTIVE_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM
+        ES_OBJECTIVE_LOST, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM, ES_ALARM
     };
     es_sound s;
     for (u32 i = 0; i < EQ_KINDS; i++) {
@@ -1112,6 +1178,7 @@ int main(void)
         EQ_BIT(EQ_AIR_SECURED)|EQ_BIT(EQ_AIR_LOST)|EQ_BIT(EQ_NAVAL_SECURED)|EQ_BIT(EQ_NAVAL_LOST)|EQ_BIT(EQ_SPAWN_SECURED)|EQ_BIT(EQ_SPAWN_LOST);
     for (u32 kind = EQ_MATCH_STARTED; kind <= EQ_ENEMY_WINNING_LOST; kind++) seen |= EQ_BIT(kind); /* match_checks */
     seen |= EQ_BIT(EQ_MATCH_WON)|EQ_BIT(EQ_MATCH_LOST)|EQ_BIT(EQ_MATCH_DRAW); /* result_checks */
+    aircraft_checks(); watch_checks(); contact_checks(); seen |= EQ_BIT(EQ_CONTACT); seen |= EQ_BIT(EQ_ENEMY_AIRCRAFT)|EQ_BIT(EQ_UNDER_ATTACK);
     assert(seen == EQ_BIT(EQ_KINDS)-1);
     /* Every popup is shown, whether or not the log takes its row from this path. */
     int shown = popup_calls;
@@ -1149,6 +1216,6 @@ int main(void)
     for (int i = 0; i < 4; i++) assert(!pthread_join(threads[i],0));
     assert(g_events.count == 4);
     for (u32 i = 0; i < g_events.count; i++) assert(g_events.row[i].count == 1000);
-    puts("events native boundary: thresholds/config, screen filters, 36 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
+    puts("events native boundary: thresholds/config, screen filters, 39 native/selected/custom cues, match start/end, score margin, per-objective text/sounds, priority/cooldowns, camera/audio ABI and lifecycle pass");
     return 0;
 }

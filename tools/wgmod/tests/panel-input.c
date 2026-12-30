@@ -45,6 +45,7 @@ static void WbToggleAction(void *listener, void *button, int active)
     (*(u32 *)(action_component + 0x108))++;
     actions++; action_active = active;
 }
+static void log_hex(const char *s, u32 v) { (void)s; (void)v; }
 #include "../src/panel_buttons.h"
 
 #define CHECK(x) do { if (!(x)) { printf("FAIL panel input line %d: %s\n", __LINE__, #x); fails++; } } while (0)
@@ -122,6 +123,24 @@ int main(void)
         hk_panel_input(panel, 0, event);
         CHECK(event[0x33] == (k == 0));
     }
+    /* The bell takes a press and release on it with the same stack selected, and nothing else. */
+    g_pl_hits.watch_shown[UW_BELL] = g_pl_hits.watch_shown[UW_EYES] = 1;
+    pl_set(g_pl_hits.watch[UW_BELL], 190, 270, 220, 300); pl_set(g_pl_hits.watch[UW_EYES], 190, 237, 220, 267);
+    g_pm.n = 2; g_pm.id[0] = 7; g_pm.id[1] = 8;
+    #define BELL_AT(phase, px, modal) do { u8 e[0x50] = {0}; *(float *)(e + 0x20) = (px); *(float *)(e + 0x24) = bell_y; \
+        *(int *)(e + 0x38) = (phase); e[0x2C] = (modal); wb_watch_input(e); taken = e[0x33]; } while (0)
+    int taken; float bell_y = 280;
+    BELL_AT(1, 200, 0); CHECK(taken && !uw_find(UW_BELL, 7)); BELL_AT(2, 200, 0); CHECK(taken && uw_all(UW_BELL, g_pm.id, 2));
+    BELL_AT(1, 200, 0); BELL_AT(2, 200, 0); CHECK(!uw_find(UW_BELL, 7) && !uw_find(UW_BELL, 8));
+    BELL_AT(2, 200, 0); CHECK(!uw_find(UW_BELL, 7));                                       /* release without a press */
+    BELL_AT(1, 500, 0); CHECK(!taken); BELL_AT(2, 200, 0); CHECK(!uw_find(UW_BELL, 7));    /* pressed elsewhere */
+    BELL_AT(1, 200, 0); g_pm.id[1] = 9; BELL_AT(2, 200, 0); CHECK(!uw_find(UW_BELL, 7));   /* another selection meanwhile */
+    BELL_AT(1, 200, 1); CHECK(!taken); BELL_AT(2, 200, 0); CHECK(!uw_find(UW_BELL, 7));    /* under a modal window */
+    g_pl_hits.watch_shown[UW_BELL] = 0; BELL_AT(1, 200, 0); CHECK(!taken); BELL_AT(2, 200, 0); CHECK(!uw_find(UW_BELL, 7));
+    /* The binoculars have a list of their own; a press on one button and release on the other is no click. */
+    g_pl_hits.watch_shown[UW_BELL] = 1; bell_y = 250; BELL_AT(1, 200, 0); BELL_AT(2, 200, 0);
+    CHECK(taken && uw_all(UW_EYES, g_pm.id, 2) && !uw_find(UW_BELL, 7));
+    BELL_AT(1, 200, 0); bell_y = 280; BELL_AT(2, 200, 0); CHECK(uw_all(UW_EYES, g_pm.id, 2) && !uw_find(UW_BELL, 7));
     puts(fails ? "panel input: FAIL" : "panel input: ownership refresh, scaled routing, off/on, blocked clicks and fire-detail blocks pass");
     return fails ? 1 : 0;
 }

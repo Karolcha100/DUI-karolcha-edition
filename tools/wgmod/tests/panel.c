@@ -86,6 +86,7 @@ static void t_fire(pm_wpn *o, const u8 *weapon, const u8 *turret, int moving, in
 }
 
 static int fails;
+static pm_model g_bell_model;   /* a stack of four, for the bell */
 
 static int inside(const float *a, const float *b, const float *c, float px, float py)
 {
@@ -294,6 +295,7 @@ static void samples(void)
         }
         g_panel_detail_always = k == 8;     /* [panel] fire_detail=1: detail for a weapon that isn't engaged */
         char path[64];
+        if (!strcmp(names[k], "four")) { g_bell_model = m; for (u32 i = 0; i < 4; i++) g_bell_model.id[i] = 21 + i; }
         sprintf(path, "build/panel-%s-s100.ppm", names[k]);
         render(1.0f, &m, path);
         sprintf(path, "build/panel-%s-s150.ppm", names[k]);
@@ -772,6 +774,24 @@ int main(void)
             }
         }
         if (pl_tip_text(&m, g_pl_hits.name[0] + 2, g_pl_hits.name[1] + 2)) { printf("FAIL: tooltip on the name\n"); fails++; }
+    }
+#define BELL(x) do { if (!(x)) { printf("FAIL panel bell line %d: %s\n", __LINE__, #x); fails++; } } while (0)
+    {   /* the bell: beside the frame, own units only, lit for a wholly watched stack; the panel itself does not move */
+        pm_model m = g_bell_model;
+        float frame[4];
+        g_ui_mouse_ok = 0; m.own = 1;
+        render(1, &m, "build/panel-bell-none.ppm"); memcpy(frame, g_pl_hits.frame, 16); BELL(!g_pl_hits.watch_shown[UW_BELL] && !g_pl_hits.watch_shown[UW_EYES]);
+        g_uw[UW_BELL].ready = g_uw[UW_EYES].ready = 1;
+        render(1.5f, &m, "build/panel-bell-off.ppm"); BELL(g_pl_hits.watch_shown[UW_BELL] && g_pl_hits.watch[UW_BELL][2] <= g_pl_hits.frame[0]);
+        BELL(g_pl_hits.watch[UW_BELL][3] == g_pl_hits.frame[3]);
+        uw_toggle(UW_BELL, m.id, m.n);
+        BELL(g_pl_hits.watch[UW_EYES][3] < g_pl_hits.watch[UW_BELL][1] && !uw_all(UW_EYES, m.id, m.n));
+        g_ui_mouse[0] = (g_pl_hits.watch[UW_BELL][0] + g_pl_hits.watch[UW_BELL][2]) / 2; g_ui_mouse[1] = (g_pl_hits.watch[UW_BELL][1] + g_pl_hits.watch[UW_BELL][3]) / 2;
+        BELL(!strcmp(pl_tip_text(&m, g_ui_mouse[0], g_ui_mouse[1]), "WARNS WHEN ATTACKED"));
+        render(1.5f, &m, "build/panel-bell-on.ppm");
+        render(1, &m, "build/panel-bell-on-s100.ppm"); BELL(!memcmp(frame, g_pl_hits.frame, 16));
+        m.own = 0; render(1, &m, "build/panel-bell-none.ppm"); BELL(!g_pl_hits.watch_shown[UW_BELL] && !g_pl_hits.watch_shown[UW_EYES]);
+        uw_clear(); g_uw[UW_BELL].ready = g_uw[UW_EYES].ready = 0;
     }
     return fails ? 1 : 0;
 }

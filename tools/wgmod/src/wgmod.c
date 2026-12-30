@@ -34,12 +34,16 @@ static void feature_disable(u32 feature)
 {
     switch (feature) {
     case WF_LABELS: g_label_redesign = 0; break;
-    case WF_LOS: g_los_overlay = 0; g_orders = 0; g_artillery = 0; break;   /* orders and artillery ride on the LoS hooks */
+    case WF_LOS: g_los_overlay = 0; g_rule_ok = 0; g_rule_on = 0; g_orders = 0; g_artillery = 0; g_air_ok = g_ct_ok = g_uw[UW_EYES].ready = 0; break;   /* all ride on the LoS hooks */
     case WF_ORDERS: g_orders = 0; break;
     case WF_ARTILLERY: g_artillery = 0; break;
+    case WF_AIRCRAFT: g_air_ok = 0; break;
+    case WF_CONTACTS: g_ct_ok = g_uw[UW_EYES].ready = 0; break;
+    case WF_RULER: g_rule_ok = 0; g_rule_on = 0; break;
+    case WF_SYNC_LOG: g_sync_log = 0; break;
     case WF_PANEL: g_panel_redraw = 0; break;
-    case WF_RAIL: g_rail_redraw = 0; g_events_active = 0; break;           /* the event log is drawn by the rail */
-    case WF_EVENTS: g_events_enabled = 0; g_events_active = 0; break;
+    case WF_RAIL: g_rail_redraw = 0; g_events_active = 0; g_uw[UW_BELL].ready = g_uw[UW_EYES].ready = 0; break;           /* the event log is drawn by the rail */
+    case WF_EVENTS: g_events_enabled = 0; g_events_active = 0; g_uw[UW_BELL].ready = g_uw[UW_EYES].ready = 0; break;
     case WF_MINIMAP: g_minimap_compass = 0; break;
     case WF_CAMERA: g_view_camera_ok = 0; break;       /* lines and captions are no longer pulled toward the eye */
     case WF_AIRPORT: g_countdown = 0; break;
@@ -76,7 +80,7 @@ static void install_game_features(void)
     patch_begin("minimap"); install_minimap(); patch_commit();
     patch_begin("objective names"); install_zone_names(); patch_commit();
     patch_begin("rail/events"); install_rail();
-    if (!patch_commit()) { g_rail_redraw = 0; g_events_active = 0; g_rh_input_ok = 0; }
+    if (!patch_commit()) { g_rail_redraw = 0; g_events_active = 0; g_uw[UW_BELL].ready = g_uw[UW_EYES].ready = 0; g_rh_input_ok = 0; }
     if (g_wb_actions_enabled && !g_rh_input_ok) {
         /* The weapon/supply cells take their clicks from the root input hook. Without it they would be dead and
          * let the click through to the battlefield: hand the panel's input back to the game's own buttons. */

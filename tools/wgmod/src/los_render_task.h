@@ -35,7 +35,7 @@ static void THISCALL los_overlay_task_render(void *task)
     void *batch = resource ? (void *)*(u32 *)(resource+0x2C) : 0;
     /* Order lines show without Alt; they share the batch and the render lock. */
     if (batch) od_render(batch);   /* guards its own steps */
-    if (!los_input_active()) return;
+    if (!los_tool_active()) return;
     los_log_once(LOS_DIAG_RENDER_ALT,"dui: LOS Alt detected on render thread\n");
     /* Each draw takes the render-busy flag inside (a registered lock word: a fault releases it). */
     if (batch) {

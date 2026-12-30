@@ -95,6 +95,35 @@ static int wb_control_hit(float x, float y)
     return 0;
 }
 
+/* The bell and the binoculars (unit_watch.h). Ours alone, so they work whatever the state of the native controls: a press
+ * and release on one with the same units selected. The event is as in wb_controls_input. */
+static u32 g_wb_watch_ids[4], g_wb_watch_n, g_wb_watch_set;
+static void wb_watch_input(u8 *event)
+{
+    if (!g_wb_panel || !g_pl_hits.shown || !ui_fresh(g_wb_tick, g_wb_events) ||
+        !readable(g_wb_panel, P_SHOWN + 1) || !g_wb_panel[P_SHOWN] || !readable(event, 0x40)) { g_wb_watch_n = 0; return; }
+    u32 owner = *(u32 *)(event + 0x34), hit = 0;
+    int phase = *(int *)(event + 0x38);
+    while (hit < UW_SETS && !(g_pl_hits.watch_shown[hit] &&
+           pl_in(g_pl_hits.watch[hit], *(float *)(event + 0x20), *(float *)(event + 0x24)))) hit++;
+    if (event[0x2C] || ((event[0x33] || owner) && owner != 2)) { g_wb_watch_n = 0; return; }
+    if (phase == 1) {
+        g_wb_watch_n = hit < UW_SETS ? g_pm.n : 0;
+        g_wb_watch_set = hit;
+        memcpy(g_wb_watch_ids, g_pm.id, sizeof g_wb_watch_ids);
+    } else if (phase == 2) {
+        if (hit < UW_SETS && hit == g_wb_watch_set && g_wb_watch_n && g_wb_watch_n == g_pm.n &&
+            !memcmp(g_wb_watch_ids, g_pm.id, g_pm.n * 4)) {
+            int on = uw_toggle(hit, g_pm.id, g_pm.n);
+            static const char *const line[UW_SETS][2] = {{"dui: panel bell: off, unit ", "dui: panel bell: on, unit "},
+                                                         {"dui: panel binoculars: off, unit ", "dui: panel binoculars: on, unit "}};
+            log_hex(line[hit][on != 0], g_pm.id[0]);
+        }
+        g_wb_watch_n = 0;
+    }
+    if (hit < UW_SETS) { event[0x33] = 1; *(u32 *)(event + 0x34) = 0; }
+}
+
 /* Called after native root input, giving modal windows first refusal and consuming the weapon cell before
  * returning to battlefield input. ButtonSetOn + the component listener are exactly the native toggle action:
  * the listener increments its pending counter and submits the stock weapon/supply network order. */

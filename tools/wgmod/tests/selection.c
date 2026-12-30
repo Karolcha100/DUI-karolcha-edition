@@ -46,6 +46,8 @@ static int g_panel_redraw = 1;
 static int g_panel_batch = 1;
 #define PANEL_NO_GAME
 static int g_panel_detail_always;
+static u32 g_label_tile_name_ms = 500, now_ms = 5000;
+static u32 GetTickCount(void) { return now_ms; }
 static u32 g_panel_scale = 100;
 #define PB_SPILL(d) 0
 
@@ -53,6 +55,7 @@ static u32 g_panel_scale = 100;
 #include "../src/fault_guard.h"
 #include "../src/panel.h"
 #include "../src/label_draw.h"
+#include "../src/tile_names.h"
 #include "../src/selection_layout.h"
 #include "../src/selection_track.h"
 
@@ -356,9 +359,57 @@ static void glyphs(void)
     fclose(f);
 }
 
+/* The airport tab against the game's own panel, and what is open at the start. */
+static void airport_start(void)
+{
+    int tab = SL_UNITS_TAB;
+    CHECK(sl_airport_follow(&tab,0,0,0,1) == 0 && tab == SL_UNITS_TAB);                            /* no planes yet */
+    CHECK(sl_airport_follow(&tab,1,1,0,1) == 0 && tab == SL_AIRPORT_TAB);                          /* the game opened it */
+    tab = SL_GROUPS_TAB; CHECK(sl_airport_follow(&tab,0,1,1,1) == 1 && tab == SL_GROUPS_TAB);      /* it did not: we do */
+    CHECK(sl_airport_follow(&tab,1,1,1,0) == 0 && tab == SL_AIRPORT_TAB);
+    CHECK(sl_airport_follow(&tab,0,1,1,0) == 0 && tab == SL_UNITS_TAB);                            /* closed by the player */
+    tab = SL_GROUPS_TAB; CHECK(sl_airport_follow(&tab,1,1,0,0) == -1 && tab == SL_GROUPS_TAB);     /* start_airport off */
+}
+
+/* A tile's name: after the set time, not sooner, gone with the mouse, and one of two overlapping tiles. */
+static void tile_names(void)
+{
+    const float r[4] = {100,100,120,120}, over[4] = {110,100,130,120};
+#define STEP(ms, x) (now_ms += (ms), g_ui_mouse[0] = (x), g_ui_mouse[1] = 110, tn_tile(1,"LOW FUEL",r,0), tn_tile(2,"LOW SHELLS",over,0), tn_due())
+    g_ui_mouse_field = 1; g_ui_mouse_ok = 1;
+    CHECK(!STEP(0,105));
+    for (int t = 0; t < 480; t += 16) CHECK(!STEP(16,105+t%8));
+    const char *s = STEP(20,115);
+    CHECK(s && !strcmp(s,"LOW FUEL"));
+    CHECK(!strcmp(STEP(16,115),"LOW FUEL"));       /* the other tile under the mouse too: no flicker */
+    CHECK(!STEP(16+TN_FRESH_MS,125));              /* moved on: the next tile counts from the start */
+    for (int t = 0; t < 520; t += 16) s = STEP(16,125);
+    CHECK(s && !strcmp(s,"LOW SHELLS"));
+    CHECK(!STEP(TN_FRESH_MS+1,300) && !STEP(16,300));
+    g_ui_mouse_field = 0; for (int t = 0; t < 800; t += 16) CHECK(!STEP(16,105));   /* over the HUD */
+    g_ui_mouse_field = 1; g_label_tile_name_ms = 0; for (int t = 0; t < 800; t += 16) CHECK(!STEP(16,105));
+    g_label_tile_name_ms = 500;
+#undef STEP
+    for (int st = SL_IDLE+1; st < SL_STATES; st++) { sl_status q; memset(&q,0,sizeof q); q.state = st; q.ammo = 3+st%3; CHECK(sl_status_name(&q)); }
+    for (u32 i = 0; i < 8; i++) CHECK(tn_supply_name(i,0) && tn_supply_name(i,1));
+    fill(0,0,360,150,0x5B6650);
+    pdraw d; memset(&d,0,sizeof d);
+    lr_tile(&d,40,60,22,5,0); lr_lock_tile(&d,200,60,34,0.6f,0,0,2);
+    g_ui_mouse[0] = 50; g_ui_mouse[1] = 70; tn_draw(&d,tn_supply_name(5,0),1.25f,360);
+    g_ui_mouse[0] = 330; g_ui_mouse[1] = 120; tn_draw(&d,tn_lock_name(1),1.25f,360);     /* kept on the screen */
+    g_ui_mouse[0] = 200; g_ui_mouse[1] = 5; tn_draw(&d,tn_supply_name(1,1),1.25f,360);
+    flush();
+    FILE *f = fopen("build/tile-names.ppm","wb");
+    fprintf(f,"P6\n720 300\n255\n");
+    for (int y = 0; y < 300; y++) for (int x = 0; x < 720; x++) for (int k = 0; k < 3; k++) fputc((int)(fb[y/2][x/2][k]*255+0.5f),f);
+    fclose(f);
+}
+
 int main(void)
 {
     tracking();
+    airport_start();
+    tile_names();
     glyphs();
     g_pi_size = texture_size; g_pi_draw = texture_draw;
     rules();

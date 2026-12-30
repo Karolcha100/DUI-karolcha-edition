@@ -2,6 +2,8 @@
  * Gameplay callbacks copy their payload while it is alive. Only the UI uses camera/audio.
  * Queue lock never spans an engine call. See notification-notes.md for producer evidence. */
 #include "util.h"
+#include "unit_watch.h"
+#include "text.h"
 #include "event_policy.h"
 #include "event_sound.h"
 #include "event_objective.h"
@@ -25,6 +27,9 @@ static eq_mask g_events_once, g_events_pending;
 static u32 g_events_sound_tick, g_events_epoch, g_events_viewer, g_events_time;
 static int g_events_sounded;
 static u32 g_events_battle; /* game time at which the battle was first seen running (events_phase_run) */
+/* The banner beside the rail for an enemy plane, as the log may be closed: the latest one, for EVENTS_ALERT_MS. */
+#define EVENTS_ALERT_MS 6000u
+static struct { char text[96]; u32 tick, on; } g_events_alert;   /* under the queue lock */
 /* Pointers refer only to immutable startup configuration, never to engine/stack data. */
 static const es_sound *g_events_pending_sound[EQ_KINDS];
 
@@ -81,6 +86,7 @@ static void events_clear_locked(void)
     memset(&g_events_policy,0,sizeof g_events_policy); g_events_view_valid = 0;
     memset(&g_events_score,0,sizeof g_events_score);
     memset(&g_events_zones,0,sizeof g_events_zones);
+    g_events_alert.on = 0;
 }
 static void events_reset(void)
 {
@@ -254,6 +260,57 @@ static void events_unit(u8 *unit, char *name, u32 cap, float *position, int *loc
     ((fn_void)0x4F92A0)(&ref);
     pm_strip_tags(name);
 }
+static int events_alert(char *out, u32 cap, u32 now)
+{
+    events_lock();
+    int on = g_events_alert.on && now-g_events_alert.tick < EVENTS_ALERT_MS;
+    if (on) eq_copy(out,g_events_alert.text,cap);
+    events_unlock();
+    return on;
+}
+static void events_alert_show(const char *text)
+{
+    events_lock();
+    eq_copy(g_events_alert.text,text,sizeof g_events_alert.text);
+    g_events_alert.tick = GetTickCount(); g_events_alert.on = 1;
+    events_unlock();
+}
+/* From aircraft.h, on the sim thread. An unidentified plane is not named: the player's own labels would not name it
+ * either. Its name replaces that row, without a second alarm, once it is identified. */
+static void events_aircraft_run(const u8 *unit, int identified, int first)
+{
+    static const es_sound silent;
+    char name[128]; float pos[3]; int located;
+    if (!g_events_active) return;
+    events_unit((u8 *)unit,name,sizeof name,pos,&located);
+    if (!identified || !*name) eq_copy(name,"unidentified",sizeof name);
+    char text[EQ_TEXT];
+    eq_copy(text,eq_labels[EQ_ENEMY_AIRCRAFT],sizeof text);
+    u32 n = slen(text);
+    text[n++] = ':'; text[n++] = ' ';
+    eq_copy(text+n,name,sizeof text-n);
+    events_emit_subject(EQ_ENEMY_AIRCRAFT,text,located ? pos : 0,*(const u32 *)(unit+0x20)+1,
+                        first ? &g_events_sound[EQ_ENEMY_AIRCRAFT] : &silent);
+    events_alert_show(text);
+}
+static void events_aircraft(const u8 *unit, int identified, int first)
+{ WG_GUARD(WF_EVENTS) { events_aircraft_run(unit,identified,first); } }
+/* From contacts.h, on the sim thread: "Contact: SCOUT sees T-72 +2". Space goes to the enemy. */
+static void events_contact_run(const u8 *unit, const u8 *enemy, int identified, u32 more)
+{
+    if (!g_events_active) return;
+    char mine[64], name[64]; float pos[3], other[3]; int located, ignored;
+    events_unit((u8 *)unit,mine,sizeof mine,other,&ignored);
+    events_unit((u8 *)enemy,name,sizeof name,pos,&located);
+    if (!identified || !*name) eq_copy(name,"an unidentified unit",sizeof name);
+    sbuf b = SBUF(EQ_TEXT);
+    sb_s(&b,eq_labels[EQ_CONTACT]); sb_s(&b,": "); sb_s(&b,*mine ? mine : "unit"); sb_s(&b," sees "); sb_s(&b,name);
+    if (more) { sb_s(&b," +"); sb_u(&b,more); }
+    events_emit_subject(EQ_CONTACT,b.b,located ? pos : 0,*(const u32 *)(unit+0x20)+1,&g_events_sound[EQ_CONTACT]);
+    events_alert_show(b.b);
+}
+static void events_contact(const u8 *unit, const u8 *enemy, int identified, u32 more)
+{ WG_GUARD(WF_EVENTS) { events_contact_run(unit,enemy,identified,more); } }
 /* The value a notification event carries under token, or 0. */
 static const u8 *events_value(const u8 *event, u32 token)
 {
@@ -330,6 +387,21 @@ static void events_batch_after(u8 *m, const events_hit *h)
     else if (reason) events_diag_drop(8,"unit hit",reason);
     else if (!admitted) events_diag(2,"a hit changed nothing, or is still below the damage/suppression threshold");
     if (admitted) events_diag(24,"a hit passed the filters and the threshold");
+    /* The bell: any damage or suppression, on screen or off and however little. Its row stands for the hit's others. */
+    if (damage > 0 || suppression > 0) {
+        if (uw_hit(h->id,now)) {
+            char text[EQ_TEXT];
+            eq_copy(text,eq_labels[EQ_UNDER_ATTACK],sizeof text);
+            u32 n = slen(text);
+            text[n++] = ':'; text[n++] = ' ';
+            eq_copy(text+n,h->name,sizeof text-n);
+            events_diag(25,"a watched unit was attacked");
+            events_emit_subject(EQ_UNDER_ATTACK,text,h->located ? h->pos : 0,h->id+1,&g_events_sound[EQ_UNDER_ATTACK]);
+            events_alert_show(text);
+            admitted = 0;
+        }
+        if (!alive) uw_remove(UW_BELL,h->id);   /* ids are used again */
+    }
     if (admitted&1) events_message(EQ_DAMAGED,h->name,h->located ? h->pos : 0);
     if (admitted&2) events_message(EQ_SUPPRESSED,h->name,h->located ? h->pos : 0);
 }
@@ -874,6 +946,10 @@ static int install_events(void)
     patch_call(0xA94C6A,events_no_hq);
     patch_call(0xA94F0A,events_no_hq);
     g_events_active = 1;
-    log_s("dui: event log enabled (20 rows, 36 event types, configurable alarms)\n");
+    g_air_spotted = events_aircraft;
+    g_uw[UW_BELL].ready = 1;
+    g_ct_contact = events_contact;
+    g_uw[UW_EYES].ready = g_ct_ok;
+    log_s("dui: event log enabled (20 rows, 39 event types, configurable alarms)\n");
     return 1;
 }

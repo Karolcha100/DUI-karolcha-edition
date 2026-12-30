@@ -327,6 +327,24 @@ static void lr_end(pdraw *d)
     }
 }
 
+/* Offers a tile, drawn at x,y in the label's coordinates, for its name (tile_names.h). slot tells a label's tiles apart. */
+static void lr_name_tile(const pdraw *d, const u8 *k, u32 slot, float x, float y, float sz, const char *text)
+{
+    if (!g_label_tile_name_ms || !g_ui_mouse_field) return;
+    float r[4] = {x, y, x + sz, y + sz};
+    if (*(void **)((u8 *)d->ctx + CTX_XFORM)) {   /* the label's own transform, as pb_write applies it */
+        float m[16] __attribute__((aligned(16)));
+        PbContextMatrix(d->ctx, m);
+        for (int i = 0; i < 4; i += 2) {
+            float px = r[i], py = r[i + 1], w = px * m[3] + py * m[7] + m[11] + m[15];
+            if (w == 0) return;
+            r[i] = (px * m[0] + py * m[4] + m[8] + m[12]) / w;
+            r[i + 1] = (px * m[1] + py * m[5] + m[9] + m[13]) / w;
+        }
+    }
+    tn_tile((u32)k + slot, text, r, 0);
+}
+
 /* ---- stun timer (sim side writes, UI reads) ---- */
 
 /* Per label L: the longest stun left among its units at the sim time `now`, reached at qpc on the wall clock. */
@@ -805,7 +823,8 @@ static void lr_feedback_tiles(void *f, void *ctx)
     g_lr_n[LR_TILES]++;
     pdraw d;
     if (!lr_begin(k, ctx, &d)) return;
-    float h = r[3] - r[1], u = lr_unit(h), gap = lr_px(u), sz = snap((h - gap) / 2);
+    float h = r[3] - r[1], u = lr_unit(h), gap = lr_px(u);
+    float sz = lr_tile_side((h - gap) / 2, LR_STATUS_LEAST * d.s, g_label_tile_scale);
     float x0 = snap(r[2] + 2 * u), ytop = snap((r[1] + r[3]) / 2 - gap / 2 - sz);
     if (vanilla_x1 + gap > x0) x0 = snap(vanilla_x1 + gap);   /* tiles continue right of vanilla's squares */
     for (int j = 0; j < 2; j++) {
@@ -814,6 +833,7 @@ static void lr_feedback_tiles(void *f, void *ctx)
             u32 idx = row[j][i];
             if (!have[idx]) continue;
             lr_tile(&d, x, y, sz, idx, refill[idx]);
+            lr_name_tile(&d, k, idx, x, y, sz, tn_supply_name(idx, refill[idx]));
             x += sz + gap;
         }
     }
@@ -927,8 +947,10 @@ static void lr_icon(u8 *icon, void *ctx)
      * by side, so there the tile goes where vanilla puts its merged aiming icon [K+0xF0]: centred above the plate,
      * 4 px up. The icon being drawn tells which: merged labels draw their compact icon [K+0xE8]. */
     const float *r = lr_plate_rect(k);
-    float u = lr_unit(r[3] - r[1]), sz = lr_px(17 * u), x0, y0;
+    float u = lr_unit(r[3] - r[1]), sz = lr_tile_side(17 * u, LR_LOCK_LEAST * d.s, g_label_tile_scale), x0, y0;
     if (*(u8 **)(k + LR_K_ICON2) == icon) {
+        float most = snap(r[2] - r[0]), fits = lr_px(17 * u);   /* the next label's tile stands beside this one */
+        if (sz > most) sz = most > fits ? most : fits;
         x0 = snap((r[0] + r[2] - sz) / 2);
         y0 = snap(r[1] - 4 * u) - sz;
     } else {
@@ -936,6 +958,7 @@ static void lr_icon(u8 *icon, void *ctx)
         y0 = snap((r[1] + r[3] - sz) / 2);
     }
     lr_lock_tile(&d, x0, y0, sz, st.p, st.flashing, st.dimmed, u);
+    lr_name_tile(&d, k, 8, x0, y0, sz, tn_lock_name(st.p));
     lr_end(&d);
 }
 

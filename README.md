@@ -18,7 +18,7 @@ Slopcode warning: vibe coded with Claude.
 ### Line of Sight Tool
 Hold down Alt to see a mesh showing the unit's exact line of sight. Double tap to toggle, or left click on the ground to freely move it around. If you additionally use the sidebar redesign (see below) you also get access to rings showing your unit's stealth/optics thresholds, weapons range, supply units' supply, and a cone showing the direction of armored units' front armor.
 
-Note: only works when a single unit is selected; having stacks or multiple units selected will not show any of the above.
+Note: with Alt this only works when a single unit is selected. Layers clicked on in the sidebar without Alt stay on for the selected unit, or the first one of a stack.
 
 <img width="1522" height="1191" alt="image" src="https://github.com/user-attachments/assets/97479ae2-a11d-4309-8512-2da6958b1ed6" />
 
@@ -63,6 +63,11 @@ When either you or a player places down an artillery order, a ring is put on the
 
 <img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/a13fae23-5318-4b2a-9a28-ae8998837490" />
 <img width="1009" height="610" alt="image" src="https://github.com/user-attachments/assets/ef645b52-610d-4fc4-9072-b82328493543" />
+
+### Aircraft
+- A red X where your or a teammate's planes will bomb, with the seconds until the drop and until impact
+- White dashed lines along your planes' and helicopters' flight paths
+- A warning when an enemy plane comes into sight
 
 ### Event log
 A fully configurable events/notification system that lets you see all important events at a glance and control if they make a sound. Custom sounds are supported, with a good deal of configurability. Yes, you can make exact voice-acted lines for when a specific objective is taken now.

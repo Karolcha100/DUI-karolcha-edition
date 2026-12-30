@@ -36,6 +36,7 @@
 #include "game_palette.h"
 #include "util.h"
 #include "text.h"
+#include "unit_watch.h"
 
 #ifndef PF_FIRST
 #include "panel_font.h"

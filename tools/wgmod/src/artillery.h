@@ -63,9 +63,13 @@
 
 #define AR_VT_COMPANY_UNIT   0x019B2350u
 #define AR_VT_WEAPON_MANAGER 0x019BF3A8u
+#define AR_VT_BOMB_RACK      0x019BEAC0u
+static int g_air_ok;   /* aircraft.h */
 #define AR_KEY_COMPANY_UNIT  0x148
 #define AR_KEY_WEAPON_MANAGER 0x208
+#ifndef AR_PROJECTILES   /* tests/aircraft.c points it at a mock */
 #define AR_PROJECTILES   ((u8 *const *)0x0203C328u)
+#endif
 #ifndef AR_SIM_CLOCK  /* tests/orders.c points it at a mock */
 #define AR_SIM_CLOCK     ((u8 *const *)0x0201D318u)
 #endif
@@ -224,6 +228,7 @@ static int ar_weapon_of(u32 id, ar_weapon *out)
     for (u32 t = 0; t < count; t++) {
         const u8 *T = (const u8 *)turrets[t];
         if (!mapped_ptr(T,0x88)) continue;
+        if (g_air_bombs && g_air_ok && *(const u32 *)T == AR_VT_BOMB_RACK) continue;   /* bombs have a marker of their own (aircraft.h) */
         const u8 *W = (const u8 *)*(const u32 *)(T+0x80);
         if (!mapped_ptr(W,0x70)) continue;
         const u8 *mounted = (const u8 *)*(const u32 *)(W+0x14);

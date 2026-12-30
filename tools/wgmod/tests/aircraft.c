@@ -1,0 +1,435 @@
+/* Aircraft markers (src/aircraft.h) over a mock match: finding planes, the planned path and its arcs, the bomb marker
+ * from the order to the last impact, allies, enemy planes coming into sight, and [orders] always. The prediction itself
+ * is checked against the game's own code by check-aircraft.py, which asks this program ("solve"). */
+static unsigned char *g_air_test_projectiles;
+#define AR_PROJECTILES ((unsigned char *const *)&g_air_test_projectiles)
+static const unsigned char *g_air_test_alliance;
+#undef AR_ALLIANCE
+#define AR_ALLIANCE ((unsigned char *const *)&g_air_test_alliance)
+#define main orders_main
+#include "orders.c"
+#undef main
+extern int scanf(const char *, ...);
+
+enum { K_COMPANY = 1, K_WEAPONS = 2, K_AIR_HANDLER = 3, K_AIR_LINK = 4, K_AIR_QUEUE = 5, K_AIR_GROUP = 6, K_SCANNER = 7, K_OPTICS = 8, K_ALL };
+#define AT(p,o,type) (*(type *)((u8 *)(p)+(o)))
+#define MINE  1u
+#define ALLY  2u
+#define FOE   3u
+#define TANK  4u
+#define CHOPPER 5u
+#define SPOT  9u      /* a fire position: an object without a team */
+static u8 a_keys[0x210], a_units[10][0x150], a_spatial[10][0x50], a_vis[10][0x200], a_handler[4][0x390], a_link[8][0x18];
+static u8 a_company[8][0x18], a_manager[3][0x28], a_turret[3][0x200], a_weapon[3][0x70], a_mount[0x10], a_ammo[0x110], a_stock[3][0x30];
+static u8 a_queue[3][0x30], a_group[3][0xF4], a_order[3][0x14], a_ally_team[0x60], a_foe_team[0x60], a_projectiles[0x48], a_records[8*0x68];
+static u8 a_path[0x1C], a_items[3*0x44], a_nodes[4][0x28], a_clock[0xD4], a_alliance[0x2C], a_rows[20*24];
+static u32 a_cells[24][24], a_turrets[3], a_group_id[3], a_map[8], a_span[K_ALL][16];
+static void *a_keys_ptr = a_keys;
+static struct { u32 vt, key; } a_collection[K_ALL];
+static void THISCALL a_spans(void *self, module_span *first, module_span *second)
+{ first->p = (u32)a_span[((u32 *)self)[1]]; first->n = 16; second->p = second->n = 0; }
+static u32 a_vt[0x11];
+static void THISCALL a_view(void *self, module_span *view, void *none)
+{ (void)none; view->p = (u32)a_span[((u32 *)self)[1]]; view->n = 16; }
+
+static u32 spotted, spotted_named, spotted_first, spotted_id;
+static void on_spotted(const u8 *unit, int identified, int first)
+{ spotted++; spotted_named += identified != 0; spotted_first += first != 0; spotted_id = AT(unit,0x20,u32); }
+
+static void a_unit(u32 id, float x, float y, float z, u32 team_object)
+{
+    AT(a_units[id],0x20,u32) = id; AT(a_units[id],0xE4,u32) = (u32)a_spatial[id]; AT(a_units[id],0x140,u32) = (u32)a_vis[id];
+    float at[3] = {x,y,z}; memcpy(a_spatial[id]+0x30,at,12);
+    object_data[id] = (u32)a_units[id];
+    if (!team_object) return;
+    AT(a_link[id],0,u32) = OD_VT_LINK_TEAM; AT(a_link[id],8,u32) = id; AT(a_link[id],0x10,u32) = team_object;
+    a_span[K_AIR_LINK][id] = (u32)a_link[id];
+    AT(a_company[id],0,u32) = OD_VT_COMPANY_UNIT; AT(a_company[id],8,u32) = id; AT(a_company[id],0x10,u32) = id;
+    a_span[K_COMPANY][id] = (u32)a_company[id];
+}
+
+/* A plane with one bomb rack, its stack ordered to bomb SPOT. */
+static void a_plane(u32 id, float x, float y, float vx, float vy, u32 team_object)
+{
+    u32 i = id-1;
+    a_unit(id,x,y,1000+39000,team_object);
+    float v[3] = {vx,vy,0}; memcpy(a_spatial[id]+0x3C,v,12);
+    AT(a_handler[i],0,u32) = AIR_VT_HANDLER; AT(a_handler[i],8,u32) = id; a_span[K_AIR_HANDLER][id] = (u32)a_handler[i];
+    AT(a_manager[i],0,u32) = AR_VT_WEAPON_MANAGER; AT(a_manager[i],0x20,u32) = (u32)&a_turrets[i]; AT(a_manager[i],0x24,u32) = 1;
+    a_span[K_WEAPONS][id] = (u32)a_manager[i];
+    a_turrets[i] = (u32)a_turret[i];
+    AT(a_turret[i],0,u32) = AIR_VT_RACK; AT(a_turret[i],0x20,u32) = (u32)a_weapon[i]; AT(a_turret[i],0x24,u32) = 1;
+    AT(a_turret[i],0x120,u32) = 0xFFFFFFFFu;
+    AT(a_weapon[i],0x14,u32) = (u32)a_mount; AT(a_weapon[i],0x6C,u32) = (u32)a_stock[i];
+    AT(a_mount,0xC,u32) = (u32)a_ammo;
+    AT(a_ammo,0xEC,u32) = AIR_BOMB_TYPE; a_ammo[0xF1] = 1; AT(a_ammo,0xD8,u32) = 1; AT(a_ammo,0xDC,u32) = 6;
+    AT(a_ammo,0x5C,float) = .2f; AT(a_ammo,0xC0,float) = .2f; AT(a_ammo,0xA8,float) = 1500; AT(a_ammo,0xAC,float) = 10;
+    AT(a_stock[i],0,int) = 0; AT(a_stock[i],8,int) = 6; AT(a_stock[i],0x10,int) = 1; AT(a_stock[i],0x14,int) = 6;
+    AT(a_queue[i],0,u32) = OD_VT_GROUPABLE; AT(a_queue[i],8,u32) = id; AT(a_queue[i],0x1C,u32) = (u32)&a_group_id[i];
+    AT(a_queue[i],0x20,u32) = 1; a_span[K_AIR_QUEUE][id] = (u32)a_queue[i];
+    a_group_id[i] = 0x10000+id;
+    AT(a_group[i],0,u32) = OD_VT_GROUP; AT(a_group[i],8,u32) = 0x10000+id; AT(a_group[i],0x90,u32) = (u32)a_order[i];
+    a_span[K_AIR_GROUP][id] = (u32)a_group[i];
+    AT(a_order[i],0,u32) = OD_VT_SHOOT; AT(a_order[i],4,u32) = SPOT;
+}
+
+static void a_setup(void)
+{
+    setup();
+    static const struct { u32 at, key; } keys_at[] = {{0x148,K_COMPANY},{0x208,K_WEAPONS},{0xA8,K_AIR_HANDLER},
+        {0x98,K_AIR_LINK},{0x80,K_AIR_QUEUE},{0x88,K_AIR_GROUP},{0xB8,K_SCANNER},{0xB4,K_OPTICS},{0xC8,0}};
+    for (u32 i = 0; i < sizeof keys_at/sizeof *keys_at; i++) AT(a_keys,keys_at[i].at,u32) = keys_at[i].key;
+    g_module_keys = &a_keys_ptr;
+    a_vt[0x10] = (u32)a_spans; a_vt[0xF] = (u32)a_view;
+    memset(tables,0,sizeof tables);
+    for (u32 k = 1; k < K_ALL; k++) {
+        a_collection[k].vt = (u32)a_vt; a_collection[k].key = k;
+        tables[(k == K_AIR_GROUP ? 0x101 : 0)+k] = (u32)&a_collection[k];
+    }
+    memset(object_data,0,sizeof object_data);
+    object_data[TEAM_ID] = (u32)player; object_data[OTHER_TEAM_ID] = (u32)a_ally_team; object_data[18] = (u32)a_foe_team;
+    AT(a_ally_team,0x5C,u32) = 5; AT(a_foe_team,0x5C,u32) = 7;
+    for (u32 a = 0; a < 24; a++) {
+        if (a < 20) { AT(a_rows,a*20+0xC,u32) = (u32)a_cells[a]; AT(a_rows,a*20+0x10,u32) = 24; }
+        for (u32 b = 0; b < 24; b++) a_cells[a][b] = a == b || ((a == 3 || a == 5) && (b == 3 || b == 5)) ? 1 : 2;
+    }
+    AT(a_alliance,0x24,u32) = (u32)a_rows; AT(a_alliance,0x28,u32) = 20;
+    g_air_test_alliance = a_alliance;
+    g_ar_test_clock = a_clock; AT(a_clock,0xD0,int) = 1000;
+    set_selection(0,0,0);
+    AT(a_projectiles,0x2C,u32) = (u32)a_records;
+    a_unit(SPOT,0,0,terrain(0,0),0);
+}
+
+static void sim(u32 ticks) { AT(a_clock,0xD0,int) += (int)ticks; tick += ticks*200; od_update(cursor); }
+static const char *caption(const od_frame *f, const char *start)
+{
+    for (u32 i = f->h.ring_texts; i < f->h.texts; i++) {
+        const char *a = f->text[i].s, *b = start;
+        while (*b && *a == *b) { a++; b++; }
+        if (!*b) return a;
+    }
+    return 0;
+}
+static int number(const char *s) { int n = 0; if (!s || *s < '0' || *s > '9') return -1; while (*s >= '0' && *s <= '9') n = n*10+*s++-'0'; return n; }
+static u32 red_strips(const od_frame *f)
+{
+    u32 n = 0;
+    for (u32 i = f->h.rings; i < f->h.strips; i++) n += f->strip[i].colour == 0xE6FF0000u;
+    return n;
+}
+static const od_strip *dashes(const od_frame *f)
+{
+    for (u32 i = f->h.rings; i < f->h.strips; i++) if (f->strip[i].colour == (AIR_PATH_ALPHA << 24 | 0xFFFFFFu) && f->strip[i].pairs > 2) return &f->strip[i];
+    return 0;
+}
+
+static void a_path_through(u32 plane, float (*node)[5], u32 nodes, float (*item)[3], u32 items)
+{
+    AT(a_handler[plane-1],0x1D0,u32) = (u32)a_path;
+    AT(a_path,0,u32) = AIR_VT_PATH; AT(a_path,0x14,u32) = (u32)a_items; AT(a_path,0x18,u32) = items;
+    for (u32 i = 0; i < items; i++) { memcpy(a_items+i*0x44+4,item[i],12); AT(a_items,i*0x44+0x28,u32) = 0xFFFFFFFFu; }
+    /* The deque starts in the middle of its map and wraps. */
+    AT(a_handler[plane-1],0x380,u32) = (u32)a_map; AT(a_handler[plane-1],0x384,u32) = 8;
+    AT(a_handler[plane-1],0x388,u32) = 6; AT(a_handler[plane-1],0x38C,u32) = nodes;
+    for (u32 i = 0; i < nodes; i++) {
+        memcpy(a_nodes[i],node[i],20); AT(a_nodes[i],0x18,int) = i+1 == nodes ? 0 : -1;
+        a_map[(6+i)&7] = (u32)a_nodes[i];
+    }
+}
+
+/* ---- the binoculars ---- */
+static u32 contacts, contact_by, contact_enemy, contact_more; static int contact_named;
+static void on_contact(const u8 *unit, const u8 *enemy, int identified, u32 more)
+{ contacts++; contact_by = AT(unit,0x20,u32); contact_enemy = AT(enemy,0x20,u32); contact_named = identified; contact_more = more; }
+static void *THISCALL sight_snapshot(void *out, void *spatial)
+{ memset(out,0,52); memcpy(out,(u8 *)spatial+0x30,12); return out; }
+static float __attribute__((cdecl)) sight_range(void *a, void *b, void *c) { (void)a; (void)b; (void)c; return 260000; }
+static u32 THISCALL sight_kind(void *unit) { (void)unit; return 2; }
+static float __attribute__((cdecl)) sight_altitude(void *spatial, float height) { (void)spatial; return height; }
+static u8 sight_relief = 1, sight_blocked;
+static float sight_minimum;
+#define SCOUT 6u
+#define TANK2 7u
+static u8 c_units_spatial[2][0xF0], c_enemy_spatial[2][0xF0], c_optics[0x40], c_scanner[2][0xA4], c_descriptor[0x40];
+static u32 c_seers[2];
+static void look(u32 rounds) { for (u32 i = 0; i < rounds; i++) sim(1); }
+static void contacts_test(void)
+{
+    g_los_snapshot = sight_snapshot; g_los_ground_range = sight_range; g_los_kind = sight_kind; g_los_altitude = sight_altitude;
+    g_los_relief_enabled = &sight_relief; g_los_obstacles_enabled = &sight_blocked; g_los_overlay_minimum_range = &sight_minimum;
+    static float scale = .000385f; g_los_stealth_distance_scale = &scale;
+    g_ct_contact = on_contact; g_ct_ok = 1;
+    a_unit(SCOUT,0,0,1000,TEAM_ID); a_unit(TANK,50000,0,1000,18); a_unit(TANK2,60000,0,1000,18);
+    static const u32 ids[3] = {SCOUT,TANK,TANK2};
+    u8 *spatial[3] = {c_units_spatial[0],c_enemy_spatial[0],c_enemy_spatial[1]};
+    for (u32 i = 0; i < 3; i++) {   /* the LoS code reads further into these than the aircraft code */
+        memcpy(spatial[i],a_spatial[ids[i]],0x50); AT(a_units[ids[i]],0xE4,u32) = (u32)spatial[i];
+        AT(spatial[i],4,u32) = (u32)c_descriptor; AT(spatial[i],0xE4,u32) = 2;
+        AT(a_vis[ids[i]],0x24,float) = scale;   /* poor stealth */
+    }
+    AT(c_optics,0x30,float) = 40; AT(c_optics,0x34,float) = 10; a_span[K_OPTICS][SCOUT] = (u32)c_optics;
+    a_vis[TANK][0x28+3*16] = a_vis[TANK2][0x28+3*16] = 0;
+    u32 scout = SCOUT;
+    look(10); CHECK(!contacts);                      /* nobody watched */
+    uw_toggle(UW_EYES,&scout,1); look(20); CHECK(!contacts);   /* nothing in the team's sight */
+    /* 40 / .000385 x 15/14 = 111 000: the tank at 50 000 is within the optics' reach. */
+    a_vis[TANK][0x28+3*16] = 2; look(5);
+    CHECK(contacts == 1 && contact_by == SCOUT && contact_enemy == TANK && contact_named && !contact_more);
+    look(40); CHECK(contacts == 1);                  /* still there: no news */
+    /* Another, too well hidden for these optics, then not. Only made out, so not named. */
+    AT(a_vis[TANK2],0x24,float) = scale*3; a_vis[TANK2][0x28+3*16] = 1; look(60); CHECK(contacts == 1);
+    AT(a_vis[TANK2],0x24,float) = scale; look(5); CHECK(contacts == 2 && contact_enemy == TANK2 && !contact_named);
+    /* Behind a hill it is not seen, and coming back after half a minute it is news. */
+    sight_blocked = 1; look(200); CHECK(contacts == 2);
+    sight_blocked = 0; look(5); CHECK(contacts == 3 && contact_more <= 1);
+    /* The game's own record counts whatever the optics say, for the team's identifier and the list of seers. */
+    AT(c_optics,0x30,float) = 0; look(200); CHECK(contacts == 3);
+    for (u32 i = 0; i < 2; i++) {
+        AT(c_scanner[i],0,u32) = CT_VT_SCANNER; AT(c_scanner[i],8,u32) = i ? TANK2 : TANK;
+        a_span[K_SCANNER][i ? TANK2 : TANK] = (u32)c_scanner[i];
+    }
+    AT(c_scanner[0],0x20+3*4,u32) = SCOUT; look(5); CHECK(contacts == 4 && contact_enemy == TANK);
+    look(60); c_seers[0] = 99; c_seers[1] = SCOUT;
+    AT(c_scanner[1],0x18,u32) = (u32)c_seers; AT(c_scanner[1],0x1C,u32) = 2; look(5); CHECK(contacts == 5 && contact_enemy == TANK2);
+    /* What it sees as the player switches it on is not news; a new enemy is. */
+    uw_toggle(UW_EYES,&scout,1); look(60); uw_toggle(UW_EYES,&scout,1); look(100); CHECK(contacts == 5);
+    uw_toggle(UW_EYES,&scout,1); AT(c_scanner[1],0x1C,u32) = 0; uw_toggle(UW_EYES,&scout,1); look(20);
+    AT(c_scanner[1],0x1C,u32) = 2; look(5); CHECK(contacts == 6 && contact_enemy == TANK2);
+    /* Never an ally or a unit the team does not see; a watched unit that is gone, or not the player's, is dropped. */
+    a_vis[TANK][0x28+3*16] = a_vis[TANK2][0x28+3*16] = 0; look(250); CHECK(contacts == 6);
+    a_vis[TANK][0x28+3*16] = 2; AT(a_link[TANK],0x10,u32) = OTHER_TEAM_ID; look(60); CHECK(contacts == 6);
+    /* A helicopter is judged by the optics for its altitude. */
+    AT(a_link[TANK],0x10,u32) = 18; AT(c_scanner[0],0x20+3*4,u32) = 0; AT(c_optics,0x30,float) = 40;
+    AT(spatial[1],0xE4,u32) = 4; AT(spatial[1],0x7C,float) = 1; look(60); CHECK(contacts == 6);
+    AT(spatial[1],0x7C,float) = 0; look(5); CHECK(contacts == 7 && contact_enemy == TANK);
+    AT(a_link[SCOUT],0x10,u32) = OTHER_TEAM_ID; look(60); CHECK(!g_uw[UW_EYES].count);
+}
+
+static int aircraft_test(void)
+{
+    a_setup();
+    batch_vt[0] = (u32)mock_allocate; batch_vt[2] = (u32)mock_commit; batch[0] = (u32)batch_vt;
+    g_orders = g_artillery = 0; g_air_bombs = g_air_path = g_air_heli_path = g_air_alert = 1; g_air_spotted = on_spotted;
+
+    /* Off until the game's code has been checked. */
+    a_plane(MINE,-200000,0,40000,0,TEAM_ID);
+    sim(1); CHECK(!published()->h.strips && !g_air_planes);
+    g_air_ok = 1;
+
+    /* A run straight at the target: 200 000 out at 40 000/s. No path object yet, so no dashes. */
+    float range, fall = air_fall(.2f,40000,0,terrain(0,0)-40000,&range), half = air_half_salvo(6,.2f);
+    CHECK(los_close(half,.5f,.001f) && fall > 4 && fall < 8 && range < 40000*fall && range > 40000*fall*.4f);
+    CHECK(air_half_salvo(1,.2f) == 0 && air_fall(.2f,40000,0,1000,&range) == 0);
+    air_fall(.2f,40000,0,terrain(0,0)-40000,&range);
+    float drop = (200000-range)/40000-half;
+    sim(1);
+    const od_frame *f = published();
+    CHECK(g_air_planes == 1 && red_strips(f) == 2 && f->h.strips-f->h.rings == 4 && !dashes(f));
+    CHECK(number(caption(f,"DROP ")) == (int)drop+1 && number(caption(f,"HIT ")) == (int)(drop+fall)+1);
+    CHECK(caption(f,"6x 10 HE") && f->h.texts == 3);
+    for (u32 i = f->h.rings; i < f->h.strips; i++) {   /* on the ground, over the aim point */
+        const od_strip *s = &f->strip[i];
+        CHECK(strip_known(f,s) && los_close(centre(f,s,s->pairs/2,0),0,.5f) && los_close(centre(f,s,s->pairs/2,1),0,.5f));
+    }
+    render(); CHECK(submitted_colour(0xE6FF0000u));
+
+    /* Closer: the countdown runs with the plane. Then the bombs leave, and it follows the queue's own impact ticks. */
+    AT(a_spatial[MINE],0x30,float) = -(range+40000*(half+1.5f));
+    sim(5); f = published();
+    CHECK(number(caption(f,"DROP ")) == 2 && number(caption(f,"HIT ")) == (int)(1.5f+fall)+1);
+    AT(a_projectiles,0x30,u32) = 6;
+    int now = AT(a_clock,0xD0,int);
+    for (u32 i = 0; i < 6; i++) {
+        AT(a_records,i*0x68,u32) = (u32)a_ammo; AT(a_records,i*0x68+8,u32) = MINE; AT(a_records,i*0x68+0x4C,int) = now+21+(int)i;
+    }
+    AT(a_stock[0],8,int) = 0;
+    g_air_test_projectiles = a_projectiles;
+    sim(1); f = published();
+    CHECK(red_strips(f) == 2 && !caption(f,"DROP ") && number(caption(f,"HIT ")) == 4);
+    /* The order is over and the plane shot down: its bombs still land, and the X goes with the last. */
+    AT(a_queue[0],0x20,u32) = 0; a_span[K_AIR_HANDLER][MINE] = 0;
+    sim(10); CHECK(red_strips(published()) == 2 && number(caption(published(),"HIT ")) == 2);
+    sim(11); CHECK(red_strips(published()) == 2 && caption(published(),"HIT NOW"));
+    sim(10); CHECK(!red_strips(published()) && !published()->h.texts);
+    AT(a_projectiles,0x30,u32) = 0; sim(20); CHECK(!g_air_planes);
+
+    /* An allied plane's X carries its owner's name; two planes at one spot share an X. */
+    a_plane(ALLY,-200000,0,40000,0,OTHER_TEAM_ID);
+    ar_team_name_put(5,"Marlow");
+    sim(2); f = published();
+    CHECK(red_strips(f) == 2 && f->h.texts == 4 && caption(f,"MARL"));
+    a_unit(MINE,-180000,0,40000,TEAM_ID); a_span[K_AIR_HANDLER][MINE] = (u32)a_handler[0];
+    AT(a_queue[0],0x20,u32) = 1; AT(a_stock[0],8,int) = 6;
+    sim(2); CHECK(red_strips(published()) == 4);   /* another owner, another X */
+    AT(a_link[ALLY],0x10,u32) = TEAM_ID;
+    sim(2); f = published();
+    CHECK(red_strips(f) == 2 && caption(f,"12x 10 HE") && number(caption(f,"DROP ")) == (int)((180000-range)/40000-half)+1);
+    a_span[K_COMPANY][ALLY] = 0; a_span[K_AIR_HANDLER][ALLY] = 0; sim(10); CHECK(g_air_planes == 1);
+
+    /* No bombs, racks switched off, or flying away from the target: nothing promised. */
+    AT(a_stock[0],8,int) = 0; sim(2); CHECK(!red_strips(published()));
+    AT(a_stock[0],8,int) = 6; AT(a_weapon[0],0,u32) = 1; sim(2); CHECK(!red_strips(published()));
+    AT(a_weapon[0],0,u32) = 0; AT(a_spatial[MINE],0x3C,float) = -40000;
+    sim(2); f = published(); CHECK(red_strips(f) == 2 && caption(f,"DROP --") && caption(f,"HIT --"));
+    AT(a_spatial[MINE],0x3C,float) = 40000;
+    /* A target unit is marked only while the team sees it; another plane never is. */
+    a_unit(TANK,30000,500,terrain(30000,500),18);
+    AT(a_order[0],4,u32) = TANK; sim(2); CHECK(!red_strips(published()));
+    a_vis[TANK][0x28+3*16] = 2; sim(2); CHECK(red_strips(published()) == 2);
+    AT(a_order[0],4,u32) = SPOT;
+    g_air_bombs = 0; sim(2); CHECK(!published()->h.strips && !published()->h.texts); g_air_bombs = 1;
+
+    /* The path: a half circle of radius 20 000 to the left, then straight on. Dashes at the plane's height. */
+    a_unit(MINE,0,-20000,40000,TEAM_ID);
+    float v[3] = {40000,0,0}; memcpy(a_spatial[MINE]+0x3C,v,12);
+    AT(a_queue[0],0x20,u32) = 0;
+    float node[3][5] = {{-10000,-20000,40000,1,0},{0,20000,40000,-1,0},{-100000,20000,40000,-1,0}};
+    float item[2][3] = {{-100000,20000,40000},{-100000,120000,40000}};
+    a_path_through(MINE,node,3,item,2);
+    /* On the arc already: the first node is behind, the next is reached along the circle from here. */
+    sim(2); f = published();
+    const od_strip *s = dashes(f);
+    CHECK(s && f->h.strips == 2);   /* the arrowhead, then the dashes */
+    if (s) {
+        float length = 0; u32 gap = 0;
+        for (u32 i = 0; i < s->pairs; i++) {
+            float x = centre(f,s,i,0), y = centre(f,s,i,1);
+            CHECK(los_close(centre(f,s,i,2),40000,.5f));
+            if (x > 0 || y < 0) CHECK(los_close(od_length(x,y),20000,60));
+            else CHECK(los_close(y,20000,30) || los_close(x,-100000,30));
+            if (i) length += od_length(x-centre(f,s,i-1,0),y-centre(f,s,i-1,1));
+            gap += (f->p[s->start+i*2].state & OD_POINT_GAP) != 0;
+        }
+        CHECK(los_close(length,62832+100000+100000-AIR_HEAD_M,1500));
+        CHECK(gap > s->pairs/3 && gap < s->pairs/2);
+        /* The far end is where the waypoints end, and samples stay put while the plane moves on. */
+        CHECK(los_close(centre(f,s,0,0),-100000,.5f) && los_close(centre(f,s,0,1),120000-AIR_HEAD_M,.5f));
+        const od_strip *arrow = &f->strip[f->h.rings];
+        CHECK(arrow->pairs == 2 && los_close(centre(f,arrow,1,0),-100000,.5f) && los_close(centre(f,arrow,1,1),120000,.5f));
+        CHECK(los_close(f->p[arrow->start].position[0]-f->p[arrow->start+1].position[0],-2*AIR_HEAD_HALF_M,.1f));
+    }
+    /* Bombing at the end of a turn: the countdown follows the path, not the straight line to the target. */
+    AT(a_queue[0],0x20,u32) = 1;
+    a_unit(SPOT,-100000,20000,terrain(-100000,20000),0);
+    air_fall(.2f,40000,0,terrain(-100000,20000)-40000,&range);
+    sim(2);
+    CHECK(los_close((float)number(caption(published(),"DROP ")),(62832+100000-range)/40000-half+.5f,.7f));
+    /* A patrol shows one round; the paths are the player's own planes' only, and have their own switch. */
+    AT(a_path,4,unsigned short) = 1; AT(a_nodes[2],0x18,int) = 1; sim(2); CHECK(dashes(published()));
+    g_air_path = 0; sim(2); CHECK(!dashes(published()) && red_strips(published()) == 2); g_air_path = 1;
+    AT(a_link[MINE],0x10,u32) = OTHER_TEAM_ID; sim(2); CHECK(!dashes(published()) && red_strips(published()) == 2);
+    AT(a_link[MINE],0x10,u32) = TEAM_ID;
+    /* A sortie begins as a take-off with the attack behind it: the X is there at once, its times by distance only, and none
+     * while the plane is not in the air. */
+    {
+        static u8 takeoff[0xF4]; static u32 both[2];
+        AT(takeoff,0,u32) = OD_VT_GROUP; AT(takeoff,8,u32) = 0x10007; a_span[K_AIR_GROUP][7] = (u32)takeoff;
+        both[0] = 0x10007; both[1] = a_group_id[0];
+        AT(a_queue[0],0x1C,u32) = (u32)both; AT(a_queue[0],0x20,u32) = 2;
+        sim(2); CHECK(red_strips(published()) == 2 && caption(published(),"DROP --"));   /* too close to say */
+        AT(a_spatial[MINE],0x30,float) = 200000;
+        sim(2); f = published();
+        CHECK(red_strips(f) == 2 && number(caption(f,"DROP ~")) > 0 && number(caption(f,"HIT ~")) > number(caption(f,"DROP ~")));
+        AT(a_spatial[MINE],0x3C,float) = 0; sim(2); f = published();
+        CHECK(red_strips(f) == 2 && caption(f,"DROP --") && !dashes(f));
+        AT(a_spatial[MINE],0x3C,float) = 40000; AT(a_spatial[MINE],0x30,float) = 0;
+        AT(a_queue[0],0x1C,u32) = (u32)&a_group_id[0]; AT(a_queue[0],0x20,u32) = 1;
+    }
+    /* Junk in the deque or the path is left alone. */
+    AT(a_handler[0],0x384,u32) = 7; sim(2); CHECK(dashes(published()));
+    AT(a_path,0x18,u32) = 1000; sim(2); CHECK(!dashes(published())); AT(a_path,0x18,u32) = 2;
+
+    /* An enemy plane: silent while unseen, one report when it comes into sight, one when identified, none while it
+     * stays, and again after half a minute away. Never followed or drawn. */
+    a_plane(FOE,-50000,0,40000,0,18);
+    u32 planes = g_air_planes;
+    sim(5); CHECK(!spotted);
+    a_vis[FOE][0x28+3*16] = 1; sim(5); CHECK(spotted == 1 && spotted_first == 1 && !spotted_named && spotted_id == FOE);
+    a_vis[FOE][0x28+3*16] = 2; sim(5); CHECK(spotted == 2 && spotted_first == 1 && spotted_named == 1);
+    sim(5); a_vis[FOE][0x28+3*16] = 1; sim(5); a_vis[FOE][0x28+3*16] = 2; sim(5); CHECK(spotted == 2);
+    a_vis[FOE][0x28+3*16] = 0; sim(100); a_vis[FOE][0x28+3*16] = 2; sim(5); CHECK(spotted == 2);
+    a_vis[FOE][0x28+3*16] = 0; for (u32 i = 0; i < 4; i++) sim(50);
+    a_vis[FOE][0x28+3*16] = 2; sim(5); CHECK(spotted == 3 && spotted_first == 2 && spotted_named == 2);
+    CHECK(g_air_planes == planes);
+    g_air_alert = 0; a_vis[FOE][0x28+3*16] = 0; for (u32 i = 0; i < 4; i++) sim(50);
+    a_vis[FOE][0x28+3*16] = 2; sim(5); CHECK(spotted == 3);
+    /* An own helicopter: dashes and an arrowhead over the ground, as high as it flies and never lower than AIR_HOVER_M;
+     * none when it hovers, is an ally's, or the switch is off. */
+    {
+        static u8 pilot[0x1C0], way[0x28]; static float points[2][3] = {{2000,1000,0},{2000,3000,0}};
+        g_air_path = g_air_bombs = 0;
+        a_unit(CHOPPER,1000,1000,terrain(1000,1000)+300,TEAM_ID);
+        AT(pilot,0,u32) = AIR_VT_HELICOPTER; AT(pilot,8,u32) = CHOPPER; a_span[K_AIR_HANDLER][CHOPPER] = (u32)pilot;
+        sim(2); CHECK(!published()->h.strips);
+        AT(pilot,0x1BC,u32) = (u32)way; AT(way,0,u32) = AIR_VT_HELICOPTER_PATH; AT(way,0x20,u32) = (u32)points; AT(way,0x24,u32) = 2;
+        for (u32 i = 0; i < 4; i++) sim(2);
+        f = published(); s = dashes(f);
+        CHECK(s && f->h.strips == 2);
+        if (s) for (u32 i = 0; i < s->pairs; i++) {
+            float x = centre(f,s,i,0), y = centre(f,s,i,1);
+            CHECK(los_close(y,1000,.1f) || los_close(x,2000,.1f));
+            CHECK(los_close(centre(f,s,i,2),terrain(x,y)+300,1));
+        }
+        AT(a_spatial[CHOPPER],0x38,float) = terrain(1000,1000)+2; sim(2); f = published(); s = dashes(f);
+        CHECK(s && los_close(centre(f,s,3,2),terrain(centre(f,s,3,0),centre(f,s,3,1))+AIR_HOVER_M,1));
+        AT(way,0x24,u32) = 5000; sim(2); CHECK(!published()->h.strips);
+        AT(way,0x24,u32) = 1; points[0][0] = 1001; sim(2); CHECK(!published()->h.strips); points[0][0] = 2000;
+        g_air_heli_path = 0; sim(2); CHECK(!published()->h.strips); g_air_heli_path = 1;
+        AT(a_link[CHOPPER],0x10,u32) = OTHER_TEAM_ID; sim(2); CHECK(!published()->h.strips);
+        a_span[K_COMPANY][CHOPPER] = a_span[K_AIR_HANDLER][CHOPPER] = 0; g_air_path = g_air_bombs = 1;
+    }
+    /* The next match forgets this one's planes. */
+    AT(a_clock,0xD0,int) = 1; tick += 1000; od_update(cursor); CHECK(!g_air_seen_count || g_air_planes);
+
+    /* [orders] always: every own unit is tracked without being selected, fainter; off, they are dropped. */
+    g_air_bombs = g_air_path = g_air_heli_path = 0; g_orders = 1; g_orders_always = 1;
+    sim(3); u32 own = 0;
+    for (u32 i = 0; i < g_od_tracked; i++) own += g_od_track[i].id == MINE;
+    CHECK(own == 1 && g_od_tracked == 1);
+    for (u32 i = 0; i < 40; i++) sim(3);
+    CHECK(g_od_tracked == 1);
+    g_orders_always = 0; sim(3); CHECK(!g_od_tracked);
+    g_orders = 0; contacts_test();
+    if (!failed) puts("aircraft: bomb countdowns, impacts, allies, path arcs, spotting, always-on orders and the binoculars pass");
+    else printf("aircraft tests FAILED at line %d\n",failed);
+    return failed != 0;
+}
+
+/* Questions from check-aircraft.py, one per line. */
+static int solve(void)
+{
+    char what[8];
+    while (scanf("%7s",what) == 1) {
+        float a[7], range = 0;
+        if (what[0] == 'f') {
+            if (scanf("%f %f %f %f",a,a+1,a+2,a+3) != 4) return 1;
+            float t = air_fall(a[0],a[1],a[2],a[3],&range);
+            printf("%.6f %.3f\n",(double)t,(double)range);
+        } else {
+            if (scanf("%f %f %f %f %f %f %f",a,a+1,a+2,a+3,a+4,a+5,a+6) != 7) return 1;
+            float fall = air_fall(a[6],a[3],0,-a[4],&range);
+            float drop = air_release_in(a[5],range,a[3],air_half_salvo((u32)a[0]/(u32)a[1],a[2]));
+            printf("%.6f %.6f\n",(double)drop,(double)(drop+fall));
+        }
+    }
+    return 0;
+}
+
+#ifndef AIRCRAFT_NO_MAIN
+static void on_aircraft_stack(void) { test_result = aircraft_test(); }
+int main(int argc, char **argv)
+{
+    (void)argv;
+    if (argc > 1) return solve();
+    void *stack = mmap(0,1024*1024,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_32BIT,-1,0);
+    if (stack == MAP_FAILED || (unsigned long)stack+1024*1024 > 0x100000000UL) return 2;
+    getcontext(&test_context);
+    test_context.uc_stack.ss_sp = stack; test_context.uc_stack.ss_size = 1024*1024;
+    test_context.uc_link = &host_context;
+    makecontext(&test_context,on_aircraft_stack,0);
+    swapcontext(&host_context,&test_context);
+    munmap(stack,1024*1024);
+    return test_result;
+}
+#endif

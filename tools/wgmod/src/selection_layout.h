@@ -12,7 +12,7 @@
  *   AIRPORT  the game's own airport panel, in its own place right above the bar.
  * Colours are the game's olive HUD palette, as the unit panel's and the rail's (panel_layout.h); the status tiles are
  * the battlefield labels' (label_draw.h): the lock-on tile while a target is engaged, the fuel, repair and ammunition
- * tiles, yellow while being refilled. Requires panel.h and label_draw.h. */
+ * tiles, yellow while being refilled. Requires panel.h, label_draw.h and tile_names.h. */
 #ifndef WGMOD_SELECTION_LAYOUT_H
 #define WGMOD_SELECTION_LAYOUT_H
 
@@ -164,6 +164,18 @@ static int sl_over(const sl_layout *l, float x, float y)
     return pl_in(l->button,x,y) || pl_in(l->body,x,y) || pl_in(l->all,x,y) || pl_in(l->view,x,y);
 }
 
+/* The tab against the airport panel the game has open or not. Returns 1 to open the panel, -1 to close it. planes: the
+ * player has an airport, had: a frame ago. The game opens the panel by itself when the first plane can come: with start
+ * (start_airport, once a match) the tab opens then, else that is undone and the player opens it. */
+static int sl_airport_follow(int *tab, int open, int planes, int had, int start)
+{
+    if (planes && start) { if (open) *tab = SL_AIRPORT_TAB; return !open; }
+    if (planes && !had && open && *tab != SL_AIRPORT_TAB) return -1;
+    if (open) *tab = SL_AIRPORT_TAB;
+    else if (*tab == SL_AIRPORT_TAB) *tab = SL_UNITS_TAB;
+    return 0;
+}
+
 /* ---- picking (pure: selection.h works on these flags) ---- */
 
 /* Tab: the stack to pick alone next, from top to bottom (dir 1) or up (-1), past the end again from the other one.
@@ -280,6 +292,24 @@ static void sl_status_tile(pdraw *d, float x, float y, float sz, const sl_status
         else if (p->kind == 2) lr_arc(d,ox+p->a*g,oy+p->b*g,p->c*g,p->d*g,0,1,GP_LINE_1);
         else pd_rect(d,snap(ox+p->a*g),snap(oy+p->b*g),snap(ox+p->c*g),snap(oy+p->d*g),GP_LINE_1);
     }
+}
+
+static const char *sl_status_name(const sl_status *st)
+{
+    static const char *const name[SL_STATES] = {0,0,"SMOKE DEPLOYED","OUT OF FUEL","BEING REPAIRED",0,"REFUELING","TAKING ON SUPPLIES",
+        "HUNTING","FAST MOVE","LANDING","MOVING","REVERSING","HOVERING","LANDED","DAMAGED, NEEDS REPAIR","LOW FUEL",0};
+    if (st->state <= SL_IDLE || st->state >= SL_STATES) return 0;
+    if (st->state == SL_COMBAT) return tn_lock_name(st->aim);
+    if (st->state == SL_REARM || st->state == SL_LOW_AMMO) return tn_supply_name((u32)st->ammo,st->state == SL_REARM);
+    return name[st->state];
+}
+
+/* Where card i's status tile is drawn. */
+static void sl_status_rect(const sl_layout *l, int i, float *o)
+{
+    const float *r = l->card[i];
+    float t2 = sl_px(l,2), sz = r[3]-r[1]-2*t2;
+    pl_set(o,r[0]+t2,r[1]+t2,r[0]+t2+sz,r[1]+t2+sz);
 }
 
 static u32 sl_health_colour(float fraction)   /* the unit panel's (pl_chip) */

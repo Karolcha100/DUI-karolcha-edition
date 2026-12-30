@@ -76,6 +76,7 @@ typedef struct {
     char wname[PM_COLS][64];
     u32 wicon[PM_COLS];       /* borrowed native UI textures, used only during this panel Draw */
     pm_unit u[4];
+    int own;                  /* the player's own: it can have the bell */
     int enemy;                /* not own or allied: rounds left, salvo, countdowns and suppression are hidden */
     int sup_toggles;          /* identified supply vehicle: the game's ammo / fuel / repair toggles are shown */
     int sup_on[3];            /* ammo, fuel, repair: supplying (the toggle's state, so a click shows at once) */
@@ -582,6 +583,8 @@ typedef struct {
     /* Unlabelled readouts of unit i's chip, for the hover tooltips: veterancy tag, health (its number, then its
      * segments), morale and fuel rows; x1 <= x0 when not drawn. */
     float tip[4][PL_TIPS][4];
+    int watch_shown[UW_SETS];
+    float watch[UW_SETS][4];  /* the bell and the binoculars: outside the frame, left of it */
 } pl_hits;
 static pl_hits g_pl_hits;
 
@@ -746,10 +749,35 @@ static void pl_cell(float x0, float x1, float g, u32 k, u32 n, float *a, float *
     *b = k == n - 1 ? x1 : snap(x0 + k * (w + g) + w);
 }
 
+/* The bell and, above it, the binoculars: buttons standing left of the panel, lit while the whole stack is watched
+ * (unit_watch.h). */
+#define PL_BELL 28
+static const char *const pl_watch_bits[UW_SETS][10] = {
+    {"0000110000","0001111000","0011111100","0011111100","0011111100",
+     "0011111100","0111111110","1111111111","0000000000","0001111000"},
+    {"0110000110","0110000110","0111001110","1111111111","1111111111",
+     "1111001111","1111001111","1001001001","1001001001","1111001111"}};
+static void pl_watch(pdraw *d, const pl_ctx *c, const char *const *bits, int on, float x0, float y0, float x1, float y1)
+{
+    pd_rect(d, x0, y0, x1, y1, PX_BLOCK);
+    pl_button(d, x0, y0, x1, y1, c->t, !on);
+    float p = pl_px1(c, 1.5f), bx = snap((x0 + x1 - 10 * p) / 2), by = snap((y0 + y1 - 10 * p) / 2);
+    for (int r = 0; r < 10; r++) for (int a = 0; a < 10;) {
+        int b = a;
+        while (b < 10 && bits[r][b] == '1') b++;
+        if (b > a) pd_rect(d, bx + a * p, by + r * p, bx + b * p, by + (r + 1) * p, on ? PX_AMBER : PL_OFF_T);
+        a = b + 1;
+    }
+}
+
 /* What the readout under the mouse is, or 0. */
 static const char *pl_tip_text(const pm_model *m, float mx, float my)
 {
     static const char *const tip[PL_TIPS] = {"VETERANCY", "HEALTH", "HEALTH", "SUPPRESSION", "AUTONOMY"};
+    static const char *const watch[UW_SETS][2] = {{"WARN WHEN ATTACKED", "WARNS WHEN ATTACKED"},
+                                                  {"WARN WHEN IT SEES AN ENEMY", "WARNS WHEN IT SEES AN ENEMY"}};
+    for (u32 k = 0; k < UW_SETS; k++)
+        if (g_pl_hits.watch_shown[k] && pl_in(g_pl_hits.watch[k], mx, my)) return watch[k][uw_all(k, m->id, m->n)];
     for (u32 i = 0; i < m->n && i < 4; i++)
         for (u32 k = 0; k < PL_TIPS; k++) {
             const float *r = g_pl_hits.tip[i][k];
@@ -856,6 +884,17 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
         if (m->n > 1) pd_text(d, c.small, nx + pl_px(&c, 5), base, xn, PX_MUTE);
     }
 
+    if (m->own) {
+        float bw = pl_px(&c, PL_BELL), bottom_y = y1;
+        for (u32 k = 0; k < UW_SETS; k++) {
+            if (!g_uw[k].ready) continue;
+            g_pl_hits.watch_shown[k] = 1;
+            pl_set(g_pl_hits.watch[k], x0 - g - bw, bottom_y - bw, x0 - g, bottom_y);
+            pl_watch(d, &c, pl_watch_bits[k], uw_all(k, m->id, m->n), x0 - g - bw, bottom_y - bw, x0 - g, bottom_y);
+            bottom_y -= bw + g;
+        }
+    }
+
     /* unit chips */
     for (u32 i = 0; i < m->n; i++) {
         float cx0, cx1;
@@ -875,6 +914,8 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
         for (u32 i = 0; i < 4 && !h; i++)
             if (g_pl_click.cargo[i] && g_pl_hits.cargo_shown[i] && pl_in(g_pl_hits.cargo[i], mx, my)) h = g_pl_hits.cargo[i];
         if (!h && g_pl_click.name && pl_in(g_pl_hits.name, mx, my)) h = g_pl_hits.name;
+        for (u32 k = 0; k < UW_SETS && !h; k++)
+            if (g_pl_hits.watch_shown[k] && pl_in(g_pl_hits.watch[k], mx, my)) h = g_pl_hits.watch[k];
         if (h) pl_hover(d, h[0], h[1], h[2], h[3], c.t);
     }
 
@@ -890,5 +931,5 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
         }
 
     /* tooltip naming the chip readout under the mouse, drawn last so nothing covers it */
-    if (g_ui_mouse_ok) pl_tooltip(d, &c, m, g_ui_mouse[0], g_ui_mouse[1], x0, x1);
+    if (g_ui_mouse_ok) pl_tooltip(d, &c, m, g_ui_mouse[0], g_ui_mouse[1], m->own && g_uw[UW_BELL].ready ? g_pl_hits.watch[UW_BELL][0] : x0, x1);
 }

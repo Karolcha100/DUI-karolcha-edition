@@ -8,6 +8,8 @@
  * from junk) and a write to sim memory (the mod only reads it). A call through a junk code pointer is counted but
  * passes: fault_handler contains it (tests/crash-log.c).
  *
+ * Built with -DFUZZ_AIRCRAFT the world is that of tests/aircraft.c, and the producer the aircraft one.
+ *
  * Usage: fuzz-orders [iterations [first seed]]. A failing seed replays with: fuzz-orders 1 SEED. */
 #define _GNU_SOURCE
 #define link mock_link   /* <signal.h> declares link(); the mock world has an array of that name */
@@ -27,9 +29,14 @@ static int mapped_ptr(const void *p, u32 n);
 static int probe_copy(void *dst, const void *src, u32 n);
 static u8 *alliance_ptr;
 #define AR_ALLIANCE ((u8 *const *)&alliance_ptr)
+#ifdef FUZZ_AIRCRAFT
+#define AIRCRAFT_NO_MAIN
+#include "aircraft.c"
+#else
 #define main orders_regression_main
 #include "orders.c"
 #undef main
+#endif
 extern long strtol(const char *, char **, int);
 
 static int pipefd[2];
@@ -67,12 +74,25 @@ static void put_alliance(void)
 }
 
 /* Everything of the mock world a corruption may land in. */
+#ifdef FUZZ_AIRCRAFT
+static u8 z_pilot[0x1C0], z_way[0x28]; static float z_points[2][3];
+#endif
 #define R(x) {#x,(u8 *)&(x),sizeof(x)}
 static const struct region { const char *name; u8 *p; u32 n; } regions[] = {
+#ifdef FUZZ_AIRCRAFT
+    R(c_optics),R(c_scanner),R(c_seers),R(c_scanner),
+    R(z_pilot),R(z_way),R(z_points),R(z_way),
+    R(a_keys),R(a_units),R(a_spatial),R(a_vis),R(a_handler),R(a_link),R(a_company),R(a_manager),R(a_turret),R(a_weapon),
+    R(a_mount),R(a_ammo),R(a_stock),R(a_queue),R(a_group),R(a_order),R(a_ally_team),R(a_foe_team),R(a_projectiles),
+    R(a_records),R(a_path),R(a_items),R(a_nodes),R(a_alliance),R(a_rows),R(a_turrets),R(a_group_id),R(a_map),R(a_span),
+    R(a_path),R(a_nodes),R(a_map),R(a_records),R(a_queue),   /* again: what this producer reads the most of */
+    R(tables),R(world),R(player),R(object_data),R(objects)};
+#else
     R(keys),R(tables),R(world),R(player),R(other_player),R(tokens),R(object_data),R(objects),R(banks),R(units),
     R(spatial),R(visibility),R(state),R(groupable),R(group1),R(handler),R(link),R(move_params),R(attack_params),
-    R(load_params),R(dest_params),R(waypoints),R(queue),R(cursor),R(selection),R(selected),R(span_data),
+    R(load_params),R(dest_params),R(waypoints),R(queue),R(cursor),R(selection),R(selected),R(span_data),R(ghost),R(production),R(purchase),R(company),R(ghost),R(production),
     R(collections),R(collection_vt),R(alliance),R(alliance_rows),R(alliance_cells),R(tokens_ptr),R(keys_ptr),R(world_ptr),R(multiplier)};
+#endif
 #define NREGIONS (sizeof regions/sizeof regions[0])
 static u8 snapshot[sizeof(regions)/sizeof(regions[0])][0x600];
 
@@ -116,15 +136,51 @@ static void on_signal(int sig, siginfo_t *info, void *uc_)
     siglongjmp(outcome_jump,1);
 }
 
+#ifdef FUZZ_AIRCRAFT
+#define DRAWN 8   /* a plane's and a helicopter's dashes and arrowheads, one X of two arms and their edges */
+static void reset_world(void)
+{
+    for (u32 i = 0; i < NREGIONS; i++) memset(regions[i].p,0,regions[i].n);
+    a_setup();
+    g_orders = g_artillery = 0; g_air_bombs = g_air_path = g_air_heli_path = g_air_alert = g_air_ok = 1; g_air_spotted = on_spotted;
+    a_plane(MINE,-200000,0,40000,0,TEAM_ID); a_plane(ALLY,-200000,0,40000,0,TEAM_ID); a_plane(FOE,0,90000,40000,0,18);
+    a_vis[FOE][0x28+3*16] = 2;
+    float node[3][5] = {{-210000,0,40000,1,0},{-100000,0,40000,1,0},{0,0,40000,1,0}}, item[2][3] = {{0,0,40000},{90000,0,40000}};
+    a_path_through(MINE,node,3,item,2);
+    AT(a_projectiles,0x30,u32) = 6; g_air_test_projectiles = a_projectiles;
+    for (u32 i = 0; i < 6; i++) {
+        AT(a_records,i*0x68,u32) = (u32)a_ammo; AT(a_records,i*0x68+8,u32) = ALLY; AT(a_records,i*0x68+0x4C,int) = 1020;
+    }
+    a_unit(CHOPPER,1000,1000,terrain(1000,1000)+300,TEAM_ID);
+    AT(z_pilot,0,u32) = AIR_VT_HELICOPTER; AT(z_pilot,8,u32) = CHOPPER; a_span[K_AIR_HANDLER][CHOPPER] = (u32)z_pilot;
+    AT(z_pilot,0x1BC,u32) = (u32)z_way; AT(z_way,0,u32) = AIR_VT_HELICOPTER_PATH; AT(z_way,0x20,u32) = (u32)z_points; AT(z_way,0x24,u32) = 2;
+    z_points[0][0] = 2000; z_points[0][1] = 1000; z_points[1][0] = 2000; z_points[1][1] = 3000;
+    g_los_snapshot = sight_snapshot; g_los_ground_range = sight_range; g_los_kind = sight_kind; g_los_altitude = sight_altitude;
+    g_los_relief_enabled = &sight_relief; g_los_obstacles_enabled = &sight_blocked; g_los_overlay_minimum_range = &sight_minimum;
+    static float scale = .000385f; g_los_stealth_distance_scale = &scale;
+    AT(a_spatial[CHOPPER],4,u32) = (u32)c_descriptor; AT(c_optics,0x30,float) = 40; a_span[K_OPTICS][CHOPPER] = (u32)c_optics;
+    AT(a_vis[FOE],0x24,float) = scale;
+    AT(c_scanner[0],0,u32) = CT_VT_SCANNER; AT(c_scanner[0],8,u32) = FOE; a_span[K_SCANNER][FOE] = (u32)c_scanner[0];
+    AT(c_scanner[0],0x18,u32) = (u32)c_seers; AT(c_scanner[0],0x1C,u32) = 2; c_seers[1] = CHOPPER;
+    uw_clear(); memset(g_ct_memory,0,sizeof g_ct_memory); g_ct_ok = 1; g_ct_contact = on_contact; g_ct_enemies = g_ct_listed = 0;
+    uw_add(UW_EYES,CHOPPER);
+    air_forget();
+    batch_vt[0] = (u32)mock_allocate; batch_vt[2] = (u32)mock_commit; batch[0] = (u32)batch_vt;
+}
+#else
+#define DRAWN 12   /* the orders' 4, a purchase's arrow, the ruler */
 static void reset_world(void)
 {
     for (u32 i = 0; i < NREGIONS; i++) memset(regions[i].p,0,regions[i].n);
     multiplier = 26; banks = 2; keys_ptr = keys; world_ptr = world;   /* initialised statics of tests/orders.c */
     setup();
-    put_alliance();
+    put_alliance(); put_ghost(); put_module(K_STACK,OWN,company,OD_VT_COMPANY_UNIT); *(u32 *)(company+0x10) = STACK+1;
+    ((float *)(cursor+0x0C))[0] = 500; g_rule_on = 1; g_rule.on = 1; g_rule.points = 2; g_rule.b[0] = 300; g_rule.a[0] = 10; g_rule.a[1] = g_rule.b[1] = 20;
+    g_rule.marks = g_rule_marks;
     *(u32 *)(units[0]+0x24) = TEAM_ID; *(u32 *)(units[1]+0x24) = OTHER_TEAM_ID;   /* owner object, read by ar_corrected */
     batch_vt[0] = (u32)mock_allocate; batch_vt[2] = (u32)mock_commit; batch[0] = (u32)batch_vt;
 }
+#endif
 
 #define MAX_SITES 64
 static struct { unsigned long rip; u32 hits, seed, offset, value; const char *region; unsigned long addr; } sites[MAX_SITES];
@@ -132,6 +188,11 @@ static u32 site_count;
 static unsigned long call_sites[8]; static u32 call_hits[8], call_site_count;
 static u32 drawn, bad_calls, hangs, writes, writes_example_seed, hang_seed, runs_ok, runs_faulted;
 
+#ifdef FUZZ_AIRCRAFT
+#define FUZZ_SPANS a_spans
+#else
+#define FUZZ_SPANS spans
+#endif
 /* Whether a collection's virtual slot now holds some other address inside the image range. A junk call usually faults
  * at its target; this test binary lies in that range too, so one can also land in the middle of real code and fault
  * there, which says nothing about the mod's own reads. */
@@ -140,7 +201,7 @@ static int junk_method(void)
     for (u32 i = 0; i < sizeof tables/sizeof *tables; i++) {
         u32 vt, fn;
         if (tables[i] && probe_copy(&vt,(const void *)(unsigned long)tables[i],4) && code_ptr(vt) &&
-            probe_copy(&fn,(const u8 *)(unsigned long)vt+0x40,4) && code_ptr(fn) && fn != (u32)(unsigned long)spans) return 1;
+            probe_copy(&fn,(const u8 *)(unsigned long)vt+0x40,4) && code_ptr(fn) && fn != (u32)(unsigned long)spans && fn != (u32)(unsigned long)FUZZ_SPANS) return 1;
     }
     return 0;
 }
@@ -153,13 +214,20 @@ static int fuzz_main(int argc, char **argv)
     memset(&sa,0,sizeof sa);
     sa.sa_sigaction = on_signal; sa.sa_flags = SA_SIGINFO | SA_NODEFER;
     sigaction(SIGSEGV,&sa,0); sigaction(SIGBUS,&sa,0); sigaction(SIGALRM,&sa,0);
+    /* A junk call that lands in this binary's own code or padding can stop any way it likes (junk_method). */
+    sigaction(SIGTRAP,&sa,0); sigaction(SIGILL,&sa,0); sigaction(SIGFPE,&sa,0);
 
     /* The baseline must really exercise the producers, or a clean run proves nothing. */
     reset_world();
     for (u32 i = 0; i < 8; i++) refresh();
     render();
+#ifdef FUZZ_AIRCRAFT
+    ar_correction base = {1,0,2,2};
+    if (!spotted || !g_ct_memory[0].known[CT_KNOWN-1].id) base.relation = 0;   /* the binoculars looked, too (free places fill from the end) */
+#else
     ar_correction base = ar_corrected(ENEMY,3);
-    if (published()->h.strips != 4 || !quads_submitted || base.relation != 2 || base.sight != 2 || base.corrected != 1) {
+#endif
+    if (published()->h.strips != DRAWN || !quads_submitted || base.relation != 2 || base.sight != 2 || base.corrected != 1) {
         printf("fuzz orders: the uncorrupted world does not exercise the code (strips %u, quads %u, relation %u, sight %u)\n",
                published()->h.strips,quads_submitted,base.relation,base.sight);
         return 1;
@@ -199,9 +267,10 @@ static int fuzz_main(int argc, char **argv)
             for (u32 k = 0; k < n; k++)
                 if (regions[i].p[k] != snapshot[i][k]) { outcome = FAULT_WRITE; fault_rip = 0; fault_addr = (unsigned long)(regions[i].p+k); break; }
         }
-        if (outcome == OK) { runs_ok++; if (published()->h.strips == 4) drawn++; continue; }
+        if (outcome == OK) { runs_ok++; if (published()->h.strips == DRAWN) drawn++; continue; }
         runs_faulted++;
         if (outcome == HANG) { if (!hangs++) hang_seed = seed; continue; }
+        if (outcome == FAULT_WRITE && fault_rip && junk_method()) { bad_calls++; continue; }
         if (outcome == FAULT_WRITE) { if (!writes++) writes_example_seed = seed; continue; }
         if (fault_addr != fault_rip && junk_method()) { bad_calls++; continue; }
         if (fault_addr == fault_rip) {

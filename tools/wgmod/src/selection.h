@@ -74,7 +74,8 @@ static sl_memory g_sl_memory[SL_CARDS*2];
 static sl_model g_sl_model;
 static sl_layout g_sl_layout;
 static int g_sl_tab, g_sl_active, g_sl_pressed, g_sl_hover, g_sl_planes;
-static int g_sl_view_on, g_sl_view_seen;   /* the 3D button; the block's flag as last set. The button outlives the match */
+static int g_sl_view_on, g_sl_view_seen;   /* the 3D button; the block's flag as last set */
+static int g_sl_air_started;           /* the first planes of the match have come: start_airport has had its say */
 static u32 g_sl_tick, g_sl_drawn_events, g_sl_groups_tick;
 static u32 g_sl_noted, g_sl_shown;     /* dui.log lines written for this block, and statuses named there */
 static const void *g_sl_strip_off;     /* the holder whose strip is hidden; compared, never followed */
@@ -105,7 +106,8 @@ static void sl_reset(u8 *left)
     g_sl_left = left;
     memset(&g_sl,0,sizeof g_sl);
     g_sl_known_n = 0;
-    g_sl_tab = SL_UNITS_TAB;
+    g_sl_tab = g_start_groups ? SL_GROUPS_TAB : SL_UNITS_TAB;
+    g_sl_view_on = g_start_3d; g_sl_air_started = 0;
     g_sl_active = g_sl_pressed = g_sl_hover = g_sl_planes = 0;
     g_sl_view_seen = -1;
     g_sl_groups_tick = g_sl_noted = g_sl_shown = 0;
@@ -612,7 +614,7 @@ static u8 *sl_view(const u8 *l, float *w, float *h)
 }
 
 /* What the guarded steps of one draw leave for the native calls between them. */
-static struct { u8 *hide, *view; int close; pdraw d; int draw; } g_sl_frame;
+static struct { u8 *hide, *view; int close, open; pdraw d; int draw; } g_sl_frame;
 
 /* Moves a list (vtable 0x19EA3B0) and everything in it. SetRect alone does not last: it tells the children to lay
  * themselves out again, a child outside a layout pass tells its parent, and the list's answer (0x10D4730) is to give up
@@ -660,10 +662,9 @@ static void sl_draw_before(u8 *l)
     g_sl_active = 0;
     if (!sl_left(l)) { sl_note(0,"off, unexpected left block",0,0,0); return; }
     int planes = l[SL_L_PLANES] != 0, open = sl_airport_open(l);
-    /* The game opens the airport by itself when the first plane can come: the player opens the tab instead. */
-    if (planes && !g_sl_planes && open && g_sl_tab != SL_AIRPORT_TAB) g_sl_frame.close = 1;
-    else if (open && g_sl_tab != SL_AIRPORT_TAB) g_sl_tab = SL_AIRPORT_TAB;
-    else if (!open && g_sl_tab == SL_AIRPORT_TAB) g_sl_tab = SL_UNITS_TAB;
+    int todo = sl_airport_follow(&g_sl_tab,open,planes,g_sl_planes,g_start_airport && !g_sl_air_started);
+    if (planes) g_sl_air_started = 1;
+    g_sl_frame.open = todo > 0; g_sl_frame.close = todo < 0;
     g_sl_planes = planes;
     g_sl_active = 1;
 }
@@ -735,8 +736,22 @@ static void sl_draw_place(u8 *l, void *ctx)
     g_sl_tick = GetTickCount(); g_sl_drawn_events = g_ui_events;
 }
 
+/* The cards' status tiles, for their names (tile_names.h). */
+static void sl_name_tiles(void)
+{
+    const sl_layout *l = &g_sl_layout;
+    if (l->tab != SL_UNITS_TAB) return;
+    for (int i = 0; i < l->shown; i++) {
+        float r[4];
+        const sl_card *c = &g_sl_model.card[i];
+        sl_status_rect(l,i,r);
+        tn_tile(0x80000000u | c->stack,sl_status_name(&c->status),r,1);
+    }
+}
+
 static void sl_draw_panel(void)
 {
+    sl_name_tiles();
     pdraw *d = &g_sl_frame.d;
     g_pb_n = 0; g_pi_n = 0;
     sl_draw(d,&g_sl_layout,&g_sl_model,g_sl_hover);
@@ -745,6 +760,7 @@ static void sl_draw_panel(void)
 }
 
 static void sl_tab_poll(void);
+static void sl_airport_set(u8 *l, int open);
 
 /* The game's draw of the block (0x11D0A30) step by step, ours between them; the native calls stay out of the guards. */
 static void THISCALL sl_left_draw(void *l, void *ctx)
@@ -761,6 +777,7 @@ static void THISCALL sl_left_draw(void *l, void *ctx)
         SL_EMPTY_LIST(*(void **)((u8 *)l+SL_L_AIRPORT));
         RH_INVALIDATE(l,0);
     }
+    if (g_sl_frame.open) sl_airport_set(l,1);
     if (on && g_sl_active) {
         if (!(((u8 *)l)[0x26] & 8)) SL_LAYOUT(l);
         WG_GUARD(WF_SELECTION) { sl_draw_place(l,ctx); }
