@@ -1,0 +1,123 @@
+# Changes in the Karolcha edition
+
+Written for the author of the original DUI, so "you" and "your" mean fmdostoyevskiy.
+
+Based on `852908f` ("Update README.md"), for executable build 131544. Each new feature has its own setting, on the
+options page and in `dui.ini`; the LoS speed-up and the reverse colour do not.
+
+The largest gain is in the LoS mesh, so that comes first.
+
+## LoS mesh: up to 19x less CPU time per frame
+
+The hidden-ground fill, grid and boundary were clipped and cut into grid lines again on every frame, although they only
+change when a sweep is published.
+
+| Case (host benchmark, hilly synthetic terrain) | Before | After | Quads before | Quads after |
+|---|---|---|---|---|
+| `grid_m=100`, `cells=512` | 4.77 ms | 0.29 ms | 165,583 | 90,279 |
+| `grid_m=25`, `cells=512` | 8.22 ms | 0.43 ms | 339,179 | 133,372 |
+| `grid_m=25`, `cells=256` | 3.91 ms | 0.26 ms | 176,481 | 81,339 |
+
+These are per steady frame, with the engine's batch mocked. They are not in-game timings. Rebuilding after a new sweep
+costs about the same as before.
+
+**Drawing** (`src/los_record.h`)
+- The finished quads are recorded once and replayed until the sweep, a layer or a setting changes.
+- Collinear pieces of a grid line are joined into one quad while the line stays within 6 engine units under and 40 over
+  the terrain mesh.
+- Batches outside the camera's view are skipped, using the matrix `view.h` already keeps.
+- If a mesh does not fit the recording (196,608 quads), it is drawn directly, as before.
+- The fill may now also merge patches across shallow dips (up to 40 units, about half a displayed metre).
+
+**Queries** (`los_ground_query.h`, `los_overlay.h`)
+- When relief already hides a point, the obstacle and forest walk is skipped. A test compares 20,000 random cases with the
+  full query: same answers.
+- Terrain heights of the world-aligned lattice are kept between sweeps. Visibility is always queried again.
+
+The cost is about 12 MB more static memory.
+
+## New features
+
+**Bomb markers** (`[aircraft] bombs=1`). A red X where your own or an ally's plane will bomb, with seconds to the drop
+(`DROP`) and to impact (`HIT`), the bombs and HE, and the ally's name.
+- The times come from the game's own release test (`0xD89DD0`), solved along the planned path.
+- In 30 emulated runs of the original code the forecast drop was within 0.10 s.
+- Bomb racks only (`TTurretBombardier`), and never for the enemy.
+
+**Flight paths** (`[aircraft] path=1`, `helicopters=1`). White dashes with an arrowhead.
+- Planes: along the planner's own arcs, at flight height.
+- Helicopters: straight to where they were sent, at their height over the ground.
+
+**Enemy aircraft warning** (`[events] enemy_aircraft=1`). An alarm, a log row and a six-second banner beside the rail when
+your side comes to see an enemy plane. The type is only named once the plane is identified.
+
+**Orders always on** (`[orders] always=0` by default). Routes and arrows of all your units stay up without a selection.
+
+**Wide rail** (`[rail] wide=1`). SLT, OPT, WPN, FA and MESH get their own column and can stay on without Alt. They follow the
+selected unit, or the first one of a stack. `wide=0` gives your slim rail back.
+
+**Bell for watched units.** A button left of the unit panel (own units). While it is lit, a hit on the stack gives an alarm, a
+log row and the banner, whatever the `offscreen_only` filter and thresholds say. It uses the damage hook you already have.
+
+**Binoculars for watched units.** The same, for when that unit sees an enemy. It uses the game's record of who found the enemy
+and, when that was another unit, your LoS query with the unit's optics. Only enemies the team already sees are considered.
+On the way I found the final spotting test your `los-notes.md` was missing: `0xB58A90` (optics >= visibility `+0x24` x 2D
+distance). It has no 15/14 factor.
+
+**Tile size** (`[labels] tile_scale=100`). Status and lock-on tiles scale apart from the label, and stay readable on small,
+distant labels.
+
+**Bought units on their way** (`[orders] incoming=1`). A dashed arrow in your side's colour, from where units you bought will
+enter to where you sent them, until they appear.
+- The game picks the entry point at the purchase and keeps it, so it is only read. The arrow is straight, because the
+  pathfinder runs when the units set off.
+- Own purchases only. The ghosts it starts from are never made for the enemy's.
+
+**Ruler.** A DIST button on the rail: two clicks, or a drag, give the ground distance in metres.
+
+**Tile names** (`[labels] tile_name_ms=500`, 0 = off). Resting the mouse on a status or lock-on tile shows what it means, on
+the battlefield labels and in the selection panel.
+
+**Open when a match starts** (`[selection] start_airport=1`, `start_groups=0`, `start_3d=0`). Before, no tab was open and the
+3D button kept its state from match to match.
+
+**Reverse orders are dark violet** instead of burnt orange, which was close to a hunt's orange.
+
+The violet, and the blue and red of the bought units' arrows, are not from the game's palette.
+
+## Fixes to existing code
+
+- `[objectives] names`: `dui.ini` shipped `blue` but the code fell back to `0`, so `run-startup.sh` failed.
+- `fuzz-orders` sometimes failed when a junk pointer landed in the test binary's own code. It now counts those as
+  contained calls.
+- Bomb racks no longer count as indirect-fire guns for the artillery ring while bomb markers are on.
+
+## What has been tested
+
+- All 16 suites in `tests/run-all.sh` pass, including the new `run-aircraft.sh`. `fuzz-orders` now also covers the aircraft
+  code.
+- Three matches on Linux (Proton), one alone and two against the computer. `dui.log` shows bomb markers, plane and helicopter
+  paths and the enemy aircraft warning at work, and no faults.
+- In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
+  probably from scatter; after the drop the countdown uses the game's own impact ticks.
+- **Not tested in a match yet:** bought units' arrows, the ruler, tile names, the start-of-match tabs, the bell, the binoculars,
+  allies' bomb markers, and the LoS speed-up measured in game. Nothing was
+  run on native Windows.
+
+**Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other
+player without the mod. It ended normally, with no out-of-sync error and no faults in `dui.log`. Its first replay comparison was void, as the hash
+still had unit ids in it, which differ between clients; it has to be repeated. The changes add no patch site and call no game function that
+DUI did not already call. Fault injection found no write to the simulation, the DLL never changes the floating-point mode, and
+the hooks keep the registers their callers need. Details and gaps: `tools/re/sync-notes.md`. `[debug] sync_log=1` writes a hash
+of the simulation every 10 s, so a match can be compared with its replay (`tests/compare-sync.py`).
+
+## For review
+
+- Reverse-engineering notes: `tools/re/aircraft-notes.md` (bomb release, airplane and helicopter paths) and
+  "Bought units" in `order-display-notes.md`.
+- New sources: `src/aircraft.h`, `src/los_record.h`, `src/unit_watch.h`, `src/contacts.h`,
+  `src/incoming.h`, `src/ruler.h`, `src/tile_names.h`.
+- New patch sites: none. The features run in the existing LoS, order and rail hooks, behind their own fingerprints and
+  fault guard.
+- The emulator check needs `pip install unicorn` and is skipped without it.
+- Built with clang 22 here; your releases use 20.

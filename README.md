@@ -1,4 +1,51 @@
-# DUI (Dostoyevsky UI)
+# DUI (Dostoyevsky UI), Karolcha edition
+
+A version of [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui) with more for aircraft, units you keep an eye on, and measuring. It is based on the code after v1.0 and contains everything the original does. It is not an official release: please report problems with it [here](https://github.com/Karolcha100/DUI-karolcha-edition/issues), not to the original author.
+
+**[Download the latest version](https://github.com/Karolcha100/DUI-karolcha-edition/releases/latest)** · [How to install it](#installation-and-configuration)
+
+## New in this edition
+
+### Aircraft
+A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White dashed lines show the flight paths of your planes and helicopters. When your side spots an enemy plane, you get an alarm and a banner.
+
+<!-- screenshot: docs/screenshots/01-bomb-marker.png -->
+<!-- screenshot: docs/screenshots/02-flight-paths.png -->
+<!-- screenshot: docs/screenshots/03-enemy-aircraft.png -->
+
+### Bell and binoculars
+Two buttons beside the unit panel. With the bell on, you are told when that unit is attacked. With the binoculars on, you are told when it sees an enemy. Press Space to jump there.
+
+<!-- screenshot: docs/screenshots/04-bell-binoculars.png -->
+
+### Units on their way
+Units you have bought get a dashed arrow from where they will enter the map to where you sent them, until they arrive.
+
+<!-- screenshot: docs/screenshots/05-bought-units.png -->
+
+### Ruler and always-on layers
+The side rail has a second column. Exposure, optics, weapon ranges, front armor and the line of sight mesh can stay on without holding Alt. **DIST** measures the distance between two points.
+
+<!-- screenshot: docs/screenshots/06-ruler.png -->
+<!-- screenshot: docs/screenshots/07-wide-rail.png -->
+
+### Smaller things
+- Hold the mouse on a status tile to see what it means, and set the tiles' size apart from the labels
+- Keep the routes and orders of all your units on screen
+- Reverse orders are dark violet, so they no longer look like attack-move orders
+- Choose which tabs are open when a match starts
+- The line of sight mesh takes much less CPU time: up to 19x less per frame in a benchmark outside the game
+
+<!-- screenshot: docs/screenshots/08-tile-name.png -->
+<!-- screenshot: docs/screenshots/09-reverse.png -->
+<!-- screenshot: docs/screenshots/10-options.png -->
+
+[CHANGES.md](CHANGES.md) lists every change, with what has and has not been tested.
+
+### Multiplayer
+You can play against people who do not have the mod. A 28-minute network match against a player without it stayed in sync to the end. That is one match so far, so please report any out-of-sync error, with your `dui.log` from before the next launch.
+
+## About the original DUI
 tldr: A mod for Wargame: Red Dragon to improve the UI and port features from Warno.
 - Fully compatible with vanilla multiplayer
 - Line of sight tool, like in Warno
@@ -14,7 +61,8 @@ tldr: A mod for Wargame: Red Dragon to improve the UI and port features from War
 
 Slopcode warning: vibe coded with Claude.
 
-## Features
+## Features of the original
+
 ### Line of Sight Tool
 Hold down Alt to see a mesh showing the unit's exact line of sight. Double tap to toggle, or left click on the ground to freely move it around. If you additionally use the sidebar redesign (see below) you also get access to rings showing your unit's stealth/optics thresholds, weapons range, supply units' supply, and a cone showing the direction of armored units' front armor.
 
@@ -64,11 +112,6 @@ When either you or a player places down an artillery order, a ring is put on the
 <img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/a13fae23-5318-4b2a-9a28-ae8998837490" />
 <img width="1009" height="610" alt="image" src="https://github.com/user-attachments/assets/ef645b52-610d-4fc4-9072-b82328493543" />
 
-### Aircraft
-- A red X where your or a teammate's planes will bomb, with the seconds until the drop and until impact
-- White dashed lines along your planes' and helicopters' flight paths
-- A warning when an enemy plane comes into sight
-
 ### Event log
 A fully configurable events/notification system that lets you see all important events at a glance and control if they make a sound. Custom sounds are supported, with a good deal of configurability. Yes, you can make exact voice-acted lines for when a specific objective is taken now.
 
@@ -89,11 +132,15 @@ Self-explanatory.
 Redfor uses a really stupid adaptation of the Russian phonetic alphabet for objective names. Not only does this complicate communication, it's not even immersive since the names are adapted however Eugen felt like it and the order of the letters is still based on the English alphabet. Use all-NATO objectives for both sides, or all-PACT if you hate yourself I suppose.
 
 ## Installation and configuration
-Please navigate to the [releases section](https://github.com/fmdostoyevskiy/dui/releases) and download the latest version of `dui.zip`. Copy all the files into your game's installation folder. To update, repeat the process overwriting the existing files. To uninstall, delete the files.
+1. Download `dui.zip` from the [latest release](https://github.com/Karolcha100/DUI-karolcha-edition/releases/latest).
+2. With the game closed, copy `version.dll`, `dui.dll` and `dui.ini` into the game's installation folder. In Steam: right-click the game > Manage > Browse local files.
+3. **Linux (Steam + Proton) only:** in Steam, open the game's Properties > Launch Options and enter `WINEDLLOVERRIDES="version=n,b" %command%`. The mod does not load without it.
+
+To update, copy the new files over the old ones. Leave `dui.ini` out if you want to keep your settings; anything new then uses its default. To uninstall, delete the files.
 
 Due to legal restrictions, I am not allowed to redistribute the game's font with this mod. A placeholder (Noto) is used by default. If you want the mod's fonts to match the game's, also download the Bombardier font from [this link](https://www.dafont.com/bombardier.font) and place BOMBARD_.ttf into the game's folder.
 
-All the features are configurable and can be enabled/disabled at will by editing the .ini file that comes with the mod. The default configuration comes with everything enabled. Edit to your liking.
+All the features are configurable and can be enabled/disabled at will in the game (options menu, **DOSTOYEVSKY UI** tab) or by editing `dui.ini`. The default configuration comes with everything enabled. Edit to your liking.
 
 ## Stability and Disclaimer
-The mod has received fairly thorough testing from about a dozen individuals throughout its development. However, due to the intrusive nature of how it works, it may cause bugs, crashes, corruption, etc. Your use of the mod is at your own risk. Please report any bug reports to me, either through Github or directly any other platform I'm on.
+The original mod has received fairly thorough testing from about a dozen individuals throughout its development. What this edition adds has only been played by one person, in a handful of matches on Linux, and never on native Windows. However, due to the intrusive nature of how it works, it may cause bugs, crashes, corruption, etc. Your use of the mod is at your own risk. Please report bugs in this edition [here](https://github.com/Karolcha100/DUI-karolcha-edition/issues).

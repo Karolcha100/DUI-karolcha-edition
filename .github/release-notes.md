@@ -1,3 +1,16 @@
+DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
+
+## New compared with the original
+- Red X with a countdown where your side's planes will bomb, flight paths of your planes and helicopters, and a warning for enemy planes
+- Bell and binoculars beside the unit panel: alerts when that unit is attacked or sees an enemy
+- Arrows for bought units that have not arrived yet
+- Distance ruler (DIST) and line of sight layers that stay on without Alt
+- Names and size of status tiles, dark violet reverse orders, choice of the tabs open at the start
+
+The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
+
+**Testing so far:** a handful of matches on Linux (Proton), one of them online against a player without the mod, which stayed in sync. Never run on native Windows. The bell and binoculars have not been confirmed in a match.
+
 ## Installation and configuration
 1. Download the latest version of `dui.zip`.
 2. Copy all the files in the archive (`version.dll`, `dui.dll`, `dui.ini`) into your game's installation folder. To update, repeat the process overwriting the existing files. To uninstall, delete the files.
