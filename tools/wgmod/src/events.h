@@ -29,7 +29,7 @@ static int g_events_sounded;
 static u32 g_events_battle; /* game time at which the battle was first seen running (events_phase_run) */
 /* The banner beside the rail for an enemy plane, as the log may be closed: the latest one, for EVENTS_ALERT_MS. */
 #define EVENTS_ALERT_MS 6000u
-static struct { char text[96]; u32 tick, on; } g_events_alert;   /* under the queue lock */
+static struct { char text[96]; u32 tick, on, revision; } g_events_alert;   /* under the queue lock */
 /* Pointers refer only to immutable startup configuration, never to engine/stack data. */
 static const es_sound *g_events_pending_sound[EQ_KINDS];
 
@@ -168,8 +168,10 @@ static void events_emit_subject(u32 kind, const char *text, const float *positio
     if (single) g_events_once |= EQ_BIT(kind);
     int result = eq_push_subject(&g_events,kind,text,position,now,g_events_merge_ms,subject);
     if (kind == EQ_DESTROYED) events_diag(7,"a unit destruction was logged");
-    /* Every ping is a fresh placement, so a merged beacon row still sounds. */
-    if ((result == 1 || (result && kind == EQ_BEACON)) && (sound->cue || sound->red)) {
+    /* Every ping is a fresh placement, so a merged beacon row still sounds. So does a watched unit's: the bell and the
+     * binoculars keep their own time (unit_watch.h). */
+    int always = kind == EQ_BEACON || kind == EQ_UNDER_ATTACK || kind == EQ_CONTACT;
+    if ((result == 1 || (result && always)) && (sound->cue || sound->red)) {
         g_events_pending |= EQ_BIT(kind);
         g_events_pending_sound[kind] = sound; /* Latest audible occurrence of this kind wins. */
     }
@@ -273,6 +275,10 @@ static void events_alert_show(const char *text)
     events_lock();
     eq_copy(g_events_alert.text,text,sizeof g_events_alert.text);
     g_events_alert.tick = GetTickCount(); g_events_alert.on = 1;
+    /* Its row is the one just written: Space goes there while the banner stands (events_space_run). */
+    g_events_alert.revision = 0;
+    for (u32 i = 0; i < g_events.count; i++)
+        if (g_events.row[i].revision > g_events_alert.revision) g_events_alert.revision = g_events.row[i].revision;
     events_unlock();
 }
 /* From aircraft.h, on the sim thread. An unidentified plane is not named: the player's own labels would not name it
@@ -296,21 +302,29 @@ static void events_aircraft_run(const u8 *unit, int identified, int first)
 static void events_aircraft(const u8 *unit, int identified, int first)
 { WG_GUARD(WF_EVENTS) { events_aircraft_run(unit,identified,first); } }
 /* From contacts.h, on the sim thread: "Contact: SCOUT sees T-72 +2". Space goes to the enemy. */
-static void events_contact_run(const u8 *unit, const u8 *enemy, int identified, u32 more)
+static void events_contact_run(const u8 *unit, const u8 *enemy, int identified, u32 more, int *told)
 {
+    static const es_sound silent;
     if (!g_events_active) return;
     char mine[64], name[64]; float pos[3], other[3]; int located, ignored;
     events_unit((u8 *)unit,mine,sizeof mine,other,&ignored);
     events_unit((u8 *)enemy,name,sizeof name,pos,&located);
     if (!identified || !*name) eq_copy(name,"an unidentified unit",sizeof name);
+    *told = uw_alert(UW_EYES,events_now(),g_watch_pause_ms);
     sbuf b = SBUF(EQ_TEXT);
     sb_s(&b,eq_labels[EQ_CONTACT]); sb_s(&b,": "); sb_s(&b,*mine ? mine : "unit"); sb_s(&b," sees "); sb_s(&b,name);
     if (more) { sb_s(&b," +"); sb_u(&b,more); }
-    events_emit_subject(EQ_CONTACT,b.b,located ? pos : 0,*(const u32 *)(unit+0x20)+1,&g_events_sound[EQ_CONTACT]);
-    events_alert_show(b.b);
+    events_emit_subject(EQ_CONTACT,b.b,located ? pos : 0,*(const u32 *)(unit+0x20)+1,
+                        *told ? &g_events_sound[EQ_CONTACT] : &silent);
+    if (*told) events_alert_show(b.b);
 }
-static void events_contact(const u8 *unit, const u8 *enemy, int identified, u32 more)
-{ WG_GUARD(WF_EVENTS) { events_contact_run(unit,enemy,identified,more); } }
+/* 1 when the player was alerted, 0 when it only went into the log. */
+static int events_contact(const u8 *unit, const u8 *enemy, int identified, u32 more)
+{
+    int told = 0;
+    WG_GUARD(WF_EVENTS) { events_contact_run(unit,enemy,identified,more,&told); }
+    return told;
+}
 /* The value a notification event carries under token, or 0. */
 static const u8 *events_value(const u8 *event, u32 token)
 {
@@ -397,8 +411,11 @@ static void events_batch_after(u8 *m, const events_hit *h)
             text[n++] = ':'; text[n++] = ' ';
             eq_copy(text+n,h->name,sizeof text-n);
             events_diag(25,"a watched unit was attacked");
-            events_emit_subject(EQ_UNDER_ATTACK,text,h->located ? h->pos : 0,h->id+1,&g_events_sound[EQ_UNDER_ATTACK]);
-            events_alert_show(text);
+            static const es_sound silent;
+            int told = uw_alert(UW_BELL,now,g_watch_pause_ms);
+            events_emit_subject(EQ_UNDER_ATTACK,text,h->located ? h->pos : 0,h->id+1,told ? &g_events_sound[EQ_UNDER_ATTACK] : &silent);
+            if (told) events_alert_show(text);
+            if (told && g_bell_once) uw_remove_stack(UW_BELL,h->shown);
             admitted = 0;
         }
         if (!alive) uw_remove(UW_BELL,h->shown);   /* ids are used again */
@@ -658,6 +675,9 @@ static void events_space_run(void)
     for (u32 i = 0; i < g_events.count; i++) if (g_events.row[i].located) {
         revision = g_events.row[i].revision; break;
     }
+    if (g_events_alert.on && GetTickCount()-g_events_alert.tick < EVENTS_ALERT_MS)
+        for (u32 i = 0; i < g_events.count; i++)
+            if (g_events.row[i].located && g_events.row[i].revision == g_events_alert.revision) revision = g_events_alert.revision;
     events_unlock();
     if (revision) events_navigate(revision);
 }

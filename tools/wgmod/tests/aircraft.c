@@ -140,8 +140,9 @@ static void a_path_through(u32 plane, float (*node)[5], u32 nodes, float (*item)
 
 /* ---- the binoculars ---- */
 static u32 contacts, contact_by, contact_enemy, contact_more; static int contact_named;
-static void on_contact(const u8 *unit, const u8 *enemy, int identified, u32 more)
-{ contacts++; contact_by = AT(unit,0x20,u32); contact_enemy = AT(enemy,0x20,u32); contact_named = identified; contact_more = more; }
+static int contact_alerts = 1;
+static int on_contact(const u8 *unit, const u8 *enemy, int identified, u32 more)
+{ contacts++; contact_by = AT(unit,0x20,u32); contact_enemy = AT(enemy,0x20,u32); contact_named = identified; contact_more = more; return contact_alerts; }
 static void *THISCALL sight_snapshot(void *out, void *spatial)
 { memset(out,0,52); memcpy(out,(u8 *)spatial+0x30,12); return out; }
 static float __attribute__((cdecl)) sight_range(void *a, void *b, void *c) { (void)a; (void)b; (void)c; return 260000; }
@@ -220,6 +221,14 @@ static void contacts_test(void)
     put_shown(SCOUT); look(60); CHECK(uw_all(UW_EYES,&scout,1));
     a_span[K_AIR_STATE][SCOUT] = 0; look(60); CHECK(!g_uw[UW_EYES].count);
     put_shown(SCOUT); uw_toggle(UW_EYES,&scout,1); look(20); CHECK(uw_all(UW_EYES,&scout,1));
+    /* binoculars_once: off after an alert, with the rest of the stack; not after a report that was held back. */
+    uw_clear(); u32 stack[2] = {SHOWN(SCOUT),SHOWN(12)}, before = contacts;
+    AT(a_vis[TANK],0x28+3*16,u8) = 0; uw_toggle(UW_EYES,stack,2); look(8);
+    g_eyes_once = 1; contact_alerts = 0; AT(a_vis[TANK],0x28+3*16,u8) = 2; look(8);
+    CHECK(contacts == before+1 && uw_find(UW_EYES,stack[0]));
+    contact_alerts = 1; AT(a_vis[TANK],0x28+3*16,u8) = 0; look(200); AT(a_vis[TANK],0x28+3*16,u8) = 2; look(8);
+    CHECK(contacts == before+2 && !g_uw[UW_EYES].count);
+    g_eyes_once = 0; uw_toggle(UW_EYES,&scout,1); look(20);
     AT(a_link[SCOUT],0x10,u32) = OTHER_TEAM_ID; look(60); CHECK(!g_uw[UW_EYES].count);
 }
 

@@ -306,6 +306,11 @@ damage or suppression to a unit of that stack, on screen or off, gives an alarm 
 banner: at the first hit, again after 10 s without one, and every 30 s of a lasting attack. Units are forgotten when they
 die and at the end of the match.
 
+After an alert the other bells keep quiet for `[events] watch_pause_ms` (10 s of game time), and so do the other binoculars
+after one of them reported; bells and binoculars do not silence each other. What is held back still gets its row in the log.
+With `bell_once=1` or `binoculars_once=1` the button of a stack goes out after its first alert; a held back one does not
+count.
+
 The binoculars above it report enemies that very unit sees (`watched_unit_contact`): "Contact: SCOUT sees T-72 +2", and Space
 goes there. An enemy it has not seen for 30 s is news again; one unit reports at most every 10 s; what it already saw when
 you switched it on is not reported. "Sees" is the game's own record of who found the enemy or, when somebody else did, the
@@ -335,7 +340,7 @@ without Alt stays on for the selected unit (the first one of a stack), marked by
 combined except SLT with OPT. While Alt is held a click works on that session, as before. `wide=0` restores the slim rail.
 
 The mechanics are in `../re/aircraft-notes.md`. `dui.log` of two matches (Linux, Proton) shows bomb markers, both kinds of path and enemy planes
-coming into sight, without faults; the bell, the binoculars, tile sizes and native Windows are pending.
+coming into sight, without faults; a later one the bell, the binoculars and a bought unit's route; tile sizes and native Windows are pending.
 
 ## Faults
 

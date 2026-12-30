@@ -64,6 +64,10 @@ and, when that was another unit, your LoS query with the unit's optics. Only ene
 On the way I found the final spotting test your `los-notes.md` was missing: `0xB58A90` (optics >= visibility `+0x24` x 2D
 distance). It has no 15/14 factor.
 
+**Pause and one-shot for both.** After one bell has rung the others stay quiet for `[events] watch_pause_ms` (10 s), and the
+same among the binoculars; what is held back is still logged. `bell_once=1` / `binoculars_once=1` switch a stack's button off
+after its first alert. Space follows the banner while it is up.
+
 **Tile size** (`[labels] tile_scale=100`). Status and lock-on tiles scale apart from the label, and stay readable on small,
 distant labels.
 
@@ -101,13 +105,12 @@ The violet, and the blue and red of the bought units' arrows, are not from the g
   paths and the enemy aircraft warning at work, and no faults.
 - In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
-- **Not tested in a match yet:** bought units' routes, the ruler, tile names, the start-of-match tabs, the bell, the binoculars,
-  allies' bomb markers, and the LoS speed-up measured in game. Nothing was
+- **Not tested in a match yet:** the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in game. Nothing was
   run on native Windows.
 
 **Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other
-player without the mod. It ended normally, with no out-of-sync error and no faults in `dui.log`. Its first replay comparison was void, as the hash
-still had unit ids in it, which differ between clients; it has to be repeated. The changes add no patch site. The one
+player without the mod. It ended normally, with no out-of-sync error and no faults in `dui.log`. A later solo match
+of 3:30, with the bell, the binoculars and a planned route in use, gave the same hashes as its replay at all 21 moments. The changes add no patch site. The one
 game function DUI did not already call is the path finder. Fault injection found no write to the simulation, the DLL never changes the floating-point mode, and
 the hooks keep the registers their callers need. Details and gaps: `tools/re/sync-notes.md`. `[debug] sync_log=1` writes a hash
 of the simulation every 10 s, so a match can be compared with its replay (`tests/compare-sync.py`).

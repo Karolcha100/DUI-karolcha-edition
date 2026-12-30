@@ -103,8 +103,9 @@ static u32 GetPrivateProfileIntA(const char *section, const char *key, int fallb
     return (u32)fallback;
 }
 static void (*g_air_spotted)(const u8 *, int, int);   /* aircraft.h */
-static void (*g_ct_contact)(const u8 *, const u8 *, int, u32);   /* contacts.h */
+static int (*g_ct_contact)(const u8 *, const u8 *, int, u32);   /* contacts.h */
 static int g_ct_ok;
+static u32 g_watch_pause_ms = 10000; static int g_bell_once;
 /* The bell's set holds the UI's ids (unit_ids.h, tested in aircraft.c); these are the sim's. */
 #define SHOWN(id) (0xC0000000u+(id))
 static u32 id_shown(u32 id) { return SHOWN(id); }
@@ -355,6 +356,22 @@ static void watch_checks(void)
     *time += 11; events_batch(module,&hit,0); assert(g_events.serial == serial+2);  /* quiet, then a new one */
     float none = 0; *time += 60; events_batch(module,&none,0); assert(g_events.serial == serial+2);   /* no effect, no news */
     next_damage = 200; events_batch(module,&none,0); assert(g_events.serial == serial+3 && !uw_all(UW_BELL,&id,1) && !g_uw[UW_BELL].count);
+    /* Another unit's attack right after one: a row, no alarm, no banner. After the pause, or for the binoculars: both. */
+    uw_clear(); clear(); g_events_sound[EQ_UNDER_ATTACK].cue = ES_ALARM; g_watch_pause_ms = 10000; next_damage = 0;
+    *(float *)(module+0x190) = *(float *)(module+0x19C) = 0; *time = start+500;
+    assert(uw_alert(UW_BELL,events_now(),g_watch_pause_ms));             /* as if another unit's bell had just rung */
+    uw_toggle(UW_BELL,&id,1); g_bell_once = 1; wall_tick += 20000; int rings = audio_calls; g_events_alert.on = 0;
+    *time += 4; events_batch(module,&hit,0); wall_tick += 5000; events_audio();
+    assert(g_events.count == 1 && audio_calls == rings && !g_events_alert.on && uw_find(UW_BELL,id));
+    assert(uw_alert(UW_EYES,events_now(),g_watch_pause_ms) && !uw_alert(UW_BELL,events_now(),g_watch_pause_ms));
+    *time += 11; events_batch(module,&hit,0); wall_tick += 5000; events_audio();
+    assert(audio_calls == rings+1 && g_events_alert.on && !uw_find(UW_BELL,id));   /* bell_once: it has rung */
+    assert(uw_alert(UW_BELL,5,g_watch_pause_ms) && uw_alert(UW_BELL,6,0));        /* the clock of a new match; no pause */
+    g_bell_once = 0;
+    /* A stack goes off as one, others stay. */
+    u32 pair[2] = {71,72}, third = 73;
+    uw_clear(); uw_toggle(UW_BELL,pair,2); uw_toggle(UW_BELL,&third,1); uw_remove_stack(UW_BELL,72);
+    assert(!uw_find(UW_BELL,71) && !uw_find(UW_BELL,72) && uw_find(UW_BELL,73)); uw_clear();
     /* A stack: one click for all, and the rest of a half-watched one first. */
     u32 stack[3] = {1,2,3};
     uw_add(UW_BELL,2); assert(uw_toggle(UW_BELL,stack,3) && g_uw[UW_BELL].count == 3 && uw_all(UW_BELL,stack,3) && !uw_all(UW_EYES,stack,3));
@@ -372,9 +389,10 @@ static void contact_checks(void)
     events_contact(unit,unit,1,2); events_audio();
     assert(g_events.count == 1 && audio_calls == cues+1 && !strcmp(g_events.row[0].text,"Contact: Leopard 2 sees Leopard 2 +2"));
     assert(g_events.row[0].located && events_alert(banner,sizeof banner,GetTickCount()) && !strcmp(banner,g_events.row[0].text));
-    wall_tick += 5000; events_contact(unit,unit,0,0); events_audio();
+    wall_tick += 5000; assert(!events_contact(unit,unit,1,0)); events_audio(); assert(audio_calls == cues+1);   /* too soon after it */
+    *(float *)(world+0x98) += 11; assert(events_contact(unit,unit,0,0)); events_audio();
     assert(audio_calls == cues+2 && !strcmp(g_events.row[0].text,"Contact: Leopard 2 sees an unidentified unit"));
-    audio_calls = cues; clear();
+    *(float *)(world+0x98) -= 11; audio_calls = cues; clear();
 }
 /* An enemy plane: unnamed until identified, one alarm, one row per plane, and the banner's few seconds. */
 static void aircraft_checks(void)

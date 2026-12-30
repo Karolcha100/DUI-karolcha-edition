@@ -29,8 +29,9 @@
 #define CT_SEEK_MS     500       /* a unit not found in the sim is looked for again this often, */
 #define CT_GONE_MS     5000      /* and given up after this */
 
-/* Tells the event log (events.h): `unit` sees `enemy`, and `more` others that are news as well. */
-static void (*g_ct_contact)(const u8 *unit, const u8 *enemy, int identified, u32 more);
+/* Tells the event log (events.h): `unit` sees `enemy`, and `more` others that are news as well. 1 when it alerted the
+ * player, 0 when that was held back because another alert had just sounded. */
+static int (*g_ct_contact)(const u8 *unit, const u8 *enemy, int identified, u32 more);
 
 static struct { u32 id, state; } g_ct_enemy[CT_ENEMIES];
 static u32 g_ct_enemies, g_ct_listed, g_ct_stepped, g_ct_turn;
@@ -153,7 +154,8 @@ static void ct_look(uw_unit *w, ct_memory *m, const u8 *unit, u32 team, u32 ms)
     if (!found) return;
     const u8 *enemy = od_object(found);
     m->told = ms; m->reported = 1; w->known = 2;
-    if (mapped_ptr(enemy,0x144) && g_ct_contact) g_ct_contact(unit,enemy,state == 2,more);
+    if (mapped_ptr(enemy,0x144) && g_ct_contact && g_ct_contact(unit,enemy,state == 2,more) && g_eyes_once)
+        uw_remove_stack(UW_EYES,w->id);
 }
 
 static void ct_update(const u8 *player, u32 team, u32 ms)

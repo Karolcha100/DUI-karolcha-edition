@@ -40,10 +40,65 @@ The side rail has a second column. Exposure, optics, weapon ranges, front armor 
 <!-- screenshot: docs/screenshots/09-reverse.png -->
 <!-- screenshot: docs/screenshots/10-options.png -->
 
-[CHANGES.md](CHANGES.md) lists every change, with what has and has not been tested.
+How to use all of this is in the [guide](#guide) below. [CHANGES.md](CHANGES.md) lists every change, with what has and has not been tested.
 
 ### Multiplayer
 You can play against people who do not have the mod. A 28-minute network match against a player without it stayed in sync to the end. That is one match so far, so please report any out-of-sync error, with your `dui.log` from before the next launch.
+
+## Guide
+
+Every setting named here is in the game: options menu (from the main menu, or Escape in battle), then the **DOSTOYEVSKY UI** tab in the top right corner. It is saved at once. Rows marked AFTER RESTART need the game started again.
+
+### Bell: tell me when this unit is attacked
+1. Select one of your units. Two small buttons appear at the left edge of the unit panel, at the bottom of the screen. The lower one is the bell.
+2. Click it. It turns orange, which means it is on. It covers every unit of the selected stack.
+3. When the unit is hit, on screen or not, you get a sound, a banner with a red edge beside the right-side rail ("Under attack: LEOPARD 2A4") and a row in the event log. While the banner is up, **Space** takes the camera there.
+4. Click the bell again to switch it off.
+
+It rings at the first hit, again when the unit is hit after 10 quiet seconds, and every 30 seconds of a lasting attack. It goes out when the unit dies.
+
+### Binoculars: tell me when this unit sees an enemy
+The button above the bell, used the same way. You are told what was seen ("Contact: SCOUT sees T-72 +2", where +2 means two more), and **Space** takes the camera to the enemy.
+
+- What the unit already sees when you switch it on is not reported.
+- An enemy counts as new again once the unit has not seen it for 30 seconds.
+- It is about this very unit, not your team. Another unit seeing the same enemy does not set it off.
+- Planes only count when this unit was the one that found them.
+
+Good uses: a recon unit at a forest edge, or a lone unit watching a road.
+
+### Settings for both
+All under EVENTS, "BELL AND BINOCULARS":
+
+| Setting | What it does |
+| --- | --- |
+| Pause between their alerts | After one bell has rung, all other bells stay quiet for this long (10 s of game time). The binoculars do the same among themselves. The log still gets every row. |
+| Bell off after the first attack | The bell rings once and goes out. Click it again for the next time. |
+| Binoculars off after the first enemy | The same for the binoculars. |
+
+If the buttons are missing, the event log (EVENTS) or the right-side rail (HUD) is off, or the selected unit is not yours.
+
+### Ruler
+1. Click **DIST** on the right-side rail.
+2. Click two points on the battlefield, or press at one and drag to the other. The distance is shown in metres, the same distance weapon ranges go by.
+3. Click again to measure anew, or **DIST** to stop.
+
+While it is on, left clicks do not select units. Right clicks still give orders.
+
+### Line of sight and ranges without holding Alt
+The left column of the rail: **SLT** (how far away the unit can be spotted), **OPT** (how far it spots), **WPN** (weapon ranges), **FA** (front armor), **MESH** (line of sight). Click one to keep it on for the selected unit; a bar marks it. Click it again to switch it off. Holding Alt works as before.
+
+### Planes and helicopters
+Nothing to click. Give a bombing order and a red X appears at the target: **DROP** counts down to the release, **HIT** to the impact. `~` means an estimate, `--` that it cannot be told yet, as while the plane still takes off. White dashes are the flight path. Under BATTLEFIELD, "AIRCRAFT", each can be switched off.
+
+### Units on their way
+A dashed arrow shows where a unit you bought will enter and the way it will take, blue if you are on the left of the score, red if on the right. Switch: BATTLEFIELD, "Bought units on their way". To keep the orders of all your units on screen, there is "Orders of all your units, always".
+
+### Status tiles
+Rest the mouse on a small tile beside a unit's label for half a second to read what it means. Under LABELS, "Tile names after" sets the time or switches this off, and "Tile size" the size.
+
+### What is open when a match starts
+HUD, "OPEN WHEN A MATCH STARTS". The airport tab opens once you have planes. It shares its place with the control groups, so only one of the two shows.
 
 ## About the original DUI
 tldr: A mod for Wargame: Red Dragon to improve the UI and port features from Warno.

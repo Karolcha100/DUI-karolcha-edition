@@ -9,7 +9,9 @@ DUI with more for aircraft, units you keep an eye on, and measuring. Based on [f
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton), one of them online against a player without the mod, which stayed in sync. Never run on native Windows. The bell and binoculars have not been confirmed in a match.
+**Testing so far:** a handful of matches on Linux (Proton), one of them online against a player without the mod, which stayed in sync. A solo match and its replay gave the same simulation at every checked moment. Never run on native Windows, and the online match was played before the routes of bought units were added.
+
+[How to use it](https://github.com/Karolcha100/DUI-karolcha-edition#guide)
 
 ## Installation and configuration
 1. Download the latest version of `dui.zip`.
