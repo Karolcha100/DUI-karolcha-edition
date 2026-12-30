@@ -34,6 +34,7 @@
 
 #include "text.h"
 #include "sim_modules.h"
+#include "unit_ids.h"
 
 #define OD_MAX_UNITS      384     /* tracked units (selected, fading, or all own ones with [orders] always) */
 #define OD_ALWAYS_ALPHA   150     /* of 255: [orders] always, a unit that is not selected */
@@ -1045,7 +1046,8 @@ static void install_orders(void)
         images_match(g_air_guards,sizeof g_air_guards/sizeof g_air_guards[0]);
     log_s(g_air_ok ? "dui: aircraft: bomb markers, flight paths and spotting ready\n" :
           "dui: aircraft markers disabled (switched off after faults, or an airplane/bomb layout fingerprint mismatch)\n");
-    g_ct_ok = g_air_ok && !WG_FEATURE_OFF(WF_CONTACTS) && images_match(g_ct_guards,sizeof g_ct_guards/sizeof g_ct_guards[0]);
+    g_ct_ok = g_air_ok && !WG_FEATURE_OFF(WF_CONTACTS) && images_match(g_ct_guards,sizeof g_ct_guards/sizeof g_ct_guards[0]) &&
+        images_match(g_id_guards,sizeof g_id_guards/sizeof g_id_guards[0]);
     if (!g_ct_ok) log_s("dui: contacts: the binoculars are off (faults, or a scanner layout fingerprint mismatch)\n");
     g_in_ok = images_match(g_in_guards,sizeof g_in_guards/sizeof g_in_guards[0]);
     if (!g_in_ok) log_s("dui: orders: bought units' way in is off (purchase layout fingerprint mismatch)\n");

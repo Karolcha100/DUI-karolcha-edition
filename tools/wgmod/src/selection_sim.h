@@ -4,7 +4,7 @@
  * the UI has for them.
  *
  * That id is not the sim's: the UI's 0xC000002F is another number altogether in the sim (2026-12-27 log). Every sim module
- * with a UI copy carries the UI's id in it (sl_shown_id); the state engine is the one every unit has. */
+ * with a UI copy carries the UI's id in it; the state engine is the one every unit has. */
 #ifndef WGMOD_SELECTION_SIM_H
 #define WGMOD_SELECTION_SIM_H
 
@@ -22,18 +22,6 @@ static volatile u32 g_sl_watched_n;
 static const void *sl_key(u32 id) { return (const void *)(__SIZE_TYPE__)((id << 4) | 1); }   /* a UI id: all share the top bits */
 static int sl_watched(u32 id) { return g_sl_watch[(id & 0xFFFF) >> 3] >> (id & 7) & 1; }
 
-/* The UI's id of the unit with state engine se, or ~0. Its bridge (+0C) has the sim's copy of what the UI is told at +1C,
- * made with the id the UI's unit is filed under (0xAF86E0 makes both from one). */
-#define SL_STATE_BRIDGE_VT 0x019A2764u
-#define SL_STATE_DATA_VT   0x01A12268u
-static u32 sl_shown_id(const u8 *se)
-{
-    const u8 *bridge = mapped_ptr(se,0x1C) ? *(const u8 *const *)(se+0xC) : 0;
-    if (!mapped_ptr(bridge,0x24) || *(const u32 *)bridge != SL_STATE_BRIDGE_VT) return ~0u;
-    const u8 *data = *(const u8 *const *)(bridge+0x1C);
-    return mapped_ptr(data,0x1C) && *(const u32 *)data == SL_STATE_DATA_VT ? *(const u32 *)(data+0x14) : ~0u;
-}
-
 /* The orders' thread: the sim's ids of the watched units. All state engines are gone through only when one is missing. */
 static struct { u32 shown, sim; } g_sl_link[SL_UNITS];
 static void sl_link(u32 n)
@@ -42,7 +30,7 @@ static void sl_link(u32 n)
     for (u32 i = 0; i < n; i++) {
         u32 shown = g_sl_watched[i];
         if (g_sl_link[i].shown == shown && g_sl_link[i].sim != ~0u &&
-            sl_shown_id(sim_module(0,0xC8,g_sl_link[i].sim,OD_VT_STATE_ENGINE)) == shown) continue;
+            id_shown_by(sim_module(0,0xC8,g_sl_link[i].sim,OD_VT_STATE_ENGINE)) == shown) continue;
         g_sl_link[i].shown = shown; g_sl_link[i].sim = ~0u;
         missing++;
     }
@@ -52,7 +40,7 @@ static void sl_link(u32 n)
         for (u32 k = 0; missing && k < spans[s].n && k < 65536; k++) {
             const u8 *se = module_slot(&spans[s],k);
             if (!mapped_ptr(se,0x1C) || *(const u32 *)se != OD_VT_STATE_ENGINE) continue;
-            u32 shown = sl_shown_id(se);
+            u32 shown = id_shown_by(se);
             if (shown == ~0u || !sl_watched(shown)) continue;
             for (u32 i = 0; i < n; i++)
                 if (g_sl_link[i].shown == shown && g_sl_link[i].sim == ~0u) { g_sl_link[i].sim = *(const u32 *)(se+8); missing--; }
@@ -134,7 +122,7 @@ static void sl_sim_unit(const u32 *units, const void *id, const void *rec)
 {
     if (g_sl_acc.rec != rec) { g_sl_acc.rec = rec; g_sl_acc.n = 0; }
     if (!g_sl_watched_n || g_sl_acc.n == 8) return;
-    u32 unit = sl_shown_id(sim_module(0,0xC8,*(const u32 *)id,OD_VT_STATE_ENGINE));
+    u32 unit = id_shown_by(sim_module(0,0xC8,*(const u32 *)id,OD_VT_STATE_ENGINE));
     if (unit == ~0u || !sl_watched(unit)) return;
     sl_sim_rec *r = &g_sl_acc.r[g_sl_acc.n];
     memset(r,0,sizeof *r);

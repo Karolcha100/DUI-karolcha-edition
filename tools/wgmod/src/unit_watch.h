@@ -1,7 +1,7 @@
 /* The units the player wants to hear about, set with two buttons beside the unit panel (panel_layout.h draws them,
  * panel_buttons.h takes their clicks): the bell, a unit is attacked (events.h), and the binoculars, it sees an enemy
- * (contacts.h). Ids only, no game objects. The UI thread adds and removes; the sim thread looks up, and keeps each
- * unit's own times. Requires u32 and memset. */
+ * (contacts.h). Ids only, no game objects: the UI's ids, which are not the sim's (unit_ids.h). The UI
+ * thread adds and removes; the sim thread looks up, and keeps each unit's own times. Requires u32 and memset. */
 #ifndef WGMOD_UNIT_WATCH_H
 #define WGMOD_UNIT_WATCH_H
 
@@ -11,7 +11,8 @@
 #define UW_AGAIN_MS 30000u   /* a lasting attack is announced again this often */
 
 enum { UW_BELL, UW_EYES, UW_SETS };
-typedef struct { volatile u32 id; u32 hit, told, known; } uw_unit;   /* known: 0 a free slot, 1 added, 2 heard of */
+/* known: 0 a free slot, 1 added, 2 heard of. sim: the unit's id there when last looked for (contacts.h). */
+typedef struct { volatile u32 id; u32 hit, told, known, sim; } uw_unit;
 typedef struct {
     uw_unit unit[UW_MAX];
     volatile u32 count;      /* slots in use; nothing is looked up while 0 */
@@ -41,7 +42,7 @@ static int uw_add(u32 set, u32 id)
     for (u32 i = 0; i < UW_MAX; i++) {
         uw_unit *w = &g_uw[set].unit[i];
         if (w->known) continue;
-        w->hit = w->told = 0; w->id = id;
+        w->hit = w->told = 0; w->sim = UW_NONE; w->id = id;
         __sync_synchronize();
         w->known = 1;
         __sync_fetch_and_add(&g_uw[set].count,1);

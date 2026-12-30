@@ -313,8 +313,9 @@ same test the LoS tool makes with the unit's optics, the enemy's stealth and the
 are considered. Planes count only when this unit is the one that found them.
 
 **Bought units on their way** (`[orders] incoming=1`). From the purchase until the units appear, a dashed arrow runs from
-where they will enter the map to where you sent them, blue on the left team of the score and red on the right one. It is
-straight: the game plans the route when they set off. Your own purchases only, not planes.
+where they will enter the map to where you sent them, blue on the left team of the score and red on the right one. It follows
+the way the game's path finder gives for that vehicle, by road for a fast move. Helicopters and units the finder has no answer
+for get a straight line. Your own purchases only, not planes.
 
 **Ruler** (DIST on the rail). Click two points on the battlefield, or drag from one to the other, for the ground distance in
 metres that ranges in the game go by. Another click starts over, DIST again ends it. Meanwhile left clicks do not select;

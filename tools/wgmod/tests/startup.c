@@ -1535,8 +1535,8 @@ static void selection_key_checks(void)
         u32 id = i < 3 ? 0x21+i : 0x11+i-3, shown = i < 3 ? 0x11+i : 0x31+i;
         u8 *se = sl_t_put(ENGINE,id,OD_VT_STATE_ENGINE), *bridge = calloc(1,0x24), *data = calloc(1,0x1C);
         *(u32 *)(se+0x10) = 2; *(void **)(se+0xC) = bridge;
-        *(u32 *)bridge = SL_STATE_BRIDGE_VT; *(void **)(bridge+0x1C) = data;
-        *(u32 *)data = SL_STATE_DATA_VT; *(u32 *)(data+0x14) = shown;
+        *(u32 *)bridge = ID_STATE_BRIDGE_VT; *(void **)(bridge+0x1C) = data;
+        *(u32 *)data = ID_STATE_DATA_VT; *(u32 *)(data+0x14) = shown;
         if (i >= 3) continue;
         engine[i] = se;
         u8 *q = sl_t_put(QUEUE,id,OD_VT_GROUPABLE); *(void **)(q+0x1C) = front; *(u32 *)(q+0x20) = 1;

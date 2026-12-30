@@ -11,7 +11,7 @@ static const unsigned char *g_air_test_alliance;
 #undef main
 extern int scanf(const char *, ...);
 
-enum { K_COMPANY = 1, K_WEAPONS = 2, K_AIR_HANDLER = 3, K_AIR_LINK = 4, K_AIR_QUEUE = 5, K_AIR_GROUP = 6, K_SCANNER = 7, K_OPTICS = 8, K_ALL };
+enum { K_COMPANY = 1, K_WEAPONS = 2, K_AIR_HANDLER = 3, K_AIR_LINK = 4, K_AIR_QUEUE = 5, K_AIR_GROUP = 6, K_SCANNER = 7, K_OPTICS = 8, K_AIR_STATE = 9, K_ALL };
 #define AT(p,o,type) (*(type *)((u8 *)(p)+(o)))
 #define MINE  1u
 #define ALLY  2u
@@ -77,7 +77,7 @@ static void a_setup(void)
 {
     setup();
     static const struct { u32 at, key; } keys_at[] = {{0x148,K_COMPANY},{0x208,K_WEAPONS},{0xA8,K_AIR_HANDLER},
-        {0x98,K_AIR_LINK},{0x80,K_AIR_QUEUE},{0x88,K_AIR_GROUP},{0xB8,K_SCANNER},{0xB4,K_OPTICS},{0xC8,0}};
+        {0x98,K_AIR_LINK},{0x80,K_AIR_QUEUE},{0x88,K_AIR_GROUP},{0xB8,K_SCANNER},{0xB4,K_OPTICS},{0xC8,K_AIR_STATE}};
     for (u32 i = 0; i < sizeof keys_at/sizeof *keys_at; i++) AT(a_keys,keys_at[i].at,u32) = keys_at[i].key;
     g_module_keys = &a_keys_ptr;
     a_vt[0x10] = (u32)a_spans; a_vt[0xF] = (u32)a_view;
@@ -153,6 +153,16 @@ static float sight_minimum;
 #define TANK2 7u
 static u8 c_units_spatial[2][0xF0], c_enemy_spatial[2][0xF0], c_optics[0x40], c_scanner[2][0xA4], c_descriptor[0x40];
 static u32 c_seers[2];
+/* The UI's id of a unit is another number than the sim's. */
+#define SHOWN(id) (0xC0000020u+(id))
+static u8 c_engine[16][0x1C], c_bridge[16][0x24], c_data[16][0x1C];
+static void put_shown(u32 id)
+{
+    AT(c_engine[id],0,u32) = ID_VT_STATE_ENGINE; AT(c_engine[id],8,u32) = id; AT(c_engine[id],0xC,u32) = (u32)c_bridge[id];
+    AT(c_bridge[id],0,u32) = ID_STATE_BRIDGE_VT; AT(c_bridge[id],0x1C,u32) = (u32)c_data[id];
+    AT(c_data[id],0,u32) = ID_STATE_DATA_VT; AT(c_data[id],0x14,u32) = SHOWN(id);
+    a_span[K_AIR_STATE][id] = (u32)c_engine[id];
+}
 static void look(u32 rounds) { for (u32 i = 0; i < rounds; i++) sim(1); }
 static void contacts_test(void)
 {
@@ -170,7 +180,9 @@ static void contacts_test(void)
     }
     AT(c_optics,0x30,float) = 40; AT(c_optics,0x34,float) = 10; a_span[K_OPTICS][SCOUT] = (u32)c_optics;
     a_vis[TANK][0x28+3*16] = a_vis[TANK2][0x28+3*16] = 0;
-    u32 scout = SCOUT;
+    u32 scout = SHOWN(SCOUT);
+    put_shown(SCOUT); put_shown(TANK);
+    CHECK(id_shown(SCOUT) == scout && id_in_sim(scout,~0u) == SCOUT && id_in_sim(scout,TANK) == SCOUT && id_in_sim(SCOUT,~0u) == ~0u);
     look(10); CHECK(!contacts);                      /* nobody watched */
     uw_toggle(UW_EYES,&scout,1); look(20); CHECK(!contacts);   /* nothing in the team's sight */
     /* 40 / .000385 x 15/14 = 111 000: the tank at 50 000 is within the optics' reach. */
@@ -203,6 +215,11 @@ static void contacts_test(void)
     AT(a_link[TANK],0x10,u32) = 18; AT(c_scanner[0],0x20+3*4,u32) = 0; AT(c_optics,0x30,float) = 40;
     AT(spatial[1],0xE4,u32) = 4; AT(spatial[1],0x7C,float) = 1; look(60); CHECK(contacts == 6);
     AT(spatial[1],0x7C,float) = 0; look(5); CHECK(contacts == 7 && contact_enemy == TANK);
+    /* The button stays on while the unit is out of the sim's list for a moment, and until it is surely gone. */
+    a_span[K_AIR_STATE][SCOUT] = 0; look(15); CHECK(uw_all(UW_EYES,&scout,1));
+    put_shown(SCOUT); look(60); CHECK(uw_all(UW_EYES,&scout,1));
+    a_span[K_AIR_STATE][SCOUT] = 0; look(60); CHECK(!g_uw[UW_EYES].count);
+    put_shown(SCOUT); uw_toggle(UW_EYES,&scout,1); look(20); CHECK(uw_all(UW_EYES,&scout,1));
     AT(a_link[SCOUT],0x10,u32) = OTHER_TEAM_ID; look(60); CHECK(!g_uw[UW_EYES].count);
 }
 

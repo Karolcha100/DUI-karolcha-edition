@@ -26,6 +26,8 @@
 #define CT_FRESH_MS    4000      /* an enemy seen this recently is not looked for again yet */
 #define CT_FORGET_MS   30000     /* not seen by the unit this long: news again */
 #define CT_QUIET_MS    10000     /* between two reports of one unit */
+#define CT_SEEK_MS     500       /* a unit not found in the sim is looked for again this often, */
+#define CT_GONE_MS     5000      /* and given up after this */
 
 /* Tells the event log (events.h): `unit` sees `enemy`, and `more` others that are news as well. */
 static void (*g_ct_contact)(const u8 *unit, const u8 *enemy, int identified, u32 more);
@@ -34,10 +36,11 @@ static struct { u32 id, state; } g_ct_enemy[CT_ENEMIES];
 static u32 g_ct_enemies, g_ct_listed, g_ct_stepped, g_ct_turn;
 /* Beside the watch list's slots. of: the unit this memory is about. first: it still has to look at every enemy once;
  * what it sees by then was there before the player asked. */
-typedef struct { u32 of, first, next, told, reported; struct { u32 id, tick; } known[CT_KNOWN]; } ct_memory;
+/* missing, sought: since when it was not found in the sim, and when it was last looked for; 0 while it is there. */
+typedef struct { u32 of, first, next, told, reported, missing, sought; struct { u32 id, tick; } known[CT_KNOWN]; } ct_memory;
 static ct_memory g_ct_memory[UW_MAX];
 static volatile u32 g_ct_diagnostics;
-enum { CT_DIAG_RECORD, CT_DIAG_SIGHT };
+enum { CT_DIAG_RECORD, CT_DIAG_SIGHT, CT_DIAG_MISSING, CT_DIAG_FOUND };
 
 static void ct_list(u32 team)
 {
@@ -129,10 +132,10 @@ static void ct_look(uw_unit *w, ct_memory *m, const u8 *unit, u32 team, u32 ms)
             if (!m->known[slot].id || (m->known[oldest].id && ms-m->known[slot].tick > ms-m->known[oldest].tick)) oldest = slot;
         int known = slot < CT_KNOWN;
         if (known && ms-m->known[slot].tick < CT_FRESH_MS) { if (m->first && !m->next) { m->first = 0; break; } continue; }
-        int ray = 0, sees = ct_recorded(w->id,id,team);
+        int ray = 0, sees = ct_recorded(w->sim,id,team);
         if (sees) { if (first_time(&g_ct_diagnostics,CT_DIAG_RECORD)) log_s("dui: contacts: a watched unit's contact, from the game's record\n"); }
         else {
-            if (!observer.ready) ct_observe(&observer,unit,w->id);
+            if (!observer.ready) ct_observe(&observer,unit,w->sim);
             sees = ct_sees(&observer,id,&ray);
             if (sees && first_time(&g_ct_diagnostics,CT_DIAG_SIGHT)) log_s("dui: contacts: a watched unit's contact, by its own line of sight\n");
         }
@@ -171,8 +174,22 @@ static void ct_update(const u8 *player, u32 team, u32 ms)
         }
         if (m->reported && ms-m->told < CT_QUIET_MS) continue;
         g_ct_turn = slot+1;
-        const u8 *unit = od_object(id);
-        if (!mapped_ptr(unit,0x144) || *(const u32 *)(unit+0x20) != id || od_owner(id) != player) { uw_remove(UW_EYES,id); return; }
+        /* The set has the UI's id. A unit that is not there for CT_GONE_MS is dead; one that changed hands is not ours. */
+        if (w->sim == UW_NONE && m->sought && ms-m->sought < CT_SEEK_MS) continue;
+        u32 sim = id_in_sim(id,w->sim);
+        w->sim = sim;
+        const u8 *unit = sim != UW_NONE ? od_object(sim) : 0;
+        if (!mapped_ptr(unit,0x144) || *(const u32 *)(unit+0x20) != sim) {
+            if (first_time(&g_ct_diagnostics,CT_DIAG_MISSING)) log_hex("dui: contacts: a watched unit was not found in the sim, UI id ",id);
+            w->sim = UW_NONE;
+            if (!m->missing) m->missing = ms | 1;
+            m->sought = ms | 1;
+            if (ms-m->missing > CT_GONE_MS) uw_remove(UW_EYES,id);
+            return;
+        }
+        m->missing = m->sought = 0;
+        if (od_owner(sim) != player) { uw_remove(UW_EYES,id); return; }
+        if (first_time(&g_ct_diagnostics,CT_DIAG_FOUND)) log_hex("dui: contacts: watching a unit, sim id ",sim);
         ct_look(w,m,unit,team,ms);
         return;
     }

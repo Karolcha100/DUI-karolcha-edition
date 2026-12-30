@@ -117,7 +117,7 @@ static void put_unit(u32 i, u32 id, float x, float y, u32 team_object)
 
 #define GHOST 9u
 #define STACK 11u
-static u8 ghost[0x54], production[0xB4], purchase[0x10], company[0x14];
+static u8 ghost[0x54], production[0xB4], purchase[0x98], company[0x14];
 /* A purchase of the player's: from (-300,50) to (200,50), stack STACK. */
 static void put_ghost(void)
 {
@@ -126,10 +126,54 @@ static void put_ghost(void)
     put_module(K_GHOST,GHOST,ghost,IN_VT_GHOST);
     *(u32 *)(ghost+0x3C) = (u32)production;
     *(u32 *)production = IN_VT_PRODUCTION; *(u32 *)(production+0x38) = (u32)purchase; *(u32 *)(production+0x3C) = STACK;
+    *(u32 *)(production+0x40) = *(u32 *)(production+0x44) = ~0u;
     *(u32 *)(purchase+8) = (u32)player;
     float *to = (float *)(production+0x48), *from = (float *)(production+0xA4);
     to[0] = 200; to[1] = 50; to[2] = 1000; from[0] = -300; from[1] = 50; from[2] = 1000;
     g_in_ok = 1; g_in_last = 0;
+}
+
+/* What the path finder is asked and answers: an L-shaped way, by default. */
+static u8 in_movement[0x38], in_descriptor[0x100], in_part[0x20], in_part_keys[0x94], in_graphs[0x2C], in_graph[0x20], in_finder[4];
+static u8 in_parts[8], *in_part_keys_p = in_part_keys;
+static u8 in_segments[400*0x20];
+static u32 in_asked, in_opened, in_segment_count = 2;
+static in_question in_last;
+/* The mod always uses one answer. A junk code pointer of tests/fuzz-orders.c can land in here with some other address: that
+ * must not look like the mod writing to it. */
+static void *THISCALL in_mock_open(void *a)
+{
+    static void *answer;
+    if (!answer) answer = a;
+    if (a == answer) { memset(a,0,sizeof(in_answer)); in_opened++; }
+    return a;
+}
+static void *THISCALL in_mock_close(void *a) { in_opened--; return a; }
+static u8 THISCALL in_mock_find(void *self, const void *q, void *answer)
+{
+    if (self != in_finder) return 0;
+    in_asked++; memcpy(&in_last,q,sizeof in_last);
+    in_answer *a = answer;
+    a->segment = in_segments; a->count = in_segment_count;
+    for (u32 i = 0; i < in_segment_count; i++) {   /* down to y = -200 on the first, then along to x */
+        float *s = (float *)(in_segments+i*0x20), k = (float)i/(float)(in_segment_count > 1 ? in_segment_count-1 : 1);
+        s[0] = i ? s[-8+3] : in_last.from.x; s[1] = i ? s[-8+4] : in_last.from.y;
+        s[3] = in_last.from.x+(in_last.to.x-in_last.from.x)*k; s[4] = i+1 == in_segment_count ? in_last.to.y : -200;
+    }
+    return in_segment_count != 0;
+}
+static const u8 *THISCALL in_mock_part(const void *d, const u32 *key) { return d == in_descriptor && *key == 0x77 ? in_part : 0; }
+static void put_vehicle(u32 i, u32 id)
+{
+    *(u32 *)(handler+4) = (u32)in_movement; *(float *)(in_movement+0x20) = .25f; in_movement[0x34] = 1;
+    (void)id; *(u32 *)(units[i]+0x28) = (u32)in_descriptor;
+    *(u32 *)(in_descriptor+0xF8) = 3; *(u32 *)(in_descriptor+0x2C) = (u32)in_parts; *(u32 *)(in_descriptor+0x30) = 1;
+    *(u32 *)in_parts = 0x77; *(u32 *)(in_part_keys+0x90) = 0x77; *(u32 *)(in_part+0x1C) = 0x1234;
+    *(u32 *)(world+0x28) = (u32)in_graphs; *(u32 *)(world+0x2C) = (u32)in_finder;
+    for (u32 k = 0; k < 5; k++) *(u32 *)(in_graphs+0x18+k*4) = (u32)in_graph;
+    static float radius = 90;
+    g_in_radius = &radius; g_in_part_keys = &in_part_keys_p;
+    g_in_open = in_mock_open; g_in_close = in_mock_close; g_in_find = in_mock_find; g_in_part = in_mock_part;
 }
 
 static void set_selection(u32 n, u32 a, u32 b)
@@ -786,6 +830,39 @@ static int orders_test_main(void)
         put_module(K_STACK,OWN,company,OD_VT_COMPANY_UNIT); *(u32 *)(company+0x10) = STACK;
         CHECK(in_waiting(OWN) && in_waiting(STACK) && !in_waiting(ENEMY));
         *(u32 *)(company+0x10) = STACK+1; CHECK(!in_waiting(OWN));
+        /* Its route, asked once for the unit that will drive, as its own move would ask. */
+        *(u32 *)(company+0x10) = STACK; put_vehicle(0,OWN); in_forget();
+        for (u32 i = 0; i < 6; i++) refresh();
+        CHECK(in_asked == 1 && !in_opened && in_last.from.x == -300 && in_last.to.x == 200 && in_last.to.y == 50);
+        CHECK(in_last.kind == 3 && in_last.roads == 2 && in_last.weight == .25f && in_last.radius == 90 && in_last.mask == 0x1234 &&
+              in_last.amphibious == 1 && !in_last.direct && in_last.from.ground == 0xFF && in_last.from.road == 3 && in_last.from.node == 0xFFFF);
+        {
+            const float way[4][2] = {{-300,50},{-300,-200},{200,-200},{200,50}};
+            const od_strip *s = &p->strip[0];
+            (void)way;
+            CHECK(p->h.strips == 2 && los_close(centre(p,s,0,0),-300,.01f) && los_close(centre(p,s,0,1),50,.01f));
+            int corner = 0;
+            for (u32 i = 0; i < s->pairs; i++) corner |= los_close(centre(p,s,i,0),-300,.01f) && los_close(centre(p,s,i,1),-200,.01f);
+            CHECK(corner);
+        }
+        /* Another destination, or another speed: asked again. An order at normal speed keeps off the roads. */
+        ((float *)(production+0x48))[1] = 80; refresh(); refresh(); CHECK(in_asked == 2 && in_last.to.y == 80);
+        purchase[0x94] = 1; refresh(); refresh(); CHECK(in_asked == 3 && in_last.roads == 1);
+        /* A long answer is thinned out, its ends kept. */
+        in_segment_count = 390; ((float *)(production+0x48))[1] = 90; refresh(); refresh();
+        CHECK(in_asked == 4 && g_in_route[0].n <= IN_POINTS && g_in_route[0].n > IN_POINTS/2);
+        CHECK(g_in_route[0].p[g_in_route[0].n-1][1] == 90 && p->h.strips == 2);
+        /* No answer, no vehicle: the straight line, and the finder is not pestered. */
+        in_segment_count = 0; ((float *)(production+0x48))[1] = 50; for (u32 i = 0; i < 5; i++) refresh();
+        CHECK(in_asked == 5 && p->h.strips == 2 && !in_opened);
+        in_segment_count = 2; *(u32 *)(units[0]+0x28) = 0; in_forget(); for (u32 i = 0; i < 5; i++) refresh();
+        CHECK(in_asked == 5 && p->h.strips == 2);
+        put_vehicle(0,OWN);
+        /* The transport drives, not the squad in it. */
+        *(u32 *)(production+0x3C) = 77; *(u32 *)(production+0x40) = STACK; in_forget(); refresh(); refresh();
+        CHECK(in_asked == 6 && in_waiting(OWN));
+        *(u32 *)(production+0x3C) = STACK; *(u32 *)(production+0x40) = ~0u;
+        purchase[0x94] = 0; *(u32 *)(company+0x10) = STACK+1;
         /* Not another player's, not one without an entry, and gone when delivered, at once. */
         *(u32 *)(purchase+8) = (u32)other_player; refresh(); CHECK(!p->h.strips);
         *(u32 *)(purchase+8) = (u32)player; refresh(); CHECK(p->h.strips == 2);

@@ -77,10 +77,13 @@ static void put_alliance(void)
 #ifdef FUZZ_AIRCRAFT
 static u8 z_pilot[0x1C0], z_way[0x28]; static float z_points[2][3];
 #endif
+#ifndef FUZZ_AIRCRAFT
+static u8 in_drive[0x2D0];
+#endif
 #define R(x) {#x,(u8 *)&(x),sizeof(x)}
 static const struct region { const char *name; u8 *p; u32 n; } regions[] = {
 #ifdef FUZZ_AIRCRAFT
-    R(c_optics),R(c_scanner),R(c_seers),R(c_scanner),
+    R(c_optics),R(c_scanner),R(c_seers),R(c_scanner),R(c_engine),R(c_bridge),R(c_data),
     R(z_pilot),R(z_way),R(z_points),R(z_way),
     R(a_keys),R(a_units),R(a_spatial),R(a_vis),R(a_handler),R(a_link),R(a_company),R(a_manager),R(a_turret),R(a_weapon),
     R(a_mount),R(a_ammo),R(a_stock),R(a_queue),R(a_group),R(a_order),R(a_ally_team),R(a_foe_team),R(a_projectiles),
@@ -91,6 +94,7 @@ static const struct region { const char *name; u8 *p; u32 n; } regions[] = {
     R(keys),R(tables),R(world),R(player),R(other_player),R(tokens),R(object_data),R(objects),R(banks),R(units),
     R(spatial),R(visibility),R(state),R(groupable),R(group1),R(handler),R(link),R(move_params),R(attack_params),
     R(load_params),R(dest_params),R(waypoints),R(queue),R(cursor),R(selection),R(selected),R(span_data),R(ghost),R(production),R(purchase),R(company),R(ghost),R(production),
+    R(in_movement),R(in_descriptor),R(in_parts),R(in_part),R(in_part_keys),R(in_graphs),R(in_finder),R(in_drive),
     R(collections),R(collection_vt),R(alliance),R(alliance_rows),R(alliance_cells),R(tokens_ptr),R(keys_ptr),R(world_ptr),R(multiplier)};
 #endif
 #define NREGIONS (sizeof regions/sizeof regions[0])
@@ -163,7 +167,7 @@ static void reset_world(void)
     AT(c_scanner[0],0,u32) = CT_VT_SCANNER; AT(c_scanner[0],8,u32) = FOE; a_span[K_SCANNER][FOE] = (u32)c_scanner[0];
     AT(c_scanner[0],0x18,u32) = (u32)c_seers; AT(c_scanner[0],0x1C,u32) = 2; c_seers[1] = CHOPPER;
     uw_clear(); memset(g_ct_memory,0,sizeof g_ct_memory); g_ct_ok = 1; g_ct_contact = on_contact; g_ct_enemies = g_ct_listed = 0;
-    uw_add(UW_EYES,CHOPPER);
+    put_shown(CHOPPER); uw_add(UW_EYES,SHOWN(CHOPPER));
     air_forget();
     batch_vt[0] = (u32)mock_allocate; batch_vt[2] = (u32)mock_commit; batch[0] = (u32)batch_vt;
 }
@@ -174,7 +178,9 @@ static void reset_world(void)
     for (u32 i = 0; i < NREGIONS; i++) memset(regions[i].p,0,regions[i].n);
     multiplier = 26; banks = 2; keys_ptr = keys; world_ptr = world;   /* initialised statics of tests/orders.c */
     setup();
-    put_alliance(); put_ghost(); put_module(K_STACK,OWN,company,OD_VT_COMPANY_UNIT); *(u32 *)(company+0x10) = STACK+1;
+    put_alliance(); put_ghost(); 
+    put_vehicle(1,0); *(u32 *)(company+0x10) = STACK; *(u32 *)(company+8) = ENEMY; *(u32 *)(units[1]+0x28) = (u32)in_descriptor;
+    put_module(K_STACK,ENEMY,company,OD_VT_COMPANY_UNIT); put_module(K_HANDLER,ENEMY,in_drive,OD_VT_LAND_HANDLER); *(u32 *)(in_drive+4) = (u32)in_movement; in_forget();
     ((float *)(cursor+0x0C))[0] = 500; g_rule_on = 1; g_rule.on = 1; g_rule.points = 2; g_rule.b[0] = 300; g_rule.a[0] = 10; g_rule.a[1] = g_rule.b[1] = 20;
     g_rule.marks = g_rule_marks;
     *(u32 *)(units[0]+0x24) = TEAM_ID; *(u32 *)(units[1]+0x24) = OTHER_TEAM_ID;   /* owner object, read by ar_corrected */

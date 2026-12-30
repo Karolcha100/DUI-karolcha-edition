@@ -69,8 +69,9 @@ distant labels.
 
 **Bought units on their way** (`[orders] incoming=1`). A dashed arrow in your side's colour, from where units you bought will
 enter to where you sent them, until they appear.
-- The game picks the entry point at the purchase and keeps it, so it is only read. The arrow is straight, because the
-  pathfinder runs when the units set off.
+- The game picks the entry point at the purchase and keeps it, so it is only read.
+- The route comes from the game's own path finder (`0xB48700`), asked once per purchase with the values a real move uses. It
+  keeps all its state on the caller's side; run in an emulator over a small map it wrote to nothing else.
 - Own purchases only. The ghosts it starts from are never made for the enemy's.
 
 **Ruler.** A DIST button on the rail: two clicks, or a drag, give the ground distance in metres.
@@ -100,14 +101,14 @@ The violet, and the blue and red of the bought units' arrows, are not from the g
   paths and the enemy aircraft warning at work, and no faults.
 - In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
-- **Not tested in a match yet:** bought units' arrows, the ruler, tile names, the start-of-match tabs, the bell, the binoculars,
+- **Not tested in a match yet:** bought units' routes, the ruler, tile names, the start-of-match tabs, the bell, the binoculars,
   allies' bomb markers, and the LoS speed-up measured in game. Nothing was
   run on native Windows.
 
 **Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other
 player without the mod. It ended normally, with no out-of-sync error and no faults in `dui.log`. Its first replay comparison was void, as the hash
-still had unit ids in it, which differ between clients; it has to be repeated. The changes add no patch site and call no game function that
-DUI did not already call. Fault injection found no write to the simulation, the DLL never changes the floating-point mode, and
+still had unit ids in it, which differ between clients; it has to be repeated. The changes add no patch site. The one
+game function DUI did not already call is the path finder. Fault injection found no write to the simulation, the DLL never changes the floating-point mode, and
 the hooks keep the registers their callers need. Details and gaps: `tools/re/sync-notes.md`. `[debug] sync_log=1` writes a hash
 of the simulation every 10 s, so a match can be compared with its replay (`tests/compare-sync.py`).
 

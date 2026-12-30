@@ -357,7 +357,7 @@ static void THISCALL events_death(void *manager, void *event)
 typedef void (THISCALL *events_batch_fn)(void *, void *, void *);
 static events_batch_fn events_batch_original;
 /* What the module held before the native batch ran. own is set last: a fault while reading leaves it 0. */
-typedef struct { int own, located; float before, before_damage, pos[3]; u32 id; char name[128]; } events_hit;
+typedef struct { int own, located; float before, before_damage, pos[3]; u32 id, shown; char name[128]; } events_hit;
 static void events_batch_before(u8 *m, events_hit *h)
 {
     u8 *unit = readable(m,0x1A0) ? ((fn_ptr)0xC52DE0)(m) : 0;
@@ -366,6 +366,7 @@ static void events_batch_before(u8 *m, events_hit *h)
     events_diag(0,"a damage batch hit one of the local player's units");
     h->before = *(float *)(m+0x190); h->before_damage = *(float *)(m+0x19C);
     h->id = *(u32 *)(unit+0x20);
+    h->shown = g_uw[UW_BELL].count ? id_shown(h->id) : ~0u;   /* the bell's set has the UI's ids */
     events_unit(unit,h->name,sizeof h->name,h->pos,&h->located);
     h->own = 1;
 }
@@ -388,8 +389,8 @@ static void events_batch_after(u8 *m, const events_hit *h)
     else if (!admitted) events_diag(2,"a hit changed nothing, or is still below the damage/suppression threshold");
     if (admitted) events_diag(24,"a hit passed the filters and the threshold");
     /* The bell: any damage or suppression, on screen or off and however little. Its row stands for the hit's others. */
-    if (damage > 0 || suppression > 0) {
-        if (uw_hit(h->id,now)) {
+    if (g_uw[UW_BELL].count && (damage > 0 || suppression > 0)) {
+        if (uw_hit(h->shown,now)) {
             char text[EQ_TEXT];
             eq_copy(text,eq_labels[EQ_UNDER_ATTACK],sizeof text);
             u32 n = slen(text);
@@ -400,7 +401,7 @@ static void events_batch_after(u8 *m, const events_hit *h)
             events_alert_show(text);
             admitted = 0;
         }
-        if (!alive) uw_remove(UW_BELL,h->id);   /* ids are used again */
+        if (!alive) uw_remove(UW_BELL,h->shown);   /* ids are used again */
     }
     if (admitted&1) events_message(EQ_DAMAGED,h->name,h->located ? h->pos : 0);
     if (admitted&2) events_message(EQ_SUPPRESSED,h->name,h->located ? h->pos : 0);
@@ -947,7 +948,8 @@ static int install_events(void)
     patch_call(0xA94F0A,events_no_hq);
     g_events_active = 1;
     g_air_spotted = events_aircraft;
-    g_uw[UW_BELL].ready = 1;
+    g_uw[UW_BELL].ready = images_match(g_id_guards,sizeof g_id_guards/sizeof g_id_guards[0]);
+    if (!g_uw[UW_BELL].ready) log_s("dui: panel bell off (unit id layout fingerprint mismatch)\n");
     g_ct_contact = events_contact;
     g_uw[UW_EYES].ready = g_ct_ok;
     log_s("dui: event log enabled (20 rows, 39 event types, configurable alarms)\n");

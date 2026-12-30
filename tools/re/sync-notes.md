@@ -11,8 +11,21 @@ goes out of sync when its simulation state differs. A mod can cause that in five
 | A hook clobbers a register its caller still needs | 21 hooked functions: registers read at entry, and after every direct call | only `ecx` in, as the hooks take it; nothing used afterwards but the return value, which is passed on |
 | Orders sent around the network | clicks end in the game's own paths (`0xCFFA10` for weapons, native selection and marker calls) | no order is built by the mod |
 
-Compared with upstream `852908f` the changes add no patch site and call no game function upstream did not call. The one new
-game address is a vtable used to recognise a class.
+Compared with upstream `852908f` the changes add no patch site, and one game function is called that upstream did not call: the
+path finder (below).
+
+## The path finder
+
+`incoming.h` asks `0xB48700` for the route of units that are bought but not there yet. That is the call every move makes
+(`0xB81260`), on the thread the moves are made on. Why it cannot disturb the simulation:
+
+- the finder object (`[world+0x2C]`, `TNavGraphPathFinder`) has no fields but its vtable;
+- what it has visited, its queue and the nodes' costs are in a 0x1CC-byte context on its stack (`0xB26990`, `0xB257E0`,
+  `0xB21B00`, `0xB23A10`), the route in the caller's result (`0xB42950` makes it, `0xB42C90` frees it);
+- the terrain and road graphs are only read. `tests/check-route.py` runs the game's code in an emulator over a made-up map and
+  records every store: stack, heap and result only, and the same answer when asked again. The allocators are stubbed there.
+
+A match and its replay (`sync_log`) with purchases in it is still to be compared.
 
 A network match (two players and two AIs, 2026-12-30) ran for at least 28 minutes, the other player without the mod, and
 ended normally: no out-of-sync error, no fault in `dui.log`. The first

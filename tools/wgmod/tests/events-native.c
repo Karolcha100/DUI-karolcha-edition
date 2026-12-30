@@ -105,6 +105,10 @@ static u32 GetPrivateProfileIntA(const char *section, const char *key, int fallb
 static void (*g_air_spotted)(const u8 *, int, int);   /* aircraft.h */
 static void (*g_ct_contact)(const u8 *, const u8 *, int, u32);   /* contacts.h */
 static int g_ct_ok;
+/* The bell's set holds the UI's ids (unit_ids.h, tested in aircraft.c); these are the sim's. */
+#define SHOWN(id) (0xC0000000u+(id))
+static u32 id_shown(u32 id) { return SHOWN(id); }
+static const wg_fingerprint g_id_guards[] = {{0xC52DE0,0x8,0xAEF4CDF9u}};
 #include "../src/events.h"
 
 static u8 local[0x60], ally[0x60], manager[0x50], unit[0x100], module[0x240];
@@ -336,7 +340,10 @@ static void watch_checks(void)
     *(float *)(module+0x190) = *(float *)(module+0x19C) = 0; *(float *)(module+0x194) = 100;
     g_events_damage_min = 1000; g_events_suppression_min = 1000; g_events_offscreen = 1;
     events_batch(module,&hit,0); assert(!g_events.count);   /* nobody asked */
-    u32 id = 41; assert(uw_toggle(UW_BELL,&id,1) && uw_all(UW_BELL,&id,1));
+    u32 id = SHOWN(41), other = 41; assert(uw_toggle(UW_BELL,&id,1) && uw_all(UW_BELL,&id,1));
+    uw_toggle(UW_BELL,&id,0); uw_clear(); uw_toggle(UW_BELL,&other,1);
+    events_batch(module,&hit,0); assert(!g_events.count);   /* the sim's number is not the panel's */
+    uw_clear(); uw_toggle(UW_BELL,&id,1);
     wall_tick += 5000; events_batch(module,&hit,0); events_audio();
     assert(g_events.count == 1 && g_events.row[0].kind == EQ_UNDER_ATTACK && audio_calls == cues+1);
     assert(!strcmp(g_events.row[0].text,"Under attack: Leopard 2") && g_events.row[0].located);
