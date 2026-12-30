@@ -7,7 +7,7 @@ A version of [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui) with 
 ## New in this edition
 
 ### Aircraft
-A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White dashed lines show the flight paths of your planes and helicopters. When your side spots an enemy plane, you get an alarm and a banner.
+A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White dashed lines show the flight paths of your planes and helicopters. When your side spots an enemy plane, you get an alarm and a banner. Several banners stand one under the other.
 
 <!-- screenshot: docs/screenshots/01-bomb-marker.png -->
 <!-- screenshot: docs/screenshots/02-flight-paths.png -->
@@ -75,6 +75,9 @@ All under EVENTS, "BELL AND BINOCULARS":
 | Pause between their alerts | After one bell has rung, all other bells stay quiet for this long (10 s of game time). The binoculars do the same among themselves. The log still gets every row. |
 | Bell off after the first attack | The bell rings once and goes out. Click it again for the next time. |
 | Binoculars off after the first enemy | The same for the binoculars. |
+
+### Banners beside the rail
+Enemy aircraft, attacks and contacts each put up a banner, a new one under those already there, up to five. How long each kind stands is set under EVENTS, "BANNERS BESIDE THE RAIL", from 3 seconds to a minute. OFF leaves only the sound and the log row. **Space** goes to the newest banner that still stands.
 
 If the buttons are missing, the event log (EVENTS) or the right-side rail (HUD) is off, or the selected unit is not yours.
 

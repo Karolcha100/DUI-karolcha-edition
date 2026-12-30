@@ -419,8 +419,26 @@ static void test_wide_rail(const rh_model *base)
     CHECK((g_los_controls & LOS_CONTROL_SAVED) == (LOS_CONTROL_MESH|LOS_CONTROL_OPTICS) << LOS_CONTROL_SAVED_SHIFT);
     m.controls = m.pinned = LOS_CONTROL_ARMOR|LOS_CONTROL_OPTICS;
     render_rail_h(&m,1.5f,"wide-pinned",RH_LOS3);
-    strcpy(m.alert,"Enemy aircraft: SU-24MK");
-    render_rail(&m,1.5f,"alert"); m.alert[0] = 0;
+    {   /* Banners: one under the other, each for its own time; the lower ones move up. */
+        const u32 ms[BN_KINDS] = {6000,10000,3000};
+        bn_list *l = &m.banners;
+        bn_show(l,BN_AIRCRAFT,"Enemy aircraft: unidentified",7,1,ms,1000);
+        bn_show(l,BN_ATTACK,"Under attack: LEOPARD 2A4",3,2,ms,2000);
+        bn_show(l,BN_CONTACT,"Contact: LUCHS sees T-72 +2",4,3,ms,3000);
+        bn_show(l,BN_AIRCRAFT,"Enemy aircraft: SU-24MK",7,4,ms,3500);     /* the same plane, known now: in place */
+        bn_show(l,BN_CONTACT,"Contact: LUCHS sees BMP-2",4,5,ms,3600);     /* another enemy: its own */
+        bn_show(l,BN_ATTACK,"Under attack: LEOPARD 2A4",3,6,ms,3700);      /* the same again: not twice */
+        CHECK(l->n == 4 && !strcmp(l->b[0].text,"Enemy aircraft: SU-24MK") && l->b[1].kind == BN_ATTACK && l->b[1].tick == 3700);
+        CHECK(bn_newest(l,3800)->revision == 6);
+        render_rail(&m,1.5f,"banners"); m.open = 2; render_rail(&m,1,"banners-log"); m.open = 0;
+        bn_expire(l,ms,6000); CHECK(l->n == 3 && !strcmp(l->b[2].text,"Contact: LUCHS sees BMP-2"));
+        bn_expire(l,ms,9500); CHECK(l->n == 1 && l->b[0].kind == BN_ATTACK);
+        for (u32 i = 0; i < 7; i++) bn_show(l,BN_ATTACK,"Under attack: MARDER",10+i,i,ms,9500+i);
+        CHECK(l->n == BN_MAX && l->b[0].subject == 12 && l->b[4].subject == 16);   /* the oldest made room */
+        const u32 none[BN_KINDS] = {0,0,0};
+        bn_show(l,BN_CONTACT,"x",1,1,none,9600); CHECK(!l->n && !bn_newest(l,9600));
+        memset(l,0,sizeof *l);
+    }
     m.open = 1; render_rail(&m,1,"wide-roster");
     g_rail_wide = 0; CHECK(!los_controls_shown_of(g_los_controls));   /* the narrow rail has no way to take pins off */
     g_los_controls = saved;

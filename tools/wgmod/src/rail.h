@@ -284,7 +284,7 @@ static int rh_collect(rh_model *m)
     rh_roster_update(&g_rh_roster,m,GetTickCount());
     m->open = g_rh_open;
     rh_clock_read(m);
-    if (g_events_active && !events_alert(m->alert,sizeof m->alert,GetTickCount())) m->alert[0] = 0;
+    if (g_events_active) events_banners(&m->banners);
     m->events_enabled = g_events_active;
     m->events = &g_rh_events;
     m->los = rh_los_swapped(); m->wide = rh_wide();

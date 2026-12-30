@@ -1,6 +1,7 @@
 /* Right HUD: the icon-rail mockup, using the selected-unit panel's drawing/font/palette.
  * Pure layout and hit testing; no engine objects or input polling here. */
 #include "event_queue.h"
+#include "banners.h"
 #define RH_PLAYERS 20
 #define RH_PING_HIGH 250              /* ms; from here the roster's ping turns red */
 #define RH_PING_HIGH_INK GP_BLOCK_18  /* dull red #8C5151: close to the muted ping, just warmer */
@@ -23,7 +24,7 @@ typedef struct {
     u32 pinned;     /* those that stay on without Alt */
     int ruler, ruler_on;   /* the distance tool: there, in use */
     int events_enabled;
-    char alert[96];   /* a warning beside the rail, "" for none */
+    bn_list banners;   /* warnings beside the rail, from the top down */
     int own;   /* the local player's side (0 or 1), or -1 */
     const eq_queue *events;
 } rh_model;
@@ -463,16 +464,17 @@ static void rh_draw(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
             }
         }
     }
-    if (m->alert[0]) {
-        /* Beside the rail's top, left of an open roster or log. Red edge and bar: read at a glance. */
+    /* Beside the rail's top, left of an open roster or log. Red edge and bar: read at a glance. */
+    for (u32 i = 0; i < m->banners.n && i < BN_MAX; i++) {
+        const char *text = m->banners.b[i].text;
         const pf_size *font = pf_pick(12*s);
-        float w = pl_text_w(font,m->alert)+26*s, most = 330*s;
+        float w = pl_text_w(font,text)+26*s, most = 330*s, y0 = top+30*s*(float)i;
         if (w > most) w = most;
         float ax = (m->open ? l->players[0] : l->rect[0])-6*s-w;
-        rh_rect(d,ax,top,ax+w,top+26*s,GP_BLOCK_10);
-        rh_frame(d,ax,top,ax+w,top+26*s,s,PL_BAD);
-        rh_rect(d,ax,top,ax+5*s,top+26*s,PL_BAD);
-        rh_text(d,ax+13*s,top+17*s,w-18*s,12,m->alert,PL_TEXT,0);
+        rh_rect(d,ax,y0,ax+w,y0+26*s,GP_BLOCK_10);
+        rh_frame(d,ax,y0,ax+w,y0+26*s,s,PL_BAD);
+        rh_rect(d,ax,y0,ax+5*s,y0+26*s,PL_BAD);
+        rh_text(d,ax+13*s,y0+17*s,w-18*s,12,text,PL_TEXT,0);
     }
     int speed_off = (hover == RH_FASTER && m->speed >= m->speeds-1) || (hover == RH_SLOWER && m->speed <= 0);
     if (rh_tip(hover) && !speed_off && !(hover == RH_PLAYERS_TOGGLE && m->open)) {

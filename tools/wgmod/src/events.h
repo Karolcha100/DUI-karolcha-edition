@@ -27,9 +27,8 @@ static eq_mask g_events_once, g_events_pending;
 static u32 g_events_sound_tick, g_events_epoch, g_events_viewer, g_events_time;
 static int g_events_sounded;
 static u32 g_events_battle; /* game time at which the battle was first seen running (events_phase_run) */
-/* The banner beside the rail for an enemy plane, as the log may be closed: the latest one, for EVENTS_ALERT_MS. */
-#define EVENTS_ALERT_MS 6000u
-static struct { char text[96]; u32 tick, on, revision; } g_events_alert;   /* under the queue lock */
+#include "banners.h"
+static bn_list g_events_banners;   /* under the queue lock; g_banner_ms (config.h) says how long each kind stands */
 /* Pointers refer only to immutable startup configuration, never to engine/stack data. */
 static const es_sound *g_events_pending_sound[EQ_KINDS];
 
@@ -86,7 +85,7 @@ static void events_clear_locked(void)
     memset(&g_events_policy,0,sizeof g_events_policy); g_events_view_valid = 0;
     memset(&g_events_score,0,sizeof g_events_score);
     memset(&g_events_zones,0,sizeof g_events_zones);
-    g_events_alert.on = 0;
+    g_events_banners.n = 0;
 }
 static void events_reset(void)
 {
@@ -262,23 +261,22 @@ static void events_unit(u8 *unit, char *name, u32 cap, float *position, int *loc
     ((fn_void)0x4F92A0)(&ref);
     pm_strip_tags(name);
 }
-static int events_alert(char *out, u32 cap, u32 now)
+/* The banners that stand now, oldest first; how many. */
+static u32 events_banners(bn_list *out)
 {
     events_lock();
-    int on = g_events_alert.on && now-g_events_alert.tick < EVENTS_ALERT_MS;
-    if (on) eq_copy(out,g_events_alert.text,cap);
+    bn_expire(&g_events_banners,g_banner_ms,GetTickCount());
+    *out = g_events_banners;
     events_unlock();
-    return on;
+    return out->n;
 }
-static void events_alert_show(const char *text)
+/* Right after its row was written: that is the row Space goes to while the banner is the newest (events_space_run). */
+static void events_banner_show(u32 kind, const char *text, u32 subject)
 {
     events_lock();
-    eq_copy(g_events_alert.text,text,sizeof g_events_alert.text);
-    g_events_alert.tick = GetTickCount(); g_events_alert.on = 1;
-    /* Its row is the one just written: Space goes there while the banner stands (events_space_run). */
-    g_events_alert.revision = 0;
-    for (u32 i = 0; i < g_events.count; i++)
-        if (g_events.row[i].revision > g_events_alert.revision) g_events_alert.revision = g_events.row[i].revision;
+    u32 revision = 0;
+    for (u32 i = 0; i < g_events.count; i++) if (g_events.row[i].revision > revision) revision = g_events.row[i].revision;
+    bn_show(&g_events_banners,kind,text,subject,revision,g_banner_ms,GetTickCount());
     events_unlock();
 }
 /* From aircraft.h, on the sim thread. An unidentified plane is not named: the player's own labels would not name it
@@ -297,7 +295,7 @@ static void events_aircraft_run(const u8 *unit, int identified, int first)
     eq_copy(text+n,name,sizeof text-n);
     events_emit_subject(EQ_ENEMY_AIRCRAFT,text,located ? pos : 0,*(const u32 *)(unit+0x20)+1,
                         first ? &g_events_sound[EQ_ENEMY_AIRCRAFT] : &silent);
-    events_alert_show(text);
+    events_banner_show(BN_AIRCRAFT,text,*(const u32 *)(unit+0x20));
 }
 static void events_aircraft(const u8 *unit, int identified, int first)
 { WG_GUARD(WF_EVENTS) { events_aircraft_run(unit,identified,first); } }
@@ -316,7 +314,7 @@ static void events_contact_run(const u8 *unit, const u8 *enemy, int identified, 
     if (more) { sb_s(&b," +"); sb_u(&b,more); }
     events_emit_subject(EQ_CONTACT,b.b,located ? pos : 0,*(const u32 *)(unit+0x20)+1,
                         *told ? &g_events_sound[EQ_CONTACT] : &silent);
-    if (*told) events_alert_show(b.b);
+    if (*told) events_banner_show(BN_CONTACT,b.b,*(const u32 *)(unit+0x20));
 }
 /* 1 when the player was alerted, 0 when it only went into the log. */
 static int events_contact(const u8 *unit, const u8 *enemy, int identified, u32 more)
@@ -414,7 +412,7 @@ static void events_batch_after(u8 *m, const events_hit *h)
             static const es_sound silent;
             int told = uw_alert(UW_BELL,now,g_watch_pause_ms);
             events_emit_subject(EQ_UNDER_ATTACK,text,h->located ? h->pos : 0,h->id+1,told ? &g_events_sound[EQ_UNDER_ATTACK] : &silent);
-            if (told) events_alert_show(text);
+            if (told) events_banner_show(BN_ATTACK,text,h->id);
             if (told && g_bell_once) uw_remove_stack(UW_BELL,h->shown);
             admitted = 0;
         }
@@ -675,9 +673,10 @@ static void events_space_run(void)
     for (u32 i = 0; i < g_events.count; i++) if (g_events.row[i].located) {
         revision = g_events.row[i].revision; break;
     }
-    if (g_events_alert.on && GetTickCount()-g_events_alert.tick < EVENTS_ALERT_MS)
-        for (u32 i = 0; i < g_events.count; i++)
-            if (g_events.row[i].located && g_events.row[i].revision == g_events_alert.revision) revision = g_events_alert.revision;
+    bn_expire(&g_events_banners,g_banner_ms,GetTickCount());
+    const bn_banner *banner = bn_newest(&g_events_banners,GetTickCount());
+    if (banner) for (u32 i = 0; i < g_events.count; i++)
+        if (g_events.row[i].located && g_events.row[i].revision == banner->revision) revision = banner->revision;
     events_unlock();
     if (revision) events_navigate(revision);
 }

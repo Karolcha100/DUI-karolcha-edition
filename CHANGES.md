@@ -66,7 +66,10 @@ distance). It has no 15/14 factor.
 
 **Pause and one-shot for both.** After one bell has rung the others stay quiet for `[events] watch_pause_ms` (10 s), and the
 same among the binoculars; what is held back is still logged. `bell_once=1` / `binoculars_once=1` switch a stack's button off
-after its first alert. Space follows the banner while it is up.
+after its first alert. Space follows the newest banner while it is up.
+
+**Stacked banners** (`src/banners.h`). Up to five stand one under the other, each kind for its own time
+(`[events] banner_aircraft_ms`, `banner_attack_ms`, `banner_contact_ms`, all 6000; 0 = none).
 
 **Tile size** (`[labels] tile_scale=100`). Status and lock-on tiles scale apart from the label, and stay readable on small,
 distant labels.

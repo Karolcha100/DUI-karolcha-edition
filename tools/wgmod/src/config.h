@@ -26,6 +26,8 @@ static int g_air_path = 1;       /* [aircraft] path: own planes' planned flight 
 static int g_air_heli_path = 1;  /* [aircraft] helicopters: own helicopters' way to where they were sent */
 static int g_air_alert = 1;      /* [events] enemy_aircraft: an enemy plane came into sight */
 static u32 g_watch_pause_ms = 10000; /* [events] watch_pause_ms: between two alerts of the bells, and of the binoculars */
+/* [events] banner_aircraft_ms, banner_attack_ms, banner_contact_ms: how long each kind of banner stands, 0 none (banners.h) */
+static u32 g_banner_ms[3] = {6000,6000,6000};
 static int g_bell_once;          /* [events] bell_once: a stack's bell goes off after its first alert (unit_watch.h) */
 static int g_eyes_once;          /* [events] binoculars_once: the same for the binoculars */
 static int g_orders_always;      /* [orders] always: every own unit's orders, not only the selected ones' */
@@ -119,6 +121,10 @@ static void load_config(HANDLE self)
     g_air_alert = (int)GetPrivateProfileIntA("events", "enemy_aircraft", 1, path) != 0;
     g_watch_pause_ms = GetPrivateProfileIntA("events", "watch_pause_ms", 10000, path);
     if (g_watch_pause_ms > 60000) g_watch_pause_ms = 10000;
+    g_banner_ms[0] = GetPrivateProfileIntA("events", "banner_aircraft_ms", 6000, path);
+    g_banner_ms[1] = GetPrivateProfileIntA("events", "banner_attack_ms", 6000, path);
+    g_banner_ms[2] = GetPrivateProfileIntA("events", "banner_contact_ms", 6000, path);
+    for (u32 i = 0; i < 3; i++) if (g_banner_ms[i] > 60000) g_banner_ms[i] = 6000;
     g_bell_once = (int)GetPrivateProfileIntA("events", "bell_once", 0, path) != 0;
     g_eyes_once = (int)GetPrivateProfileIntA("events", "binoculars_once", 0, path) != 0;
     g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 1, path);

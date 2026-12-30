@@ -298,7 +298,7 @@ default) does the same for your helicopters: straight to where they were sent, a
 for those not selected.
 
 **Enemy aircraft warning** (`[events] enemy_aircraft=1`, the default; needs the event log). When your side comes to see an
-enemy plane: an alarm (`enemy_aircraft_spotted`), a row in the log and a banner beside the rail for six seconds. The type
+enemy plane: an alarm (`enemy_aircraft_spotted`), a row in the log and a banner beside the rail (`banner_aircraft_ms`). The type
 is named once the plane is identified. A plane out of sight for 30 s is announced again.
 
 **Watched units.** Two buttons stand left of the unit panel for your own units (they need the event log). While the bell is lit, any
