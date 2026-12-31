@@ -50,7 +50,7 @@ static void los_contour_track(los_overlay_frame *frame, u32 index)
      * coarse boundaries need real queries too, rather than midpoint crossings.
      * The mesh uses the top-left to bottom-right diagonal. Check both ends as
      * progressive/adaptive enumeration can visit them in either order. */
-    u32 maximum = los_overlay_frame_stride(frame);
+    u32 maximum = g_fan.on ? 1 : los_overlay_frame_stride(frame);    /* the fan gets to the finest level: search only there */
     for (u32 step = 1; step <= maximum && x%step == 0 && y%step == 0; step *= 2) {
         if (x >= step) los_contour_track_edge(frame,index-step,index);
         if (x+step < stride) los_contour_track_edge(frame,index,index+step);

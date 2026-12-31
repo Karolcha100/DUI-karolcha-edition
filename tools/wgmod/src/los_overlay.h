@@ -58,6 +58,7 @@ static u32 g_los_overlay_last_query_tick;
 static const float *g_los_overlay_minimum_range = (const float *)0x202625C;
 #include "los_ground_query.h"
 #include "los_detection.h"
+#include "los_fan.h"
 /* Stock FakeTargetInGeoDB #114265 RelativeScanningPosition (engine units). */
 static const float g_los_ground_offset[3] = {0,0,520};
 
@@ -361,23 +362,29 @@ static void los_heights_begin(float step, float units)
     g_los_heights_of.world = world; g_los_heights_of.battle = battle;
 }
 
-/* The height at lattice point (x,y) of the frame, whose position is p; 0 where there is no terrain. */
+/* The height at lattice point (gx,gy) of the world, `step` apart; 0 where there is no terrain. */
+static int los_lattice_height(int gx, int gy, float step, float *z)
+{
+    if (gx <= -32768 || gx >= 32768 || gy <= -32768 || gy >= 32768)   /* past what a key can tell apart */
+        return los_ground_height((float)gx*step,(float)gy*step,z);
+    los_height_entry *e = &g_los_heights[((u32)gy & (LOS_HEIGHT_SIDE-1))*LOS_HEIGHT_SIDE+((u32)gx & (LOS_HEIGHT_SIDE-1))];
+    u32 key = (u32)(gx+32768) << 16 | (u32)(gy+32768);
+    if (e->key != key) {
+        e->key = key;
+        if (!los_ground_height((float)gx*step,(float)gy*step,&e->z)) e->z = LOS_HEIGHT_NONE;
+    }
+    if (!los_finite(e->z)) return 0;
+    *z = e->z;
+    return 1;
+}
+
+/* The same for point (x,y) of the frame, whose position is p. */
 static int los_overlay_lattice_height(const los_overlay_header *h, u32 x, u32 y, float *p)
 {
     float cx = h->grid[0]/h->step, cy = h->grid[1]/h->step;
     int half = (int)(h->cells/2);
     int gx = (int)(cx+(cx >= 0 ? .5f : -.5f))+(int)x-half, gy = (int)(cy+(cy >= 0 ? .5f : -.5f))+(int)y-half;
-    if (gx <= -32768 || gx >= 32768 || gy <= -32768 || gy >= 32768)   /* past what a key can tell apart */
-        return los_ground_height(p[0],p[1],&p[2]);
-    los_height_entry *e = &g_los_heights[((u32)gy & (LOS_HEIGHT_SIDE-1))*LOS_HEIGHT_SIDE+((u32)gx & (LOS_HEIGHT_SIDE-1))];
-    u32 key = (u32)(gx+32768) << 16 | (u32)(gy+32768);
-    if (e->key != key) {
-        e->key = key;
-        if (!los_ground_height(p[0],p[1],&e->z)) e->z = LOS_HEIGHT_NONE;
-    }
-    if (!los_finite(e->z)) return 0;
-    p[2] = e->z;
-    return 1;
+    return los_lattice_height(gx,gy,h->step,&p[2]);
 }
 
 /* Shared by lattice and transition probes. No interpolation is used for the
@@ -385,7 +392,8 @@ static int los_overlay_lattice_height(const los_overlay_header *h, u32 x, u32 y,
 static void los_overlay_classify_at(los_overlay_point *point, const los_ground_context *ground)
 {
     long long start = los_profile_begin();
-    point->state = los_ground_classify(ground,point->position,g_los_ground_offset);
+    u32 state = g_fan.on ? los_fan_classify(ground,point->position,g_los_ground_offset) : 0;
+    point->state = state ? state : los_ground_classify(ground,point->position,g_los_ground_offset);
     los_profile_end(start,&g_los_profile_query.visibility_us,&g_los_profile_query.visibility_calls);
 }
 
@@ -476,7 +484,10 @@ static void los_overlay_sample(los_overlay_frame *frame, u32 index, const los_gr
     }
     if (index < count) {
         if (los_overlay_lattice_height(&frame->header,index % (cells+1),index / (cells+1),point->position))
+{
             los_overlay_classify_disk(&frame->header,point,ground,1);
+            if (g_fan.on && point->state < 3) los_fan_compare(ground,point->position,g_los_ground_offset,point->state);
+        }
         else point->state = 3;
         los_contour_track(frame,index);
     } else {

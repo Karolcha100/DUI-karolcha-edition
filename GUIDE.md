@@ -76,7 +76,7 @@ SLT, OPT, WPN, FA and MESH have their own column on the rail. Click one to keep 
 
 Switch off *HUD > "LoS layers always on the rail"* to get the slim rail back.
 
-The hidden-ground mesh also takes much less CPU time than in the original.
+The hidden-ground mesh shows its full detail almost at once, also while the unit moves, and takes much less CPU time than in the original. *BATTLEFIELD > "Fast line of sight"* switches back to the slow, exact way.
 
 ## Status tiles
 Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its name. *LABELS > "Tile names after"* sets how long, or switches it off. *LABELS > "Tile size"* scales the tiles apart from the label.

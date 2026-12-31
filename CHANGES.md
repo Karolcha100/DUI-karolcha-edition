@@ -36,6 +36,14 @@ costs about the same as before.
 
 The cost is about 12 MB more static memory.
 
+**Line of sight at full detail while moving** (`src/los_fan.h`, `[los] fast=1`). A sweep asked the engine about every point, 2 to
+2.5 us each, so a moving unit got a coarse grid and a resting one waited seconds.
+- Everything a ray meets depends on its direction alone, apart from one height per kind of zone. The fan makes the engine's
+  own line query once for each of 2048 directions and works out each point from that in about 55 ns.
+- In a host benchmark with a 1 ms budget a full-detail sweep takes about 8 ms, and smoke shows within 20 callbacks.
+- The rules match the game's own walk on 2400 emulated rays. Points of a resting unit are still settled by the engine.
+- Not played yet. `dui.log` compares the fan with the engine as it goes and ends it when they disagree too much.
+
 ## New features
 
 **Bomb markers** (`[aircraft] bombs=1`). A red X where your own or an ally's plane will bomb, with seconds to the drop
@@ -126,7 +134,7 @@ The shipped `dui.ini` and the code's fallbacks follow the edition owner's own se
 
 ## What has been tested
 
-- All 16 suites in `tests/run-all.sh` pass, including the new `run-aircraft.sh`. `fuzz-orders` now also covers the aircraft
+- All 17 suites in `tests/run-all.sh` pass, including the new `run-aircraft.sh`. `fuzz-orders` now also covers the aircraft
   code.
 - About ten matches on Linux (Proton), mostly against the computer. The player confirmed that the features work, among them
   the stacked banners, the options page, the order lines, the squares and landing helicopters. One log has the 361-point route, a square

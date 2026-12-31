@@ -1,0 +1,272 @@
+/* The sight fan (src/los_fan.h) against whole rays, over a made-up world of hills, forest, town and smoke: how often they agree,
+ * what a point costs, and that a sweep through los_update uses it, notices smoke and gives way to the engine's answers. The
+ * walk's rules themselves are compared with the game's code by check-fan.py. */
+#define main los_regression_main
+#include "los.c"
+#undef main
+#include <time.h>
+extern double sqrt(double); extern double sin(double);
+#define M 74.2857f                        /* engine units per metre */
+static float hill = 1;
+static int cheap;     /* a world that costs the mocks next to nothing, to time the rest */
+static float land(float x, float y)
+{
+    x /= M; y /= M;
+    if (cheap == 2) return 20000;
+    if (cheap) { float u = x/900-(float)(int)(x/900), v = y/700-(float)(int)(y/700); return (u*(1-u)*160+v*(1-v)*120)*M+20000; }
+    double h = 45*sin(x/420+1)*sin(y/510)+18*sin(x/130+y/170)+5*sin(x/47)*sin(y/39+2);
+    return (float)(h*hill)*M+20000;
+}
+/* types: 0 open, 2 forest, 3 town (hard), 4 hedge, 5 smoke (hard) */
+static float smoke[3] = {0,0,-1};
+static u32 zone_type(float x, float y)
+{
+    float dx = x-smoke[0], dy = y-smoke[1];
+    if (smoke[2] > 0 && dx*dx+dy*dy < smoke[2]*smoke[2]) return 5;
+    if (cheap) return 0;
+    x /= M; y /= M;
+    double a = sin(x/210+2)*sin(y/260+1)+.4*sin(x/70)*sin(y/80);
+    if (a > .75) return 2;
+    if (a < -.85) return ((int)(x/35+10000)+(int)(y/35+10000))%3 ? 3 : 0;
+    double b = sin(x/300+y/90);
+    return b > .997 ? 4 : 0;
+}
+static u8 fan_types[6][0x60];
+static u8 *THISCALL fan_type(void *self, u32 type) { (void)self; return fan_types[type]; }
+static u8 THISCALL fan_blocks(void *type, u32 kind) { (void)kind; return ((u8 *)type)[0x55]; }
+static float THISCALL fan_cost(void *type, u32 kind, u32 to, float altitude) { (void)kind; (void)to; (void)altitude; return *(float *)((u8 *)type+0xC); }
+static void THISCALL fan_cells(void *self, void *out, const float *from, const float *to) { (void)self; (void)out; (void)from; (void)to; }
+static u32 line_calls, ray_calls;
+static float fan_data[4096][2];
+static u32 stretches(float x, float y, float dx, float dy, float length, float (*out)[2])
+{
+    u32 n = 0, type = zone_type(x,y);
+    float to = smoke[2] > 0 ? (smoke[0]-x)*dx+(smoke[1]-y)*dy : 0, side = (smoke[0]-x)*dy-(smoke[1]-y)*dx;
+    if (cheap && !(smoke[2] > 0 && to > 0 && side*side < smoke[2]*smoke[2])) { out[0][0] = length; *(u32 *)&out[0][1] = 0; return 1; }
+    for (float at = 0; at < length; at += M) {
+        u32 now = zone_type(x+dx*at,y+dy*at);
+        if (now != type) { out[n][0] = at; *(u32 *)&out[n++][1] = type; type = now; }
+    }
+    out[n][0] = length; *(u32 *)&out[n++][1] = type;
+    return n;
+}
+static void THISCALL fan_line(void *self, void *scratch, const los_fan_line *l, u32 mask, void *cells)
+{
+    (void)self; (void)cells; CHECK(mask == 77); line_calls++;
+    u32 n = stretches(l->x,l->y,l->dx,l->dy,l->length,fan_data);
+    for (u32 i = 0; i < n; i++) fan_data[i][0] /= l->length;
+    *(u32 *)((u8 *)scratch+0x88) = (u32)fan_data; *(u32 *)((u8 *)scratch+0x8C) = n;
+}
+static u8 THISCALL fan_terrain(void *self, const float *from, const float *to, float *hit, int flag)
+{
+    (void)self; (void)flag;
+    if (from[2] >= 900000) { memcpy(hit,from,12); hit[2] = land(from[0],from[1]); return 1; }
+    float d[3] = {to[0]-from[0],to[1]-from[1],to[2]-from[2]}, l = (float)sqrt(d[0]*d[0]+d[1]*d[1]);
+    for (float at = 3*M; at < l; at += 3*M) {
+        float t = at/l, x = from[0]+d[0]*t, y = from[1]+d[1]*t, z = from[2]+d[2]*t;
+        if (land(x,y) > z) { hit[0] = x; hit[1] = y; hit[2] = z; return 1; }
+    }
+    return 0;
+}
+/* A whole ray, by the rules check-fan.py has checked, with its own stretches and ground. */
+static void __attribute__((cdecl)) fan_walk(void *scratch, const float *from, const float *to, void *runs, int relief,
+                                            int a, int b, int c, void *d, void *cells)
+{
+    (void)scratch; (void)a; (void)b; (void)c; (void)d; (void)cells; ray_calls++;
+    static float data[4096][2], profile[LOS_FAN_STEPS+1];
+    static los_fan_zone zone[4096]; static los_fan_run run[LOS_FAN_RUNS]; static u32 out[LOS_FAN_RUNS][2];
+    float dx = to[0]-from[0], dy = to[1]-from[1], l = (float)sqrt(dx*dx+dy*dy), dz = to[2]-from[2];
+    u32 n = stretches(from[0],from[1],dx/l,dy/l,l,data);
+    static los_fan_kind kind[6];
+    for (u32 i = 0; i < 6; i++) { kind[i].type = i; kind[i].height = *(float *)(fan_types[i]+0x48); }
+    for (u32 i = 0; i < n; i++) { zone[i].end = data[i][0]; zone[i].kind = *(u32 *)&data[i][1]; }
+    for (u32 i = 0; i <= LOS_FAN_STEPS; i++) profile[i] = land(from[0]+dx*(float)i/LOS_FAN_STEPS,from[1]+dy*(float)i/LOS_FAN_STEPS);
+    los_fan_ray r = {zone,n,profile,l/LOS_FAN_STEPS,l/LOS_FAN_STEPS,kind,from[2],0,0,relief};
+    n = los_fan_runs(&r,l,to[2],run);
+    float stretch = (float)sqrt(l*l+dz*dz)/l;
+    for (u32 i = 0; i < n; i++) { ((float *)out[i])[0] = run[i].length*stretch; out[i][1] = run[i].kind; }
+    *(u32 *)((u8 *)runs+0x88) = (u32)out; *(u32 *)((u8 *)runs+0x8C) = n;
+}
+static u8 THISCALL fan_map_add(void *out, const u32 *type, u32 **pair)
+{
+    u32 *map = out, *data = (u32 *)map[1];
+    for (u32 i = 0; i < map[0]; i++) if (data[i*2] == *type) { *pair = data+i*2; return 0; }
+    *pair = data+map[0]*2; map[0]++; return 1;
+}
+static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (double)t.tv_sec+(double)t.tv_nsec*1e-9; }
+static u32 seed = 1;
+static float rnd(void) { seed = seed*1664525u+1013904223u; return (float)(seed >> 8)/16777216.0f; }
+static u8 fan_manager[0x200]; static void *fan_manager_p = fan_manager;
+static void *fan_vt[3], *fan_map[1] = {fan_vt}, *fan_map_p = fan_map;
+
+static int sweep_main(void);
+static int fan_main(void)
+{
+    static const struct { float height, cost; int hard, costs; } types[6] = {{0,0,0,0},{0,0,0,0},{14,1.5f,0,1},{9,0,1,0},{5,.8f,0,1},{25,0,1,0}};
+    los_regression_setup();
+    for (u32 i = 0; i < 6; i++) {
+        *(float *)(fan_types[i]+0x48) = types[i].height*M; *(float *)(fan_types[i]+0xC) = types[i].cost;
+        fan_types[i][0x56] = (u8)types[i].hard; fan_types[i][0x55] = (u8)types[i].costs;
+    }
+    *(u32 *)(fan_manager+2*4+0xC4) = 77;
+    g_los_types_manager = g_los_cells_manager = &fan_manager_p; fan_vt[2] = (void *)fan_line; g_los_zone_map = &fan_map_p;
+    g_los_terrain = fan_terrain; g_los_cells = fan_cells; g_los_walk = fan_walk; g_los_type = fan_type; g_los_type_blocks = fan_blocks;
+    g_los_forest_cost = fan_cost; g_los_map_add = fan_map_add;
+    g_los_fast = g_los_fan_ok = 1;
+    float worst = 0, sum = 0; u32 worlds = 0;
+    double cost = 0; u32 costed = 0;
+    for (u32 w = 0; w < 24; w++) {
+        los_ground_context g; memset(&g,0,sizeof g);
+        hill = w%4 == 3 ? 0 : 1;
+        g.eye[0] = (rnd()-.5f)*4e5f; g.eye[1] = (rnd()-.5f)*4e5f;
+        g.eye[2] = land(g.eye[0],g.eye[1])+(w%6 == 5 ? 100*M : 7*M);
+        g.range = 260000; g.kind = 2; g.relief = 1; g.obstacles = 1;
+        float radius = w%2 ? 260000 : 120000, step = 2*radius/510;
+        los_heights_begin(step,M);
+        los_fan_begin(&g,radius,step);
+        u32 asked = 0, wrong = 0, seen = 0, visible = 0;
+        static float point[6000][3];
+        for (u32 i = 0; i < 6000; i++) {
+            float a = (rnd()*2-1)*radius, b = (rnd()*2-1)*radius;
+            if (a*a+b*b > radius*radius) { i--; continue; }
+            point[i][0] = g.eye[0]+a; point[i][1] = g.eye[1]+b; point[i][2] = land(point[i][0],point[i][1]);
+        }
+        for (u32 i = 0; i < 6000; i++) {
+            u32 fan = los_fan_classify(&g,point[i],g_los_ground_offset);
+            if (!fan) continue;
+            u32 real = los_ground_classify(&g,point[i],g_los_ground_offset);
+            asked++; visible += real == 1;
+            if (fan != real) { wrong++; seen += fan == 1; }
+        }
+        double t = seconds();
+        u32 sink = 0;
+        for (u32 k = 0; k < 5; k++) for (u32 i = 0; i < 6000; i++) sink += los_fan_classify(&g,point[i],g_los_ground_offset);
+        cost += seconds()-t; costed += 30000; CHECK(sink);
+        float share = 100.0f*(float)wrong/(float)asked;
+        if (w < 12) printf("  world %u: %.0f%% visible, %.1f%% differ (%u wrongly visible of %u), %.0f m\n",w,100.0*visible/asked,share,seen,wrong,radius/M);
+        CHECK(asked > 5500);
+        if (share > worst) worst = share;
+        sum += share; worlds++;
+    }
+    printf("fan: %.2f%% of points differ from whole rays on average, %.1f%% at worst; %.0f ns a point once its spoke is made\n",sum/worlds,worst,cost/costed*1e9);
+    CHECK(sum/worlds < 5 && worst < 12);
+    return failed != 0 || sweep_main();
+}
+static struct { los_mesh_vertex v[256]; u32 i[384]; } quiet;
+static void THISCALL quiet_allocate(void *b, los_mesh_allocation *out, u32 v, u32 n, u32 a, u32 c)
+{ (void)b; (void)v; (void)n; (void)a; (void)c; out->vertices = (u32)quiet.v; out->indices = (u32)quiet.i; out->short_indices = 0; out->base_vertex = 0; out->handle = 1; }
+static void THISCALL quiet_commit(void *b, u32 handle) { (void)b; (void)handle; }
+/* a zone map that puts a town right around the eye, which the rays do not meet */
+static void THISCALL blind_line(void *self, void *scratch, const los_fan_line *l, u32 mask, void *cells)
+{
+    (void)self; (void)cells; (void)l; (void)mask;
+    fan_data[0][0] = .01f; *(u32 *)&fan_data[0][1] = 0; fan_data[1][0] = .02f; *(u32 *)&fan_data[1][1] = 3; fan_data[2][0] = 1; *(u32 *)&fan_data[2][1] = 0;
+    *(float *)(fan_types[3]+0x48) = 1e6f;
+    *(u32 *)((u8 *)scratch+0x88) = (u32)fan_data; *(u32 *)((u8 *)scratch+0x8C) = 3;
+}
+static long long clock_us(void) { return (long long)(seconds()*1e6); }
+/* Callbacks 5 ms apart until the work frame is done; the unit moves by `by` metres a second. */
+static u32 callbacks_to_finish(float by)
+{
+    u32 n = 0;
+    do {
+        tick += 5; n++;
+        *(float *)(shooter_spatial+0x30) += by*M*.005f;
+        *(float *)(shooter_spatial+0x38) = land(*(float *)(shooter_spatial+0x30),*(float *)(shooter_spatial+0x34));
+        los_update(cursor,0);
+    } while (!g_los_overlay_work.header.complete && n < 600);
+    return n;
+}
+static u32 disagree(void)
+{
+    u32 wrong = 0, tested = 0, count = los_overlay_point_count(&g_los_overlay_work);
+    los_ground_context g; CHECK(los_ground_prepare(&g,shooter,0,LOS_MODE_SPOTTING));
+    memcpy(g.eye,g_los_overlay_work.header.eye,12);
+    for (u32 i = 0; i < count; i += 211) {
+        const los_overlay_point *p = &g_los_overlay_work.points[i];
+        float x = p->position[0]-g.eye[0], y = p->position[1]-g.eye[1];
+        if (p->state != 1 && p->state != 2) continue;
+        if (x*x+y*y < g_los_overlay_work.header.radius*g_los_overlay_work.header.radius)
+            wrong += los_ground_classify(&g,p->position,g_los_ground_offset) != p->state, tested++;
+    }
+    CHECK(tested > 100);
+    if (wrong*50 > tested) printf("%u of %u\n",wrong,tested);
+    return wrong*50 > tested;
+}
+static int sweep_main(void)
+{
+    cheap = 1; hill = 1; smoke[2] = -1; real_clock = clock_us; tick = 100000;
+    g_los_overlay_cells = 512; g_los_overlay_budget = 1000;
+    *(u32 *)(module_descriptor+0x1A4) = 4096;
+    optics_range = 260000; *(float *)(optics+0x30) = 100; distance_multiplier = .35f;
+    float at[3] = {5000,5000,0}; at[2] = land(5000,5000); memcpy(shooter_spatial+0x30,at,12);
+    static u32 picked[1]; picked[0] = (u32)shooter;
+    cursor[0x70] = 1; *(u32 *)(cursor+0x3C) = (u32)selection; *(u32 *)(selection+0x2C) = (u32)picked; *(u32 *)(selection+0x30) = 1;
+    *(u32 *)(world+0x64) = (u32)viewing_player; *(u32 *)(viewing_player+0x5C) = 0;
+    *(u32 *)(shooter+0x140) = (u32)visibility_module; visibility_module[0x28] = 2; *(float *)(visibility_module+0x24) = stealth_distance_scale;
+    *(u32 *)(shooter+0xE4) = (u32)shooter_spatial; g_los_stealth_distance_scale = &stealth_distance_scale;
+    hold_mode(1);
+    u32 first = callbacks_to_finish(0);
+    const los_overlay_header *h = &g_los_overlay_work.header;
+    printf("fan: a unit just picked: whole after %u callbacks of 1 ms (%u spokes, radius %.0f m)\n",first,g_fan_checked.spokes,h->radius/M);
+    CHECK(h->complete && h->adaptive); CHECK(g_fan.on); CHECK(!disagree());
+    /* the detail at the edges is there at once: patches down to single cells, every boundary refined */
+    CHECK(h->edge_next == h->edge_count && h->edge_count > 200);
+    u32 sweeps = 0, started = h->started_tick, from = tick, longest = 0;
+    for (u32 i = 0; i < 400; i++) {
+        u32 n = callbacks_to_finish(15);
+        if (n > longest) longest = n;
+        if (h->started_tick != started) { sweeps++; started = h->started_tick; }
+        if (tick-from >= 1000) break;
+    }
+    printf("fan: on the move at 15 m/s: %u sweeps a second, the longest %u callbacks\n",sweeps,longest);
+    CHECK(sweeps >= 7 && g_fan.on && h->adaptive);
+    /* it stops: the dense grid from the same fan, then the engine's own answers behind it */
+    for (u32 i = 0; i < 100 && (h->adaptive || !h->complete); i++) { tick += 5; los_update(cursor,0); }
+    for (u32 i = 0; i < 400 && (h->adaptive || !h->complete); i++) callbacks_to_finish(0);
+    CHECK(h->complete && !h->adaptive && g_fan.on && !disagree());
+    u32 shown = g_los_overlay_published.header.started_tick;
+    for (u32 i = 0; i < 70; i++) { tick += 5; los_update(cursor,0); }
+    CHECK(!g_fan.on && !h->complete && g_los_overlay_published.header.started_tick == shown);
+    /* smoke lands meanwhile: seen by the spokes, and a fresh picture follows at once; and again when it clears */
+    for (int clears = 0; clears < 2; clears++) {
+        const float *eye = g_los_overlay_work.header.eye;
+        smoke[0] = eye[0]+900*M; smoke[1] = eye[1]+300*M; smoke[2] = clears ? -1 : 60*M;
+        u32 waited = 0;
+        while (!(g_fan.on && h->complete) && waited < 400) { tick += 5; los_update(cursor,0); waited++; }
+        printf("fan: smoke %s: shown after %u callbacks\n",clears ? "clears" : "lands",waited);
+        CHECK(waited < 300 && !disagree());
+        for (u32 i = 0; i < 100; i++) callbacks_to_finish(0);                  /* back to the dense grid */
+        while (g_fan.on && waited++ < 2000) { tick += 5; los_update(cursor,0); }  /* and to the engine's answers */
+        CHECK(!g_fan.on);
+    }
+    /* what a finished sweep costs the renderer to turn into quads */
+    batch[0] = (u32)mesh_vtable; mesh_vtable[0] = (u32)quiet_allocate; mesh_vtable[2] = (u32)quiet_commit;
+    double spent = 0; u32 drawn = 0;
+    for (u32 i = 0; i < 40; i++) {
+        callbacks_to_finish(15);
+        double t = seconds(); los_render_overlay(batch); spent += seconds()-t; drawn++;
+    }
+    printf("fan: %.1f ms to draw a new sweep (%u recorded quads)\n",spent*1000/drawn,g_los_record.count);
+    /* rules that do not fit: the comparison notices and hands over to the engine */
+    cheap = 2; g_los_heights_of.step = 0; memset(&g_fan_checked,0,sizeof g_fan_checked);
+    fan_vt[2] = (void *)blind_line;
+    for (u32 i = 0; i < 3000 && g_los_fan_ok; i++) callbacks_to_finish(400);
+    CHECK(!g_los_fan_ok && !g_fan.on);
+    callbacks_to_finish(400); CHECK(h->complete);
+    return failed != 0;
+}
+static int fan_result;
+static void on_fan_stack(void) { fan_result = fan_main(); }
+int main(void)
+{
+    void *stack = mmap(0,4*1024*1024,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_32BIT,-1,0);
+    if (stack == MAP_FAILED) return 2;
+    getcontext(&test_context);
+    test_context.uc_stack.ss_sp = stack; test_context.uc_stack.ss_size = 4*1024*1024;
+    test_context.uc_link = &host_context;
+    makecontext(&test_context,on_fan_stack,0);
+    swapcontext(&host_context,&test_context);
+    if (failed) printf("fan tests FAILED at line %d\n",failed);
+    return fan_result;
+}

@@ -43,6 +43,7 @@ typedef void *HANDLE;
 static HANDLE GetModuleHandleA(const char *n) { (void)n; return 0; }
 static void *GetProcAddress(HANDLE h, const char *n) { (void)h; (void)n; return 0; }
 static int g_panel_redraw = 1;
+static int g_los_fast = 1;
 static u32 g_menu_scale = 150, g_orders_always_opacity = 100;
 static int g_panel_batch = 1;
 #define PANEL_NO_GAME

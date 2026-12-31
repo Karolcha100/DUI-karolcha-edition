@@ -80,6 +80,7 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_FIELD,0,"los","alt_double_tap","Double-tap left Alt keeps it open","Double-tap again to close it.",ST_LIVE,g_los_alt_double_tap,&g_los_overlay),
     ST_STEPS(ST_FIELD,0,"los","opacity","Shading strength","Hidden ground only; rings and outlines stay as they are.",ST_PERCENT,g_los_overlay_opacity,&g_los_overlay,0,0,10,100,10),
     ST_LIST(ST_FIELD,0,"los","grid_m","Grid spacing","The grid over hidden ground.",ST_METRES,g_los_overlay_grid_metres,&g_los_overlay,"OFF",0,8,0,25,50,100,200,250,500,1000),
+    ST_SWITCH(ST_FIELD,0,"los","fast","Fast line of sight","Full detail almost at once. Off: every point is asked of the game, which takes seconds.",ST_LIVE,g_los_fast,&g_los_overlay),
     ST_LIST(ST_FIELD,0,"los","cells","Terrain detail","Lower values update faster, with coarser edges.",ST_NUMBER,g_los_overlay_cells,&g_los_overlay,0,0,6,64,128,192,256,384,512),
     ST_STEPS(ST_FIELD,0,"los","budget_us","Time per frame","More makes it follow faster and may lower the frame rate.",ST_THOUSANDTHS,g_los_overlay_budget,&g_los_overlay,0," ms",1000,10000,1000),
     ST_SWITCH(ST_FIELD,"ORDERS AND ARTILLERY","orders","enabled","Orders of selected units","The current order's route, then the queued ones.",ST_RESTART,g_orders,&g_los_overlay),

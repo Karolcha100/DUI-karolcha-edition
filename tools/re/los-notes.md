@@ -144,6 +144,20 @@ Helicopters force relief. The ground-only caller reproduces these branches:
 Terrain BAED80 converts XYZ to XZY internally. Raw mesh heights use a vertical ray from Z+1e6 to-1e6.
 No spatial setter or quantized simulation-height query is needed by the ground-only branch.
 
+### The walk's rules
+
+Read from the code and compared with it in an emulator (`tests/check-fan.py`):
+
+- `[2026E74]` is the zone map (`TTriangleTerrainZoneQueryEngine`, vtable `19DEC00`). Slot 2, thiscall(scratch, line, mask,
+  circles), line = XY, unit direction, 0, length, fills scratch+88/+8C with (share of the line where a stretch ends, type).
+  Slot 4 is the type at a point. All of it is flat: height plays no part. The mask is `[types+C4+4*2]`. The "cells" of
+  `A7F590` are circles (smoke), also flat, and the line query works them in.
+- `AF0680` cuts stretches over 52000 units (700 m), and the ray's first and last over 5200, on rays longer than 52000.
+- Each piece is as high as the higher ground of its two ends plus descriptor `+48`. A piece is entered or left where the ray
+  meets that height (`AEF4B0`). The code takes the sine of the ray's angle for its tangent there. The last piece always counts
+  at the endpoint. Types 0 and 1 are open.
+- Neighbouring runs of one type are merged (`AEFFB0`). Descriptor `+56` marks hard cover.
+
 ### Garrison origins
 
 Fire Pos. callers B3A793/B3A8E9 first capture a snapshot, then B3A7AA/B3A900 optionally

@@ -321,6 +321,12 @@ static void install_los(void)
     install_los_render_task();
     install_orders();
     if (g_los_overlay) {
+    /* The sight fan: the walk with its splitting, crossing and merging, and the zone map's line query. */
+    static const wg_fingerprint fan[] = {
+        {0xAEDCB0,0x7C2,0x16C7E228u}, {0xAF0680,0x240,0x4B77871Bu}, {0xAEF4B0,0xBE,0xEC5691A9u}, {0xAEFFB0,0xBC,0x7C06BA52u}, {0xF6E810,0x27,0x8A15F759u}, {0x19DEC00,0xC,0x444E6741u}, {0xF6EB60,0x200,0xF2ADF816u}, {0xAF19D0,0x40,0xF5467C6Du}
+    };
+    g_los_fan_ok = images_match(fan,sizeof fan/sizeof fan[0]);
+    if (!g_los_fan_ok) log_s("dui: LOS: the fast way is off (obstacle walk fingerprint mismatch)\n");
         log_s("dui: LOS enabled; hold left Alt or double-tap it to latch (rail SLT/OPT/WPN/FA/MESH); cursor or selected unit\n");
         log_s("dui: LOS reads left Alt from the game's key table (no Windows key polling)\n");
         log_s("dui: LOS contour renderer; white grid = hidden, white line = visibility boundary\n");

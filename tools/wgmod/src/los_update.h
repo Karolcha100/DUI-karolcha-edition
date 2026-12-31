@@ -22,6 +22,9 @@ static int g_los_final_missed;   /* the work frame finished, but the renderer he
 static u32 g_los_watch_next, g_los_watch_sweep, g_los_watch_changes;
 static int los_watch_changed(const los_overlay_frame *frame, const los_ground_context *ground, long long start)
 {
+    /* The fan's spokes are as good a watch, and what it drew cannot be compared point by point with the engine. */
+    if (los_fan_watches(ground)) return los_fan_changed(ground);
+    if (g_fan.on) return 0;
     const los_overlay_frame *published = &g_los_overlay_published;
     const los_overlay_header *h = &published->header;
     /* Only the producer writes the published frame, so reading it here is safe. */
@@ -198,7 +201,8 @@ static void los_update(void *cursor, const float *position)
      * preview even when the squad's centre has not moved. */
     if (same_unit && !los_garrison_equal(&g_los_sweep_garrison,&ground.garrison)) moved = 1;
     if (moved) g_los_motion_tick = tick;
-    if (!same_unit) g_los_motion_tick = tick-1000;
+    /* A new observer starts like a moving one when that is quick: the whole picture at once, its last detail after it. */
+    if (!same_unit) g_los_motion_tick = los_fan_available(&ground) ? tick : tick-1000;
     if (moved || !same_unit) memcpy(g_los_motion_position,ground.snapshot,sizeof g_los_motion_position);
     g_los_motion_id = unit.id;
     float radius = detached ? g_los_reference_ground_sight : los_detection_radius(&detection);
@@ -258,9 +262,10 @@ static void los_update(void *cursor, const float *position)
         frame->header.shooter_id == unit.id && frame->header.detection.mode == detection.mode &&
         frame->header.mesh == mesh) los_overlay_publish(tick,1);
     g_los_final_missed = 0;
+    /* What the fan drew for a unit at rest is gone over by the engine soon after, with the drawn one up until that is done. */
     int refresh = !restart && frame->header.complete && !moving &&
-        tick-g_los_overlay_done_tick >= 2000;
-    if (frame->header.complete && (moving || refresh)) restart = 1;
+        tick-g_los_overlay_done_tick >= (g_fan.on ? 300u : 2000u);
+    if (frame->header.complete && ((moving && (!g_fan.on || tick-frame->header.started_tick >= LOS_FAN_PERIOD_MS)) || refresh)) restart = 1;
     if (restart) {
         /* Retain the last mesh of this unit during resampling. Never translate
          * terrain vertices: all published XYZ remain at actual terrain positions. */
@@ -285,6 +290,8 @@ static void los_update(void *cursor, const float *position)
             published->units_per_metre == units;
         los_overlay_begin(&unit,ground.snapshot,radius,cells,tick,!retain,&detection,mesh);
         frame->header.adaptive = moving;
+        g_fan.on = 0;
+        if (mesh && !refresh && los_fan_available(&ground)) los_fan_begin(&ground,radius,frame->header.step);
         if (moving) los_adaptive_begin(frame);
         memcpy(g_los_sweep_snapshot,ground.snapshot,sizeof g_los_sweep_snapshot);
         g_los_sweep_forest = ground.forest;
@@ -314,7 +321,8 @@ static void los_update(void *cursor, const float *position)
     u32 preview = cells/los_overlay_frame_stride(frame);
     u32 coarse_end = decorations+(preview+1)*(preview+1);
     int had_preview = frame->header.next >= coarse_end;
-    for (u32 i = 0; i < 512-extra_slots && !frame->header.complete; i++) {
+    u32 slots = g_fan.on ? 65536 : 512-extra_slots;       /* the fan's points are cheap: only the time counts */
+    for (u32 i = 0; i < slots && !frame->header.complete; i++) {
         /* Get the initial lattice on screen first, then share slots equally
          * between boundary searches and patch probes. Coarse edges are useful
          * immediately, even when a moving sweep never reaches the fine grid. */
@@ -339,6 +347,7 @@ static void los_update(void *cursor, const float *position)
             }
         }
         frame->header.complete = frame->header.sampled && frame->header.edge_next == frame->header.edge_count;
+        if (g_fan.on && (i & 7) != 7) continue;
         QueryPerformanceCounter(&end);
         if (los_elapsed_us(start,end) >= g_los_overlay_budget) break;
     }

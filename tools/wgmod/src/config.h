@@ -17,6 +17,7 @@ static u32 g_los_overlay_cells = 512;
 static u32 g_los_overlay_budget = 1000;
 static u32 g_los_overlay_opacity = 50;
 static u32 g_los_overlay_grid_metres = 25; /* [los] grid_m: hidden-ground grid spacing */
+static int g_los_fast = 1;       /* [los] fast: the sight fan (los_fan.h) */
 static int g_los_profile;        /* [los] profile: bounded query/render timing logs */
 static int g_sync_log;           /* [debug] sync_log: the simulation's state as numbers in dui.log (sync_log.h) */
 static int g_los_alt_double_tap = 1; /* [los] alt_double_tap: double-tapping left Alt latches the tool */
@@ -111,6 +112,7 @@ static void load_config(HANDLE self)
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 1000, path);
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 50, path);
     g_los_overlay_grid_metres = GetPrivateProfileIntA("los", "grid_m", 25, path);
+    g_los_fast = (int)GetPrivateProfileIntA("los", "fast", 1, path) != 0;
     g_los_profile = (int)GetPrivateProfileIntA("los", "profile", 0, path);
     g_sync_log = (int)GetPrivateProfileIntA("debug", "sync_log", 0, path) != 0;
     g_los_alt_double_tap = (int)GetPrivateProfileIntA("los", "alt_double_tap", 1, path) != 0;

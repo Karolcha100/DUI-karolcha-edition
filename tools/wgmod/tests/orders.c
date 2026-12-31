@@ -37,6 +37,7 @@ typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 1; }
 static int g_los_overlay = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
+static int g_los_fast;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
 static u32 g_orders_always_opacity = 100;
 static int g_artillery, g_air_bombs, g_air_path, g_air_heli_path, g_air_alert, g_orders_always, g_eyes_once;

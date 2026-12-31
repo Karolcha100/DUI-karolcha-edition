@@ -31,7 +31,8 @@ static int heap_ptr(const void *p) { return (u32)p >= 0x10000; }
 static int mapped_ptr(const void *p, u32 n) { (void)n; return heap_ptr(p); }
 static int probe_copy(void *dst, const void *src, u32 n) { if (!heap_ptr(src)) return 0; memcpy(dst,src,n); return 1; }
 static u32 WINAPI GetTickCount(void) { return tick; }
-static BOOL WINAPI QueryPerformanceCounter(long long *out) { *out=counter; counter+=counter_step; return 1; }
+static long long (*real_clock)(void);     /* fan.c: microseconds */
+static BOOL WINAPI QueryPerformanceCounter(long long *out) { if (real_clock) { *out = real_clock(); return 1; } *out=counter; counter+=counter_step; return 1; }
 static BOOL WINAPI QueryPerformanceFrequency(long long *out) { *out=1000000; return 1; }
 static HANDLE WINAPI GetModuleHandleA(const char *s) { (void)s; return 0; }
 static void *WINAPI GetProcAddress(HANDLE h,const char *s) { (void)h; (void)s; return 0; }
@@ -41,6 +42,7 @@ typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 0; }
 static int g_los_overlay;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
+static int g_los_fast;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
 static u32 g_orders_always_opacity = 100;
 static int g_artillery, g_air_bombs, g_air_path, g_air_heli_path, g_air_alert, g_orders_always, g_eyes_once;
@@ -2442,7 +2444,8 @@ static void check_pinned_layers(void)
     g_rail_wide = 0; g_los_controls = 0;
 }
 
-static int los_test_main(void)
+/* The mocked engine and a unit, for this file and fan.c. */
+static void los_regression_setup(void)
 {
     g_los_overlay = alt = 1;
     g_los_stealth_distance_scale = &stealth_distance_scale;
@@ -2465,7 +2468,6 @@ static int los_test_main(void)
     batch[0] = (u32)mesh_vtable;
     mesh_vtable[0] = (u32)overlay_allocate; mesh_vtable[2] = (u32)overlay_commit;
 
-    check_progressive_order();
     counter_step = 0; height_cost = 4; minimum_range = 0; missing_terrain = 0;
     distance_multiplier = 1; g_los_overlay_cells = 128;
     *(u32 *)(shooter+0x20) = 7; *(u32 *)(shooter_spatial+0xE4) = 2;
@@ -2483,6 +2485,12 @@ static int los_test_main(void)
     g_los_type = ground_type; g_los_type_blocks = ground_blocks; g_los_forest_cost = ground_forest;
     g_los_map_add = ground_map_add; g_los_map_cleanup = ground_map_cleanup;
     g_los_vector_free = ground_free; g_los_allocator = ground_allocator; g_los_allocator_free = ground_allocator_free;
+}
+
+static int los_test_main(void)
+{
+    los_regression_setup();
+    check_progressive_order();
     check_extra_features();
     check_supply_radius();
     check_garrison();

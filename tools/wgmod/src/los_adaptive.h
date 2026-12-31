@@ -44,6 +44,7 @@ static int los_adaptive_split(const los_overlay_frame *frame, u32 x, u32 y, u32 
     /* A corner beyond the guard band means the patch misses the disk. */
     if (state == 4 || frame->points[base+step].state == 4 ||
         frame->points[base+step*stride].state == 4 || frame->points[base+step*stride+step].state == 4) return 0;
+    if (g_fan.on && step > LOS_FAN_PATCH) return 1;
     float z00 = frame->points[base].position[2], z10 = frame->points[base+step].position[2];
     float z01 = frame->points[base+step*stride].position[2];
     float z11 = frame->points[base+step*stride+step].position[2];
@@ -55,7 +56,7 @@ static int los_adaptive_split(const los_overlay_frame *frame, u32 x, u32 y, u32 
         float u = (float)i/step, v = (float)j/step;
         float expected = i+j <= step ? z00+(z10-z00)*u+(z01-z00)*v :
             z11+(z01-z11)*(1-u)+(z10-z11)*(1-v);
-        if (!los_close(point->position[2],expected,13)) return 1;
+        if (!los_close(point->position[2],expected,g_fan.on ? LOS_FAN_DRAPE : 13)) return 1;
     }
     return 0;
 }

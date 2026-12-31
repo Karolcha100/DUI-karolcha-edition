@@ -198,7 +198,18 @@ and border colour are independent. All sampled interior islands survive the comp
 between probes can still be missed. This is a Wargame implementation informed by the WARNO notes,
 with Wargame terrain/forest rules; it does not establish WARNO-equivalent calculations or speed.
 
-`[los]` exposes `enabled`, `cells` (even 16..512), `opacity` (1..100), `grid_m` (0, or 25..1000),
+**Fast line of sight** (`[los] fast=1`, the default; `src/los_fan.h`). An engine query walks the whole ray to its endpoint and takes
+2 to 2.5 us in the game, so a full 512-cell grid took seconds. The fan asks the engine once per direction (2048 of them) for the
+stretches of forest, town and smoke, keeps the ground's profile and horizon along it, and works out each point from those by
+the rules of the game's own walk. `tests/check-fan.py` runs that walk in an emulator: 2400 rays, the same stretches.
+- A moving unit gets the finest detail in every sweep, up to 20 sweeps a second; before, sweeps stopped at whatever detail
+  100 ms gave. A unit just selected shows its whole picture at once.
+- A unit at rest is then gone over by the engine point by point, as before, with the fan's picture up meanwhile.
+- In the made-up world of `tests/fan.c` 0.3% of points differ from whole rays. In the game one point in 64 is asked of the engine
+  as well and `dui.log` has the count (`LOS fan: of 1000 points ...`). Over 20% apart ends the fan for the session.
+- Garrisoned infantry sees from many eyes and keeps the engine's queries. `fast=0` does so for everyone.
+
+`[los]` exposes `enabled`, `fast`, `cells` (even 16..512), `opacity` (1..100), `grid_m` (0, or 25..1000),
 `budget_us` (1000..10000), and optional `profile` (0/1). Opacity scales the white wash's
 alpha 48 and grid lines' alpha 160; strokes and detection rings retain their own colours.
 `grid_m=0` hides the grid lines while keeping the wash.
@@ -496,6 +507,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
 | `orders.h` | Visible orders: sim-side order/route/queue capture, ground ribbons and their submission |
 | `aircraft.h` | Bomb markers, flight paths and enemy planes coming into sight |
+| `los_fan.h` | Visibility from one line query per direction instead of one per point |
 | `incoming.h` / `targets.h` / `ruler.h` | Bought units' way in; squares around the selected units' targets; the distance tool |
 | `tile_names.h` | The name of the status tile under the mouse |
 | `unit_watch.h` / `contacts.h` | The units whose bell or binoculars are on; what a watched unit sees |
