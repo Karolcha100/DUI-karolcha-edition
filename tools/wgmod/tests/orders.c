@@ -657,15 +657,26 @@ static int orders_test_main(void)
     CHECK(los_close(centre(f,&f->strip[1],0,0),100+OD_RING_M,.01f) && los_close(centre(f,&f->strip[1],0,1),100,.01f));
     CHECK(los_close(centre(f,&f->strip[2],0,0),400+OD_RING_M,.01f) && los_close(centre(f,&f->strip[2],0,1),100,.01f));
 
-    /* Land: cyan line, no arrowhead, a larger circle (WARNO radius 3000 against 2000). */
+    /* Land: no line, a larger circle (WARNO radius 3000 against 2000). */
     *(u32 *)(state[0]+0x10) = tokens[0x40/4];
     *(u32 *)(state[0]+0x18) = (u32)dest_params;
     *(u32 *)dest_params = OD_VT_DESTINATION;
     float *land_at = (float *)(dest_params+4); land_at[0] = 400; land_at[1] = 100; land_at[2] = 0;
     refresh();
     f = published();
-    CHECK(f->h.strips == 4 && f->strip[1].pairs == OD_RING_SEGMENTS+1);
-    CHECK(los_close(centre(f,&f->strip[1],0,0),400+OD_RING_M*1.5f,.01f));
+    /* in place, whatever destination it carries: no line, the circle around the helicopter */
+    CHECK(f->h.strips == 3 && f->strip[0].pairs == OD_RING_SEGMENTS+1);
+    CHECK(los_close(ring_radius(f,&f->strip[0],100,100),OD_RING_M*1.5f,.01f));
+    CHECK(los_close(centre(f,&f->strip[1],0,0),100,.01f));       /* the next order starts there */
+    /* a second one queued behind it adds nothing */
+    *(u32 *)(group1+0x88) = tokens[0x40/4]; *(u32 *)(group1+0x90) = 0;
+    { float place[3] = {-90000,90000,0}; memcpy(group1+0xBC,place,12); }
+    refresh(); CHECK(published()->h.strips == 1);
+    /* queued behind a move: the move's line ends in the circle; the click point it carries is not gone to */
+    *(u32 *)(state[0]+0x10) = tokens[0x18/4]; *(u32 *)(state[0]+0x18) = (u32)move_params;
+    refresh(); f = published();
+    CHECK(f->h.strips == 2 && f->strip[1].pairs == OD_RING_SEGMENTS+1 && los_close(ring_radius(f,&f->strip[1],400,100),OD_RING_M*1.5f,.01f));
+    memset(group1+0xBC,0,12); *(u32 *)(group1+0x88) = tokens[0x24/4]; *(u32 *)(group1+0x90) = (u32)attack_params;
 
     /* Evacuate without a destination shows nothing. */
     *(u32 *)(state[0]+0x10) = tokens[0x84/4];

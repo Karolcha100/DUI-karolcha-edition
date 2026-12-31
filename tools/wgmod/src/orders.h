@@ -626,6 +626,7 @@ static u32 od_end_marker(u32 token, const u8 *params)
     u32 offset;
     const char *name;
     u32 style = od_style(token,&offset,&name);
+    if (style == OD_ALTITUDE) return style;
     if (style != OD_UNLOAD && style != OD_EVACUATE) return 0;
     od_params p;
     od_read_params(params,&p);
@@ -638,6 +639,20 @@ static u32 od_end_marker(u32 token, const u8 *params)
  * look: the token whose look is drawn, token itself unless the unit follows its stack (od_unit). options1: the
  * group's options byte +1 (OD_GROUP_OPTIONS; 0 a fast move), -1 when no group is known for the order. */
 typedef struct { u32 token, look, alpha; const u8 *params; int current, has_place, options1; float place[3]; } od_order;
+
+/* The first few such orders' own idea of a destination, for the notes. */
+static void od_altitude_say(u32 id, const od_params *p, const od_order *o, const float *at)
+{
+    static u32 last, said;
+    if (said >= 8 || id == last) return;
+    last = id; said++;
+    sbuf b = SBUF(220);
+    sb_s(&b,"dui: orders: land/climb order of "); sb_x(&b,id); sb_s(&b,o->current ? ", current" : ", queued"); sb_s(&b,", metres from it: destination ");
+    if (p->has_dest) sb_f(&b,od_length(p->dest[0]-at[0],p->dest[1]-at[1])/g_od_units,0); else sb_s(&b,"unset");
+    sb_s(&b,", click ");
+    if (o->has_place) sb_f(&b,od_length(o->place[0]-at[0],o->place[1]-at[1])/g_od_units,0); else sb_s(&b,"unset");
+    sb_log(&b);
+}
 
 /* One order of unit id, from end (where the previous one leaves the unit), which it advances; alpha is the line's
  * full alpha (WARNO's 160). cap is the next order's marker style (od_end_marker) and cap_alpha its alpha: a line with
@@ -662,7 +677,10 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
     float target[3], goal[2];
     int in_place = 0;
     u32 unit_target;
-    if (p.target != 0xFFFFFFFFu && od_aim_point(p.target,team,target,&unit_target)) {
+    /* Landing, climbing and descending happen where the helicopter is. What such an order carries as a destination or click
+     * point is no place to go to: drawn, the line ran to the edge of the map (user, 2026-12-31). */
+    if (style == OD_ALTITUDE) { goal[0] = end[0]; goal[1] = end[1]; in_place = 1; od_altitude_say(id,&p,o,end); }
+    else if (p.target != 0xFFFFFFFFu && od_aim_point(p.target,team,target,&unit_target)) {
         goal[0] = target[0]; goal[1] = target[1];
         od_log_once(OD_DIAG_TARGET,"dui: orders: drawing an order to a visible target\n");
     } else if (p.has_dest) { goal[0] = p.dest[0]; goal[1] = p.dest[1]; }
@@ -848,7 +866,10 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
     }
     int marked = 0;
     for (u32 i = 0; i < n; i++) {
-        u32 cap = i+1 < n ? od_end_marker(orders[i+1].token,orders[i+1].params) : 0;
+        u32 cap = i+1 < n ? od_end_marker(orders[i+1].token,orders[i+1].params) : 0, offset;
+        const char *name;
+        /* a second landing in the same place: one circle */
+        if (i && od_style(orders[i].token,&offset,&name) == OD_ALTITUDE && od_style(orders[i-1].token,&offset,&name) == OD_ALTITUDE) marked = 1;
         marked = od_leg(f,id,&orders[i],end,position[2],team,cap,cap ? orders[i+1].alpha : 0,marked);
     }
 }

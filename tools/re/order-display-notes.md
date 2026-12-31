@@ -376,6 +376,10 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
 - **a route turned into a straight line far away** (user, 2026-12-31). `od_route` kept 129 points and then the last one. It now
   reads the whole list and thins it (`od_thin`). `dui.log` has `a long route, points N`, and says once when a planned route
   ends more than 600 m from its order's goal, which still gives a straight line.
+- **a landing helicopter's line ran to the edge of the map** (user, 2026-12-31). `Land` has `TOrderWithDestinationParameters`;
+  the state code `0xD172F0` takes an unset (+inf) one as well, and a queued one has none, only its group's `+0xBC`, for which a
+  button gives no click. Land, GoUp and GoDown are now drawn in place. `dui.log` has `land/climb order of ...` with how far
+  away the stored points are.
 - **targets**: turret `+0x120` (sim id), engaged flag `+0x1C8` bit 7, active weapon index `+0x1B8`; see `src/targets.h`.
 
 Not portable: anything relying on WARNO's NDF-driven configuration. The routes of queued (not yet

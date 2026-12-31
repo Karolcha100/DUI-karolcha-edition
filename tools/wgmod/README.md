@@ -237,7 +237,7 @@ A unit moving in its stack's formation shows its stack's order (move, fast move,
 | unload | none in place; green if it has somewhere to go | green circle |
 | evacuate (aircraft) | none | gold circle, only when queued |
 | load | pale green | circles at both ends |
-| land, climb, descend | cyan | larger circle |
+| land, climb, descend | none: they happen in place | larger circle |
 | other orders | gray | arrowhead |
 
 An unload in place or an evacuate queued after a movement line puts its circle (green, or a larger gold one) at

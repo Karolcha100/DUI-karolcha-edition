@@ -467,6 +467,17 @@ static int aircraft_test(void)
         }
         AT(a_spatial[CHOPPER],0x38,float) = terrain(1000,1000)+2; sim(2); f = published(); s = dashes(f);
         CHECK(s && los_close(centre(f,s,3,2),terrain(centre(f,s,3,0),centre(f,s,3,1))+AIR_HOVER_M,1));
+        /* landing: no dashes, neither while its own state says so nor while only its stack's order does */
+        { static u8 engine[0x20], order[0xF4], waits[0x30]; static u32 first = 0x10008;
+          AT(engine,0,u32) = OD_VT_STATE_ENGINE; AT(engine,8,u32) = CHOPPER; a_span[K_AIR_STATE][CHOPPER] = (u32)engine;
+          AT(engine,0x10,u32) = tokens[0x18/4]; sim(2); CHECK(dashes(published()));
+          AT(engine,0x10,u32) = tokens[0x40/4]; sim(2); CHECK(!published()->h.strips);
+          AT(engine,0x10,u32) = tokens[0x14/4];
+          AT(waits,0,u32) = OD_VT_GROUPABLE; AT(waits,8,u32) = CHOPPER; AT(waits,0x1C,u32) = (u32)&first; AT(waits,0x20,u32) = 1;
+          AT(order,0,u32) = OD_VT_GROUP; AT(order,8,u32) = first; AT(order,0x88,u32) = tokens[0x40/4];
+          a_span[K_AIR_QUEUE][CHOPPER] = (u32)waits; a_span[K_AIR_GROUP][8] = (u32)order; sim(2); CHECK(!published()->h.strips);
+          AT(order,0x88,u32) = tokens[0x18/4]; sim(2); CHECK(dashes(published()));
+          a_span[K_AIR_STATE][CHOPPER] = a_span[K_AIR_QUEUE][CHOPPER] = a_span[K_AIR_GROUP][8] = 0; }
         AT(way,0x24,u32) = 5000; sim(2); CHECK(!published()->h.strips);
         AT(way,0x24,u32) = 1; points[0][0] = 1001; sim(2); CHECK(!published()->h.strips); points[0][0] = 2000;
         g_air_heli_path = 0; sim(2); CHECK(!published()->h.strips); g_air_heli_path = 1;

@@ -728,8 +728,17 @@ static void air_helicopter(od_frame *f, u32 id, air_path *path)
     const u8 *h = sim_module(0,0xA8,id,AIR_VT_HELICOPTER), *unit = od_object(id);
     float at[3];
     if (!mapped_ptr(h,0x1C0) || !od_unit_position(unit,id,at)) return;
-    const u8 *target = (const u8 *)*(const u32 *)(h+0x1BC);
+    const u8 *target = (const u8 *)*(const u32 *)(h+0x1BC), *se = sim_module(0,0xC8,id,OD_VT_STATE_ENGINE);
     if (!mapped_ptr(target,0x28) || *(const u32 *)target != AIR_VT_HELICOPTER_PATH) return;
+    /* Landing or climbing where it is: whatever is left there is not its way. For a part of it the helicopter itself does
+     * nothing and only its stack's queue has the order in front (2026-12-31 log). */
+    u32 offset;
+    const char *name;
+    if (mapped_ptr(se,0x14) && od_style(*(const u32 *)(se+0x10),&offset,&name) == OD_ALTITUDE) return;
+    const u8 *queue = od_queue(id);
+    const u32 *group = mapped_ptr(queue,0x24) && *(const u32 *)(queue+0x20) ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
+    const u8 *front = mapped_ptr(group,4) ? sim_module(1,0x88,group[0],OD_VT_GROUP) : 0;
+    if (mapped_ptr(front,OD_GROUP_OPTIONS+2) && od_style(od_group_token(front),&offset,&name) == OD_ALTITUDE) return;
     const float *point = (const float *)*(const u32 *)(target+0x20);
     u32 count = *(const u32 *)(target+0x24);
     if (!count || count > AIR_MAX_ITEMS || !mapped_ptr(point,count*12)) return;
