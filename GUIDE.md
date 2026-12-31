@@ -1,0 +1,241 @@
+# DUI guide
+
+What everything on screen means and how to use it. **K** marks what the Karolcha edition adds; the rest is from the original DUI.
+
+Settings are in the options menu, under the **DOSTOYEVSKY UI** tab at the top right. This guide gives them as *TAB > "Row"*. How to install the mod is in the [README](README.md#installation-and-configuration).
+
+**Contents:** [Keys](#keys-and-clicks) · [Line of sight](#line-of-sight) · [Orders](#orders-on-the-ground) · [Artillery](#artillery-ring) · [Aircraft](#aircraft) · [Unit panel](#unit-panel) · [Bell and binoculars](#bell-and-binoculars-k) · [Unit labels](#unit-labels) · [Unit, group and airport tabs](#unit-group-and-airport-tabs) · [Right-side rail](#right-side-rail) · [Event log](#event-log) · [Small changes](#small-changes) · [Settings](#settings) · [Problems](#if-something-is-wrong)
+
+## Keys and clicks
+
+| Do this | To |
+|---|---|
+| Hold **left Alt** | Show the line of sight tool |
+| Double-tap **left Alt** | Keep it open; double-tap again to close |
+| Alt + left-click the ground | Move the tool to the mouse, keeping your selection |
+| **Space** | Go to the newest banner or event |
+| **Tab** / Shift+Tab | Next / previous stack of the selection |
+| Click a weapon in the unit panel | Switch it on or off |
+| Click the unit's name | Open its info |
+| Click the clock | Switch between time left and time elapsed |
+| Click the player count | Players, then event log, then closed |
+
+## Line of sight
+
+Hold left Alt with one unit selected. White grid means the unit cannot see that ground, clear ground means it can. With nothing or a whole stack selected, the tool follows the mouse at ground level, with a sight limit of 3500 m.
+
+| Button | Shows |
+|---|---|
+| **MESH** | The hidden ground itself |
+| **OPT** | How far the unit spots enemies in the open: one ring per stealth level, Poor to Exceptional |
+| **SLT** | How far away the unit can be spotted: one ring per enemy optics level, Bad to Exceptional. It changes with cover and firing |
+| **WPN** | Maximum range of each weapon, and a dashed ring for a minimum range. For supply units, the resupply radius in yellow |
+| **FA** | The hull's front armor arc, for ground vehicles and ships with 2 or more front armor |
+
+- OPT and SLT do not combine. WPN is a third choice while Alt is held.
+- Rings ignore terrain. Read them together with MESH.
+- Infantry in a building count every firing position of that building.
+- Enemy units work too, once your side has identified them.
+- After the unit stops, the mesh takes a moment to reach full detail.
+- WPN shows what a weapon can reach, not whether it can fire or penetrate.
+
+**Without Alt (K).** The buttons have their own column on the rail. Click one to keep that layer on for the selected unit, or the first one of a stack. A bar marks it. WPN can be combined with OPT or SLT here.
+
+Too slow? Lower *BATTLEFIELD > "Terrain detail"*.
+
+## Orders on the ground
+
+Select your units to see where they are going. The current order follows the planned route. Orders queued with Shift are fainter and straight, because the game plans their route only when they start.
+
+| Order | Line | End |
+|---|---|---|
+| Move | light blue | arrow |
+| Fast move | blue | arrow |
+| Reverse | violet (K) | two arrowheads pointing back |
+| Attack-move | orange, dashed | arrow |
+| Attack, fire position | red | circle on the target |
+| Unload | green, or none if done on the spot | green circle |
+| Load | pale green | circle at both ends |
+| Supply | yellow | arrow |
+| Land, climb, descend | none (K) | circle around the helicopter |
+| Evacuate (planes, queued) | none | gold circle |
+
+Colours look paler on the ground than their names. Lines stay for a second after you deselect, then fade. You never see enemy or allied orders.
+
+Added in this edition (K), all under *BATTLEFIELD > "ORDERS AND ARTILLERY"*:
+
+- **All units, always.** Keeps every route on screen. "Strength when not selected" fades the ones you have not selected. Off by default.
+- **Bought units.** A dashed arrow from where a unit will enter to where you sent it, until it arrives. It follows the road for a fast move. Helicopters get a straight line, planes none.
+- **Targets.** A red square around each enemy your selected units are firing at or reloading for. It disappears when your side loses sight of the enemy.
+- Lines keep a readable width from any height.
+
+## Artillery ring
+
+Appears when you or an ally order indirect fire at a point. The inside of the ring is where shells can land. If they land wider, the ring grows. Blue is yours, green an ally's, with four letters of their name.
+
+The ring has one arc per gun, up to four:
+
+1. **Fills up:** the gun is aiming.
+2. **Splits into rounds:** full colour is not fired yet, lighter is in the air, dark has landed, black was cancelled.
+
+Above 20 rounds you get progress bands instead.
+
+The text below shows rounds left, HE (or AP for bomblets), the seconds of aiming, and **DISP**, the radius in metres. After a smoke salvo the ring stays and counts the 70 seconds of smoke down.
+
+DISP is about twice as wide when nobody on your side sees the target. Get eyes on it first.
+
+## Aircraft
+
+**Bomb marker (K).** A red X where your side's bombs will land, as large as their blast radius.
+
+- **DROP** is the time until release, **HIT** the time until impact. The last line is the number of bombs and their power.
+- `~` is an estimate, as during take-off. `--` means the present course does not lead over the target.
+- Bombs only, no missiles. Enemy bombing is never shown.
+
+**Flight paths (K).** White dashes show where your planes and helicopters are going, turns included.
+
+**Enemy aircraft (K).** When your side first sees an enemy plane, you get an alarm, a banner and a log row. The type is named once the plane is identified. After 30 seconds out of sight, the plane counts as new.
+
+**Airport.** Planes show the seconds until they are ready.
+
+## Unit panel
+
+**Weapons.** Rounds left and full load, added up over the stack. The count turns amber and then red as it runs low. Click to switch a weapon; grey is off. Possible notes:
+
+| Note | Means |
+|---|---|
+| MOVING | Cannot fire this weapon on the move |
+| DISABLED / STUNNED | Cannot fire at all now |
+| REARM | Out of ammunition |
+| 2 EMPTY | Two units of the stack are out |
+
+**Firing details** appear above a weapon while it is engaged, one row per unit: hit chance, a cyan bar for aiming, a green one for reloading, and the time to the next shot. The number is the rounds left in the salvo while it is still firing.
+
+- **ALGN:** the turret or hull is still turning towards the target.
+- **GUID:** the unit is guiding a missile and must wait for it.
+
+*HUD > "Always show firing details"* keeps them open.
+
+**Below the weapons,** one tile per unit: health, veterancy and its progress, morale with the exact suppression, and fuel as seconds of movement. Red fuel means a leak or raised consumption. Under 40% health, the tile turns red. Supply vehicles have AMMO, FUEL and REPAIR switches.
+
+For enemies you see only what the game itself shows: no exact ammunition, suppression or fuel.
+
+## Bell and binoculars (K)
+
+Two buttons at the left edge of the unit panel. Orange is on, for the whole stack.
+
+| | Bell (lower) | Binoculars (upper) |
+|---|---|---|
+| Tells you | The unit was hit or suppressed | This very unit sees an enemy |
+| Again | After 10 quiet seconds, or every 30 s under lasting fire | When it has not seen that enemy for 30 s; at most every 10 s |
+| Space goes to | Your unit | The enemy |
+| Not reported | | What it already saw when you switched it on, and planes another unit found |
+
+"Contact: SCOUT sees T-72 +2" means a T-72 and two more.
+
+Under *EVENTS > "BELL AND BINOCULARS"*:
+
+- **Pause between their alerts:** after one bell, the others stay silent this long. The same goes for the binoculars. The log still gets every row.
+- **Off after the first attack / enemy:** one alert, then the button goes out.
+
+**Banners** stack beside the rail, up to five. *EVENTS > "BANNERS BESIDE THE RAIL"* sets how long each kind stays. OFF keeps the sound and the row.
+
+Good for a scout at a forest edge or a lone unit guarding a road.
+
+## Unit labels
+
+**Border = morale.** None is calm, green worried, orange shaken, red panicked.
+
+**Stripes = stun.** White stripes shrink as the stun runs out. Red stripes mean the unit is routed.
+
+**Tile on the left = aiming.** The ring fills while aiming and turns white when locked. It flashes on firing and dims between shots.
+
+**Tiles on the right = supplies.** Black and white is low, yellow is being refilled. Rest the mouse on one to read its name (K). *LABELS > "Tile size"* scales the tiles apart from the label (K).
+
+**Words = critical hits,** with the seconds left:
+
+| Word | Effect | Word | Effect |
+|---|---|---|---|
+| SLOW | Slower | BLIND | Sees less far |
+| TURRET | Turns more slowly | -ID | Identifies worse |
+| -ACC | Less accurate | -FUEL | Burns more fuel |
+| -STAB | Cannot fire on the move | LEAK | Losing fuel |
+| JAM | Cannot fire | -AMMO | Lost ammunition |
+| DSBLD | Disabled | -HANDL | Helicopter handles worse |
+
+A plane on its way home shows why: **BINGO** (fuel), **WINCHESTER** (ammunition), **CRIT** (damage) or **EVAC** (ordered).
+
+## Unit, group and airport tabs
+
+Three tabs at the bottom left.
+
+**UNITS** lists your selection by type: what each stack is doing, its health and its size.
+
+- Click a stack or type to command only that one. The rest stays listed, and **SELECT ALL** brings it back.
+- Shift+click adds or removes one. Tab goes through them.
+
+**GROUPS** shows control groups 1 to 0 and what is in them. Click to select.
+
+**AIRPORT** is the game's own airport panel.
+
+**3D** shows the selected unit's 3D view, with one stack selected.
+
+*HUD > "OPEN WHEN A MATCH STARTS"* picks what is open at the start (K).
+
+## Right-side rail
+
+From the top: match clock, game speed (skirmish only), scores, map markers, custom message (MSG), player count.
+
+- A side's score is coloured only while it is winning by enough to count, which is 10%. Grey means the match would be a draw.
+- The player list shows score and ping, and separates players who surrendered.
+- Rest the mouse on a button to see what it does.
+
+**DIST, the ruler (K).** Click it, then two points on the map, or drag between them. You get metres, the same ones weapon ranges use. Click again for a new measurement, or DIST to stop. While it is on, left clicks do not select units; right clicks still give orders.
+
+## Event log
+
+Click the player count twice. It holds the last 20 events, newest first. Click a row marked `>` to go there; Space goes to the newest.
+
+It covers:
+
+- your units damaged, suppressed or destroyed
+- objectives, spawn points and corridors
+- FOBs and supply units
+- beacons, players leaving, and time
+- which team is winning
+
+Useful settings under *EVENTS*:
+
+- **Only units off screen:** no rows for hits you can already see. On by default.
+- **Damage / suppression worth a row:** filters out light hits. Hits on one unit add up for 6 seconds.
+- **Merge repeated events:** one row instead of many.
+
+**Your own sounds.** In `dui.ini` under `[event_sounds]`, set an event to `0` (silent), `1` (alarm), `native` (the game's sound) or a WAV file such as `sounds/lost.wav`. Put `|` between several files to get a random one. Add `_red` to an event's name for a different sound when you play PACT. `[objective:ALPHA]` sections set text and sound for one zone.
+
+## Small changes
+
+- **Income** to one decimal place. In team games it shows your exact share.
+- **Compass** letters on the minimap.
+- **Objective names:** ALPHA, BRAVO and so on for both sides, or the PACT list. *HUD > "Objective names"*.
+- **Weapon icons** can react at once to the weapons-off order. The weapons themselves do not switch off any sooner. Off by default.
+
+## Settings
+
+Changes are saved at once to `dui.ini`. Rows marked AFTER RESTART wait for the next start. Grey rows depend on something that is off; the bottom line says what.
+
+- Scroll with the wheel or the bar. Drag a slider or use − and + (K).
+- *HUD > "Size of this menu"* changes the text size here (K).
+- *HUD > "Panel and rail size"* scales the unit panel and the rail.
+- Only sounds, objective texts and a few technical values need `dui.ini` itself. Close the game before editing it.
+
+## If something is wrong
+
+| Problem | Try |
+|---|---|
+| Nothing changed in the game | All three files must be next to `WarGame3.exe`. On Linux, set the launch option from the README. The mod works only with game build 131544 |
+| No orders, artillery rings or aircraft markers | Switch on *BATTLEFIELD > "Line of sight tool"* |
+| No bell or binoculars | They need the event log and the rail, and one of your own units selected |
+| A feature vanished mid-match | After three faults in five seconds the mod switches it off, and leaves it off at the next start. Delete `dui.fault` in the game folder to get it back |
+| Anything else | [Report it](https://github.com/Karolcha100/DUI-karolcha-edition/issues) with `dui.log` from the game folder. Copy it before you start the game again, because each start overwrites it |
+
+Everyone else can play without the mod. It shows only what your side already knows.

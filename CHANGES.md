@@ -96,7 +96,9 @@ the battlefield labels and in the selection panel.
 
 **Reverse orders are dark violet** instead of burnt orange, which was close to a hunt's orange.
 
-The violet, and the blue and red of the bought units' arrows, are not from the game's palette.
+The violet, and the blue and red of the bought units' arrows, are not from the game's palette. In screenshots all ground
+colours come out much lighter than their values: this violet looks lilac, the blue almost white, and pure red salmon. The
+cause has not been looked into.
 
 ## Fixes to existing code
 
@@ -106,6 +108,8 @@ The violet, and the blue and red of the bought units' arrows, are not from the g
   It is now drawn between its neighbours' heights, and every line gets its coarse samples first.
 - **Long routes ended in a straight line.** `od_route` kept 129 waypoints and then the last one. It now reads up to 4096 and
   leaves out those that hardly change the line, down to 511. A road route in a match had 361 points.
+- **Land, climb and descend orders drew a line to a meaningless point**, often at the edge of the map. They happen in place, so
+  they are now a circle around the helicopter, or at the end of the move they are queued behind.
 - A line shorter than the 177 m fade-in now reaches its full colour.
 - **Unreadable options page** (`src/settings_layout.h`). The page shrank until its longest sub-tab fitted, which left the text
   about 8 px high on a small screen. It now keeps its size (`[panel] menu_scale=150`) and scrolls by whole rows, with the

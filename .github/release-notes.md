@@ -8,13 +8,13 @@ DUI with more for aircraft, units you keep an eye on, and measuring. Based on [f
 - Arrows for bought units that have not arrived yet
 - Distance ruler (DIST) and line of sight layers that stay on without Alt
 - An options page with larger text, scrolling and sliders
-- Names and size of status tiles, dark violet reverse orders, choice of the tabs open at the start
+- Names and size of status tiles, violet reverse orders, choice of the tabs open at the start
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
 **Testing so far:** a handful of matches on Linux (Proton), one of them online against a player without the mod, which stayed in sync. A solo match and its replay gave the same simulation at every checked moment. Never run on native Windows, and the online match was played before the routes of bought units, the squares and the order line changes were added.
 
-[How to use it](https://github.com/Karolcha100/DUI-karolcha-edition#guide)
+[How to use it](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/GUIDE.md)
 
 ## Installation and configuration
 1. Download the latest version of `dui.zip`.

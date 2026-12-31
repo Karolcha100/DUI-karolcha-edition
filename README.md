@@ -9,49 +9,55 @@ A version of [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui) with 
 ### Aircraft
 A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White dashed lines show the flight paths of your planes and helicopters. When your side spots an enemy plane, you get an alarm and a banner.
 
-<!-- screenshot: docs/screenshots/01-bomb-marker.png -->
-<!-- screenshot: docs/screenshots/02-flight-paths.png -->
+<img width="460" alt="Bomb marker: a red X on the target as the bombs land" src="docs/screenshots/01-bomb-marker.png" />
+
+<img width="1000" alt="White dashed flight paths of a Tornado and a Supercobra" src="docs/screenshots/02-flight-paths.png" />
 
 ### Bell and binoculars
 Two buttons beside the unit panel. With the bell on, you are told when that unit is attacked. With the binoculars on, you are told when it sees an enemy. Alerts stack up beside the rail, and Space takes you to the newest.
 
-<!-- screenshot: docs/screenshots/03-bell-binoculars.png -->
-<!-- screenshot: docs/screenshots/04-banners.png -->
+<img width="600" alt="The binoculars and the bell, both on, at the left edge of the unit panel" src="docs/screenshots/03-bell-binoculars.png" />
+
+<img width="435" alt="Two banners under each other: a contact of a watched unit and an enemy aircraft" src="docs/screenshots/04-banners.png" />
 
 ### What your units are firing at
 Select a unit and a red square marks each enemy it is firing at.
 
-<!-- screenshot: docs/screenshots/05-target-square.png -->
+<img width="917" alt="A red square around the M1 Abrams that the selected helicopter is firing at" src="docs/screenshots/05-target-square.png" />
 
 ### Orders you can read from any height
 Order lines and arrows keep their width when you zoom out, stay whole with many units on the move, and follow the road all the way on long drives. The orders of all your units can stay on screen. Units you have bought get a dashed arrow along the way they will take, until they arrive.
 
-<!-- screenshot: docs/screenshots/06-orders-from-afar.png -->
-<!-- screenshot: docs/screenshots/07-bought-units.png -->
+<img width="1000" alt="Orders of several units seen from a high camera: moves, reverses in violet and hunts as dashed lines" src="docs/screenshots/06-orders-from-afar.png" />
+
+<img width="500" alt="A dashed line along the road that a bought unit will take" src="docs/screenshots/07-bought-units.png" />
 
 ### Ruler and always-on layers
 The side rail has a second column. Exposure, optics, weapon ranges, front armor and the line of sight mesh can stay on without holding Alt. **DIST** measures the distance between two points.
 
-<!-- screenshot: docs/screenshots/08-ruler.png -->
-<!-- screenshot: docs/screenshots/09-wide-rail.png -->
+<img width="1000" alt="The ruler: 1377 m between two points, with DIST lit on the rail" src="docs/screenshots/08-ruler.png" />
+
+<img width="1000" alt="Weapon range and front armor kept on from the wide rail" src="docs/screenshots/09-wide-rail.png" />
 
 ### Smaller things
 - An options page with larger text, scrolling and sliders
 - Hold the mouse on a status tile to see what it means, and set the tiles' size apart from the labels
-- Reverse orders are dark violet, so they no longer look like attack-move orders
+- Reverse orders are violet, so they no longer look like attack-move orders
 - Choose which tabs are open when a match starts
 - The line of sight mesh takes much less CPU time: up to 19x less per frame in a benchmark outside the game
 
-<!-- screenshot: docs/screenshots/10-options.png -->
-<!-- screenshot: docs/screenshots/11-tile-name.png -->
-<!-- screenshot: docs/screenshots/12-reverse.png -->
+<img width="800" alt="The options page with sliders and a scroll bar" src="docs/screenshots/10-options.png" />
 
-How to use all of this is in the [guide](#guide) below. [CHANGES.md](CHANGES.md) lists every change, with what has and has not been tested.
+<img width="463" alt="The name of a status tile: LOW MISSILES" src="docs/screenshots/11-tile-name.png" />
+
+The basics are in the [guide](#guide) below, and [GUIDE.md](GUIDE.md) explains every feature, the original ones too. [CHANGES.md](CHANGES.md) lists every change, with what has and has not been tested.
 
 ### Multiplayer
 You can play against people who do not have the mod. A 28-minute network match against a player without it stayed in sync to the end. That is one match so far, so please report any out-of-sync error, with your `dui.log` from before the next launch.
 
 ## Guide
+
+This covers what is new in this edition. For everything on screen, see [GUIDE.md](GUIDE.md).
 
 Every setting named here is in the game: options menu (from the main menu, or Escape in battle), then the **DOSTOYEVSKY UI** tab in the top right corner. It is saved at once. Rows marked AFTER RESTART need the game started again.
 
@@ -106,7 +112,7 @@ Nothing to click. Give a bombing order and a red X appears at the target: **DROP
 Both under BATTLEFIELD, "ORDERS AND ARTILLERY":
 
 - "Orders of all your units, always" keeps every route on screen, selected or not. "Strength when not selected" makes those you have not selected fainter.
-- "Bought units on their way" shows where a unit you bought will enter and the way it will take: a dashed arrow, blue if you are on the left of the score, red if on the right.
+- "Bought units on their way" shows where a unit you bought will enter and the way it will take: a dashed arrow, tinted blue if you are on the left of the score, red if on the right.
 
 Orders queued with Shift are straight lines, because the game only plans their route once they start.
 
