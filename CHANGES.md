@@ -3,7 +3,7 @@
 Written for the author of the original DUI, so "you" and "your" mean fmdostoyevskiy.
 
 Based on `852908f` ("Update README.md"), for executable build 131544. Each new feature has its own setting, on the
-options page and in `dui.ini`; the LoS speed-up and the reverse colour do not.
+options page and in `dui.ini`. The LoS speed-up, the reverse colour and the fixes to order lines have none.
 
 The largest gain is in the LoS mesh, so that comes first.
 
@@ -48,10 +48,11 @@ The cost is about 12 MB more static memory.
 - Planes: along the planner's own arcs, at flight height.
 - Helicopters: straight to where they were sent, at their height over the ground.
 
-**Enemy aircraft warning** (`[events] enemy_aircraft=1`). An alarm, a log row and a six-second banner beside the rail when
-your side comes to see an enemy plane. The type is only named once the plane is identified.
+**Enemy aircraft warning** (`[events] enemy_aircraft=1`). An alarm, a log row and a banner beside the rail when your side
+comes to see an enemy plane. The type is only named once the plane is identified.
 
 **Orders always on** (`[orders] always=0` by default). Routes and arrows of all your units stay up without a selection.
+`always_opacity=100` sets how strong those of unselected units are.
 
 **Wide rail** (`[rail] wide=1`). SLT, OPT, WPN, FA and MESH get their own column and can stay on without Alt. They follow the
 selected unit, or the first one of a stack. `wide=0` gives your slim rail back.
@@ -71,21 +72,9 @@ after its first alert. Space follows the newest banner while it is up.
 **Stacked banners** (`src/banners.h`). Up to five stand one under the other, each kind for its own time
 (`[events] banner_aircraft_ms`, `banner_attack_ms`, `banner_contact_ms`, all 6000; 0 = none).
 
-**Order lines from afar and in numbers** (`src/orders.h`). Three causes, three fixes. A line was a fixed 5 m, less than a pixel
-from a high camera: it is now at least about 3 pixels wide, and arrowheads, circles and dashes grow with it. Stretches whose
-ground height was still waiting for the per-refresh budget were left out, which showed as holes with many units: they are now
-drawn between their neighbours' heights, and every line gets its coarse samples first. With `always=1`, units that were not
-selected were drawn at 59% strength: this is now `[orders] always_opacity`, 100 by default. A line shorter than the fade-in now
-reaches its full colour.
-
-**Long routes and targets** (`src/orders.h`, `src/targets.h`). A route of more than 129 points jumped from there straight to its
-end. Up to 4096 points are now read, and those that hardly change the line are left out until 511 remain; bought units' routes
-use the same code. `[orders] targets=1` puts a red square around each enemy a selected unit's turret is engaged with, only while
-the local team sees that enemy.
-
-**Larger options page** (`src/settings_layout.h`, `[panel] menu_scale=150`). The page used to shrink until its longest
-sub-tab fitted, which left the text about 8 px high on a small screen. It now keeps its size and scrolls by whole rows, with
-the mouse wheel or a scroll bar. Numbers have sliders between − and +; a value is applied and saved on release.
+**Squares around targets** (`src/targets.h`, `[orders] targets=1`). A red square around each enemy that a selected unit's
+turret is engaged with, reloading included. It is drawn only while the local team sees that enemy, since a turret may go on
+aiming at one that is out of sight.
 
 **Tile size** (`[labels] tile_scale=100`). Status and lock-on tiles scale apart from the label, and stay readable on small,
 distant labels.
@@ -111,6 +100,16 @@ The violet, and the blue and red of the bought units' arrows, are not from the g
 
 ## Fixes to existing code
 
+- **Order lines from a high camera** (`src/orders.h`). A line was a fixed 5 m, which is less than a pixel from far away, and it
+  broke up. It is now at least about 3 pixels wide; arrowheads, circles and dashes grow with it.
+- **Holes in order lines with many units.** A stretch was left out while its ground height waited for the per-refresh budget.
+  It is now drawn between its neighbours' heights, and every line gets its coarse samples first.
+- **Long routes ended in a straight line.** `od_route` kept 129 waypoints and then the last one. It now reads up to 4096 and
+  leaves out those that hardly change the line, down to 511. A road route in a match had 361 points.
+- A line shorter than the 177 m fade-in now reaches its full colour.
+- **Unreadable options page** (`src/settings_layout.h`). The page shrank until its longest sub-tab fitted, which left the text
+  about 8 px high on a small screen. It now keeps its size (`[panel] menu_scale=150`) and scrolls by whole rows, with the
+  mouse wheel or a scroll bar. Numbers have sliders; a value is applied and saved on release.
 - `[objectives] names`: `dui.ini` shipped `blue` but the code fell back to `0`, so `run-startup.sh` failed.
 - `fuzz-orders` sometimes failed when a junk pointer landed in the test binary's own code. It now counts those as
   contained calls.
@@ -120,26 +119,31 @@ The violet, and the blue and red of the bought units' arrows, are not from the g
 
 - All 16 suites in `tests/run-all.sh` pass, including the new `run-aircraft.sh`. `fuzz-orders` now also covers the aircraft
   code.
-- Three matches on Linux (Proton), one alone and two against the computer. `dui.log` shows bomb markers, plane and helicopter
-  paths and the enemy aircraft warning at work, and no faults.
+- About ten matches on Linux (Proton), mostly against the computer. The player confirmed that the features work, among them
+  the stacked banners, the options page, the order lines and the squares. The last log has the 361-point route, a square
+  around a target, both kinds of unit alerts, and no faults.
 - In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
-- **Not tested in a match yet:** the stacked banners, the new options page, long routes, the squares around targets, the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in game. Nothing was
-  run on native Windows.
+- **Not confirmed in a match yet:** the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in
+  game. Nothing was run on native Windows.
 
-**Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other
-player without the mod. It ended normally, with no out-of-sync error and no faults in `dui.log`. A later solo match
-of 3:30, with the bell, the binoculars and a planned route in use, gave the same hashes as its replay at all 21 moments. The changes add no patch site. The one
-game function DUI did not already call is the path finder. Fault injection found no write to the simulation, the DLL never changes the floating-point mode, and
-the hooks keep the registers their callers need. Details and gaps: `tools/re/sync-notes.md`. `[debug] sync_log=1` writes a hash
-of the simulation every 10 s, so a match can be compared with its replay (`tests/compare-sync.py`).
+**Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other player
+without the mod. It ended normally, with no out-of-sync error and no faults in `dui.log`. It was played before the bought
+units' routes, the squares and the order line fixes were added.
+- A later solo match of 3:30, with the bell, the binoculars and a planned route in use, gave the same hashes as its replay at
+  all 21 moments.
+- The changes add no patch site. The one game function DUI did not already call is the path finder.
+- Fault injection, which now covers the squares too, found no write to the simulation. The DLL never changes the
+  floating-point mode, and the hooks keep the registers their callers need.
+- `[debug] sync_log=1` writes a hash of the simulation every 10 s, so a match can be compared with its replay
+  (`tests/compare-sync.py`). Details and gaps: `tools/re/sync-notes.md`.
 
 ## For review
 
 - Reverse-engineering notes: `tools/re/aircraft-notes.md` (bomb release, airplane and helicopter paths) and
-  "Bought units" in `order-display-notes.md`.
+  "Bought units" in `order-display-notes.md`, mouse input in `options-menu-notes.md`, and `sync-notes.md`.
 - New sources: `src/aircraft.h`, `src/los_record.h`, `src/unit_watch.h`, `src/contacts.h`,
-  `src/incoming.h`, `src/targets.h`, `src/ruler.h`, `src/tile_names.h`.
+  `src/unit_ids.h`, `src/incoming.h`, `src/targets.h`, `src/ruler.h`, `src/banners.h`, `src/tile_names.h`, `src/sync_log.h`.
 - New patch sites: none. The features run in the existing LoS, order and rail hooks, behind their own fingerprints and
   fault guard.
 - The emulator check needs `pip install unicorn` and is skipped without it.

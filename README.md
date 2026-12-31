@@ -7,38 +7,44 @@ A version of [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui) with 
 ## New in this edition
 
 ### Aircraft
-A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White dashed lines show the flight paths of your planes and helicopters. When your side spots an enemy plane, you get an alarm and a banner. Several banners stand one under the other.
+A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White dashed lines show the flight paths of your planes and helicopters. When your side spots an enemy plane, you get an alarm and a banner.
 
 <!-- screenshot: docs/screenshots/01-bomb-marker.png -->
 <!-- screenshot: docs/screenshots/02-flight-paths.png -->
-<!-- screenshot: docs/screenshots/03-enemy-aircraft.png -->
 
 ### Bell and binoculars
-Two buttons beside the unit panel. With the bell on, you are told when that unit is attacked. With the binoculars on, you are told when it sees an enemy. Press Space to jump there.
+Two buttons beside the unit panel. With the bell on, you are told when that unit is attacked. With the binoculars on, you are told when it sees an enemy. Alerts stack up beside the rail, and Space takes you to the newest.
 
-<!-- screenshot: docs/screenshots/04-bell-binoculars.png -->
+<!-- screenshot: docs/screenshots/03-bell-binoculars.png -->
+<!-- screenshot: docs/screenshots/04-banners.png -->
 
-### Units on their way
-Units you have bought get a dashed arrow from where they will enter the map to where you sent them, until they arrive.
+### What your units are firing at
+Select a unit and a red square marks each enemy it is firing at.
 
-<!-- screenshot: docs/screenshots/05-bought-units.png -->
+<!-- screenshot: docs/screenshots/05-target-square.png -->
+
+### Orders you can read from any height
+Order lines and arrows keep their width when you zoom out, stay whole with many units on the move, and follow the road all the way on long drives. The orders of all your units can stay on screen. Units you have bought get a dashed arrow along the way they will take, until they arrive.
+
+<!-- screenshot: docs/screenshots/06-orders-from-afar.png -->
+<!-- screenshot: docs/screenshots/07-bought-units.png -->
 
 ### Ruler and always-on layers
 The side rail has a second column. Exposure, optics, weapon ranges, front armor and the line of sight mesh can stay on without holding Alt. **DIST** measures the distance between two points.
 
-<!-- screenshot: docs/screenshots/06-ruler.png -->
-<!-- screenshot: docs/screenshots/07-wide-rail.png -->
+<!-- screenshot: docs/screenshots/08-ruler.png -->
+<!-- screenshot: docs/screenshots/09-wide-rail.png -->
 
 ### Smaller things
+- An options page with larger text, scrolling and sliders
 - Hold the mouse on a status tile to see what it means, and set the tiles' size apart from the labels
-- Keep the routes and orders of all your units on screen
 - Reverse orders are dark violet, so they no longer look like attack-move orders
 - Choose which tabs are open when a match starts
 - The line of sight mesh takes much less CPU time: up to 19x less per frame in a benchmark outside the game
 
-<!-- screenshot: docs/screenshots/08-tile-name.png -->
-<!-- screenshot: docs/screenshots/09-reverse.png -->
 <!-- screenshot: docs/screenshots/10-options.png -->
+<!-- screenshot: docs/screenshots/11-tile-name.png -->
+<!-- screenshot: docs/screenshots/12-reverse.png -->
 
 How to use all of this is in the [guide](#guide) below. [CHANGES.md](CHANGES.md) lists every change, with what has and has not been tested.
 
@@ -78,10 +84,10 @@ All under EVENTS, "BELL AND BINOCULARS":
 | Bell off after the first attack | The bell rings once and goes out. Click it again for the next time. |
 | Binoculars off after the first enemy | The same for the binoculars. |
 
+If the buttons are missing, the event log (EVENTS) or the right-side rail (HUD) is off, or the selected unit is not yours.
+
 ### Banners beside the rail
 Enemy aircraft, attacks and contacts each put up a banner, a new one under those already there, up to five. How long each kind stands is set under EVENTS, "BANNERS BESIDE THE RAIL", from 3 seconds to a minute. OFF leaves only the sound and the log row. **Space** goes to the newest banner that still stands.
-
-If the buttons are missing, the event log (EVENTS) or the right-side rail (HUD) is off, or the selected unit is not yours.
 
 ### Ruler
 1. Click **DIST** on the right-side rail.
@@ -96,8 +102,13 @@ The left column of the rail: **SLT** (how far away the unit can be spotted), **O
 ### Planes and helicopters
 Nothing to click. Give a bombing order and a red X appears at the target: **DROP** counts down to the release, **HIT** to the impact. `~` means an estimate, `--` that it cannot be told yet, as while the plane still takes off. White dashes are the flight path. Under BATTLEFIELD, "AIRCRAFT", each can be switched off.
 
-### Units on their way
-A dashed arrow shows where a unit you bought will enter and the way it will take, blue if you are on the left of the score, red if on the right. Switch: BATTLEFIELD, "Bought units on their way". To keep the orders of all your units on screen, there is "Orders of all your units, always". "Strength when not selected" makes those you have not selected fainter.
+### Orders and units on their way
+Both under BATTLEFIELD, "ORDERS AND ARTILLERY":
+
+- "Orders of all your units, always" keeps every route on screen, selected or not. "Strength when not selected" makes those you have not selected fainter.
+- "Bought units on their way" shows where a unit you bought will enter and the way it will take: a dashed arrow, blue if you are on the left of the score, red if on the right.
+
+Orders queued with Shift are straight lines, because the game only plans their route once they start.
 
 ### What a unit is firing at
 Select a unit and a red square marks each enemy it is firing at or reloading for. Enemies your side does not see are not marked. Switch: BATTLEFIELD, "Square around their targets".
@@ -206,4 +217,4 @@ Due to legal restrictions, I am not allowed to redistribute the game's font with
 All the features are configurable and can be enabled/disabled at will in the game (options menu, **DOSTOYEVSKY UI** tab) or by editing `dui.ini`. The default configuration comes with everything enabled. Edit to your liking.
 
 ## Stability and Disclaimer
-The original mod has received fairly thorough testing from about a dozen individuals throughout its development. What this edition adds has only been played by one person, in a handful of matches on Linux, and never on native Windows. However, due to the intrusive nature of how it works, it may cause bugs, crashes, corruption, etc. Your use of the mod is at your own risk. Please report bugs in this edition [here](https://github.com/Karolcha100/DUI-karolcha-edition/issues).
+The original mod has received fairly thorough testing from about a dozen individuals throughout its development. What this edition adds has only been played by one person, in a handful of matches on Linux, and never on native Windows. Due to the intrusive nature of how it works, it may cause bugs, crashes, corruption, etc. Your use of the mod is at your own risk. Please report bugs in this edition [here](https://github.com/Karolcha100/DUI-karolcha-edition/issues).

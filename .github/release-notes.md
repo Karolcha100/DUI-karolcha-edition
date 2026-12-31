@@ -2,14 +2,17 @@ DUI with more for aircraft, units you keep an eye on, and measuring. Based on [f
 
 ## New compared with the original
 - Red X with a countdown where your side's planes will bomb, flight paths of your planes and helicopters, and a warning for enemy planes
-- Bell and binoculars beside the unit panel: alerts when that unit is attacked or sees an enemy
+- Bell and binoculars beside the unit panel: alerts when that unit is attacked or sees an enemy, with banners that stack up
+- A red square around the enemies your selected units are firing at
+- Order lines that stay readable from a high camera, whole with many units, and on the road on long drives
 - Arrows for bought units that have not arrived yet
 - Distance ruler (DIST) and line of sight layers that stay on without Alt
+- An options page with larger text, scrolling and sliders
 - Names and size of status tiles, dark violet reverse orders, choice of the tabs open at the start
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton), one of them online against a player without the mod, which stayed in sync. A solo match and its replay gave the same simulation at every checked moment. Never run on native Windows, and the online match was played before the routes of bought units were added.
+**Testing so far:** a handful of matches on Linux (Proton), one of them online against a player without the mod, which stayed in sync. A solo match and its replay gave the same simulation at every checked moment. Never run on native Windows, and the online match was played before the routes of bought units, the squares and the order line changes were added.
 
 [How to use it](https://github.com/Karolcha100/DUI-karolcha-edition#guide)
 
