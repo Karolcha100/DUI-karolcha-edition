@@ -4,13 +4,27 @@ typedef void (__attribute__((cdecl)) *fn_los_district_points)(u32, void *, void 
 static fn_los_district_points g_los_district_points = (fn_los_district_points)0xC824B0;
 static fn_los_cleanup g_los_district_points_cleanup = (fn_los_cleanup)0xB388F0;
 
+/* What a selected unit's building was found to be: one line per change. */
+static void los_garrison_log(u32 id, int linked, u32 district, u32 points, int valid)
+{
+    static u32 lines, last_id = 0xFFFFFFFFu, last_district = 0xFFFFFFFFu, last_points;
+    if (lines >= 40 || (id == last_id && district == last_district && points == last_points)) return;
+    lines++; last_id = id; last_district = district; last_points = points;
+    sbuf b = SBUF(160);
+    sb_s(&b,"dui: LOS building: unit "); sb_x(&b,id);
+    if (!linked) sb_s(&b,", no link module");
+    else if (district == 0xFFFFFFFFu) sb_s(&b,", in none");
+    else { sb_s(&b,", in "); sb_x(&b,district); sb_s(&b,", firing positions "); sb_u(&b,points); if (!valid) sb_s(&b,", refused"); }
+    sb_log(&b);
+}
+
 static int los_garrison_prepare(los_garrison *out, u32 id)
 {
     memset(out,0,sizeof *out);
     out->district = 0xFFFFFFFFu;
     /* LinkToDistrict module key: B3A148; +10 == -1 means outside a district. */
     const u8 *link = module_view(0x1A4,id,0x14);
-    if (!link || *(const u32 *)(link+0x10) == 0xFFFFFFFFu) return 1;
+    if (!link || *(const u32 *)(link+0x10) == 0xFFFFFFFFu) { los_garrison_log(id,link != 0,0xFFFFFFFFu,0,1); return 1; }
     const u8 *descriptor = (const u8 *)*(const u32 *)(link+4);
     if (!mapped_ptr(descriptor,0x24)) return 0;
     out->district = *(const u32 *)(link+0x10);
@@ -28,6 +42,7 @@ static int los_garrison_prepare(los_garrison *out, u32 id)
             if (!los_finite(v)) valid = 0;
         }
     }
+    los_garrison_log(id,1,out->district,points[3],valid);
     g_los_district_points_cleanup(points);
     return valid;
 }
