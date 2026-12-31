@@ -50,7 +50,7 @@ The side rail has a second column. Exposure, optics, weapon ranges, front armor 
 
 <img width="463" alt="The name of a status tile: LOW MISSILES" src="docs/screenshots/11-tile-name.png" />
 
-The basics are in the [guide](#guide) below, and [GUIDE.md](GUIDE.md) explains every feature: first the ones new here, then the original ones. [CHANGES.md](CHANGES.md) lists every change, with what has and has not been tested.
+The basics are in the [guide](#guide) below, and [GUIDE.md](GUIDE.md) explains every feature: first the ones new here, then the original ones. [CHANGES.md](CHANGES.md) lists every change, with what has and has not been tested. [CHANGELOG.md](CHANGELOG.md) has what each release brought.
 
 ### Multiplayer
 You can play against people who do not have the mod. A 28-minute network match against a player without it stayed in sync to the end. That is one match so far, so please report any out-of-sync error, with your `dui.log` from before the next launch.

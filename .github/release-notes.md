@@ -1,5 +1,13 @@
 DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
 
+## New in v1.0-karolcha.5
+- **The line of sight grid keeps up with a moving unit.** It has its finest detail in every update. In a match with "Time per frame" at 3 ms an update took 46 ms on average. A unit you select shows its whole picture almost at once.
+- **Smoke shows on the grid** about a tenth of a second after it lands or clears, in tests outside the game.
+- **Smoother frames with the grid on.** The grid is prepared on a thread of its own, and the grid and order lines are drawn once a frame instead of twice.
+- New switch: BATTLEFIELD, "Fast line of sight". Off brings back the old, slower way.
+
+Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGELOG.md).
+
 ## New compared with the original
 - Red X with a countdown where your side's planes will bomb, flight paths of your planes and helicopters, and a warning for enemy planes
 - Bell and binoculars beside the unit panel: alerts when that unit is attacked or sees an enemy, with banners that stack up
