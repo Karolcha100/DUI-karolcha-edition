@@ -22,8 +22,9 @@ static int los_garrison_prepare(los_garrison *out, u32 id)
 {
     memset(out,0,sizeof *out);
     out->district = 0xFFFFFFFFu;
-    /* LinkToDistrict module key: B3A148; +10 == -1 means outside a district. */
-    const u8 *link = module_view(0x1A4,id,0x14);
+    /* LinkToDistrict module key: B3A148; +10 == -1 means outside a district. It is the stack's: B3A18A asks for that first. */
+    u32 stack = unit_stack(id);
+    const u8 *link = module_view(0x1A4,stack,0x14);
     if (!link || *(const u32 *)(link+0x10) == 0xFFFFFFFFu) { los_garrison_log(id,link != 0,0xFFFFFFFFu,0,1); return 1; }
     const u8 *descriptor = (const u8 *)*(const u32 *)(link+4);
     if (!mapped_ptr(descriptor,0x24)) return 0;

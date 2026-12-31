@@ -173,7 +173,8 @@ its own walls in the middle of the ray.
 
 `los_garrison.h` reads the registered LinkToDistrict module via descriptor[201E6A0]+1A4
 and the usual manager vt+3C view (B3A148). Link+10 is the district index; -1 means
-outside a district (C85A00; the RTTI-identified LinkToDistrict constructor C80627 sets
+outside a district. The id is the stack's, not the unit's: B3A18A calls DAFE20 (company id of the unit's
+TCompanyUnitModule, key +148) first, and in a match the unit's own slot was empty (C85A00; the RTTI-identified LinkToDistrict constructor C80627 sets
 vtable19B49F0 and initializes +10 to -1). C824B0 cdecl(district,&points,0,0)
 enumerates the available firing positions, applying the game's destroyed-position
 filter/fallback. Its vector is capacity+0, data+8, count+C, with 20-byte entries

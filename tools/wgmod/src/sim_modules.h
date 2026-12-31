@@ -89,4 +89,12 @@ static const u8 *module_view(u32 key_offset, u32 id, u32 size)
     return mapped_ptr(m,size) ? m : 0;
 }
 
+/* The stack unit id belongs to, as 0xDAFE20 finds it: the company id of its TCompanyUnitModule, else the id itself.
+ * Some modules (the order queue, the link to a building) are the stack's, and the unit's own slot is empty. */
+static u32 unit_stack(u32 id)
+{
+    const u8 *company = sim_module(0,0x148,id,0x019B2350u);
+    return mapped_ptr(company,0x14) ? *(const u32 *)(company+0x10) : id;
+}
+
 #endif

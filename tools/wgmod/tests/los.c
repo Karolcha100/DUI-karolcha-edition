@@ -97,6 +97,8 @@ static int terrain_hit, use_heap_vectors, frees, allocator_frees, map_cleanups, 
 static float terrain_distance = 100, optics_range = 13000;
 static u32 shooter_kind = 2;
 static u8 district_link[0x70], district_descriptor[0x30];
+static u8 company_module[0x14];
+static u32 company_table[1], company_vtable[20], company_array[32];
 static u32 district_table[1], district_vtable[16], district_array[32];
 static float district_points[2][5] = {{-100,0,0,0,0},{100,0,0,0,0}};
 static u32 district_count = 2, district_cleanups;
@@ -238,6 +240,8 @@ static void THISCALL ground_table(void *self, u32 *view, void *extra)
 { CHECK(self == table && !extra); view[0] = (u32)optics_array; view[1] = 32; }
 static void THISCALL ground_district_table(void *self, u32 *view, void *extra)
 { CHECK(self == district_table && !extra); view[0] = (u32)district_array; view[1] = 32; }
+static void THISCALL ground_company_table(void *self, u32 *now, u32 *pending)
+{ CHECK(self == company_table); now[0] = (u32)company_array; now[1] = 32; pending[0] = pending[1] = 0; }
 static void __attribute__((cdecl)) ground_district_points(u32 district, void *out, void *other, int flag)
 {
     CHECK(district == 42 && !other && !flag);
@@ -865,7 +869,13 @@ static void check_garrison(void)
     *(u32 *)(module_descriptor+0x1A4) = 1;
     module_tables[1] = (u32)district_table; district_table[0] = (u32)district_vtable;
     district_vtable[0x3C/4] = (u32)ground_district_table;
-    district_array[7] = (u32)district_link;
+    /* As in the game: unit 7 is of stack 9, and the link to the building is the stack's. */
+    *(u32 *)(module_descriptor+0x148) = 2;
+    module_tables[2] = (u32)company_table; company_table[0] = (u32)company_vtable;
+    company_vtable[0x40/4] = (u32)ground_company_table;
+    company_array[7] = (u32)company_module;
+    *(u32 *)company_module = 0x019B2350u; *(u32 *)(company_module+8) = *(u32 *)(shooter+0x20); *(u32 *)(company_module+0x10) = 9;
+    district_array[9] = (u32)district_link;
     *(u32 *)(district_link+4) = (u32)district_descriptor;
     *(float *)(district_descriptor+0x20) = 520;
     *(u32 *)(district_link+0x10) = 42;
@@ -955,7 +965,7 @@ static void check_garrison(void)
     district_obstacles = 1;
     CHECK(los_ground_test_from(&context,context.eye,endpoint,offset,&blocked) == 30 && blocked);
     district_obstacles = 0; terrain_types[1][0x56] = 0;
-    district_array[7] = 0;
+    district_array[9] = 0;
     CHECK(los_ground_prepare(&context,shooter,0,LOS_MODE_SPOTTING) && !context.garrison.count);
     *(u32 *)(module_descriptor+0x1A4) = 4096;
 }
@@ -2713,7 +2723,7 @@ static int los_test_main(void)
     update_cursor();
     CHECK(g_los_overlay_work.header.active && !g_los_sweep_garrison.count);
     *(u32 *)(module_descriptor+0x1A4) = 1;
-    district_array[7] = (u32)district_link; *(u32 *)(district_link+0x10) = 42;
+    district_array[9] = (u32)district_link; *(u32 *)(district_link+0x10) = 42;
     update_cursor();
     CHECK(g_los_sweep_garrison.count == 2 && g_los_overlay_work.header.adaptive);
     CHECK(g_los_overlay_work.header.started_tick == tick);
