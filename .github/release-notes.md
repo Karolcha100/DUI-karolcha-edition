@@ -1,7 +1,7 @@
 DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
 
 ## New in v1.0-karolcha.5
-- **The line of sight grid keeps up with a moving unit.** It has its finest detail in every update, about 28 times a second in the last match. Before, it was a coarse one 10 times a second. A unit you select shows its whole picture almost at once.
+- **The line of sight grid keeps up with a moving unit.** It has its finest detail in every update, up to 20 times a second. Before, it was a coarse one up to 10 times a second. A unit you select shows its whole picture almost at once.
 - **Smoke shows on the grid** about a tenth of a second after it lands or clears, in tests outside the game.
 - **Smoother frames with the grid on:** almost always 180 fps on the author's PC, where the version before these fixes had 120 to 150. The grid is prepared on a thread of its own, and the grid and order lines are drawn once a frame instead of twice.
 - "Time per frame" is 3 ms by default again. If you update and keep your `dui.ini`, set it under BATTLEFIELD.
