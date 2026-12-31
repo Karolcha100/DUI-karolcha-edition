@@ -146,7 +146,7 @@ static u32 g_od_queries;
 static view_lens g_od_lens;           /* the camera at this refresh */
 
 /* One line per milestone, as los_log_once. */
-enum { OD_DIAG_OTHER_ROUTE, OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROUTE, OD_DIAG_QUEUE,
+enum { OD_DIAG_AHEAD, OD_DIAG_OTHER_ROUTE, OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROUTE, OD_DIAG_QUEUE,
        OD_DIAG_QUEUE_MISSING, OD_DIAG_TARGET, OD_DIAG_FULL, OD_DIAG_MARKER, OD_DIAG_PULL, OD_DIAG_NO_PULL,
        OD_DIAG_QUEUE_UNIT, OD_DIAG_QUEUE_STACK, OD_DIAG_QUEUE_NO_STACK, OD_DIAG_PLACE, OD_DIAG_SLOT };
 static volatile u32 g_od_diagnostics;
@@ -638,7 +638,8 @@ static u32 od_end_marker(u32 token, const u8 *params)
  * so this is its destination; has_place 0 for the current order and when it is unset (+inf).
  * look: the token whose look is drawn, token itself unless the unit follows its stack (od_unit). options1: the
  * group's options byte +1 (OD_GROUP_OPTIONS; 0 a fast move), -1 when no group is known for the order. */
-typedef struct { u32 token, look, alpha; const u8 *params; int current, has_place, options1; float place[3]; } od_order;
+typedef struct { u32 token, look, alpha; const u8 *params; int current, has_place, options1; float place[3]; u32 leg; } od_order;
+static u32 od_planned(u32 id, u32 leg, const float from[2], const float to[2], int fast, float (*path)[2]);     /* queued.h */
 
 /* The first few such orders' own idea of a destination, for the notes. */
 static void od_altitude_say(u32 id, const od_params *p, const od_order *o, const float *at)
@@ -695,6 +696,8 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
     u32 colour = alpha << 24 | look->rgb, n = 0;
     /* The land handler keeps the last move's route after it ends: an order in place has none of its own. */
     if (look->line && o->current && look->route && !in_place) n = od_route(id,end,goal,path);
+    if (look->line && !o->current && look->route && !in_place && od_length(goal[0]-end[0],goal[1]-end[1]) > g_od_units*OD_ARROW_LENGTH_M)
+        n = od_planned(id,o->leg,end,goal,style == OD_QUICK_MOVE,path);
     if (!n) {
         path[0][0] = end[0]; path[0][1] = end[1];
         path[1][0] = goal[0]; path[1][1] = goal[1];
@@ -862,6 +865,7 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
         orders[n].options1 = g[OD_GROUP_OPTIONS+1];
         if (!od_group_slot(g,id,orders[n].place)) memcpy(orders[n].place,g+0xBC,12);
         orders[n].has_place = los_finite(orders[n].place[0]) && los_finite(orders[n].place[1]);
+        orders[n].leg = group[i];      /* the order's own id: it keeps its route as those before it are done */
         orders[n].current = 0; orders[n++].alpha = alpha*OD_ALPHA_QUEUED/255;
     }
     int marked = 0;
@@ -897,6 +901,7 @@ static void od_track_unit(const u8 *unit, u32 tick, const u8 *player, int select
 static int g_ct_ok;   /* the scan's code is the one contacts.h comes from */
 #include "contacts.h"
 #include "incoming.h"
+#include "queued.h"
 #include "ruler.h"
 #include "targets.h"
 
@@ -948,7 +953,7 @@ static struct { const u8 *world, *player; u32 team; } g_od_round;
 /* Forgets everything that belongs to one match. The next can have its world at the same address, so an absent player
  * and a sim clock that went back mean a new one as well. */
 static int g_od_clock;
-static void od_match_over(void) { g_ct_enemies = 0; g_od_world = g_ar_world = 0; g_od_tracked = 0; g_od_clock = 0; air_forget(); in_forget(); }
+static void od_match_over(void) { g_ct_enemies = 0; g_od_world = g_ar_world = 0; g_od_tracked = 0; g_od_clock = 0; air_forget(); in_forget(); qr_forget(); }
 
 /* The match's world, the local player and team; forgets tracked ids when the match or the distance scale changed.
  * Leaves g_od_round.player 0 when there is nothing to show. */
@@ -987,6 +992,7 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
             for (u32 i = 0; i < count; i++) od_track_unit((const u8 *)list[i],tick,player,1);
     }
     if (g_orders_always) od_track_all(tick,player);
+    qr_begin();
     if (g_orders_targets && g_tg_ok) tg_update(f,team,tick); else g_tg_n = 0;
     if (g_orders_incoming && g_in_ok) { in_scan(player,tick); in_draw(f,player); } else g_in_n = 0;
     for (u32 i = 0; i < g_od_tracked;) {

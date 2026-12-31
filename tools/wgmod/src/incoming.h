@@ -160,22 +160,24 @@ static int in_vehicle(u32 id, in_question *q)
 static void in_place_set(in_place *p, const float *at)
 { p->x = at[0]; p->y = at[1]; p->ground = 0xFF; p->road = 3; p->node = 0xFFFF; }   /* 0xB210C0 */
 
-/* Asks for the way of unit id and keeps its corners in r; r->n stays 0 when there is no answer. */
-static void in_plan(in_route *r, u32 id, const float *from, const float *to)
+/* Asks for the way of unit id and puts its corners in out, `most` at the most; 0 when there is no answer. us: the time it
+ * took is added. queued.h asks as well. */
+static u32 in_ask(u32 id, const float *from, const float *to, int fast, float (*out)[2], u32 most, u32 *us)
 {
     static u32 logged;
     in_question q;
     memset(&q,0,sizeof q);
-    if (!in_vehicle(id,&q)) return;
+    if (!in_vehicle(id,&q)) return 0;
     in_place_set(&q.from,from); in_place_set(&q.to,to);
-    q.radius = *g_in_radius; q.roads = r->fast ? 2 : 1;
+    q.radius = *g_in_radius; q.roads = fast ? 2 : 1;
     const u8 *world = (const u8 *)*g_los_terrain_manager;
     const u8 *graphs = mapped_ptr(world,0x30) ? (const u8 *)*(const u32 *)(world+0x28) : 0;
     void *finder = graphs ? (void *)*(const u32 *)(world+0x2C) : 0;
     if (!mapped_ptr(graphs,0x2C) || !mapped_ptr(finder,4) || !mapped_ptr((const void *)*(const u32 *)(graphs+0x18+q.kind*4),0x20) ||
-        (q.kind == 1 && !mapped_ptr((const void *)*(const u32 *)(graphs+0x18+3*4),0x20))) return;   /* it may turn to kind 3 */
+        (q.kind == 1 && !mapped_ptr((const void *)*(const u32 *)(graphs+0x18+3*4),0x20))) return 0;   /* it may turn to kind 3 */
     static in_answer a;
     long long t0 = 0, t1 = 0;
+    u32 n = 0;
     QueryPerformanceCounter(&t0);
     g_in_open(&a);
     if (g_in_find(finder,&q,&a) && a.count && a.count <= 4096 && mapped_ptr(a.segment,a.count*0x20)) {
@@ -185,22 +187,24 @@ static void in_plan(in_route *r, u32 id, const float *from, const float *to)
             memcpy(g_od_way[k],a.segment+i*0x20+0xC,8);
             if (!los_finite(g_od_way[k][0]) || !los_finite(g_od_way[k][1])) { k = 0; break; }
         }
-        k = od_thin(g_od_way,k,IN_POINTS);
-        r->n = k > IN_POINTS ? 0 : k;
-        memcpy(r->p,g_od_way,r->n*sizeof r->p[0]);
-        if (r->n < 2 || !los_finite(r->p[0][0]) || !los_finite(r->p[0][1])) r->n = 0;
+        k = od_thin(g_od_way,k,most);
+        n = k > most ? 0 : k;
+        memcpy(out,g_od_way,n*sizeof out[0]);
+        if (n < 2 || !los_finite(out[0][0]) || !los_finite(out[0][1])) n = 0;
     }
     u32 count = a.count;
     g_in_close(&a);
     QueryPerformanceCounter(&t1);
+    if (us) *us += los_elapsed_us(t0,t1);
     if (logged < 12) {
         logged++;
         sbuf b = SBUF(200);
-        sb_s(&b,"dui: orders: route of a bought unit planned, id "); sb_x(&b,id); sb_s(&b,", kind "); sb_u(&b,q.kind);
-        sb_s(&b,r->fast ? ", fast" : ", not fast"); sb_s(&b,", segments "); sb_u(&b,count); sb_s(&b,", points "); sb_u(&b,r->n);
-        if (g_los_frequency > 0) { sb_s(&b,", ms "); sb_f(&b,(float)((double)(t1-t0)*1000/(double)g_los_frequency),2); }
+        sb_s(&b,"dui: orders: route planned, id "); sb_x(&b,id); sb_s(&b,", kind "); sb_u(&b,q.kind);
+        sb_s(&b,fast ? ", fast" : ", not fast"); sb_s(&b,", segments "); sb_u(&b,count); sb_s(&b,", points "); sb_u(&b,n);
+        sb_s(&b,", us "); sb_u(&b,los_elapsed_us(t0,t1));
         sb_log(&b);
     }
+    return n;
 }
 
 /* The route of purchase i, planned if it is new or goes elsewhere now; 0 while there is none. */
@@ -218,7 +222,7 @@ static const in_route *in_route_of(u32 i, const u8 *p, const float *from, const 
     if (!r || g_in_planned || g_in[i].mover == ~0u) return r && r->production && r->n ? r : 0;
     g_in_planned = 1;
     r->production = g_in[i].production; r->fast = fast; r->n = 0; r->to[0] = to[0]; r->to[1] = to[1];
-    in_plan(r,g_in[i].mover,from,to);
+    r->n = in_ask(g_in[i].mover,from,to,(int)fast,r->p,IN_POINTS,0);
     return r->n ? r : 0;
 }
 

@@ -62,7 +62,7 @@ static int g_rail_redraw = 1, g_rail_timer = 1, g_los_overlay = 1, g_los_alt_dou
 static u32 g_los_overlay_opacity = 100, g_los_overlay_grid_metres = 100, g_los_overlay_cells = 512, g_los_overlay_budget = 3000;
 static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once;
 static u32 g_label_tile_scale = 100, g_label_tile_name_ms = 500;
-static int g_orders_targets = 1, g_orders_incoming = 1, g_start_airport = 1, g_start_groups, g_start_3d, g_selection = 1, g_minimap_compass = 1, g_income_decimals = 1, g_countdown = 1, g_weapon_icons, g_orders = 1, g_artillery = 1, g_orders_always, g_air_bombs = 1, g_air_path = 1, g_air_heli_path = 1, g_air_alert = 1;
+static int g_orders_queued_routes = 1, g_orders_targets = 1, g_orders_incoming = 1, g_start_airport = 1, g_start_groups, g_start_3d, g_selection = 1, g_minimap_compass = 1, g_income_decimals = 1, g_countdown = 1, g_weapon_icons, g_orders = 1, g_artillery = 1, g_orders_always, g_air_bombs = 1, g_air_path = 1, g_air_heli_path = 1, g_air_alert = 1;
 static int g_label_redesign = 1, g_label_tiles = 1, g_label_lock_tile = 1, g_label_crit_line = 1, g_label_stun_stripes = 1, g_label_morale_ring = 1;
 static int g_events_enabled = 1, g_events_offscreen = 1, g_events_match_start, g_events_match_end, g_events_score_margin = 1;
 static u32 g_events_merge_ms = 15000, g_events_sound_ms = 1500, g_events_damage_min = 2, g_events_suppression_min = 200, g_events_hit_ms = 6000;

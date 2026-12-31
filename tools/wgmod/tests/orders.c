@@ -41,7 +41,7 @@ static int g_los_fast;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
 static u32 g_orders_always_opacity = 100;
 static int g_artillery, g_air_bombs, g_air_path, g_air_heli_path, g_air_alert, g_orders_always, g_eyes_once;
-static int g_orders = 1, g_orders_incoming = 1, g_orders_targets = 1;
+static int g_orders = 1, g_orders_incoming = 1, g_orders_targets = 1, g_orders_queued_routes = 1;
 /* No builder thread: the mesh is made while drawing. fan.c starts a real one. */
 #define IMPORT static
 static int with_thread;
@@ -1009,6 +1009,50 @@ static int orders_test_main(void)
         *(u32 *)(ghost+0x3C) = 0; refresh(); CHECK(!p->h.strips);
         put_ghost(); g_orders_incoming = 0; refresh(); CHECK(!p->h.strips && !in_waiting(STACK)); g_orders_incoming = 1;
         *(u32 *)(ghost+0x3C) = 0;
+
+        /* A Move queued with Shift goes along the way the path finder gives, asked for once while the unit drives. */
+        {
+            set_selection(1,(u32)units[0],0);
+            *(u32 *)(state[0]+0x10) = tokens[0x18/4]; *(u32 *)(state[0]+0x18) = (u32)move_params;
+            *(float *)(move_params+4) = 400; *(float *)(move_params+8) = 100;
+            *(u32 *)(group1+0x88) = tokens[0x18/4]; *(u32 *)(group1+0x90) = 0; group1[OD_GROUP_OPTIONS+1] = 1;
+            { float place[3] = {900,300,0}; memcpy(group1+0xBC,place,12); }
+            u32 asked = in_asked;
+            for (u32 i = 0; i < 8; i++) { *(float *)(spatial[0]+0x30) += 5; refresh(); }
+            CHECK(in_asked == asked+1 && in_last.from.x == 400 && in_last.from.y == 100 && in_last.to.x == 900 && in_last.to.y == 300 && in_last.roads == 1);
+            const od_strip *leg = 0;
+            for (u32 i = 0; i < p->h.strips; i++) if (p->strip[i].colour >> 24 == OD_ALPHA_QUEUED && p->strip[i].pairs > 2) leg = &p->strip[i];
+            CHECK(leg && !in_opened);
+            int corner = 0;
+            if (leg) {
+                for (u32 i = 0; i < leg->pairs; i++) corner |= los_close(centre(p,leg,i,0),400,.01f) && los_close(centre(p,leg,i,1),-200,.01f);
+                CHECK(corner && los_close(centre(p,leg,0,0),400,.01f) && los_close(centre(p,leg,0,1),100,.01f));
+            }
+            /* moved elsewhere, or made a fast move: asked again */
+            { float place[3] = {950,300,0}; memcpy(group1+0xBC,place,12); }
+            refresh(); refresh(); CHECK(in_asked == asked+2 && in_last.to.x == 950);
+            group1[OD_GROUP_OPTIONS+1] = 0; refresh(); refresh(); CHECK(in_asked == asked+3 && in_last.roads == 2);
+            /* no answer: straight, and not asked for over and over; an attack is always straight */
+            in_segment_count = 0; { float place[3] = {960,300,0}; memcpy(group1+0xBC,place,12); }
+            for (u32 i = 0; i < 6; i++) refresh();
+            CHECK(in_asked == asked+4); in_segment_count = 2;
+            *(u32 *)(group1+0x88) = tokens[0x24/4]; *(u32 *)(group1+0x90) = (u32)attack_params;
+            for (u32 i = 0; i < 4; i++) refresh();
+            CHECK(in_asked == asked+4);
+            *(u32 *)(group1+0x88) = tokens[0x18/4]; *(u32 *)(group1+0x90) = 0;
+            g_orders_queued_routes = 0; { float place[3] = {970,300,0}; memcpy(group1+0xBC,place,12); }
+            refresh(); refresh(); CHECK(in_asked == asked+4); g_orders_queued_routes = 1;
+            /* more legs than there is room for: every one shown keeps its route, none is asked for in turns */
+            float way[OD_MAX_PATH][2], a[2] = {0,0}, b[2] = {500,500};
+            for (u32 round = 0; round < 40; round++) { qr_begin(); for (u32 k = 0; k < 3000; k++) { g_qr_us = 0; od_planned(OWN,0x20000+k,a,b,0,way); } }
+            u32 before = in_asked;
+            for (u32 round = 0; round < 5; round++) { qr_begin(); for (u32 k = 0; k < 3000; k++) { g_qr_us = 0; od_planned(OWN,0x20000+k,a,b,0,way); } }
+            CHECK(in_asked == before);
+            /* the time of a refresh is limited */
+            qr_begin(); g_qr_us = QR_BUDGET_US; before = in_asked; b[0] = 777; CHECK(!od_planned(OWN,0x20001,a,b,0,way) && in_asked == before);
+            qr_forget(); set_selection(0,0,0); tick += OD_HOLD_MS+OD_FADE_MS+100; refresh(); g_od_tracked = 0;
+            *(u32 *)(group1+0x88) = tokens[0x24/4]; *(u32 *)(group1+0x90) = (u32)attack_params;
+        }
 
         /* The ruler: first click, the line follows the mouse, second click fixes it, a third starts over. */
         float *mouse = (float *)(cursor+0x0C);
