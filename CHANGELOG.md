@@ -4,6 +4,7 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
 
 ## Next
 - **Shift orders follow the way the unit will take,** by road for a fast move, before the unit gets to them. Switch: BATTLEFIELD, "Shift orders along their route".
+- **Line of sight works with several units selected.** It shows one of them; Tab or picking a stack in the unit panel moves it to another. Before, it followed the mouse.
 - **Line of sight for infantry in buildings is taken from the building.** It counts every firing position, starts almost at once and is whole in about a second, in tests outside the game. Before, the building was never recognised and the grid showed the view from the middle of the squad.
 
 ## v1.0-karolcha.5

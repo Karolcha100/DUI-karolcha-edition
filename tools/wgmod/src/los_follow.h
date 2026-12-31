@@ -44,12 +44,9 @@ static void los_follow_click(int left, int over_ui)
 
 static int los_follow_detached(const u8 *cursor, const u8 *selected)
 {
-    u32 count = *(const u32 *)(selected+0x30), id = 0xFFFFFFFFu;
-    const u32 *data = (const u32 *)*(const u32 *)(selected+0x2C);
-    if (count == 1 && mapped_ptr(data,4)) {
-        const u8 *unit = (const u8 *)*data;
-        if (mapped_ptr(unit,0x24)) id = *(const u32 *)(unit+0x20);
-    }
+    u32 count = *(const u32 *)(selected+0x30);
+    const u8 *unit = los_selection_unit(selected);
+    u32 id = unit ? *(const u32 *)(unit+0x20) : 0xFFFFFFFFu;
     int changed = count != g_los_follow_selected_count || id != g_los_follow_selected_id;
     g_los_follow_selected_count = count; g_los_follow_selected_id = id;
     u32 before, after;
@@ -65,6 +62,6 @@ static int los_follow_detached(const u8 *cursor, const u8 *selected)
             else if (before & LOS_FOLLOW_ALT) after |= LOS_CONTROL_FOLLOW_MOUSE;
         }
     } while (!__sync_bool_compare_and_swap(&g_los_controls,before,after));
-    /* No selection or a stack: the cursor observer. */
-    return count != 1 || (after & LOS_CONTROL_FOLLOW_MOUSE) != 0;
+    /* No selection: the cursor observer. */
+    return !count || (after & LOS_CONTROL_FOLLOW_MOUSE) != 0;
 }

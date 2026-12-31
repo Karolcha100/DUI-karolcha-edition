@@ -145,7 +145,7 @@ Slopcode warning: vibe coded with Claude.
 ### Line of Sight Tool
 Hold down Alt to see a mesh showing the unit's exact line of sight. Double tap to toggle, or left click on the ground to freely move it around. If you additionally use the sidebar redesign (see below) you also get access to rings showing your unit's stealth/optics thresholds, weapons range, supply units' supply, and a cone showing the direction of armored units' front armor.
 
-Note: with Alt this only works when a single unit is selected. Layers clicked on in the sidebar without Alt stay on for the selected unit, or the first one of a stack.
+Note: with several units selected it shows one of them. Pick a stack in the unit panel, or press Tab before you hold Alt, to see another. Layers clicked on in the sidebar without Alt stay on for the same unit.
 
 <img width="1522" height="1191" alt="image" src="https://github.com/user-attachments/assets/97479ae2-a11d-4309-8512-2da6958b1ed6" />
 

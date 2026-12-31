@@ -59,8 +59,9 @@ The **ground line-of-sight overlay** is available with `[los] enabled=1`. Hold l
 selected it follows the ground under the mouse; selecting one ground unit or helicopter anchors it to
 that unit. With left Alt held, left-click the ground (not a unit or the HUD) to switch to mouse tracking while keeping the unit selected
 (a click that places an order picked from the order panel or by hotkey does not switch);
-click a unit to follow it again. Changing the selected unit also restores unit tracking. With a stack (more
-than one unit) selected it follows the mouse, as with no selection. The viewing team must have identified a selected unit; merely spotted,
+click a unit to follow it again. Changing the selected unit also restores unit tracking. With several units
+selected it shows one of them: the first that can spot ground units, and the same one while it stays selected. Picking a stack
+in the unit panel, or with Tab, moves it there. The viewing team must have identified a selected unit; merely spotted,
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
 (`grid_m`, default 25 tactical metres) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
@@ -77,7 +78,7 @@ terrain-following resupply-radius circle, uncaptioned, before the rings of any w
 The radius comes from the game's resolved supply range for that unit, including its default-range
 fallback. It shows geometric reach even when supply is empty or switched off, rather than promising
 an active transfer. Suppliers without ground optics (FOBs, supply helicopters) show only that WPN
-circle: no mesh, detection rings or FA cone. The same single-unit selection and viewing-team
+circle: no mesh, detection rings or FA cone. The same selection and viewing-team
 identification checks apply. Planes do not activate either detection mode but keep their weapon rings.
 
 Right Alt does nothing, and neither key does anything in the armory or menus. The tool exists only while left Alt is held: the rail buttons

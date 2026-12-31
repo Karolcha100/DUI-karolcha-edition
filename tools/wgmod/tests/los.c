@@ -1696,13 +1696,13 @@ static void check_supply_radius(void)
         for (u32 i = 0; i < 20; i++) { tick += 10; los_update(cursor,0); }
         emitted = 0; los_render_extras(batch); CHECK(emitted == 60);
     }
-    /* Identification, viewing team and single-selection gates still apply,
+    /* Identification, viewing team and selection gates still apply,
      * including a stale published frame after a failed publication lock. */
     visibility_module[0x28] = 1; g_los_extras_exchange = 1;
     los_update(cursor,0); g_los_extras_exchange = 0;
     emitted = 0; los_render_extras(batch); CHECK(!emitted);
     visibility_module[0x28] = 2;
-    *(u32 *)(selection+0x30) = 2; los_update(cursor,0);
+    *(u32 *)(selection+0x30) = 0; los_update(cursor,0);
     emitted = 0; los_render_extras(batch); CHECK(!emitted);
     *(u32 *)(selection+0x30) = 1;
     /* Missing/foreign supply modules return ordinary units to the normal tool. */
@@ -2001,8 +2001,8 @@ static void check_extra_features(void)
     /* Fully exercise the cursor -> bounded producer -> owned renderer path
      * with no Alt and no optics mode. Rotation updates without a LOS sweep. */
     memset(&f->header,0,sizeof f->header);
-    *(u32 *)(selection+0x30) = 1; static u32 selected_unit; selected_unit = (u32)shooter;
-    *(u32 *)(selection+0x2C) = (u32)&selected_unit; cursor[0x70] = 1;
+    *(u32 *)(selection+0x30) = 1; static u32 selected_unit[3]; selected_unit[0] = (u32)shooter;
+    *(u32 *)(selection+0x2C) = (u32)selected_unit; cursor[0x70] = 1;
     u32 queries = ground_queries, snapshots = snapshot_calls;
     for (u32 i = 0; i < 10; i++) { tick += 10; los_update(cursor,0); }
     CHECK(f->header.next == f->header.total && f->header.armor);
@@ -2058,7 +2058,7 @@ static void check_extra_features(void)
     los_update(cursor,0); emitted = 0; los_render_extras(batch); CHECK(!emitted);
     g_los_extras_exchange = 0; emitted = 0; los_render_extras(batch); CHECK(!emitted);
     visibility_module[0x28] = 2;
-    *(u32 *)(selection+0x30) = 2; los_update(cursor,0);
+    *(u32 *)(selection+0x30) = 0; los_update(cursor,0);
     CHECK(g_los_extras_authorized_id == 0xFFFFFFFFu);
     *(u32 *)(selection+0x30) = 1;
     /* Slow terrain keeps the extra producer under its time/slot budget. */
@@ -2207,6 +2207,30 @@ static void check_follow_switching(float *position)
     *(u32 *)(selection+0x30) = 1; input_cursor(position); CHECK(g_los_authorized_id == 7);
 }
 
+/* Which of several selected units the tool shows. */
+static void check_selection_unit(void)
+{
+    static u8 other[2][sizeof shooter];
+    static u32 list[3];
+    u32 was_list = *(u32 *)(selection+0x2C), was_count = *(u32 *)(selection+0x30), was_optics = optics_array[8];
+    for (u32 i = 0; i < 2; i++) { memcpy(other[i],shooter,sizeof shooter); *(u32 *)(other[i]+0x20) = 9+i; }
+    optics_array[9] = 0; optics_array[10] = (u32)optics;
+    *(u32 *)(selection+0x2C) = (u32)list; *(u32 *)(selection+0x30) = 3;
+    /* 9 cannot spot: the first that can; and the same one wherever it is in the list */
+    list[0] = (u32)other[0]; list[1] = (u32)other[1]; list[2] = (u32)shooter;
+    *(u32 *)(selection+0x30) = 2; CHECK(los_selection_unit(selection) == other[1]);
+    *(u32 *)(selection+0x30) = 3; CHECK(los_selection_unit(selection) == other[1]);
+    list[0] = (u32)shooter; list[2] = (u32)other[1]; list[1] = (u32)other[0];
+    CHECK(los_selection_unit(selection) == other[1]);
+    /* gone from the selection: another one; none that can spot: the first; an unreadable entry is passed over */
+    *(u32 *)(selection+0x30) = 2; CHECK(los_selection_unit(selection) == shooter);
+    list[0] = (u32)other[0]; *(u32 *)(selection+0x30) = 1; CHECK(los_selection_unit(selection) == other[0]);
+    list[0] = 0; list[1] = (u32)other[1]; *(u32 *)(selection+0x30) = 2; CHECK(los_selection_unit(selection) == other[1]);
+    *(u32 *)(selection+0x30) = 0; CHECK(!los_selection_unit(selection));
+    optics_array[9] = optics_array[10] = 0; optics_array[8] = was_optics;
+    *(u32 *)(selection+0x2C) = was_list; *(u32 *)(selection+0x30) = was_count;
+}
+
 static void check_cursor_and_mesh(void)
 {
     orig_cursor_input = normal_cursor_input;
@@ -2271,13 +2295,16 @@ static void check_cursor_and_mesh(void)
     los_toggle_optics(); tick += 16; input_cursor(position);
     CHECK(g_los_overlay_work.header.radius == mesh_radius && g_los_overlay_work.header.detection.count == 5);
     check_follow_switching(position);
-    /* A stack uses the cursor observer, even after a click on a unit; back to one unit
-     * restores unit tracking. */
+    /* Several selected: one of them is the observer. A click on the ground still goes over to the mouse, one on a
+     * unit comes back. */
     *(u32 *)(selection+0x30) = 2; tick += 16; input_cursor(position);
-    CHECK(g_los_authorized_id == LOS_CURSOR_ID && g_los_extras_authorized_id == 0xFFFFFFFFu &&
-          g_los_overlay_work.header.shooter_id == LOS_CURSOR_ID);
+    CHECK(g_los_authorized_id == 7 && g_los_overlay_work.header.shooter_id == 7);
+    CHECK(g_los_overlay_work.header.origin[0] == *(float *)(shooter_spatial+0x30));
+    los_follow_click(1,0); tick += 16; input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
+    tick += 16; input_cursor(position); CHECK(g_los_authorized_id == LOS_CURSOR_ID);
     hover_count = 1; los_follow_click(1,0); tick += 16; input_cursor(position); hover_count = 0;
-    CHECK(g_los_authorized_id == LOS_CURSOR_ID && !(g_los_controls & LOS_CONTROL_FOLLOW_MOUSE));
+    CHECK(g_los_authorized_id == 7 && !(g_los_controls & LOS_CONTROL_FOLLOW_MOUSE));
+    check_selection_unit();
     *(u32 *)(selection+0x30) = 1; tick += 16; input_cursor(position);
     CHECK(g_los_authorized_id == 7);
     *(u32 *)(selection+0x30) = 0; tick += 16; input_cursor(position);
@@ -2560,7 +2587,7 @@ static int los_test_main(void)
     *(float *)(shooter_spatial+0x38) = terrain_z(0,0);
     /* Normal cursor, no game LOS call, no target object, and continuous movement. */
     orig_cursor_feedback = normal_cursor; cursor[0x70] = 1;
-    static u32 selected_data[1]; selected_data[0] = (u32)shooter;
+    static u32 selected_data[3]; selected_data[0] = (u32)shooter;
     *(u32 *)(selection+0x2C) = (u32)selected_data; *(u32 *)(selection+0x30) = 1;
     los_overlay_clear(); g_los_motion_id = 0xFFFFFFFFu;
     u32 first_complete = 0, published_id = 0;
@@ -2593,10 +2620,9 @@ static int los_test_main(void)
     check_firing_rings();
     check_mesh_off();
     alt = 0; update_cursor(); CHECK(!g_los_overlay_published.header.active);
-    /* A stack's feedback samples the mouse (cursor+0C) for the cursor observer. */
+    /* Of several selected units, one is the observer. */
     alt = 1; update_cursor(); *(u32 *)(selection+0x30) = 2;
-    update_cursor(); CHECK(g_los_authorized_id == LOS_CURSOR_ID &&
-                           g_los_overlay_work.header.shooter_id == LOS_CURSOR_ID);
+    update_cursor(); CHECK(g_los_authorized_id == 7 && g_los_overlay_work.header.shooter_id == 7);
     *(u32 *)(selection+0x30) = 1;
     optics_array[8] = (u32)optics; *(u32 *)(shooter+0x20) = 8; update_cursor();
     CHECK(g_los_overlay_published.header.shooter_id == 8 && g_los_overlay_published.header.next == 0);

@@ -191,16 +191,16 @@ static int los_ground_height(float x, float y, float *height)
 #include "los_update.h"
 #include "los_mesh.h"
 
-/* The selected-feedback observer's update: a stack or a mouse override samples the mouse, one unit follows the
- * feedback position. */
+/* The selected-feedback observer's update: a mouse override samples the mouse, a selection follows the feedback
+ * position. */
 static void los_feedback_update(void *cursor, void *position)
 {
     u8 *c = cursor, *selected = (u8 *)*(u32 *)(c+0x3C);
     /* Calls nested in shared input only forward: that hook owns the worker.
-     * A stack or a mouse override uses the cursor observer, so sample the mouse. */
-    u32 count = mapped_ptr(selected,0x34) ? *(u32 *)(selected+0x30) : 0;
-    if (!mapped_ptr(selected,0x34) || count)
-        los_update(cursor,count != 1 || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
+     * A mouse override uses the cursor observer, so sample the mouse. */
+    int readable = mapped_ptr(selected,0x34);
+    if (!readable || *(u32 *)(selected+0x30))
+        los_update(cursor,!readable || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
 }
 
 static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, void *position, int flag)

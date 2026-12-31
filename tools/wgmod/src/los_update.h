@@ -97,14 +97,13 @@ static void los_update_none(void)
     los_update_stop();
 }
 
-/* The selection's first unit while weapon ranges or the armor cone are pinned to it, if the team has identified it. */
+/* The selection's unit (los_selection_unit) while weapon ranges or the armor cone are pinned to it, if the team has identified it. */
 static const u8 *los_pinned_unit(const u8 *selected)
 {
     u32 pins = los_controls_shown_of(los_controls_raw() & LOS_CONTROL_PINNED);
-    const u32 *list = (const u32 *)*(const u32 *)(selected+0x2C);
-    if (!(pins & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR)) || !*(const u32 *)(selected+0x30) || !mapped_ptr(list,4)) return 0;
-    const u8 *unit = (const u8 *)*list;
-    return mapped_ptr(unit,0x144) && los_selection_identified(unit) ? unit : 0;
+    if (!(pins & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR))) return 0;
+    const u8 *unit = los_selection_unit(selected);
+    return unit && los_selection_identified(unit) ? unit : 0;
 }
 
 static int g_los_eyes_again;    /* something changed in a garrison's sight: a new sweep, not the engine's slow one */
@@ -127,8 +126,7 @@ static void los_update(void *cursor, const float *position)
         los_update_none(); return;
     }
     if (!mapped_ptr(selected,0x34)) { los_update_none(); return; }
-    u32 selected_count = *(u32 *)(selected+0x30);
-    /* Pinned layers belong to the selection: its first unit when it has several, and never the mouse. */
+    /* Pinned layers belong to the selection and never follow the mouse. */
     int detached = session && los_follow_detached(c,selected);
     void *shooter = 0;
     los_ground_context ground;
@@ -142,12 +140,11 @@ static void los_update(void *cursor, const float *position)
         }
         los_log_once(LOS_DIAG_CURSOR_OBSERVER,"dui: LOS cursor observer accepted\n");
     } else {
-        if (!selected_count || (session && selected_count != 1) || !mapped_ptr((void *)*(u32 *)(selected+0x2C),4)) {
-            los_log_once(LOS_DIAG_SELECTION,"dui: LOS waiting: single selection has no unit list\n");
+        shooter = (void *)los_selection_unit(selected);
+        if (!shooter) {
+            los_log_once(LOS_DIAG_SELECTION,"dui: LOS waiting: the selection has no unit to read\n");
             los_update_none(); return;
         }
-        shooter = (void *)*(u32 *)*(u32 *)(selected+0x2C);
-        if (!mapped_ptr(shooter,0x144)) { los_update_none(); return; }
         if (!los_selection_identified(shooter)) {
             los_log_once(LOS_DIAG_IDENTIFICATION,"dui: LOS unavailable: selected unit is not identified by the viewing team\n");
             los_update_none(); return;

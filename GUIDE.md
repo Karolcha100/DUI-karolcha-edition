@@ -104,7 +104,7 @@ Larger text, scrolling with the wheel or the bar, and sliders for numbers. A dra
 | Click the player count | Players, then event log, then closed |
 
 ## Line of sight
-Hold left Alt with one unit selected. White grid means the unit cannot see that ground, clear ground means it can. With nothing or a whole stack selected, the tool follows the mouse at ground level, with a sight limit of 3500 m.
+Hold left Alt with a unit selected. White grid means the unit cannot see that ground, clear ground means it can. With several units selected it shows one of them; pick a stack in the unit panel, or press Tab before you hold Alt, to see another. With nothing selected the tool follows the mouse at ground level, with a sight limit of 3500 m. Alt+click on open ground does the same without losing the selection, and a click on a unit goes back.
 
 | Button | Shows |
 |---|---|

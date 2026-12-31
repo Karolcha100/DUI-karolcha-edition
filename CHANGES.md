@@ -47,6 +47,8 @@ The cost is about 12 MB more static memory.
 - **Everything on the ground was drawn twice a frame**: a match has two tactical-feedback proxies, each with your render task,
   over one batch (360 draws a second at 180 fps in the log). The second is skipped, and alphas are raised to look the same.
   With both changes the player had 180 fps almost all the time, after 120 to 150 at the same settings.
+- With several units selected, Alt shows the line of sight of one of them instead of the mouse (`los_selection_unit`): the first
+  that can spot ground units, kept while it stays selected.
 - Fixed: the building of a squad was never found, so its grid was that of the squad's centre. The LinkToDistrict module is the
   stack's, not the unit's: `B3A18A` turns the id into the stack's with `DAFE20` first (`src/los_garrison.h`, `unit_stack`).
 - Infantry in a building (`src/los_eyes.h`) goes over the grid position by position with one fan, instead of asking the engine
