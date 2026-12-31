@@ -138,6 +138,74 @@ static void a_path_through(u32 plane, float (*node)[5], u32 nodes, float (*item)
     }
 }
 
+/* ---- squares around what the selected units fire at ---- */
+static u32 squares(const od_frame *f, float *at, float *side, float *height)
+{
+    u32 n = 0;
+    for (u32 i = 0; i < f->h.orders; i++) {
+        const od_strip *s = &f->strip[i];
+        if (s->colour != TG_COLOUR) continue;
+        if (!n) {    /* its first two sides lie across from each other */
+            const od_strip *o = s+1;
+            for (u32 k = 0; k < 2; k++) at[k] = (centre(f,s,3,k)+centre(f,o,3,k))/2;
+            *side = od_length(centre(f,s,3,0)-centre(f,o,3,0),centre(f,s,3,1)-centre(f,o,3,1));
+            *height = centre(f,s,3,2);
+        }
+        for (u32 k = 0; k+1 < s->pairs; k++) {   /* every quad faces up, as an order's ribbon does */
+            const float *l = f->p[s->start+k*2].position, *r = f->p[s->start+k*2+1].position, *m = f->p[s->start+k*2+2].position;
+            CHECK((r[0]-l[0])*(m[1]-l[1])-(r[1]-l[1])*(m[0]-l[0]) > 0);
+        }
+        CHECK(strip_known(f,s)); n++;
+    }
+    CHECK(!(n%4));
+    return n/4;
+}
+static void targets_test(void)
+{
+    const od_frame *f = published();
+    float at[2], side, height;
+    u8 *T = a_turret[MINE-1], *seen = &a_vis[TANK][0x28+3*16];
+    g_orders_always = 0; g_tg_ok = 1; g_orders_targets = 1;
+    a_unit(TANK,1500,800,terrain(1500,800),18);
+    set_selection(1,(u32)a_units[MINE],0);
+    /* engaged: a weapon in use and the flag; seen by the local team (3) */
+    *seen = 2; AT(T,0x1B8,int) = 0; AT(T,0x120,u32) = TANK; T[0x1C8] = 0x80;
+    sim(1); CHECK(squares(f,at,&side,&height) == 1);
+    CHECK(los_close(at[0],1500,.1f) && los_close(at[1],800,.1f) && los_close(side,2*TG_HALF_M,.1f) && los_close(height,terrain(1500,800),4));
+    *seen = 1; sim(1); CHECK(squares(f,at,&side,&height) == 1);
+    /* gone from sight: nothing, though the turret still aims at it */
+    *seen = 0; sim(1); CHECK(!squares(f,at,&side,&height)); *seen = 2;
+    /* a pause in the fire: held for a moment, then gone */
+    T[0x1C8] = 0x7F; sim(1); CHECK(squares(f,at,&side,&height) == 1); sim(4); CHECK(!squares(f,at,&side,&height));
+    T[0x1C8] = 0x80; AT(T,0x1B8,int) = -1; sim(1); CHECK(!squares(f,at,&side,&height)); AT(T,0x1B8,int) = 0;
+    /* a place on the ground, a friend and nothing are no enemies */
+    AT(T,0x120,u32) = SPOT; sim(4); CHECK(!squares(f,at,&side,&height));
+    a_unit(CHOPPER,900,900,1100,OTHER_TEAM_ID); a_vis[CHOPPER][0x28+3*16] = 2;
+    AT(T,0x120,u32) = CHOPPER; sim(1); CHECK(!squares(f,at,&side,&height));
+    /* one in the air: the square is at its own height */
+    a_unit(CHOPPER,900,900,1400,18); sim(1);
+    CHECK(squares(f,at,&side,&height) == 1 && height == 1400);
+    AT(T,0x120,u32) = 0xFFFFFFFFu; sim(4); CHECK(!squares(f,at,&side,&height));
+    /* two selected units: a square per target, one when it is the same */
+    a_plane(ALLY,500,500,0,0,TEAM_ID);
+    u8 *T2 = a_turret[ALLY-1]; AT(T2,0x1B8,int) = 0; T2[0x1C8] = 0x80;
+    set_selection(2,(u32)a_units[MINE],(u32)a_units[ALLY]);
+    AT(T,0x120,u32) = AT(T2,0x120,u32) = TANK; sim(1); CHECK(squares(f,at,&side,&height) == 1);
+    AT(T2,0x120,u32) = CHOPPER; sim(4); CHECK(squares(f,at,&side,&height) == 2);
+    /* from afar it stays 32 pixels; a camera is needed for that, put in place by hand */
+    g_od_lens.ok = 1; g_od_lens.k = 1; memset(g_od_lens.w,0,sizeof g_od_lens.w); g_od_lens.w[3] = 4;
+    { static od_frame one; one.h.strips = one.h.next = 0; tg_square(&one,(const float [3]){1500,800,terrain(1500,800)});
+      one.h.orders = one.h.strips; CHECK(squares(&one,at,&side,&height) == 1 && los_close(side,2*TG_HALF_PX*4,.2f)); }
+    g_od_lens.ok = 0;
+    /* deselected, or switched off: nothing at once */
+    set_selection(1,(u32)a_units[ALLY],0); sim(1); CHECK(squares(f,at,&side,&height) == 1 && los_close(at[0],900,.1f));
+    g_orders_targets = 0; sim(1); CHECK(!squares(f,at,&side,&height)); g_orders_targets = 1;
+    set_selection(0,0,0); sim(1); CHECK(!squares(f,at,&side,&height) && !g_tg_n);
+    sim(20);
+    a_span[K_COMPANY][ALLY] = a_span[K_AIR_HANDLER][ALLY] = a_span[K_WEAPONS][ALLY] = 0;
+    a_span[K_COMPANY][CHOPPER] = a_span[K_COMPANY][TANK] = 0; T[0x1C8] = 0;
+}
+
 /* ---- the binoculars ---- */
 static u32 contacts, contact_by, contact_enemy, contact_more; static int contact_named;
 static int contact_alerts = 1;
@@ -416,7 +484,7 @@ static int aircraft_test(void)
     for (u32 i = 0; i < 40; i++) sim(3);
     CHECK(g_od_tracked == 1);
     g_orders_always = 0; sim(3); CHECK(!g_od_tracked);
-    g_orders = 0; contacts_test();
+    targets_test(); g_orders = 0; contacts_test();
     if (!failed) puts("aircraft: bomb countdowns, impacts, allies, path arcs, spotting, always-on orders and the binoculars pass");
     else printf("aircraft tests FAILED at line %d\n",failed);
     return failed != 0;

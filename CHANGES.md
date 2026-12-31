@@ -78,6 +78,11 @@ drawn between their neighbours' heights, and every line gets its coarse samples 
 selected were drawn at 59% strength: this is now `[orders] always_opacity`, 100 by default. A line shorter than the fade-in now
 reaches its full colour.
 
+**Long routes and targets** (`src/orders.h`, `src/targets.h`). A route of more than 129 points jumped from there straight to its
+end. Up to 4096 points are now read, and those that hardly change the line are left out until 511 remain; bought units' routes
+use the same code. `[orders] targets=1` puts a red square around each enemy a selected unit's turret is engaged with, only while
+the local team sees that enemy.
+
 **Larger options page** (`src/settings_layout.h`, `[panel] menu_scale=150`). The page used to shrink until its longest
 sub-tab fitted, which left the text about 8 px high on a small screen. It now keeps its size and scrolls by whole rows, with
 the mouse wheel or a scroll bar. Numbers have sliders between − and +; a value is applied and saved on release.
@@ -119,7 +124,7 @@ The violet, and the blue and red of the bought units' arrows, are not from the g
   paths and the enemy aircraft warning at work, and no faults.
 - In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
-- **Not tested in a match yet:** the stacked banners, the new options page, the order lines from afar, the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in game. Nothing was
+- **Not tested in a match yet:** the stacked banners, the new options page, long routes, the squares around targets, the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in game. Nothing was
   run on native Windows.
 
 **Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other
@@ -134,7 +139,7 @@ of the simulation every 10 s, so a match can be compared with its replay (`tests
 - Reverse-engineering notes: `tools/re/aircraft-notes.md` (bomb release, airplane and helicopter paths) and
   "Bought units" in `order-display-notes.md`.
 - New sources: `src/aircraft.h`, `src/los_record.h`, `src/unit_watch.h`, `src/contacts.h`,
-  `src/incoming.h`, `src/ruler.h`, `src/tile_names.h`.
+  `src/incoming.h`, `src/targets.h`, `src/ruler.h`, `src/tile_names.h`.
 - New patch sites: none. The features run in the existing LoS, order and rail hooks, behind their own fingerprints and
   fault guard.
 - The emulator check needs `pip install unicorn` and is skipped without it.

@@ -141,14 +141,15 @@ static void on_signal(int sig, siginfo_t *info, void *uc_)
 }
 
 #ifdef FUZZ_AIRCRAFT
-#define DRAWN 8   /* a plane's and a helicopter's dashes and arrowheads, one X of two arms and their edges */
+#define DRAWN 12  /* a plane's and a helicopter's dashes and arrowheads, one X of two arms and their edges, a target's square */
 static void reset_world(void)
 {
     for (u32 i = 0; i < NREGIONS; i++) memset(regions[i].p,0,regions[i].n);
     a_setup();
-    g_orders = g_artillery = 0; g_air_bombs = g_air_path = g_air_heli_path = g_air_alert = g_air_ok = 1; g_air_spotted = on_spotted;
+    g_artillery = 0; g_orders = g_orders_targets = g_tg_ok = 1; g_tg_n = g_od_tracked = 0; g_air_bombs = g_air_path = g_air_heli_path = g_air_alert = g_air_ok = 1; g_air_spotted = on_spotted;
     a_plane(MINE,-200000,0,40000,0,TEAM_ID); a_plane(ALLY,-200000,0,40000,0,TEAM_ID); a_plane(FOE,0,90000,40000,0,18);
     a_vis[FOE][0x28+3*16] = 2;
+    AT(a_turret[0],0x120,u32) = FOE; a_turret[0][0x1C8] = 0x80; set_selection(1,(u32)a_units[MINE],0);
     float node[3][5] = {{-210000,0,40000,1,0},{-100000,0,40000,1,0},{0,0,40000,1,0}}, item[2][3] = {{0,0,40000},{90000,0,40000}};
     a_path_through(MINE,node,3,item,2);
     AT(a_projectiles,0x30,u32) = 6; g_air_test_projectiles = a_projectiles;

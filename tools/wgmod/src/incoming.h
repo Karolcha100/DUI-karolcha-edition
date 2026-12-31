@@ -27,7 +27,7 @@
 /* mover: the unit that will drive there, or ~0. */
 static struct { u32 ghost, production, stack[3], mover; } g_in[IN_MAX];
 /* The planned routes, by purchase. to, fast: what each was planned for. */
-#define IN_POINTS  120
+#define IN_POINTS  (OD_MAX_PATH-2)
 typedef struct { u32 production, fast, n; float to[2], p[IN_POINTS][2]; } in_route;
 static in_route g_in_route[IN_MAX];
 static u32 g_in_planned;     /* one plan per refresh */
@@ -179,16 +179,15 @@ static void in_plan(in_route *r, u32 id, const float *from, const float *to)
     QueryPerformanceCounter(&t0);
     g_in_open(&a);
     if (g_in_find(finder,&q,&a) && a.count && a.count <= 4096 && mapped_ptr(a.segment,a.count*0x20)) {
-        /* Every corner, or an even choice of them when there are too many; always the first and the last. */
-        u32 step = (a.count+IN_POINTS-2)/(IN_POINTS-1);
-        memcpy(r->p[0],a.segment,8); r->n = 1;
-        for (u32 i = step-1;; i += step) {
-            if (i >= a.count) i = a.count-1;
-            const float *end = (const float *)(a.segment+i*0x20+0xC);
-            if (!los_finite(end[0]) || !los_finite(end[1])) { r->n = 0; break; }
-            r->p[r->n][0] = end[0]; r->p[r->n++][1] = end[1];
-            if (i == a.count-1 || r->n == IN_POINTS) break;
+        u32 k = 0;
+        memcpy(g_od_way[k++],a.segment,8);
+        for (u32 i = 0; i < a.count; i++, k++) {
+            memcpy(g_od_way[k],a.segment+i*0x20+0xC,8);
+            if (!los_finite(g_od_way[k][0]) || !los_finite(g_od_way[k][1])) { k = 0; break; }
         }
+        k = od_thin(g_od_way,k,IN_POINTS);
+        r->n = k > IN_POINTS ? 0 : k;
+        memcpy(r->p,g_od_way,r->n*sizeof r->p[0]);
         if (r->n < 2 || !los_finite(r->p[0][0]) || !los_finite(r->p[0][1])) r->n = 0;
     }
     u32 count = a.count;

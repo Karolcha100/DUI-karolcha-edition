@@ -298,6 +298,9 @@ default) does the same for your helicopters: straight to where they were sent, a
 **Orders always on** (`[orders] always=1`, off by default). The orders of all your units stay on screen.
 `always_opacity` (percent, default 100) makes those of units that are not selected fainter.
 
+**Targets** (`[orders] targets=1`, the default). A red square lies around every enemy that a selected unit's turret is engaged
+with, also while it reloads. It is at least 32 pixels wide, follows the target, and is there only while your side sees it.
+
 **Enemy aircraft warning** (`[events] enemy_aircraft=1`, the default; needs the event log). When your side comes to see an
 enemy plane: an alarm (`enemy_aircraft_spotted`), a row in the log and a banner beside the rail (`banner_aircraft_ms`). The type
 is named once the plane is identified. A plane out of sight for 30 s is announced again.
@@ -493,7 +496,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
 | `orders.h` | Visible orders: sim-side order/route/queue capture, ground ribbons and their submission |
 | `aircraft.h` | Bomb markers, flight paths and enemy planes coming into sight |
-| `incoming.h` / `ruler.h` | Bought units' way in; the distance tool |
+| `incoming.h` / `targets.h` / `ruler.h` | Bought units' way in; squares around the selected units' targets; the distance tool |
 | `tile_names.h` | The name of the status tile under the mouse |
 | `unit_watch.h` / `contacts.h` | The units whose bell or binoculars are on; what a watched unit sees |
 | `los_record.h` | The LoS mesh kept as finished quads; joined grid lines; off-screen culling |

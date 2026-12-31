@@ -373,6 +373,10 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
   waiting for `OD_QUERIES` were skipped; `always` drew unselected units at 150/255. Now `od_half`/`od_zoom` keep a width on
   screen, unknown heights are interpolated, and `always_opacity` is 100. The pull doubles between 1.5 and 3 km. To be
   confirmed in a match.
+- **a route turned into a straight line far away** (user, 2026-12-31). `od_route` kept 129 points and then the last one. It now
+  reads the whole list and thins it (`od_thin`). `dui.log` has `a long route, points N`, and says once when a planned route
+  ends more than 600 m from its order's goal, which still gives a straight line.
+- **targets**: turret `+0x120` (sim id), engaged flag `+0x1C8` bit 7, active weapon index `+0x1B8`; see `src/targets.h`.
 
 Not portable: anything relying on WARNO's NDF-driven configuration. The routes of queued (not yet
 started) orders do not exist until each order starts, so those legs are straight.

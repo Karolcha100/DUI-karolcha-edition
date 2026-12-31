@@ -40,7 +40,7 @@ static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opa
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
 static u32 g_orders_always_opacity = 100;
 static int g_artillery, g_air_bombs, g_air_path, g_air_heli_path, g_air_alert, g_orders_always, g_eyes_once;
-static int g_orders = 1, g_orders_incoming = 1;
+static int g_orders = 1, g_orders_incoming = 1, g_orders_targets = 1;
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"
 static const u8 *g_ar_test_clock;
@@ -499,6 +499,33 @@ static int orders_test_main(void)
         g_od_lens.ok = 0; CHECK(od_zoom(3200,2000,1000) == 1);
     }
 
+    /* A route of more points than a line can have: still along the road to its end, not straight from somewhere. */
+    {
+        static u8 winding[3000*0x34];
+        static float way[3000][2];
+        for (u32 i = 0; i < 3000; i++) {      /* a road of 8 m steps and wide bends, across the whole test map */
+            float t = (float)i*8/900, bend = t-(float)(int)t;
+            way[i][0] = 150+(float)i*1.5f; way[i][1] = 400+((int)t & 1 ? 1-bend : bend)*880;
+            memcpy(winding+i*0x34+4,way[i],8);
+        }
+        float keep_goal[2]; memcpy(keep_goal,move_params+4,8);
+        for (u32 n = 100; n <= 3000; n += 725) {
+            memcpy(move_params+4,way[n-1],8);
+            *(u32 *)(handler+0x25C) = (u32)winding; *(u32 *)(handler+0x260) = n; *(int *)(handler+0x264) = 0;
+            static float path[OD_MAX_PATH][2];
+            u32 k = od_route(OWN,(const float [2]){100,100},way[n-1],path);
+            CHECK(k > 2 && k < OD_MAX_PATH && path[0][0] == 100 && path[k-1][0] == way[n-1][0] && path[k-1][1] == way[n-1][1]);
+            for (u32 i = 0; i < n; i++) CHECK(off_path(way[i][0],way[i][1],(const float (*)[2])path,k) < 17);
+            for (u32 r = 0; r < 12; r++) refresh();
+            const od_frame *g = published();
+            for (u32 i = 0; i < g->strip[0].pairs; i++)
+                CHECK(off_path(centre(g,&g->strip[0],i,0),centre(g,&g->strip[0],i,1),(const float (*)[2])path,k) < 1);
+        }
+        memcpy(move_params+4,keep_goal,8);
+        *(u32 *)(handler+0x25C) = (u32)waypoints; *(u32 *)(handler+0x260) = 3; *(int *)(handler+0x264) = 1;
+        for (u32 r = 0; r < 3; r++) refresh();
+    }
+
     /* A route that ends far from the order's goal is another order's: a straight line to the goal instead. */
     *(u32 *)(handler+0x260) = 2;
     float *far = (float *)(waypoints+1*0x34+4);
@@ -936,7 +963,7 @@ static int orders_test_main(void)
         purchase[0x94] = 1; refresh(); refresh(); CHECK(in_asked == 3 && in_last.roads == 1);
         /* A long answer is thinned out, its ends kept. */
         in_segment_count = 390; ((float *)(production+0x48))[1] = 90; refresh(); refresh();
-        CHECK(in_asked == 4 && g_in_route[0].n <= IN_POINTS && g_in_route[0].n > IN_POINTS/2);
+        CHECK(in_asked == 4 && g_in_route[0].n <= IN_POINTS && g_in_route[0].n > 1);
         CHECK(g_in_route[0].p[g_in_route[0].n-1][1] == 90 && p->h.strips == 2);
         /* No answer, no vehicle: the straight line, and the finder is not pestered. */
         in_segment_count = 0; ((float *)(production+0x48))[1] = 50; for (u32 i = 0; i < 5; i++) refresh();

@@ -85,6 +85,7 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_FIELD,"ORDERS AND ARTILLERY","orders","enabled","Orders of selected units","The current order's route, then the queued ones.",ST_RESTART,g_orders,&g_los_overlay),
     ST_SWITCH(ST_FIELD,0,"orders","always","Orders of all your units, always","Routes and arrows stay when nothing is selected.",ST_LIVE,g_orders_always,&g_orders),
     ST_STEPS(ST_FIELD,0,"orders","always_opacity","Strength when not selected","Lower values make the orders of units that are not selected fainter.",ST_PERCENT,g_orders_always_opacity,&g_orders_always,0,0,20,100,10),
+    ST_SWITCH(ST_FIELD,0,"orders","targets","Square around their targets","A red square around the enemies the selected units are firing at, while your side sees them.",ST_LIVE,g_orders_targets,&g_orders),
     ST_SWITCH(ST_FIELD,0,"orders","incoming","Bought units on their way","A dashed arrow, blue or red as your side, from where they will enter to where you sent them.",ST_LIVE,g_orders_incoming,&g_orders),
     ST_SWITCH(ST_FIELD,0,"artillery","enabled","Artillery markers","Your own and allied salvos: aim, rounds in the air, rounds landed.",ST_RESTART,g_artillery,&g_los_overlay),
 

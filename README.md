@@ -99,6 +99,9 @@ Nothing to click. Give a bombing order and a red X appears at the target: **DROP
 ### Units on their way
 A dashed arrow shows where a unit you bought will enter and the way it will take, blue if you are on the left of the score, red if on the right. Switch: BATTLEFIELD, "Bought units on their way". To keep the orders of all your units on screen, there is "Orders of all your units, always". "Strength when not selected" makes those you have not selected fainter.
 
+### What a unit is firing at
+Select a unit and a red square marks each enemy it is firing at or reloading for. Enemies your side does not see are not marked. Switch: BATTLEFIELD, "Square around their targets".
+
 ### Status tiles
 Rest the mouse on a small tile beside a unit's label for half a second to read what it means. Under LABELS, "Tile names after" sets the time or switches this off, and "Tile size" the size.
 

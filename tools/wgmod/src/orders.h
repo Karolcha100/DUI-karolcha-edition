@@ -39,8 +39,9 @@
 #define OD_MAX_UNITS      384     /* tracked units (selected, fading, or all own ones with [orders] always) */
 #define OD_ALWAYS_SCAN_MS 250
 #define OD_MAX_QUEUED     8       /* Shift orders drawn after the current one */
-#define OD_MAX_PATH       130     /* route points per leg: the unit, then waypoints */
-#define OD_MAX_SAMPLES    1024    /* ground samples per leg */
+#define OD_MAX_WAY        4096    /* waypoints read of a route */
+#define OD_MAX_PATH       512     /* route points per leg: the unit, then waypoints; od_thin leaves out the least of more */
+#define OD_MAX_SAMPLES    2048    /* ground samples per leg */
 #define OD_MAX_STRIPS     4096
 #define OD_MAX_POINTS     65536
 #define OD_MAX_TEXTS      64      /* artillery marker captions (artillery.h) */
@@ -145,7 +146,7 @@ static u32 g_od_queries;
 static view_lens g_od_lens;           /* the camera at this refresh */
 
 /* One line per milestone, as los_log_once. */
-enum { OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROUTE, OD_DIAG_QUEUE,
+enum { OD_DIAG_OTHER_ROUTE, OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROUTE, OD_DIAG_QUEUE,
        OD_DIAG_QUEUE_MISSING, OD_DIAG_TARGET, OD_DIAG_FULL, OD_DIAG_MARKER, OD_DIAG_PULL, OD_DIAG_NO_PULL,
        OD_DIAG_QUEUE_UNIT, OD_DIAG_QUEUE_STACK, OD_DIAG_QUEUE_NO_STACK, OD_DIAG_PLACE, OD_DIAG_SLOT };
 static volatile u32 g_od_diagnostics;
@@ -551,6 +552,36 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     }
 }
 
+/* Leaves out points of way[0..n-1] that lie within a metre of the line without them, or within 2, 4 ... until at most `most`
+ * are left. From the end back, so that a unit on its way does not change the choice ahead of it. */
+static float g_od_way[OD_MAX_WAY+2][2];
+static u32 od_thin(float (*way)[2], u32 n, u32 most)
+{
+    for (float off = g_od_units; n > most && off < g_od_units*1e6f; off *= 2) {
+        u32 to = n-1, from = n-1;       /* kept so far: way[to..n-1]; from: where the first of them was */
+        while (from > 0) {
+            u32 next = from-1;
+            /* as far back as the line from `from` still passes everything skipped, 32 points at most */
+            while (next > 0 && from-next < 32) {
+                float dx = way[next-1][0]-way[from][0], dy = way[next-1][1]-way[from][1], l = od_length(dx,dy);
+                int fits = l > 0;
+                for (u32 k = next; fits && k < from; k++) {
+                    float px = way[k][0]-way[from][0], py = way[k][1]-way[from][1];
+                    float side = (px*dy-py*dx)/l, along = (px*dx+py*dy)/l;
+                    if (side > off || side < -off || along < -off || along > l+off) fits = 0;
+                }
+                if (!fits) break;
+                next--;
+            }
+            to--; way[to][0] = way[next][0]; way[to][1] = way[next][1];     /* to >= next: behind all that is still read */
+            from = next;
+        }
+        n -= to;
+        for (u32 i = 0; i < n; i++) { way[i][0] = way[to+i][0]; way[i][1] = way[to+i][1]; }
+    }
+    return n;
+}
+
 /* The remaining route of the unit's move towards goal: [start, waypoints being driven ... last]; 0 if none. */
 static u32 od_route(u32 id, const float start[2], const float goal[2], float (*path)[2])
 {
@@ -559,20 +590,31 @@ static u32 od_route(u32 id, const float start[2], const float goal[2], float (*p
     const u8 *wp = (const u8 *)*(const u32 *)(h+0x25C);
     u32 n = *(const u32 *)(h+0x260);
     int cur = *(const int *)(h+0x264);
-    /* A route is some tens of waypoints; a stale count must not walk megabytes past a valid pointer. */
-    if (!n || n > 4096 || cur < 0 || (u32)cur >= n || !mapped_ptr(wp,n*0x34)) return 0;
+    /* A stale count must not walk megabytes past a valid pointer. */
+    if (!n || n > OD_MAX_WAY || cur < 0 || (u32)cur >= n || !mapped_ptr(wp,n*0x34)) return 0;
     const float *end = (const float *)(wp+(n-1)*0x34+4);
     float slack = g_od_units*OD_ROUTE_SLACK_M;
-    if (!los_finite(end[0]) || !los_finite(end[1]) ||
-        !(od_length(end[0]-goal[0],end[1]-goal[1]) <= slack)) return 0;
+    if (!los_finite(end[0]) || !los_finite(end[1])) return 0;
+    if (!(od_length(end[0]-goal[0],end[1]-goal[1]) <= slack)) {
+        od_log_once(OD_DIAG_OTHER_ROUTE,"dui: orders: a planned route ends elsewhere than its order; a straight line instead\n");
+        return 0;
+    }
     u32 k = 0;
-    path[k][0] = start[0]; path[k][1] = start[1]; k++;
+    g_od_way[k][0] = start[0]; g_od_way[k][1] = start[1]; k++;
     for (u32 i = (u32)cur; i < n; i++) {
-        if (k == OD_MAX_PATH-1) i = n-1;     /* very long routes: keep the end */
         const float *w = (const float *)(wp+i*0x34+4);
         if (!los_finite(w[0]) || !los_finite(w[1])) continue;
-        path[k][0] = w[0]; path[k][1] = w[1]; k++;
+        g_od_way[k][0] = w[0]; g_od_way[k][1] = w[1]; k++;
     }
+    static u32 longest = 128;
+    if (k > longest*2) {
+        longest = k;
+        sbuf b = SBUF(100);
+        sb_s(&b,"dui: orders: a long route, points "); sb_u(&b,k); sb_log(&b);
+    }
+    k = od_thin(g_od_way,k,OD_MAX_PATH-1);
+    if (k >= OD_MAX_PATH) return 0;
+    memcpy(path,g_od_way,k*sizeof path[0]);
     od_log_once(OD_DIAG_ROUTE,"dui: orders: following a unit's planned route\n");
     return k;
 }
@@ -835,6 +877,7 @@ static int g_ct_ok;   /* the scan's code is the one contacts.h comes from */
 #include "contacts.h"
 #include "incoming.h"
 #include "ruler.h"
+#include "targets.h"
 
 /* [orders] always: every own unit is tracked, found through its stack module as ar_scan does. */
 static u32 g_od_last_all;
@@ -923,6 +966,7 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
             for (u32 i = 0; i < count; i++) od_track_unit((const u8 *)list[i],tick,player,1);
     }
     if (g_orders_always) od_track_all(tick,player);
+    if (g_orders_targets && g_tg_ok) tg_update(f,team,tick); else g_tg_n = 0;
     if (g_orders_incoming && g_in_ok) { in_scan(player,tick); in_draw(f,player); } else g_in_n = 0;
     for (u32 i = 0; i < g_od_tracked;) {
         od_track *t = &g_od_track[i];
@@ -1115,6 +1159,13 @@ static void install_orders(void)
     g_ct_ok = g_air_ok && !WG_FEATURE_OFF(WF_CONTACTS) && images_match(g_ct_guards,sizeof g_ct_guards/sizeof g_ct_guards[0]) &&
         images_match(g_id_guards,sizeof g_id_guards/sizeof g_id_guards[0]);
     if (!g_ct_ok) log_s("dui: contacts: the binoculars are off (faults, or a scanner layout fingerprint mismatch)\n");
+    /* Turrets: the UI copy at +1B4, its active weapon and engaged flag as published, the target +120. */
+    static const wg_fingerprint turrets[] = {
+        {0x5BA420,0x7,0x040E5B35u}, {0xD8FD3E,0x24,0xA3DD7F97u}, {0xD891F1,0x7,0xE24CD590u}, {0xD90147,0x18,0x8135D367u}
+    };
+    g_tg_ok = images_match(g_ar_guards,sizeof g_ar_guards/sizeof g_ar_guards[0]) &&
+        images_match(turrets,sizeof turrets/sizeof turrets[0]);
+    if (!g_tg_ok) log_s("dui: orders: no squares around targets (turret layout fingerprint mismatch)\n");
     g_in_ok = images_match(g_in_guards,sizeof g_in_guards/sizeof g_in_guards[0]);
     if (!g_in_ok) log_s("dui: orders: bought units' way in is off (purchase layout fingerprint mismatch)\n");
     /* Camera chain for the ribbons' pull toward the eye (camera.h): HUD getter, Space descriptor, camera
