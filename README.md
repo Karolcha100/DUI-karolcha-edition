@@ -49,6 +49,8 @@ You can play against people who do not have the mod. A 28-minute network match a
 
 Every setting named here is in the game: options menu (from the main menu, or Escape in battle), then the **DOSTOYEVSKY UI** tab in the top right corner. It is saved at once. Rows marked AFTER RESTART need the game started again.
 
+The page scrolls with the mouse wheel or the bar on its right. Drag a slider or click − and + to change a number; a dragged value counts when you let go. If the text is too small or too large, change "Size of this menu" under HUD.
+
 ### Bell: tell me when this unit is attacked
 1. Select one of your units. Two small buttons appear at the left edge of the unit panel, at the bottom of the screen. The lower one is the bell.
 2. Click it. It turns orange, which means it is on. It covers every unit of the selected stack.

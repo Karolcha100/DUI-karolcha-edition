@@ -71,6 +71,10 @@ after its first alert. Space follows the newest banner while it is up.
 **Stacked banners** (`src/banners.h`). Up to five stand one under the other, each kind for its own time
 (`[events] banner_aircraft_ms`, `banner_attack_ms`, `banner_contact_ms`, all 6000; 0 = none).
 
+**Larger options page** (`src/settings_layout.h`, `[panel] menu_scale=150`). The page used to shrink until its longest
+sub-tab fitted, which left the text about 8 px high on a small screen. It now keeps its size and scrolls by whole rows, with
+the mouse wheel or a scroll bar. Numbers have sliders between − and +; a value is applied and saved on release.
+
 **Tile size** (`[labels] tile_scale=100`). Status and lock-on tiles scale apart from the label, and stay readable on small,
 distant labels.
 
@@ -108,7 +112,7 @@ The violet, and the blue and red of the bought units' arrows, are not from the g
   paths and the enemy aircraft warning at work, and no faults.
 - In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
-- **Not tested in a match yet:** the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in game. Nothing was
+- **Not tested in a match yet:** the stacked banners, the new options page, the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in game. Nothing was
   run on native Windows.
 
 **Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other

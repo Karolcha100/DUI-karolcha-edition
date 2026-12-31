@@ -37,6 +37,7 @@ static int g_panel_redraw;      /* [panel] redraw: selected-unit panel replaceme
 static int g_panel_batch = 1;   /* one vertex batch per frame; 0 (one FillRect per rectangle) only as the fallback when the batch path does not match the exe */
 static int g_panel_detail_always;   /* [panel] fire_detail=1: fire detail above every weapon, not only engaged ones */
 static u32 g_panel_scale = 125;     /* [panel] scale: percentage of the redesigned panel's original size */
+static u32 g_menu_scale = 150;      /* [panel] menu_scale: the options page, percent of the game's HUD size */
 static int g_selection;         /* [selection] enabled: unit, control group and airport tabs on the left (selection.h) */
 static int g_start_3d;          /* [selection] start_3d: a match starts with the 3D view on */
 static int g_start_groups;      /* [selection] start_groups: ... with the GROUPS tab open */
@@ -132,6 +133,8 @@ static void load_config(HANDLE self)
     g_panel_scale = GetPrivateProfileIntA("panel", "scale", 125, path);
     if (g_panel_scale > 200) g_panel_scale = 125;
     if (g_panel_scale < 75) g_panel_scale = 75;   /* smaller, the text can't shrink any more and overlaps */
+    g_menu_scale = GetPrivateProfileIntA("panel", "menu_scale", 150, path);
+    if (g_menu_scale < 100 || g_menu_scale > 200) g_menu_scale = 150;
     g_selection = (int)GetPrivateProfileIntA("selection", "enabled", 1, path) != 0;
     g_start_3d = (int)GetPrivateProfileIntA("selection", "start_3d", 0, path) != 0;
     g_start_groups = (int)GetPrivateProfileIntA("selection", "start_groups", 0, path) != 0;
