@@ -71,6 +71,13 @@ after its first alert. Space follows the newest banner while it is up.
 **Stacked banners** (`src/banners.h`). Up to five stand one under the other, each kind for its own time
 (`[events] banner_aircraft_ms`, `banner_attack_ms`, `banner_contact_ms`, all 6000; 0 = none).
 
+**Order lines from afar and in numbers** (`src/orders.h`). Three causes, three fixes. A line was a fixed 5 m, less than a pixel
+from a high camera: it is now at least about 3 pixels wide, and arrowheads, circles and dashes grow with it. Stretches whose
+ground height was still waiting for the per-refresh budget were left out, which showed as holes with many units: they are now
+drawn between their neighbours' heights, and every line gets its coarse samples first. With `always=1`, units that were not
+selected were drawn at 59% strength: this is now `[orders] always_opacity`, 100 by default. A line shorter than the fade-in now
+reaches its full colour.
+
 **Larger options page** (`src/settings_layout.h`, `[panel] menu_scale=150`). The page used to shrink until its longest
 sub-tab fitted, which left the text about 8 px high on a small screen. It now keeps its size and scrolls by whole rows, with
 the mouse wheel or a scroll bar. Numbers have sliders between − and +; a value is applied and saved on release.
@@ -112,7 +119,7 @@ The violet, and the blue and red of the bought units' arrows, are not from the g
   paths and the enemy aircraft warning at work, and no faults.
 - In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
-- **Not tested in a match yet:** the stacked banners, the new options page, the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in game. Nothing was
+- **Not tested in a match yet:** the stacked banners, the new options page, the order lines from afar, the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in game. Nothing was
   run on native Windows.
 
 **Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other

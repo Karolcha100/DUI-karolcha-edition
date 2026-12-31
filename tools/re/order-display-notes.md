@@ -368,6 +368,11 @@ The parameter classes are in namespace `IA::Order` (RTTI `.?AVTMoveOrderParamete
   UI thread from the rail, panel and minimap Draw hooks and stored as values (view.h). Confirm that lines stay whole
   at full zoom-out, and `orders: lines pulled toward the camera eye` in `wgmod.log`; `no camera eye yet` means none
   of those hooks ran or the chain failed. If gaps remain, raise `OD_PULL`; if lines draw over hills in front, lower it.
+- **lines broke up from afar, some see-through with many units** (user, 2026-12-31). The log had no `frame full` and no
+  failed mesh allocation. Causes found by reading: 5 m is under a pixel from a high camera; quads whose height was still
+  waiting for `OD_QUERIES` were skipped; `always` drew unselected units at 150/255. Now `od_half`/`od_zoom` keep a width on
+  screen, unknown heights are interpolated, and `always_opacity` is 100. The pull doubles between 1.5 and 3 km. To be
+  confirmed in a match.
 
 Not portable: anything relying on WARNO's NDF-driven configuration. The routes of queued (not yet
 started) orders do not exist until each order starts, so those legs are straight.

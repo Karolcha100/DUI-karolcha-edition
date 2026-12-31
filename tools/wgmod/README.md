@@ -242,7 +242,8 @@ A unit moving in its stack's formation shows its stack's order (move, fast move,
 
 An unload in place or an evacuate queued after a movement line puts its circle (green, or a larger gold one) at
 that line's end in place of its arrowhead; an unload with no line before it keeps its circle where the unit stands,
-and an evacuate with none shows nothing (the game gives it no destination). Each line fades in from the unit (WARNO's start alpha 50 of 160) over its first 177 m. A target is followed only
+and an evacuate with none shows nothing (the game gives it no destination). Each line fades in from the unit (WARNO's start alpha 50 of 160) over its first 177 m, or its first half if it is shorter. Seen from afar a line stays about three pixels wide, and its
+arrowhead, circle and dashes grow with it. A target is followed only
 while your team sees it. A deselected unit keeps its lines for one second, then they fade over two (WARNO's
 timings). Enemy and allied units never show orders: every client holds them (lockstep), so drawing them would leak
 them. Fast move is a move whose group has a zero in byte +1 of its order options, the test the game's own click effect
@@ -294,8 +295,8 @@ spot share an X. Bomb racks only: missiles have no marker. Enemy bombing is neve
 it flies, independent of `[orders]` and of the selection, with an arrowhead at the end. `[aircraft] helicopters=1` (the
 default) does the same for your helicopters: straight to where they were sent, at their height over the ground below.
 
-**Orders always on** (`[orders] always=1`, off by default). The orders of all your units stay on screen, a little fainter
-for those not selected.
+**Orders always on** (`[orders] always=1`, off by default). The orders of all your units stay on screen.
+`always_opacity` (percent, default 100) makes those of units that are not selected fainter.
 
 **Enemy aircraft warning** (`[events] enemy_aircraft=1`, the default; needs the event log). When your side comes to see an
 enemy plane: an alarm (`enemy_aircraft_spotted`), a row in the log and a banner beside the rail (`banner_aircraft_ms`). The type

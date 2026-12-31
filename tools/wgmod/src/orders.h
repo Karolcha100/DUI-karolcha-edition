@@ -37,7 +37,6 @@
 #include "unit_ids.h"
 
 #define OD_MAX_UNITS      384     /* tracked units (selected, fading, or all own ones with [orders] always) */
-#define OD_ALWAYS_ALPHA   150     /* of 255: [orders] always, a unit that is not selected */
 #define OD_ALWAYS_SCAN_MS 250
 #define OD_MAX_QUEUED     8       /* Shift orders drawn after the current one */
 #define OD_MAX_PATH       130     /* route points per leg: the unit, then waypoints */
@@ -49,7 +48,9 @@
 #define OD_FADE_MS        2000
 #define OD_PERIOD_MS      33      /* producer refresh */
 #define OD_EXPIRY_MS      1000    /* the renderer drops a frame this old */
-#define OD_QUERIES        256     /* new terrain heights per refresh; the rest come from the cache */
+#define OD_QUERIES        384     /* new terrain heights per refresh; the rest come from the cache */
+#define OD_FINE_QUERIES   256     /* of them, all that a line may use up between its every OD_COARSEth sample */
+#define OD_COARSE         16      /* a power of 2 */
 #define OD_CACHE_BITS     16
 #define OD_CACHE          (1u << OD_CACHE_BITS)
 /* Display choices in tactical metres (los_units_per_metre), not game rules. WARNO's sizes are kept as ratios: its
@@ -76,6 +77,12 @@
  * same pixel, only nearer in depth: zoomed out, the game draws coarser terrain that rises above the true ground by
  * more than the fixed 26-unit lift, and covered stretches of a ribbon looked like dashes. */
 #define OD_PULL           0.01f
+#define OD_PULL_FAR_M     1500.0f /* beyond this the share grows with the distance, up to twice */
+/* Lines keep a width on screen when the camera is far: 5 m are less than a pixel then, and broke up. Arrowheads, circles
+ * and dashes grow with them, in steps (od_zoom), so that a slow zoom does not lay a line out anew in every refresh. */
+#define OD_MIN_HALF_PX    1.5f
+#define OD_MIN_STROKE_PX  1.0f    /* half a circle's stroke */
+#define OD_MAX_ZOOM       12.0f
 /* A group's +D0 is its order's options (TOrderDescription-like block, ctor 0xB38390, serialised byte by byte by
  * 0xB3F470). The game's click feedback (0xD01130, Move case) picks FXFeedbackFastMove when byte +1 is 0 and
  * FXFeedbackMove otherwise, so byte +1 nonzero is a plain move. TMoveOrderParameters +14 (road policy, enum at
@@ -135,6 +142,7 @@ static od_height_entry g_od_heights[OD_CACHE];
 static const void *g_od_world;
 static float g_od_units;
 static u32 g_od_queries;
+static view_lens g_od_lens;           /* the camera at this refresh */
 
 /* One line per milestone, as los_log_once. */
 enum { OD_DIAG_PRODUCER, OD_DIAG_RENDER, OD_DIAG_OWN, OD_DIAG_DRAWN, OD_DIAG_ROUTE, OD_DIAG_QUEUE,
@@ -359,6 +367,22 @@ static u32 od_height(float x, float y, float *z)
     return e->state;
 }
 
+/* Half a stroke's width at a point: `half`, or what `pixels` need there. */
+static float od_half(float x, float y, float z, float half, float pixels)
+{
+    float need = view_pixel(&g_od_lens,x,y,z)*pixels;
+    return !(need > half) ? half : need > half*OD_MAX_ZOOM ? half*OD_MAX_ZOOM : need;
+}
+
+/* How many times larger an arrowhead or circle at a point is drawn, to go with a line's width there. */
+static float od_zoom(float x, float y, float z)
+{
+    static const float steps[] = {1,1.5f,2,3,4,6,8,OD_MAX_ZOOM};
+    float half = g_od_units*OD_HALF_WIDTH_M, need = od_half(x,y,z,half,OD_MIN_HALF_PX)/half;
+    for (u32 i = 0; i < sizeof steps/sizeof steps[0]; i++) if (need <= steps[i]) return steps[i];
+    return OD_MAX_ZOOM;
+}
+
 static int od_room(const od_frame *f, u32 pairs)
 {
     if (f->h.strips < OD_MAX_STRIPS && f->h.next+pairs*2 <= OD_MAX_POINTS) return 1;
@@ -377,7 +401,7 @@ static void od_emit_ring(od_frame *f, float x, float y, float base_z, float radi
 {
     u32 pairs = OD_RING_SEGMENTS+1;
     if (!od_room(f,pairs)) return;
-    float r = g_od_units*radius_m, w = g_od_units*OD_RING_HALF_M;
+    float r = g_od_units*radius_m*od_zoom(x,y,base_z), w = od_half(x,y,base_z,g_od_units*OD_RING_HALF_M,OD_MIN_STROKE_PX);
     od_strip *s = &f->strip[f->h.strips++];
     s->start = f->h.next; s->pairs = pairs; s->colour = colour;
     float at[OD_RING_SEGMENTS+1][3], last = base_z;
@@ -391,7 +415,7 @@ static void od_emit_ring(od_frame *f, float x, float y, float base_z, float radi
     for (u32 i = 0; i < pairs; i++) {
         float dx = at[i][0], dy = at[i][1], z = at[i][2];
         if (state[i] == 1) last = z; else z = last;
-        int known = state[i] != 0;
+        int known = state[i] != 0 || first < pairs;      /* not looked up yet: as the ground beside it */
         od_point(&f->p[f->h.next++],x+dx*(r-w),y+dy*(r-w),z,known);
         od_point(&f->p[f->h.next++],x+dx*(r+w),y+dy*(r+w),z,known);
     }
@@ -408,7 +432,9 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     static float c[OD_MAX_SAMPLES][3], along[OD_MAX_SAMPLES];
     static u8 known[OD_MAX_SAMPLES];
     float units = g_od_units, step = units*OD_SAMPLE_M, w = units*OD_HALF_WIDTH_M;
-    float tip[2] = {path[n-1][0],path[n-1][1]}, dir[2] = {0,0}, head = units*OD_ARROW_LENGTH_M;
+    float tip[2] = {path[n-1][0],path[n-1][1]}, dir[2] = {0,0};
+    float zoom = od_zoom(tip[0],tip[1],base_z), dashes = zoom, head = units*OD_ARROW_LENGTH_M*zoom;
+    trim_m *= zoom;       /* the circle there grows as much */
     u32 heads = arrow == 2 ? OD_REVERSE_HEADS : arrow ? 1 : 0;
     /* A route's last waypoints can lie closer together than the arrowhead is long: it takes their place. */
     float room = arrow ? head : units*trim_m;
@@ -417,13 +443,21 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     }
     if (arrow || trim_m > 0) {
         float dx = path[n-1][0]-path[n-2][0], dy = path[n-1][1]-path[n-2][1], l = od_length(dx,dy);
-        while (heads > 1 && !(l > head*(float)heads)) heads--;    /* a short last leg keeps what fits */
+        if (arrow && zoom > 1 && !(l > head*1.2f)) {              /* a short last leg keeps what fits */
+            zoom = l/(units*OD_ARROW_LENGTH_M*1.2f);
+            if (zoom < 1) zoom = 1;
+            head = units*OD_ARROW_LENGTH_M*zoom;
+        }
+        while (heads > 1 && !(l > head*(float)heads)) heads--;
         float al = arrow ? head*(float)heads : units*trim_m;
         if (l > al) {
             dir[0] = dx/l; dir[1] = dy/l;
             path[n-1][0] = tip[0]-dir[0]*al; path[n-1][1] = tip[1]-dir[1]*al;
         } else arrow = 0;
     }
+    /* Far away, or with very many lines, every second or fourth sample does. */
+    if (dashes >= 3 || f->h.next > OD_MAX_POINTS/2) step *= 2;
+    if (f->h.next > OD_MAX_POINTS/4*3) step *= 2;
     /* A line longer than the samples reach is sampled more coarsely, not cut short. */
     float total = 0, reach = step*(float)(OD_MAX_SAMPLES-n-2);
     for (u32 i = 0; i+1 < n; i++) total += od_length(path[i+1][0]-path[i][0],path[i+1][1]-path[i][1]);
@@ -443,10 +477,19 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     }
     if (m < 2 || !od_room(f,m)) return;
     /* Heights. Ground with no terrain (water) takes the nearest terrain height before it on this ribbon, else the
-     * first one after it, else (all water) base_z, the unit's height. */
-    u32 first = m;
-    for (u32 i = 0; i < m; i++) {
+     * first one after it, else (all water) base_z, the unit's height. Heights not looked up yet (the budget) lie between
+     * their neighbours', so a line has no holes while they come in; every OD_COARSEth is asked for first, and other lines'
+     * details leave a share of the budget to it. */
+    for (u32 pass = 0; pass < 2; pass++) for (u32 i = 0; i < m; i++) {
+        int coarse = !(i & (OD_COARSE-1)) || i == m-1;
+        if (coarse == (int)pass) continue;
+        u32 spent = g_od_queries;
+        if (pass && spent < OD_QUERIES && spent >= OD_FINE_QUERIES) g_od_queries = OD_QUERIES;
         known[i] = (u8)od_height(c[i][0],c[i][1],&c[i][2]);
+        if (pass && spent < OD_QUERIES && spent >= OD_FINE_QUERIES) g_od_queries = spent;
+    }
+    u32 first = m, before = m;
+    for (u32 i = 0; i < m; i++) {
         if (known[i] == 1 && first == m) first = i;
         along[i] = i ? along[i-1]+od_length(c[i][0]-c[i-1][0],c[i][1]-c[i-1][1]) : 0;
     }
@@ -454,16 +497,27 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     for (u32 i = 0; i < m; i++) {
         if (known[i] == 1) last = c[i][2];
         else if (known[i] == 2) c[i][2] = last;
-        known[i] = known[i] != 0;
+        else continue;
+        for (u32 k = before < m ? before+1 : 0; k < i; k++) {
+            float t = before < m && along[i] > along[before] ? (along[k]-along[before])/(along[i]-along[before]) : 1;
+            c[k][2] = before < m ? c[before][2]+(c[i][2]-c[before][2])*t : c[i][2];
+        }
+        before = i;
+    }
+    for (u32 i = 0; i < m; i++) {
+        if (before < m && i > before) c[i][2] = c[before][2];
+        known[i] = before < m;
     }
     u32 full = colour >> 24, low = full*look->start_alpha/OD_WARNO_ALPHA;
-    float ramp = units*OD_GRADIENT_M, dash = units*OD_DASH_M, period = units*(OD_DASH_M+OD_GAP_M);
+    float ramp = units*OD_GRADIENT_M, dash = units*OD_DASH_M*dashes, period = units*(OD_DASH_M+OD_GAP_M)*dashes;
+    if (ramp > along[m-1]/2) ramp = along[m-1]/2;       /* a short line reaches its colour too */
     od_strip *s = &f->strip[f->h.strips++];
     s->start = f->h.next; s->pairs = m; s->colour = colour;
     for (u32 i = 0; i < m; i++) {
         const float *a = c[i ? i-1 : 0], *b = c[i+1 < m ? i+1 : m-1];
         float tx = b[0]-a[0], ty = b[1]-a[1], l = od_length(tx,ty);
-        float nx = l > 0 ? -ty/l*w : 0, ny = l > 0 ? tx/l*w : 0;
+        float wide = od_half(c[i][0],c[i][1],c[i][2],w,OD_MIN_HALF_PX);
+        float nx = l > 0 ? -ty/l*wide : 0, ny = l > 0 ? tx/l*wide : 0;
         float t = along[i] < ramp ? along[i]/ramp : 1;
         u32 alpha = low+(u32)((float)(full-low)*t+.5f), state = OD_POINT_ALPHA | alpha << 8;
         if (look->hatched && i+1 < m) {
@@ -478,7 +532,7 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     if (!arrow) return;
     /* Forward: wide at the ribbon's end, the point at the tip. Reversed (Reverse): each head's point is nearer the unit
      * and its wide side nearer the tip, so the heads point back at the unit. */
-    float hw = units*(arrow == 2 ? OD_REVERSE_HALF_M : OD_ARROW_HALF_M), nx = -dir[1]*hw, ny = dir[0]*hw;
+    float hw = units*zoom*(arrow == 2 ? OD_REVERSE_HALF_M : OD_ARROW_HALF_M), nx = -dir[1]*hw, ny = dir[0]*hw;
     float from[3] = {path[n-1][0],path[n-1][1],c[m-1][2]};
     int from_ok = known[m-1];
     for (u32 k = 1; k <= heads && od_room(f,2); k++) {
@@ -486,14 +540,14 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
         u32 st = od_height(to[0],to[1],&z);
         if (st == 1) to[2] = z;
         const float *wide = arrow == 2 ? to : from, *point = arrow == 2 ? from : to;
-        int ok = from_ok && st != 0;
+        int ok = from_ok;
         s = &f->strip[f->h.strips++];
         s->start = f->h.next; s->pairs = 2; s->colour = colour;
         od_point(&f->p[f->h.next++],wide[0]+nx,wide[1]+ny,wide[2],ok);
         od_point(&f->p[f->h.next++],wide[0]-nx,wide[1]-ny,wide[2],ok);
         od_point(&f->p[f->h.next++],point[0],point[1],point[2],ok);
         od_point(&f->p[f->h.next++],point[0],point[1],point[2],ok);
-        from[0] = to[0]; from[1] = to[1]; from[2] = to[2]; from_ok = st != 0;
+        from[0] = to[0]; from[1] = to[1]; from[2] = to[2];
     }
 }
 
@@ -878,7 +932,8 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
         if ((age >= OD_HOLD_MS+OD_FADE_MS && !kept) || !unit || od_owner(t->id) != player) {   /* or given away */
             *t = g_od_track[--g_od_tracked]; continue; }
         u32 alpha = age <= OD_HOLD_MS ? 255 : age >= OD_HOLD_MS+OD_FADE_MS ? 0 : 255-(age-OD_HOLD_MS)*255/OD_FADE_MS;
-        if (kept && alpha < OD_ALWAYS_ALPHA) alpha = OD_ALWAYS_ALPHA;   /* a deselected unit fades to this, not away */
+        u32 rest = 255*g_orders_always_opacity/100;
+        if (kept && alpha < rest) alpha = rest;   /* a deselected unit fades to this, not away */
         if (!in_waiting(t->id)) od_unit(f,unit,t->id,alpha,team);
         i++;
     }
@@ -900,6 +955,7 @@ static void od_update(void *cursor)
     od_log_once(OD_DIAG_PRODUCER,"dui: orders: producer reached\n");
     od_frame *f = &g_od_work;
     f->h.strips = f->h.next = f->h.texts = f->h.orders = f->h.rings = f->h.ring_texts = f->h.air = f->h.air_texts = 0;
+    view_lens_get(&g_od_lens,tick);
     g_od_queries = 0;   /* one budget per refresh, shared by both producers */
     g_od_round.player = 0;
     WG_GUARD(OD_OWNER) { od_round_begin(); }
@@ -924,13 +980,23 @@ static void od_update(void *cursor)
 static float g_od_eye[3];
 static int g_od_pull;
 
+static float od_pull(const float *v)
+{
+    float d[3] = {g_od_eye[0]-v[0],g_od_eye[1]-v[1],g_od_eye[2]-v[2]};
+    float far = wg_sqrt(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]), from = g_od_units*OD_PULL_FAR_M;
+    return !(from > 0) || !(far > from) ? OD_PULL : far > 2*from ? 2*OD_PULL : OD_PULL*far/from;
+}
+
 /* One quad with its own vertex colours, otherwise as los_overlay_add_quad (same buffer, lift and flush), pulled
  * toward the eye by OD_PULL. */
 static int od_add_quad(void *batch, const los_overlay_point *p, const u32 *colour, u32 *quads)
 {
     for (u32 i = 0; i < 4; i++) {
         float v[3] = {p[i].position[0],p[i].position[1],p[i].position[2]+26};
-        if (g_od_pull) for (u32 k = 0; k < 3; k++) v[k] += (g_od_eye[k]-v[k])*OD_PULL;
+        if (g_od_pull) {
+            float pull = od_pull(v);
+            for (u32 k = 0; k < 3; k++) v[k] += (g_od_eye[k]-v[k])*pull;
+        }
         los_mesh_point(&g_los_overlay_vertices[*quads*4+i],v[0],v[1],v[2],colour[i]);
     }
     return los_overlay_quad_added(batch,quads);

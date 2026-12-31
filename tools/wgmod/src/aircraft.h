@@ -670,14 +670,17 @@ static void air_emit_path(od_frame *f, const air_path *path, float over)
 {
     float total = 0, step = g_od_units*AIR_PATH_STEP_M, half = g_od_units*AIR_PATH_HALF_M;
     for (u32 i = 0; i+1 < path->n; i++) total += od_length(path->p[i+1][0]-path->p[i][0],path->p[i+1][1]-path->p[i][1]);
-    float head = path->loops ? 0 : g_od_units*AIR_HEAD_M;
+    const float *end = path->p[path->n-1];
+    float zoom = od_zoom(end[0],end[1],end[2]);     /* seen from afar everything grows, as orders' lines (orders.h) */
+    float head = path->loops ? 0 : g_od_units*AIR_HEAD_M*zoom;
+    step *= zoom;
     if (!(total > head+step)) return;
     if (head > 0 && od_room(f,2)) {
         const float *tip = path->p[path->n-1];
         u32 k = path->n-1;
         while (k > 1 && od_length(tip[0]-path->p[k-1][0],tip[1]-path->p[k-1][1]) < head) k--;
         float dx = tip[0]-path->p[k-1][0], dy = tip[1]-path->p[k-1][1], l = od_length(dx,dy);
-        float bx = tip[0]-dx/l*head, by = tip[1]-dy/l*head, wide = g_od_units*AIR_HEAD_HALF_M;
+        float bx = tip[0]-dx/l*head, by = tip[1]-dy/l*head, wide = g_od_units*AIR_HEAD_HALF_M*zoom;
         int base_ok, tip_ok;
         float base_z = air_path_height(bx,by,tip[2],over,&base_ok), tip_z = air_path_height(tip[0],tip[1],tip[2],over,&tip_ok);
         od_strip *a = &f->strip[f->h.strips++];
@@ -706,7 +709,8 @@ static void air_emit_path(od_frame *f, const air_path *path, float over)
         float t = length > 0 ? left/length : 0;
         if (t > 1) t = 1;
         float x = b[0]-dx*t, y = b[1]-dy*t, z = b[2]+(a[2]-b[2])*t;
-        float nx = length > 0 ? -dy/length*half : 0, ny = length > 0 ? dx/length*half : 0;
+        float wide = od_half(x,y,z,half,OD_MIN_HALF_PX);
+        float nx = length > 0 ? -dy/length*wide : 0, ny = length > 0 ? dx/length*wide : 0;
         u32 state = i%(AIR_DASH+AIR_GAP) >= AIR_DASH ? OD_POINT_GAP : 0;
         int known;
         z = air_path_height(x,y,z,over,&known);

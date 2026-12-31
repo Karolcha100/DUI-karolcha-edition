@@ -97,7 +97,7 @@ The left column of the rail: **SLT** (how far away the unit can be spotted), **O
 Nothing to click. Give a bombing order and a red X appears at the target: **DROP** counts down to the release, **HIT** to the impact. `~` means an estimate, `--` that it cannot be told yet, as while the plane still takes off. White dashes are the flight path. Under BATTLEFIELD, "AIRCRAFT", each can be switched off.
 
 ### Units on their way
-A dashed arrow shows where a unit you bought will enter and the way it will take, blue if you are on the left of the score, red if on the right. Switch: BATTLEFIELD, "Bought units on their way". To keep the orders of all your units on screen, there is "Orders of all your units, always".
+A dashed arrow shows where a unit you bought will enter and the way it will take, blue if you are on the left of the score, red if on the right. Switch: BATTLEFIELD, "Bought units on their way". To keep the orders of all your units on screen, there is "Orders of all your units, always". "Strength when not selected" makes those you have not selected fainter.
 
 ### Status tiles
 Rest the mouse on a small tile beside a unit's label for half a second to read what it means. Under LABELS, "Tile names after" sets the time or switches this off, and "Tile size" the size.

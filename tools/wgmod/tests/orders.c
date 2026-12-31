@@ -38,6 +38,7 @@ static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (vo
 static int g_los_overlay = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
+static u32 g_orders_always_opacity = 100;
 static int g_artillery, g_air_bombs, g_air_path, g_air_heli_path, g_air_alert, g_orders_always, g_eyes_once;
 static int g_orders = 1, g_orders_incoming = 1;
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
@@ -425,6 +426,79 @@ static int orders_test_main(void)
         for (u32 i = 0; i < big.strip[0].pairs; i++) CHECK(centre(&big,&big.strip[0],i,2) == 777);
     }
 
+    /* Many lines at once share the budget: each is whole from its first refresh, near the ground, and exact later. */
+    {
+        static od_frame many;
+        float line[2][2], worst = 0;
+        for (u32 round = 0; round < 60; round++) {
+            g_od_queries = 0; many.h.strips = many.h.next = 0; worst = 0;
+            for (u32 i = 0; i < 20; i++) {
+                line[0][0] = 200; line[0][1] = 2000+i*150.0f; line[1][0] = 3200; line[1][1] = 2060+i*150.0f;
+                od_emit_path(&many,line,2,1000,0xFFFFFFFF,&g_od_looks[OD_MOVE],1,0);
+            }
+            CHECK(many.h.strips == 40 && g_od_queries <= OD_QUERIES);
+            for (u32 i = 0; i < 40; i++) {
+                const od_strip *l = &many.strip[i];
+                if (!strip_known(&many,l)) { CHECK(round < 2); continue; }
+                for (u32 k = 0; k < l->pairs; k++) {
+                    float off = centre(&many,l,k,2)-terrain(centre(&many,l,k,0),centre(&many,l,k,1));
+                    if (off < 0) off = -off;
+                    if (off > worst) worst = off;
+                }
+            }
+            if (round >= 2) CHECK(worst < 5);
+        }
+        CHECK(worst < .5f);
+        /* A line much shorter than the ramp still reaches its full colour. */
+        g_od_queries = 0; many.h.strips = many.h.next = 0;
+        line[0][0] = 200; line[0][1] = 2000; line[1][0] = 280; line[1][1] = 2000;
+        od_emit_path(&many,line,2,1000,0xC0FFFFFF,&g_od_looks[OD_MOVE],1,0);
+        CHECK(point_alpha(&many.p[many.strip[0].start+(many.strip[0].pairs-1)*2]) == 0xC0);
+    }
+
+    /* From afar: 10 m to a pixel. The line is three pixels wide, its arrowhead and circle grow with it, the circle still
+     * where the line stops; near the camera nothing changes. */
+    {
+        static od_frame away;
+        float line[2][2] = {{200,2000},{3200,2000}};
+        const float widths[] = {.5f,2,10,1000};
+        for (u32 z = 0; z < 4; z++) {
+            float pixel = widths[z];
+            memset(&g_od_lens,0,sizeof g_od_lens); g_od_lens.ok = 1; g_od_lens.k = 1; g_od_lens.w[3] = pixel;
+            float zoom = od_zoom(3200,2000,1000), half = pixel*OD_MIN_HALF_PX;
+            if (half < OD_HALF_WIDTH_M) half = OD_HALF_WIDTH_M;
+            if (half > OD_HALF_WIDTH_M*OD_MAX_ZOOM) half = OD_HALF_WIDTH_M*OD_MAX_ZOOM;
+            CHECK(zoom*OD_HALF_WIDTH_M >= half-.01f && (z || zoom == 1) && zoom <= OD_MAX_ZOOM);
+            for (int kind = 0; kind < 3; kind++) {     /* arrow, reverse, circle */
+                g_od_queries = 0; away.h.strips = away.h.next = 0;
+                line[0][0] = 200; line[0][1] = line[1][1] = 2000; line[1][0] = 3200;
+                od_emit_path(&away,line,2,1000,0xFFFFFFFF,&g_od_looks[OD_MOVE],kind == 2 ? 0 : kind+1,kind == 2 ? OD_RING_M : 0);
+                const od_strip *l = &away.strip[0];
+                const los_overlay_point *p = &away.p[l->start+l->pairs];
+                p = &away.p[l->start+(l->pairs/2)*2];
+                CHECK(los_close(od_length(p[0].position[0]-p[1].position[0],p[0].position[1]-p[1].position[1]),2*half,.05f));
+                float stop = centre(&away,l,l->pairs-1,0);
+                CHECK(los_close(3200-stop,(kind == 0 ? OD_ARROW_LENGTH_M : kind == 1 ? OD_ARROW_LENGTH_M*OD_REVERSE_HEADS : OD_RING_M)*zoom,.1f));
+                if (kind == 0) {
+                    const los_overlay_point *a = &away.p[away.strip[1].start];
+                    CHECK(los_close(od_length(a[0].position[0]-a[1].position[0],a[0].position[1]-a[1].position[1]),2*OD_ARROW_HALF_M*zoom,.05f));
+                    CHECK(los_close(a[2].position[0],3200,.01f));
+                }
+                if (kind == 2) {
+                    od_emit_ring(&away,3200,2000,1000,OD_RING_M,0xFFFFFFFF);
+                    CHECK(los_close(ring_radius(&away,&away.strip[1],3200,2000),OD_RING_M*zoom,.1f));
+                }
+            }
+            /* A leg shorter than the grown arrowhead keeps an arrowhead that fits. */
+            g_od_queries = 0; away.h.strips = away.h.next = 0;
+            line[0][0] = 200; line[1][0] = 260;
+            od_emit_path(&away,line,2,1000,0xFFFFFFFF,&g_od_looks[OD_MOVE],1,0);
+            CHECK(away.h.strips == 2 && centre(&away,&away.strip[0],0,0) == 200);
+        }
+        g_od_lens.w[3] = -5; CHECK(od_zoom(3200,2000,1000) == 1);     /* behind the camera */
+        g_od_lens.ok = 0; CHECK(od_zoom(3200,2000,1000) == 1);
+    }
+
     /* A route that ends far from the order's goal is another order's: a straight line to the goal instead. */
     *(u32 *)(handler+0x260) = 2;
     float *far = (float *)(waypoints+1*0x34+4);
@@ -701,6 +775,15 @@ static int orders_test_main(void)
     CHECK(published()->strip[0].colour == move);
     tick = left+OD_HOLD_MS+OD_FADE_MS/2-OD_PERIOD_MS; refresh();
     CHECK(published()->strip[0].colour >> 24 == (OD_ALPHA_CURRENT*128/255));
+    /* [orders] always: a deselected unit keeps the strength set for it, by default all of it. */
+    g_orders_always = 1;
+    for (u32 k = 0; k < 2; k++) {
+        u32 percent = k ? 40 : 100;
+        g_orders_always_opacity = percent; g_od_track[0].kept = tick;
+        tick = left+OD_HOLD_MS+OD_FADE_MS*9/10-OD_PERIOD_MS+(100-percent); refresh();
+        CHECK(published()->strip[0].colour >> 24 == OD_ALPHA_CURRENT*(255*percent/100)/255);
+    }
+    g_orders_always = 0; g_orders_always_opacity = 100;
     tick = left+OD_HOLD_MS+OD_FADE_MS-OD_PERIOD_MS; refresh();
     CHECK(!published()->h.strips && !g_od_tracked);
     /* The renderer drops a stale frame. */
@@ -728,8 +811,10 @@ static int orders_test_main(void)
         CHECK(submitted_vertices == count);
         for (u32 i = 0; i < count; i++)
             for (u32 k = 0; k < 3; k++)
-                CHECK(los_close(submitted[i].position[k],plain[i].position[k]+(eye[k]-plain[i].position[k])*OD_PULL,
-                                .05f));
+                CHECK(los_close(submitted[i].position[k],plain[i].position[k]+(eye[k]-plain[i].position[k])*2*OD_PULL,
+                                .05f));     /* 90 km away: twice the share */
+        CHECK(los_close(od_pull((const float [3]){eye[0],eye[1],eye[2]-1000*g_od_units}),OD_PULL,1e-6f));
+        CHECK(los_close(od_pull((const float [3]){eye[0],eye[1],eye[2]-2250*g_od_units}),1.5f*OD_PULL,1e-5f));
         CHECK(!los_close(submitted[0].position[2],plain[0].position[2],1));
         float flat[16] = {0};
         flat[0] = flat[5] = flat[10] = flat[15] = 1;   /* orthographic: no eye */
@@ -754,16 +839,17 @@ static int orders_test_main(void)
     *(u32 *)(handler+0x25C) = (u32)long_route; *(u32 *)(handler+0x260) = 200; *(int *)(handler+0x264) = 0;
     refresh();
     f = published();
-    CHECK(f->h.strips >= 2 && !strip_known(f,&f->strip[0]));
+    CHECK(f->h.strips >= 2 && strip_known(f,&f->strip[0]) && height_queries >= OD_FINE_QUERIES);   /* no holes while heights come in */
     CHECK(f->strip[0].pairs > OD_QUERIES);
     u32 rounds = 1;
     for (;;) {
-        int all = 1;
-        for (u32 i = 0; i < published()->h.strips; i++) all &= strip_known(published(),&published()->strip[i]);
-        if (all || rounds == 20) break;
+        for (u32 i = 0; i < published()->h.strips; i++) CHECK(strip_known(published(),&published()->strip[i]));
+        u32 asked = height_queries;
+        if (rounds == 40) break;
         refresh(); rounds++;
+        if (height_queries == asked) break;
     }
-    CHECK(rounds > 1 && rounds < 20);
+    CHECK(rounds > 1 && rounds < 40);
     f = published();
     const od_strip *s = &f->strip[0];
     for (u32 i = 0; i < s->pairs; i++)
