@@ -53,7 +53,8 @@ The cost is about 12 MB more static memory.
   stack's, not the unit's: `B3A18A` turns the id into the stack's with `DAFE20` first (`src/los_garrison.h`, `unit_stack`).
 - Infantry in a building (`src/los_eyes.h`) goes over the grid position by position with one fan, instead of asking the engine
   from every position for every hidden point. In a test with 40 positions the whole picture took 136 callbacks of 3 ms.
-- In the last match 380 of 40,000 points compared with the engine differed (1.0%), in others up to 2.6%. The comparison always runs, and ends the fan
+- Usually about 1% of the points compared with the engine differ, in one match 2.6%. For one vehicle on the move it was 5 to 12%
+  for a few seconds, mostly shown as visible when the engine hides them; the cause is not known yet. The comparison always runs, and ends the fan
   when they disagree too much.
 
 ## New features
@@ -156,12 +157,12 @@ The shipped `dui.ini` and the code's fallbacks follow the edition owner's own se
   around a target, both kinds of unit alerts, and no faults.
 - In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
-- **Not confirmed in a match yet:** the sight fan for infantry in buildings, the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in
+- **Not confirmed in a match yet:** the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in
   game. Nothing was run on native Windows.
 
 **Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other player
 without the mod. It ended normally, with no out-of-sync error and no faults in `dui.log`. It was played before the bought
-units' routes, the squares, the order line fixes and the sight fan were added.
+units' routes, the squares, the order line fixes, the sight fan and the Shift routes were added.
 - A later solo match of 3:30, with the bell, the binoculars and a planned route in use, gave the same hashes as its replay at
   all 21 moments.
 - The changes add no patch site. The one game function DUI did not already call is the path finder.
