@@ -18,7 +18,7 @@ Switch: *BATTLEFIELD > "Square around their targets"*.
 ## Order lines
 The original shows where your selected units are going. This edition adds:
 
-- **All units, always.** Keeps every route on screen, selected or not. Off by default: *BATTLEFIELD > "Orders of all your units, always"*. "Strength when not selected" fades the ones you have not selected.
+- **All units, always.** Keeps every route on screen, selected or not. Switch: *BATTLEFIELD > "Orders of all your units, always"*. "Strength when not selected" fades the ones you have not selected.
 - **Readable from any height.** Lines, arrows and circles keep their size on screen when you zoom out.
 - **Whole routes.** Long drives follow the road to the end, and lines have no gaps with many units on the move.
 - **Violet reverse orders,** so they do not look like an attack-move.
@@ -50,7 +50,7 @@ Two buttons at the left edge of the unit panel. Orange is on, for the whole stac
 | | Bell (lower) | Binoculars (upper) |
 |---|---|---|
 | Tells you | The unit was hit or suppressed | This very unit sees an enemy |
-| Again | After 10 quiet seconds, or every 30 s under lasting fire | When it has not seen that enemy for 30 s; at most every 10 s |
+| Again, with "Off after the first" switched off | After 10 quiet seconds, or every 30 s under lasting fire | When it has not seen that enemy for 30 s; at most every 10 s |
 | Space goes to | Your unit | The enemy |
 | Not reported | | What it already saw when you switched it on, and planes another unit found |
 
@@ -59,7 +59,7 @@ Two buttons at the left edge of the unit panel. Orange is on, for the whole stac
 Under *EVENTS > "BELL AND BINOCULARS"*:
 
 - **Pause between their alerts:** after one bell, the others stay silent this long. The same goes for the binoculars. The log still gets every row.
-- **Off after the first attack / enemy:** one alert, then the button goes out.
+- **Off after the first attack / enemy:** one alert, then the button goes out and you click it again for the next. On by default. Switch it off to be told every time.
 
 Good for a scout at a forest edge or a lone unit guarding a road.
 
@@ -120,7 +120,7 @@ Hold left Alt with one unit selected. White grid means the unit cannot see that 
 - After the unit stops, the mesh takes a moment to reach full detail.
 - WPN shows what a weapon can reach, not whether it can fire or penetrate.
 
-Too slow? Lower *BATTLEFIELD > "Terrain detail"*.
+Slow to follow? Raise *BATTLEFIELD > "Time per frame"*, which may cost frame rate, or lower "Terrain detail".
 
 ## Orders on the ground
 Select your units to see where they are going. The current order follows the planned route. Orders queued with Shift are fainter and straight, because the game plans their route only when they start.
@@ -240,9 +240,9 @@ Useful settings under *EVENTS*:
 ## Small changes
 - **Airport:** planes show the seconds until they are ready.
 - **Income** to one decimal place. In team games it shows your exact share.
-- **Compass** letters on the minimap.
+- **Compass** letters on the minimap. Off by default: *HUD > "Compass on the minimap"*.
 - **Objective names:** ALPHA, BRAVO and so on for both sides, or the PACT list. *HUD > "Objective names"*.
-- **Weapon icons** can react at once to the weapons-off order. The weapons themselves do not switch off any sooner. Off by default.
+- **Weapon icons** react at once to the weapons-off order. The weapons themselves do not switch off any sooner.
 
 ## Sizes and files
 *HUD > "Panel and rail size"* scales the unit panel and the rail. Only sounds, objective texts and a few technical values need `dui.ini` itself. Close the game before editing it.

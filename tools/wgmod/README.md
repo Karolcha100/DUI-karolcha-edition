@@ -11,11 +11,11 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   The refuel / rearm / repair icons stay. `[airport] countdown=0` in `dui.ini` brings the bar back.
 - **Instant weapon icons**: the weapons-off order now flips the selected unit's weapon buttons straight away, as
   clicking a single weapon does, instead of about a second later. Only the icons change: the weapons themselves
-  switch off at the same moment as before (one network turn later, for either method). Disabled in the
-  shipped INI; `[weapons] instant_icons=1` enables it.
+  switch off at the same moment as before (one network turn later, for either method). On by default;
+  `[weapons] instant_icons=0` turns it off.
 - **Minimap compass**: subtle N/E/S/W labels just inside the minimap edges, aligned with the existing north arrow.
   The letters remain upright while their positions follow map and camera rotation, including snap transitions.
-  Enabled by default; `[minimap] compass=0` restores the stock minimap after restarting. Works with either HUD.
+  Off by default; `[minimap] compass=1` shows it after restarting. Works with either HUD.
   Native Windows appearance/alignment validation is pending.
 - **Decimal points and income**: the purchase button shows one decimal place on available points and income per tick,
   for example `79.0  +3.5`. Shared command-zone income is the team's zone income divided by its player count;
@@ -62,7 +62,7 @@ that unit. With left Alt held, left-click the ground (not a unit or the HUD) to 
 click a unit to follow it again. Changing the selected unit also restores unit tracking. With a stack (more
 than one unit) selected it follows the mouse, as with no selection. The viewing team must have identified a selected unit; merely spotted,
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
-(`grid_m`, default 100 tactical metres) over a faint white wash; visible ground stays clear, with an
+(`grid_m`, default 25 tactical metres) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
 For infantry occupying a building, visibility combines every available firing position in
 that building block, using the game's Fire Pos. position list and sight offset. A sampled
@@ -202,7 +202,7 @@ with Wargame terrain/forest rules; it does not establish WARNO-equivalent calcul
 `budget_us` (1000..10000), and optional `profile` (0/1). Opacity scales the white wash's
 alpha 48 and grid lines' alpha 160; strokes and detection rings retain their own colours.
 `grid_m=0` hides the grid lines while keeping the wash.
-The default 3000us query budget and 512-slot cap apply per cursor update; one engine call can exceed
+The default 1000us query budget and 512-slot cap apply per cursor update; one engine call can exceed
 the budget. A garrison sample finishes its origin checks before yielding, so a hidden sample
 can also exceed that budget. `cells=256` trades stationary detail for faster refinement. Detection determines the
 displayed radius; engine sight still supplies the forest-cost budget. `profile=1` logs measured
@@ -295,7 +295,7 @@ spot share an X. Bomb racks only: missiles have no marker. Enemy bombing is neve
 it flies, independent of `[orders]` and of the selection, with an arrowhead at the end. `[aircraft] helicopters=1` (the
 default) does the same for your helicopters: straight to where they were sent, at their height over the ground below.
 
-**Orders always on** (`[orders] always=1`, off by default). The orders of all your units stay on screen.
+**Orders always on** (`[orders] always=1`, the default). The orders of all your units stay on screen.
 `always_opacity` (percent, default 100) makes those of units that are not selected fainter.
 
 **Targets** (`[orders] targets=1`, the default). A red square lies around every enemy that a selected unit's turret is engaged
@@ -312,7 +312,7 @@ die and at the end of the match.
 
 After an alert the other bells keep quiet for `[events] watch_pause_ms` (10 s of game time), and so do the other binoculars
 after one of them reported; bells and binoculars do not silence each other. What is held back still gets its row in the log.
-With `bell_once=1` or `binoculars_once=1` the button of a stack goes out after its first alert; a held back one does not
+With `bell_once=1` or `binoculars_once=1` (both the default) the button of a stack goes out after its first alert; a held back one does not
 count.
 
 The binoculars above it report enemies that very unit sees (`watched_unit_contact`): "Contact: SCOUT sees T-72 +2", and Space
@@ -336,7 +336,7 @@ the selection panel, to see what it means. The rail draws the box, so it needs `
 **Open when a match starts** (`[selection] start_airport=1`, `start_groups=0`, `start_3d=0`). The airport tab opens once
 there are planes. It shares its place with the control groups, which show until then if both are on.
 
-**Tile size** (`[labels] tile_scale=100`, 50 to 300 percent) sizes the status and lock-on tiles apart from the label. Tiles
+**Tile size** (`[labels] tile_scale=175`, 50 to 300 percent) sizes the status and lock-on tiles apart from the label. Tiles
 no longer shrink below about 11 (status) and 15 pixels (lock-on), times the HUD's scale, on distant, small labels.
 
 **Wide rail** (`[rail] wide=1`, the default). SLT, OPT, WPN, FA and MESH have a column of their own. A layer clicked on

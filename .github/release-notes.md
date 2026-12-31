@@ -4,7 +4,7 @@ DUI with more for aircraft, units you keep an eye on, and measuring. Based on [f
 - Red X with a countdown where your side's planes will bomb, flight paths of your planes and helicopters, and a warning for enemy planes
 - Bell and binoculars beside the unit panel: alerts when that unit is attacked or sees an enemy, with banners that stack up
 - A red square around the enemies your selected units are firing at
-- Order lines that stay readable from a high camera, whole with many units, and on the road on long drives
+- Order lines that stay readable from a high camera, whole with many units, and on the road on long drives; landing helicopters show a circle instead of a stray line
 - Arrows for bought units that have not arrived yet
 - Distance ruler (DIST) and line of sight layers that stay on without Alt
 - An options page with larger text, scrolling and sliders
@@ -20,7 +20,7 @@ The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edi
 1. Download the latest version of `dui.zip`.
 2. Copy all the files in the archive (`version.dll`, `dui.dll`, `dui.ini`) into your game's installation folder. To update, repeat the process overwriting the existing files. To uninstall, delete the files.
 3. Due to legal restrictions, I am not allowed to redistribute the game's font with this mod. A placeholder (Noto) is used by default. If you want the mod's fonts to match the game's, also download the Bombardier font from [this link](https://www.dafont.com/bombardier.font) and place BOMBARD_.ttf alongside the other files.
-4. All the features are configurable and can be enabled/disabled at will on the mod's settings page: open the game's options menu (from the main menu, or with Escape in battle) and click the **DOSTOYEVSKY UI** tab in the top right corner. Some changes only apply after restarting the game; the page marks those. The default configuration comes with everything enabled. Edit to your liking.
+4. All the features are configurable and can be enabled/disabled at will on the mod's settings page: open the game's options menu (from the main menu, or with Escape in battle) and click the **DOSTOYEVSKY UI** tab in the top right corner. Some changes only apply after restarting the game; the page marks those. Nearly everything is on by default. The exceptions are the minimap compass and the match start and end rows in the event log. Edit to your liking.
 5. **Only for Linux (Steam + Proton):** after copying the files, open Wargame: Red Dragon > Properties > Launch Options in Steam and enter the line below. The mod does not load without it.
 
 ```

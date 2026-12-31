@@ -1310,7 +1310,7 @@ static void options_page_checks(void)
         *(void **)(w+8) = top+0x54; assert(st_visible(w,1,seen,at) && !at[0] && !at[1] && seen[2] == 1920 && seen[3] == 1200);
         *(void **)(w+8) = box+0x54;
         /* a slider: nothing changes until it is let go, wherever that is; touch events in between do not move it */
-        assert(g_st.l.s > 1.4f && g_st.l.scrolls > 0);
+        assert(g_st.l.s > 1.3f && g_st.l.scrolls > 0);
         const float *slide = g_st.l.track[scale];
         saved[1][0] = 0;
         st_mouse(w,slide,1,0); assert(g_st.drag == ST_TRACK0+(int)scale);

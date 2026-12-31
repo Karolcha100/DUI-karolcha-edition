@@ -67,9 +67,9 @@ The page scrolls with the mouse wheel or the bar on its right. Drag a slider or 
 1. Select one of your units. Two small buttons appear at the left edge of the unit panel, at the bottom of the screen. The lower one is the bell.
 2. Click it. It turns orange, which means it is on. It covers every unit of the selected stack.
 3. When the unit is hit, on screen or not, you get a sound, a banner with a red edge beside the right-side rail ("Under attack: LEOPARD 2A4") and a row in the event log. While the banner is up, **Space** takes the camera there.
-4. Click the bell again to switch it off.
+4. After that one alert the bell goes out. Click it again for the next time, or click it earlier to switch it off.
 
-It rings at the first hit, again when the unit is hit after 10 quiet seconds, and every 30 seconds of a lasting attack. It goes out when the unit dies.
+If you switch off "Bell off after the first attack" (see below), it stays on: it rings at the first hit, again when the unit is hit after 10 quiet seconds, and every 30 seconds of a lasting attack. It goes out when the unit dies.
 
 ### Binoculars: tell me when this unit sees an enemy
 The button above the bell, used the same way. You are told what was seen ("Contact: SCOUT sees T-72 +2", where +2 means two more), and **Space** takes the camera to the enemy.
@@ -87,8 +87,8 @@ All under EVENTS, "BELL AND BINOCULARS":
 | Setting | What it does |
 | --- | --- |
 | Pause between their alerts | After one bell has rung, all other bells stay quiet for this long (10 s of game time). The binoculars do the same among themselves. The log still gets every row. |
-| Bell off after the first attack | The bell rings once and goes out. Click it again for the next time. |
-| Binoculars off after the first enemy | The same for the binoculars. |
+| Bell off after the first attack | The bell rings once and goes out. Click it again for the next time. On by default. |
+| Binoculars off after the first enemy | The same for the binoculars. On by default. |
 
 If the buttons are missing, the event log (EVENTS) or the right-side rail (HUD) is off, or the selected unit is not yours.
 
@@ -220,7 +220,7 @@ To update, copy the new files over the old ones. Leave `dui.ini` out if you want
 
 Due to legal restrictions, I am not allowed to redistribute the game's font with this mod. A placeholder (Noto) is used by default. If you want the mod's fonts to match the game's, also download the Bombardier font from [this link](https://www.dafont.com/bombardier.font) and place BOMBARD_.ttf into the game's folder.
 
-All the features are configurable and can be enabled/disabled at will in the game (options menu, **DOSTOYEVSKY UI** tab) or by editing `dui.ini`. The default configuration comes with everything enabled. Edit to your liking.
+All the features are configurable and can be enabled/disabled at will in the game (options menu, **DOSTOYEVSKY UI** tab) or by editing `dui.ini`. Nearly everything is on by default. The exceptions are the minimap compass and the match start and end rows in the event log. Edit to your liking.
 
 ## Stability and Disclaimer
 The original mod has received fairly thorough testing from about a dozen individuals throughout its development. What this edition adds has only been played by one person, in a handful of matches on Linux, and never on native Windows. Due to the intrusive nature of how it works, it may cause bugs, crashes, corruption, etc. Your use of the mod is at your own risk. Please report bugs in this edition [here](https://github.com/Karolcha100/DUI-karolcha-edition/issues).

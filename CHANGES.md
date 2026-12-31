@@ -51,7 +51,7 @@ The cost is about 12 MB more static memory.
 **Enemy aircraft warning** (`[events] enemy_aircraft=1`). An alarm, a log row and a banner beside the rail when your side
 comes to see an enemy plane. The type is only named once the plane is identified.
 
-**Orders always on** (`[orders] always=0` by default). Routes and arrows of all your units stay up without a selection.
+**Orders always on** (`[orders] always=1`). Routes and arrows of all your units stay up without a selection.
 `always_opacity=100` sets how strong those of unselected units are.
 
 **Wide rail** (`[rail] wide=1`). SLT, OPT, WPN, FA and MESH get their own column and can stay on without Alt. They follow the
@@ -76,7 +76,7 @@ after its first alert. Space follows the newest banner while it is up.
 turret is engaged with, reloading included. It is drawn only while the local team sees that enemy, since a turret may go on
 aiming at one that is out of sight.
 
-**Tile size** (`[labels] tile_scale=100`). Status and lock-on tiles scale apart from the label, and stay readable on small,
+**Tile size** (`[labels] tile_scale=175`). Status and lock-on tiles scale apart from the label, and stay readable on small,
 distant labels.
 
 **Bought units on their way** (`[orders] incoming=1`). A dashed arrow in your side's colour, from where units you bought will
@@ -100,6 +100,11 @@ The violet, and the blue and red of the bought units' arrows, are not from the g
 colours come out much lighter than their values: this violet looks lilac, the blue almost white, and pure red salmon. The
 cause has not been looked into.
 
+## Changed defaults
+
+The shipped `dui.ini` and the code's fallbacks follow the edition owner's own settings: `[los] opacity=50`, `grid_m=25`,
+`budget_us=1000`, `[minimap] compass=0` and `[weapons] instant_icons=1` differ from yours.
+
 ## Fixes to existing code
 
 - **Order lines from a high camera** (`src/orders.h`). A line was a fixed 5 m, which is less than a pixel from far away, and it
@@ -112,7 +117,7 @@ cause has not been looked into.
   they are now a circle around the helicopter, or at the end of the move they are queued behind.
 - A line shorter than the 177 m fade-in now reaches its full colour.
 - **Unreadable options page** (`src/settings_layout.h`). The page shrank until its longest sub-tab fitted, which left the text
-  about 8 px high on a small screen. It now keeps its size (`[panel] menu_scale=150`) and scrolls by whole rows, with the
+  about 8 px high on a small screen. It now keeps its size (`[panel] menu_scale=140`) and scrolls by whole rows, with the
   mouse wheel or a scroll bar. Numbers have sliders; a value is applied and saved on release.
 - `[objectives] names`: `dui.ini` shipped `blue` but the code fell back to `0`, so `run-startup.sh` failed.
 - `fuzz-orders` sometimes failed when a junk pointer landed in the test binary's own code. It now counts those as
@@ -124,7 +129,7 @@ cause has not been looked into.
 - All 16 suites in `tests/run-all.sh` pass, including the new `run-aircraft.sh`. `fuzz-orders` now also covers the aircraft
   code.
 - About ten matches on Linux (Proton), mostly against the computer. The player confirmed that the features work, among them
-  the stacked banners, the options page, the order lines and the squares. The last log has the 361-point route, a square
+  the stacked banners, the options page, the order lines, the squares and landing helicopters. One log has the 361-point route, a square
   around a target, both kinds of unit alerts, and no faults.
 - In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
