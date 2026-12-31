@@ -224,3 +224,9 @@ All the features are configurable and can be enabled/disabled at will in the gam
 
 ## Stability and Disclaimer
 The original mod has received fairly thorough testing from about a dozen individuals throughout its development. What this edition adds has only been played by one person, in a handful of matches on Linux, and never on native Windows. Due to the intrusive nature of how it works, it may cause bugs, crashes, corruption, etc. Your use of the mod is at your own risk. Please report bugs in this edition [here](https://github.com/Karolcha100/DUI-karolcha-edition/issues).
+
+
+## Credits
+- [fmdostoyevskiy](https://github.com/fmdostoyevskiy) made the [original DUI](https://github.com/fmdostoyevskiy/dui), which most of this mod still is.
+- [Karolcha100](https://github.com/Karolcha100) came up with this edition's features and tested them in the game.
+- Claude, Anthropic's AI model, wrote this edition's code and documentation.
