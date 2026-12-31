@@ -47,6 +47,8 @@ The cost is about 12 MB more static memory.
 - **Everything on the ground was drawn twice a frame**: a match has two tactical-feedback proxies, each with your render task,
   over one batch (360 draws a second at 180 fps in the log). The second is skipped, and alphas are raised to look the same.
   With both changes the player had 180 fps almost all the time, after 120 to 150 at the same settings.
+- Infantry in a building (`src/los_eyes.h`) goes over the grid position by position with one fan, instead of asking the engine
+  from every position for every hidden point. In a test with 40 positions the whole picture took 136 callbacks of 3 ms.
 - In the last match 380 of 40,000 points compared with the engine differed (1.0%), in others up to 2.6%. The comparison always runs, and ends the fan
   when they disagree too much.
 
@@ -100,6 +102,9 @@ enter to where you sent them, until they appear.
   keeps all its state on the caller's side; run in an emulator over a small map it wrote to nothing else.
 - Own purchases only. The ghosts it starts from are never made for the enemy's.
 
+**Shift orders along their route** (`src/queued.h`, `[orders] queued_routes=1`). Queued legs were straight. The same path finder is
+asked once per leg, from where the one before it ends, within about 0.5 ms a refresh, and the answer is kept.
+
 **Ruler.** A DIST button on the rail: two clicks, or a drag, give the ground distance in metres.
 
 **Tile names** (`[labels] tile_name_ms=500`, 0 = off). Resting the mouse on a status or lock-on tile shows what it means, on
@@ -147,7 +152,7 @@ The shipped `dui.ini` and the code's fallbacks follow the edition owner's own se
   around a target, both kinds of unit alerts, and no faults.
 - In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
-- **Not confirmed in a match yet:** the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in
+- **Not confirmed in a match yet:** the routes of Shift orders, the sight fan for infantry in buildings, the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in
   game. Nothing was run on native Windows.
 
 **Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other player

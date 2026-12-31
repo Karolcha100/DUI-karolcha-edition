@@ -213,7 +213,11 @@ the rules of the game's own walk. `tests/check-fan.py` runs that walk in an emul
 - The game hands out two drawing tasks a frame over one batch, and both drew everything. The second is now skipped, for the
   order lines too, and colours are made as strong as two layers of them (`los_first_task`, `los_mesh_colour`). `dui.log` has
   `LOS render: tasks a frame N`.
-- Garrisoned infantry sees from many eyes and keeps the engine's queries. `fast=0` does so for everyone.
+- Infantry in a building sees from every firing position of its block. The grid is gone over position by position with one
+  fan (`src/los_eyes.h`), up to 32 of them, those far apart first; each adds to the picture. In the made-up world 0.2% of
+  points differ from all rays of all 40 positions, the first picture is there after 21 callbacks of 3 ms and the whole after
+  136. The engine then goes over it with every position, as over any unit at rest, which takes long with many of them.
+- `fast=0` leaves everything to the engine.
 
 `[los]` exposes `enabled`, `fast`, `cells` (even 16..512), `opacity` (1..100), `grid_m` (0, or 25..1000),
 `budget_us` (1000..10000), and optional `profile` (0/1). Opacity scales the white wash's
@@ -238,8 +242,10 @@ freeing resources. Code fingerprints disable the feature if the expected game co
 **Visible orders** (WARNO-style, `[orders] enabled=1`, the default; needs `[los] enabled=1`, whose hooks it
 shares). Your own selected units show what they have been told to do, drawn on the ground without holding any key:
 the current order follows the unit's planned route (road and detour included) to an arrowhead, and each
-Shift-queued order follows as a fainter straight leg from where the previous one ends. Queued legs are straight because the game plans a route
-only when an order starts; each becomes the real route once the unit begins it. Each order type has WARNO's look
+Shift-queued order follows as a fainter leg from where the previous one ends. The game plans a route
+only when an order starts, so for queued ones its path finder is asked ahead (`[orders] queued_routes=1`, `src/queued.h`): once
+per leg, 0.1 to 0.2 ms, at most about 0.5 ms a refresh, and kept until the leg changes. Helicopters, planes, attacks and legs
+without an answer stay straight. Each order type has WARNO's look
 (its `OrderDisplay.ndf`), in the nearest game-palette colours, except supply, which keeps the game's supply yellow.
 A unit moving in its stack's formation shows its stack's order (move, fast move, reverse, hunt, supply, unload):
 
@@ -513,8 +519,8 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
 | `orders.h` | Visible orders: sim-side order/route/queue capture, ground ribbons and their submission |
 | `aircraft.h` | Bomb markers, flight paths and enemy planes coming into sight |
-| `los_fan.h` / `los_builder.h` | Visibility from one line query per direction instead of one per point; quads made on a thread of their own |
-| `incoming.h` / `targets.h` / `ruler.h` | Bought units' way in; squares around the selected units' targets; the distance tool |
+| `los_fan.h` / `los_eyes.h` / `los_builder.h` | Visibility from one line query per direction instead of one per point, also from many firing positions; quads made on a thread of their own |
+| `incoming.h` / `queued.h` / `targets.h` / `ruler.h` | Bought units' way in; queued orders' routes; squares around the selected units' targets; the distance tool |
 | `tile_names.h` | The name of the status tile under the mouse |
 | `unit_watch.h` / `contacts.h` | The units whose bell or binoculars are on; what a watched unit sees |
 | `los_record.h` | The LoS mesh kept as finished quads; joined grid lines; off-screen culling |

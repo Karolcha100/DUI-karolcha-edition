@@ -107,6 +107,8 @@ static const u8 *los_pinned_unit(const u8 *selected)
     return mapped_ptr(unit,0x144) && los_selection_identified(unit) ? unit : 0;
 }
 
+static int g_los_eyes_again;    /* something changed in a garrison's sight: a new sweep, not the engine's slow one */
+
 static void los_update(void *cursor, const float *position)
 {
     /* The ids the renderer may draw keep their last values until this callback has decided: clearing them first
@@ -217,7 +219,9 @@ static void los_update(void *cursor, const float *position)
     if (same_unit && shown->active && shown->shooter_id == unit.id && shown->detection.mode == detection.mode &&
         (!los_detection_equal(&shown->detection,&detection) || !los_close(shown->radius,radius,units)))
         g_los_motion_tick = tick;
-    int moving = tick-g_los_motion_tick < 400;
+    /* A garrison does not move, whatever else changed: its positions are gone over one by one on the full grid. */
+    int eyes = mesh && los_eyes_used(&ground);
+    int moving = !eyes && tick-g_los_motion_tick < 400;
     u32 cells = g_los_overlay_cells;
     if (moving) {
         /* A power-of-two moving grid always has a small initial lattice, even
@@ -265,13 +269,15 @@ static void los_update(void *cursor, const float *position)
     /* What the fan drew for a unit at rest is gone over by the engine soon after, with the drawn one up until that is done. */
     int refresh = !restart && frame->header.complete && !moving &&
         tick-g_los_overlay_done_tick >= (g_fan.on ? 300u : 2000u);
+    if (eyes && g_los_eyes_again) { restart = 1; refresh = 0; }
+    g_los_eyes_again = 0;
     if (frame->header.complete && ((moving && (!g_fan.on || tick-frame->header.started_tick >= LOS_FAN_PERIOD_MS)) || refresh)) restart = 1;
     if (restart) {
         /* Retain the last mesh of this unit during resampling. Never translate
          * terrain vertices: all published XYZ remain at actual terrain positions. */
         int retain = same_unit && frame->header.active &&
             frame->header.detection.mode == detection.mode && frame->header.mesh == mesh &&
-            (moving || los_detection_equal(&frame->header.detection,&detection)) &&
+            (moving || eyes || los_detection_equal(&frame->header.detection,&detection)) &&
             frame->header.shooter_id == unit.id && tick-g_los_overlay_last_query_tick < 2000;
         /* Retain nearby finished stationary detail during resampling. Large
          * changes favor a fresh preview. Only the producer writes the header. */
@@ -285,13 +291,14 @@ static void los_update(void *cursor, const float *position)
          * coarse preview over it made the overlay alternate between two
          * resolutions each sweep. Only a first sweep (nothing finished to keep)
          * publishes its preview immediately. */
-        if (moving) g_los_retain_detail = retain && published->active && published->complete &&
+        if (moving || eyes) g_los_retain_detail = retain && published->active && published->complete &&
             published->shooter_id == unit.id && published->detection.mode == detection.mode &&
             published->units_per_metre == units;
         los_overlay_begin(&unit,ground.snapshot,radius,cells,tick,!retain,&detection,mesh);
         frame->header.adaptive = moving;
         g_fan.on = 0;
-        if (mesh && !refresh && los_fan_available(&ground)) los_fan_begin(&ground,radius,frame->header.step,moving ? LOS_FAN_SIDE_MOVING : LOS_FAN_SIDE);
+        if (eyes && !refresh) los_eyes_begin(&ground,&frame->header);
+        else if (mesh && !refresh && los_fan_available(&ground) && !eyes) los_fan_begin(&ground,radius,frame->header.step,moving ? LOS_FAN_SIDE_MOVING : LOS_FAN_SIDE);
         if (moving) los_adaptive_begin(frame);
         memcpy(g_los_sweep_snapshot,ground.snapshot,sizeof g_los_sweep_snapshot);
         g_los_sweep_forest = ground.forest;
@@ -311,6 +318,7 @@ static void los_update(void *cursor, const float *position)
     if (mesh && !moving && los_watch_changed(frame,&ground,start)) {
         /* Treat it as movement: the next callback starts a fast adaptive sweep. */
         g_los_motion_tick = tick;
+        if (eyes) g_los_eyes_again = 1;
         los_log_once(LOS_DIAG_WATCH,"dui: LOS obstacle change seen while stationary; re-sweeping\n");
     }
     los_overlay_follow_view(frame);
@@ -322,12 +330,17 @@ static void los_update(void *cursor, const float *position)
     u32 preview = cells/los_overlay_frame_stride(frame);
     u32 coarse_end = decorations+(preview+1)*(preview+1);
     int had_preview = frame->header.next >= coarse_end;
+    if (eyes && g_fan.on) los_eyes_context(&ground);
     u32 slots = g_fan.on ? 65536 : 512-extra_slots;       /* the fan's points are cheap: only the time counts */
     for (u32 i = 0; i < slots && !frame->header.complete; i++) {
         /* Get the initial lattice on screen first, then share slots equally
          * between boundary searches and patch probes. Coarse edges are useful
          * immediately, even when a moving sweep never reaches the fine grid. */
-        if (frame->header.edge_next < frame->header.edge_count &&
+        if (g_fan.on && eyes && frame->header.next >= decorations) {
+            int whole = 0;
+            if (los_eyes_step(frame,&ground,&whole)) frame->header.sampled = 1, frame->header.next = total;
+            else if (whole && frame->header.next < coarse_end) frame->header.next = coarse_end;
+        } else if (frame->header.edge_next < frame->header.edge_count &&
             (frame->header.sampled || (frame->header.next >= coarse_end && i%2 == 1)))
             los_contour_sample(frame,&ground);
         else if (!frame->header.sampled) {

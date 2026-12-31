@@ -2,6 +2,10 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
+## Next
+- **Shift orders follow the way the unit will take,** by road for a fast move, before the unit gets to them. Switch: BATTLEFIELD, "Shift orders along their route".
+- **Fast line of sight for infantry in buildings.** The picture starts almost at once and is whole in about a second, in tests outside the game. Before, it took far longer the more firing positions the building had.
+
 ## v1.0-karolcha.5
 - **The line of sight grid keeps up with a moving unit.** It has its finest detail in every update, up to 20 times a second. Before, it was a coarse one up to 10 times a second. A unit you select shows its whole picture almost at once.
 - **Smoke shows on the grid** about a tenth of a second after it lands or clears, in tests outside the game.

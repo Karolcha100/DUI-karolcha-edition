@@ -14,8 +14,18 @@ extern double sqrt(double); extern double sin(double);
 #define M 74.2857f                        /* engine units per metre */
 static float hill = 1;
 static int cheap;     /* a world that costs the mocks next to nothing, to time the rest */
+/* cheap == 3: the hills, forest and town as below, from tables 8 m apart around tab_at */
+#define TAB 1024
+static float tab_land[TAB][TAB], tab_at[2]; static u8 tab_type[TAB][TAB];
 static float land(float x, float y)
 {
+    if (cheap == 3) {
+        float u = (x-tab_at[0])/(8*M)+TAB/2, v = (y-tab_at[1])/(8*M)+TAB/2;
+        int i = (int)u, j = (int)v;
+        if (i < 0 || j < 0 || i >= TAB-1 || j >= TAB-1) return 20000;
+        u -= (float)i; v -= (float)j;
+        return (tab_land[j][i]*(1-u)+tab_land[j][i+1]*u)*(1-v)+(tab_land[j+1][i]*(1-u)+tab_land[j+1][i+1]*u)*v;
+    }
     x /= M; y /= M;
     if (cheap == 2) return 20000;
     if (cheap) { float u = x/900-(float)(int)(x/900), v = y/700-(float)(int)(y/700); return (u*(1-u)*160+v*(1-v)*120)*M+20000; }
@@ -28,6 +38,10 @@ static u32 zone_type(float x, float y)
 {
     float dx = x-smoke[0], dy = y-smoke[1];
     if (smoke[2] > 0 && dx*dx+dy*dy < smoke[2]*smoke[2]) return 5;
+    if (cheap == 3) {
+        int i = (int)((x-tab_at[0])/(8*M)+TAB/2+.5f), j = (int)((y-tab_at[1])/(8*M)+TAB/2+.5f);
+        return i < 0 || j < 0 || i >= TAB || j >= TAB ? 0 : tab_type[j][i];
+    }
     if (cheap) return 0;
     x /= M; y /= M;
     double a = sin(x/210+2)*sin(y/260+1)+.4*sin(x/70)*sin(y/80);
@@ -47,8 +61,8 @@ static u32 stretches(float x, float y, float dx, float dy, float length, float (
 {
     u32 n = 0, type = zone_type(x,y);
     float to = smoke[2] > 0 ? (smoke[0]-x)*dx+(smoke[1]-y)*dy : 0, side = (smoke[0]-x)*dy-(smoke[1]-y)*dx;
-    if (cheap && !(smoke[2] > 0 && to > 0 && side*side < smoke[2]*smoke[2])) { out[0][0] = length; *(u32 *)&out[0][1] = 0; return 1; }
-    for (float at = 0; at < length; at += M) {
+    if (cheap && cheap != 3 && !(smoke[2] > 0 && to > 0 && side*side < smoke[2]*smoke[2])) { out[0][0] = length; *(u32 *)&out[0][1] = 0; return 1; }
+    for (float at = 0; at < length; at += cheap == 3 ? 4*M : M) {
         u32 now = zone_type(x+dx*at,y+dy*at);
         if (now != type) { out[n][0] = at; *(u32 *)&out[n++][1] = type; type = now; }
     }
@@ -219,6 +233,66 @@ static u32 disagree(void)
     if (wrong*50 > tested) printf("%u of %u\n",wrong,tested);
     return wrong*50 > tested;
 }
+/* A squad in a building with firing positions round a block 60 m wide, in a world where they see different things. */
+static float block[40][5];
+static void __attribute__((cdecl)) block_points(u32 district, void *out, void *other, int flag)
+{ (void)district; (void)other; (void)flag; u32 *v = out; v[0] = 2; v[2] = (u32)block; v[3] = 40; }
+static void THISCALL block_cleanup(void *out) { (void)out; }
+static void garrison(void)
+{
+    float keep[3]; memcpy(keep,shooter_spatial+0x30,12);
+    int was = cheap; smoke[2] = -1; g_los_heights_of.step = 0;
+    float x = 40000, y = -30000;
+    cheap = 0; tab_at[0] = x; tab_at[1] = y;
+    for (int j = 0; j < TAB; j++) for (int i = 0; i < TAB; i++) {
+        float px = x+(float)(i-TAB/2)*8*M, py = y+(float)(j-TAB/2)*8*M; tab_land[j][i] = land(px,py); tab_type[j][i] = (u8)zone_type(px,py); }
+    cheap = 3;
+    for (u32 i = 0; i < 40; i++) {
+        double a = i*.157; block[i][0] = x+(float)sin(a)*30*M; block[i][1] = y+(float)sin(a+1.5708)*30*M; block[i][2] = land(block[i][0],block[i][1])+(float)(i%4)*3*M;
+    }
+    float at[3] = {x,y,land(x,y)}; memcpy(shooter_spatial+0x30,at,12);
+    *(u32 *)(module_descriptor+0x1A4) = 1; module_tables[1] = (u32)district_table; district_table[0] = (u32)district_vtable;
+    district_vtable[0x3C/4] = (u32)ground_district_table; district_array[7] = (u32)district_link;
+    *(u32 *)(district_link+4) = (u32)district_descriptor; *(float *)(district_descriptor+0x20) = 520; *(u32 *)(district_link+0x10) = 42;
+    g_los_district_points = block_points; g_los_district_points_cleanup = block_cleanup;
+    memset(&g_fan_checked,0,sizeof g_fan_checked);
+    const los_overlay_header *h = &g_los_overlay_work.header;
+    u32 n = 0, first = 0;
+    g_los_motion_id = 0; g_los_overlay_budget = 3000;           /* just picked, at the shipped time per frame */
+    do { tick += 5; los_update(cursor,0); n++;
+         if (!first && g_los_overlay_published.header.active && g_los_overlay_published.header.next > 1000 && g_los_overlay_published.header.started_tick == h->started_tick) first = n;
+    } while (!(h->complete && g_fan.on) && n < 4000);
+    CHECK(h->complete && g_eyes.count == LOS_EYES_MOST && h->edge_next == h->edge_count && h->edge_count > 100);
+    /* against the union of all forty */
+    static los_ground_context g; CHECK(los_ground_prepare(&g,shooter,0,LOS_MODE_SPOTTING) && g.garrison.count == 40);
+    u32 asked = 0, wrong = 0, visible = 0, middle = 0, count = los_overlay_point_count(&g_los_overlay_work);
+    los_ground_context one = g; one.garrison.count = 0;
+    for (u32 i = 7; i < count; i += 499) {
+        const los_overlay_point *p = &g_los_overlay_work.points[i];
+        float dx = p->position[0]-h->origin[0], dy = p->position[1]-h->origin[1];
+        if ((p->state != 1 && p->state != 2) || dx*dx+dy*dy > h->radius*h->radius) continue;
+        u32 real = los_ground_classify(&g,p->position,g_los_ground_offset);
+        asked++; wrong += real != p->state; visible += real == 1;
+        middle += los_ground_classify(&one,p->position,g_los_ground_offset) == 1;
+    }
+    printf("fan: a garrison of 40 positions: first picture after %u callbacks, whole after %u; %.1f%% differ from all rays of all positions (%u%% visible, %u%% from its middle alone)\n",
+        first,n,100.0*wrong/asked,100*visible/asked,100*middle/asked);
+    CHECK(first && first < n && n < 1000);
+    CHECK(asked > 300 && wrong*25 < asked && visible > middle);
+    /* the engine's pass follows behind the picture, and smoke brings a new one at once */
+    u32 shown = g_los_overlay_published.header.started_tick;
+    for (u32 i = 0; i < 80; i++) { tick += 5; los_update(cursor,0); }
+    CHECK(!g_fan.on && !h->complete && g_los_overlay_published.header.started_tick == shown);
+    for (u32 i = 0; i < 200; i++) { tick += 5; los_update(cursor,0); }          /* the watch learns the directions */
+    smoke[0] = x+500*M; smoke[1] = y; smoke[2] = 80*M;
+    for (n = 0; !(g_fan.on && h->complete) && n < 4000; n++) { tick += 5; los_update(cursor,0); }
+    printf("fan: smoke before a garrison: shown after %u callbacks\n",n);
+    CHECK(n < 1000);
+    g_los_overlay_budget = 1000;
+    smoke[2] = -1; *(u32 *)(module_descriptor+0x1A4) = 4096; cheap = was; g_los_heights_of.step = 0;
+    memcpy(shooter_spatial+0x30,keep,12);
+    for (u32 i = 0; i < 40; i++) callbacks_to_finish(15);
+}
 static int sweep_main(void)
 {
     cheap = 1; hill = 1; smoke[2] = -1; real_clock = clock_us; tick = 100000;
@@ -266,6 +340,7 @@ static int sweep_main(void)
         while (g_fan.on && waited++ < 2000) { tick += 5; los_update(cursor,0); }  /* and to the engine's answers */
         CHECK(!g_fan.on);
     }
+    garrison();
     /* what a finished sweep costs the renderer to turn into quads */
     batch[0] = (u32)mesh_vtable; mesh_vtable[0] = (u32)quiet_allocate; mesh_vtable[2] = (u32)quiet_commit;
     double spent = 0; u32 drawn = 0;

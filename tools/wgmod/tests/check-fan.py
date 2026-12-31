@@ -18,7 +18,8 @@ except ImportError:
     print("fan: unicorn is not installed; the game's own obstacle walk was not run (pip install unicorn)")
     sys.exit()
 
-STEPS, KINDS = 256, 6
+import re
+STEPS, KINDS = int(re.search(r"LOS_FAN_STEPS\s+(\d+)", (root / "src/los_fan.h").read_text())[1]), 6
 source = '''
 typedef unsigned int u32; typedef unsigned char u8;
 static float wg_sqrt(float v) { return __builtin_sqrtf(v); }

@@ -18,7 +18,7 @@
 #define LOS_FAN_SIDE     512                    /* spokes per side of a square around the eye: no angles needed */
 #define LOS_FAN_SIDE_MOVING 256                 /* a spoke takes about 4 us in the game, half of a moving sweep with all of them */
 #define LOS_FAN_SPOKES   (4*LOS_FAN_SIDE)
-#define LOS_FAN_STEPS    256                    /* profile samples per spoke */
+#define LOS_FAN_STEPS    272                    /* profile samples per spoke: the radius takes 255, a garrison's eyes lie off its centre */
 #define LOS_FAN_ZONES    40                     /* stretches per spoke; a spoke with more asks the engine */
 #define LOS_FAN_KINDS    64
 #define LOS_FAN_RUNS     160
@@ -133,9 +133,9 @@ static float g_fan_first[LOS_FAN_SPOKES], g_fan_spacing[LOS_FAN_SPOKES];
 static float g_fan_profile[LOS_FAN_SPOKES][LOS_FAN_STEPS+1], g_fan_horizon[LOS_FAN_SPOKES][LOS_FAN_STEPS+1];
 static struct { u32 asked, seen, hidden, spokes, us, sweeps, ms; } g_fan_checked;   /* seen: the fan said visible and the engine hidden */
 
-/* Whether a sweep of this observer can use the fan. A garrison sees from many eyes: the engine answers for those. */
+/* Whether a sweep of this observer can use the fan; a garrison sees from many eyes (los_eyes.h). */
 static int los_fan_available(const los_ground_context *g)
-{ return g_los_fast && g_los_fan_ok && !g->garrison.count && g->obstacles && *g_los_zone_map; }
+{ return g_los_fast && g_los_fan_ok && g->obstacles && *g_los_zone_map; }
 
 static u32 los_fan_kind_of(const los_ground_context *g, u32 type)
 {
@@ -305,10 +305,13 @@ static void los_fan_compare(const los_ground_context *g, const float *point, con
     if (bad) g_los_fan_ok = g_fan.on = 0;
 }
 
+static int los_eyes_same(const los_ground_context *g);      /* los_eyes.h: the fan is one of this garrison's eyes */
+
 /* The spokes stay good for watching the same eye after the engine has taken over the drawing. */
 static int los_fan_watches(const los_ground_context *g)
 {
     if (!g_fan.made || !los_fan_available(g)) return 0;
+    if (g->garrison.count) return los_eyes_same(g);
     for (u32 i = 0; i < 3; i++) if (!los_close(g_fan.eye[i],g->eye[i],1)) return 0;
     return 1;
 }
@@ -318,6 +321,7 @@ static int los_fan_changed(const los_ground_context *g)
 {
     for (u32 i = 0, tried = 0; i < LOS_FAN_WATCH && tried < 4*LOS_FAN_WATCH; tried++) {
         g_fan.watch = (g_fan.watch+61)%(4*g_fan.side);       /* no common factor: all spokes in turn, far apart */
+        if (!g_fan_spoke[g_fan.watch]) los_fan_make(g,g_fan.watch);        /* from now on */
         if (g_fan_spoke[g_fan.watch] != 1) continue;
         i++;
         los_fan_zone now[LOS_FAN_ZONES];

@@ -109,12 +109,11 @@ The left column of the rail: **SLT** (how far away the unit can be spotted), **O
 Nothing to click. Give a bombing order and a red X appears at the target: **DROP** counts down to the release, **HIT** to the impact. `~` means an estimate, `--` that it cannot be told yet, as while the plane still takes off. White dashes are the flight path. Under BATTLEFIELD, "AIRCRAFT", each can be switched off.
 
 ### Orders and units on their way
-Both under BATTLEFIELD, "ORDERS AND ARTILLERY":
+All under BATTLEFIELD, "ORDERS AND ARTILLERY":
 
 - "Orders of all your units, always" keeps every route on screen, selected or not. "Strength when not selected" makes those you have not selected fainter.
 - "Bought units on their way" shows where a unit you bought will enter and the way it will take: a dashed arrow, tinted blue if you are on the left of the score, red if on the right.
-
-Orders queued with Shift are straight lines, because the game only plans their route once they start.
+- "Shift orders along their route" draws queued orders along the way the unit will take. Off, they are straight lines.
 
 ### What a unit is firing at
 Select a unit and a red square marks each enemy it is firing at or reloading for. Enemies your side does not see are not marked. Switch: BATTLEFIELD, "Square around their targets".

@@ -21,6 +21,7 @@ The original shows where your selected units are going. This edition adds:
 - **All units, always.** Keeps every route on screen, selected or not. Switch: *BATTLEFIELD > "Orders of all your units, always"*. "Strength when not selected" fades the ones you have not selected.
 - **Readable from any height.** Lines, arrows and circles keep their size on screen when you zoom out.
 - **Whole routes.** Long drives follow the road to the end, and lines have no gaps with many units on the move.
+- **Shift orders along their route.** Queued orders follow the road or the way across country, before the unit gets to them. Helicopters and planes keep straight lines. Switch: *BATTLEFIELD > "Shift orders along their route"*.
 - **Violet reverse orders,** so they do not look like an attack-move.
 - **Landing, climbing and descending** show a circle around the helicopter instead of a line.
 
@@ -115,7 +116,7 @@ Hold left Alt with one unit selected. White grid means the unit cannot see that 
 
 - OPT and SLT do not combine. WPN is a third choice while Alt is held.
 - Rings ignore terrain. Read them together with MESH.
-- Infantry in a building count every firing position of that building.
+- Infantry in a building count every firing position of that building. The picture starts with one position and fills in over the first second.
 - Enemy units work too, once your side has identified them.
 - After the unit stops, the mesh takes a moment to reach full detail.
 - WPN shows what a weapon can reach, not whether it can fire or penetrate.
@@ -123,7 +124,7 @@ Hold left Alt with one unit selected. White grid means the unit cannot see that 
 Slow to follow? Raise *BATTLEFIELD > "Time per frame"*, which may cost frame rate, or lower "Terrain detail".
 
 ## Orders on the ground
-Select your units to see where they are going. The current order follows the planned route. Orders queued with Shift are fainter and straight, because the game plans their route only when they start.
+Select your units to see where they are going. The current order follows the planned route. Orders queued with Shift are fainter. In the original they were straight; [this edition](#order-lines) draws their route too.
 
 | Order | Line | End |
 |---|---|---|

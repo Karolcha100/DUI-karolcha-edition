@@ -186,6 +186,7 @@ static int los_ground_height(float x, float y, float *height)
 #include "los_overlay.h"
 #include "los_contour.h"
 #include "los_adaptive.h"
+#include "los_eyes.h"
 #include "los_extras.h"
 #include "los_update.h"
 #include "los_mesh.h"
