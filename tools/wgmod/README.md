@@ -199,13 +199,14 @@ between probes can still be missed. This is a Wargame implementation informed by
 with Wargame terrain/forest rules; it does not establish WARNO-equivalent calculations or speed.
 
 **Fast line of sight** (`[los] fast=1`, the default; `src/los_fan.h`). An engine query walks the whole ray to its endpoint and takes
-2 to 2.5 us in the game, so a full 512-cell grid took seconds. The fan asks the engine once per direction (2048 of them) for the
+2 to 2.5 us in the game, so a full 512-cell grid took seconds. The fan asks the engine once per direction (2048 of them, 1024 for a moving unit) for the
 stretches of forest, town and smoke, keeps the ground's profile and horizon along it, and works out each point from those by
 the rules of the game's own walk. `tests/check-fan.py` runs that walk in an emulator: 2400 rays, the same stretches.
 - A moving unit gets the finest detail in every sweep, up to 20 sweeps a second; before, sweeps stopped at whatever detail
   100 ms gave. A unit just selected shows its whole picture at once.
 - A unit at rest is then gone over by the engine point by point, as before, with the fan's picture up meanwhile.
-- In the made-up world of `tests/fan.c` 0.3% of points differ from whole rays. In the game one point in 64 is asked of the engine
+- In the made-up world of `tests/fan.c` 0.3% of points differ from whole rays (0.4% for a moving unit), and in a match 138
+  of 12,000 (1.2%). In the game one point in 64 is asked of the engine
   as well and `dui.log` has the count (`LOS fan: of 1000 points ...`). Over 20% apart ends the fan for the session.
 - Garrisoned infantry sees from many eyes and keeps the engine's queries. `fast=0` does so for everyone.
 

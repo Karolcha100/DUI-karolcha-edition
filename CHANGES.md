@@ -40,9 +40,11 @@ The cost is about 12 MB more static memory.
 2.5 us each, so a moving unit got a coarse grid and a resting one waited seconds.
 - Everything a ray meets depends on its direction alone, apart from one height per kind of zone. The fan makes the engine's
   own line query once for each of 2048 directions and works out each point from that in about 55 ns.
-- In a host benchmark with a 1 ms budget a full-detail sweep takes about 8 ms, and smoke shows within 20 callbacks.
+- A direction takes about 4 us in the game, so a moving unit uses 1024. In a host benchmark that charges for it, with a 1 ms
+  budget, that gives 20 full-detail sweeps a second; the first match, with 2048, still ran into the 100 ms limit.
 - The rules match the game's own walk on 2400 emulated rays. Points of a resting unit are still settled by the engine.
-- Not played yet. `dui.log` compares the fan with the engine as it goes and ends it when they disagree too much.
+- In one match 138 of 12,000 points compared with the engine differed (1.2%). The comparison always runs, and ends the fan
+  when they disagree too much.
 
 ## New features
 

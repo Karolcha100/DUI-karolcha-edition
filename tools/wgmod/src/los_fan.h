@@ -10,12 +10,13 @@
  * So a spoke of the fan holds its stretches, the ground's profile and the horizon, and an endpoint needs only its own slope.
  * Spokes are made when first asked for, inside the caller's budget.
  *
- * It is close, not exact: a point uses the nearest spoke (under 7 m aside at 3500 m) and the lattice's heights between lattice
+ * It is close, not exact: a point uses the nearest spoke (under 7 m aside at 3500 m, 14 on the move) and the lattice's heights between lattice
  * points. A unit at rest therefore still gets the engine's own answers after it (los_update.h), and los_fan_check compares
  * the two all the time; too many differences switch the fan off. */
 #ifndef WGMOD_LOS_FAN_H
 #define WGMOD_LOS_FAN_H
 #define LOS_FAN_SIDE     512                    /* spokes per side of a square around the eye: no angles needed */
+#define LOS_FAN_SIDE_MOVING 256                 /* a spoke takes about 4 us in the game, half of a moving sweep with all of them */
 #define LOS_FAN_SPOKES   (4*LOS_FAN_SIDE)
 #define LOS_FAN_STEPS    256                    /* profile samples per spoke */
 #define LOS_FAN_ZONES    40                     /* stretches per spoke; a spoke with more asks the engine */
@@ -125,12 +126,12 @@ typedef void (THISCALL *fn_los_line)(void *, void *, const los_fan_line *, u32, 
 static void **g_los_zone_map = (void **)0x2026E74;
 
 static int g_los_fan_ok;           /* install_los: the walk is the one the rules above come from */
-static struct { int on, made; float eye[3], radius, step; u32 kinds, turn, watch, changes; los_fan_kind kind[LOS_FAN_KINDS]; } g_fan;
+static struct { int on, made; float eye[3], radius, step; u32 side, kinds, turn, watch, changes; los_fan_kind kind[LOS_FAN_KINDS]; } g_fan;
 static u8 g_fan_spoke[LOS_FAN_SPOKES], g_fan_zones[LOS_FAN_SPOKES];     /* state: 0 not made, 1 ready, 2 ask the engine */
 static los_fan_zone g_fan_zone[LOS_FAN_SPOKES][LOS_FAN_ZONES];
 static float g_fan_first[LOS_FAN_SPOKES], g_fan_spacing[LOS_FAN_SPOKES];
 static float g_fan_profile[LOS_FAN_SPOKES][LOS_FAN_STEPS+1], g_fan_horizon[LOS_FAN_SPOKES][LOS_FAN_STEPS+1];
-static struct { u32 asked, seen, hidden, spokes, us; } g_fan_checked;   /* seen: the fan said visible and the engine hidden */
+static struct { u32 asked, seen, hidden, spokes, us, sweeps, ms; } g_fan_checked;   /* seen: the fan said visible and the engine hidden */
 
 /* Whether a sweep of this observer can use the fan. A garrison sees from many eyes: the engine answers for those. */
 static int los_fan_available(const los_ground_context *g)
@@ -149,8 +150,9 @@ static u32 los_fan_kind_of(const los_ground_context *g, u32 type)
 }
 
 /* step: the lattice's, whose heights the profiles use. */
-static void los_fan_begin(const los_ground_context *g, float radius, float step)
+static void los_fan_begin(const los_ground_context *g, float radius, float step, u32 side)
 {
+    g_fan.side = side;
     memcpy(g_fan.eye,g->eye,sizeof g_fan.eye);
     g_fan.radius = radius; g_fan.step = step;
     g_fan.kinds = g_fan.watch = g_fan.changes = 0;
@@ -165,13 +167,13 @@ static u32 los_fan_spoke_at(float x, float y)
     float ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, u;
     u32 side;
     if (ax >= ay) { side = x < 0; u = ax > 0 ? y/ax : 0; } else { side = y < 0 ? 3 : 2; u = x/ay; }
-    u32 i = (u32)((u+1)*(LOS_FAN_SIDE*.5f));
-    return side*LOS_FAN_SIDE+(i < LOS_FAN_SIDE ? i : LOS_FAN_SIDE-1);
+    u32 i = (u32)((u+1)*((float)g_fan.side*.5f));
+    return side*g_fan.side+(i < g_fan.side ? i : g_fan.side-1);
 }
 static void los_fan_direction(u32 spoke, float *x, float *y)
 {
-    u32 side = spoke/LOS_FAN_SIDE;
-    float u = ((float)(spoke%LOS_FAN_SIDE)+.5f)*(2.0f/LOS_FAN_SIDE)-1, l = wg_sqrt(1+u*u), a = (side & 1 ? -1 : 1)/l;
+    u32 side = spoke/g_fan.side;
+    float u = ((float)(spoke%g_fan.side)+.5f)*(2.0f/(float)g_fan.side)-1, l = wg_sqrt(1+u*u), a = (side & 1 ? -1 : 1)/l;
     if (side < 2) { *x = a; *y = u/l; } else { *x = u/l; *y = a; }
 }
 
@@ -223,7 +225,7 @@ static void los_fan_make(const los_ground_context *g, u32 spoke)
      * between two lattice points, so two heights give it. */
     float d[2], *profile = g_fan_profile[spoke], *horizon = g_fan_horizon[spoke], highest = -1e30f, step = g_fan.step;
     los_fan_direction(spoke,&d[0],&d[1]);
-    u32 main = spoke/LOS_FAN_SIDE < 2 ? 0 : 1, other = 1-main;
+    u32 main = spoke/g_fan.side < 2 ? 0 : 1, other = 1-main;
     float along = d[main] < 0 ? -d[main] : d[main], start_at = g_fan.eye[main]/step, spacing = step/along;
     int way = d[main] < 0 ? -1 : 1, line = (int)start_at-(start_at < 0);      /* the lattice line at or below the eye */
     float rest = way > 0 ? (float)(line+1)-start_at : start_at-(float)line;
@@ -289,12 +291,13 @@ static void los_fan_compare(const los_ground_context *g, const float *point, con
     u32 wrong = g_fan_checked.seen+g_fan_checked.hidden;
     static u32 said;
     int bad = wrong*100 > g_fan_checked.asked*LOS_FAN_WRONG;
-    if (said < 12 || bad) {
+    if (said < 40 || bad) {
         said++;
         sbuf b = SBUF(200);
         sb_s(&b,"dui: LOS fan: of "); sb_u(&b,g_fan_checked.asked); sb_s(&b," points checked with the game "); sb_u(&b,g_fan_checked.seen);
         sb_s(&b," were wrongly visible, "); sb_u(&b,g_fan_checked.hidden); sb_s(&b," wrongly hidden; "); sb_u(&b,g_fan_checked.spokes);
-        sb_s(&b," spokes, us "); sb_u(&b,g_fan_checked.us);
+        sb_s(&b," spokes, us "); sb_u(&b,g_fan_checked.us); sb_s(&b,"; "); sb_u(&b,g_fan_checked.sweeps);
+        sb_s(&b," moving sweeps, ms each "); sb_u(&b,g_fan_checked.sweeps ? g_fan_checked.ms/g_fan_checked.sweeps : 0);
         if (bad) sb_s(&b,"; switched off for this session");
         sb_log(&b);
     }
@@ -314,7 +317,7 @@ static int los_fan_watches(const los_ground_context *g)
 static int los_fan_changed(const los_ground_context *g)
 {
     for (u32 i = 0, tried = 0; i < LOS_FAN_WATCH && tried < 4*LOS_FAN_WATCH; tried++) {
-        g_fan.watch = (g_fan.watch+61)%LOS_FAN_SPOKES;       /* no common factor: all spokes in turn, far apart */
+        g_fan.watch = (g_fan.watch+61)%(4*g_fan.side);       /* no common factor: all spokes in turn, far apart */
         if (g_fan_spoke[g_fan.watch] != 1) continue;
         i++;
         los_fan_zone now[LOS_FAN_ZONES];

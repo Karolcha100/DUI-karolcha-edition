@@ -5,6 +5,7 @@
 #include "los.c"
 #undef main
 #include <time.h>
+static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (double)t.tv_sec+(double)t.tv_nsec*1e-9; }
 extern double sqrt(double); extern double sin(double);
 #define M 74.2857f                        /* engine units per metre */
 static float hill = 1;
@@ -53,6 +54,7 @@ static u32 stretches(float x, float y, float dx, float dy, float length, float (
 static void THISCALL fan_line(void *self, void *scratch, const los_fan_line *l, u32 mask, void *cells)
 {
     (void)self; (void)cells; CHECK(mask == 77); line_calls++;
+    if (cheap == 1) { double until = seconds()+2.5e-6; while (seconds() < until) {} }     /* what it takes in the game (2026-12-31 log) */
     u32 n = stretches(l->x,l->y,l->dx,l->dy,l->length,fan_data);
     for (u32 i = 0; i < n; i++) fan_data[i][0] /= l->length;
     *(u32 *)((u8 *)scratch+0x88) = (u32)fan_data; *(u32 *)((u8 *)scratch+0x8C) = n;
@@ -93,7 +95,6 @@ static u8 THISCALL fan_map_add(void *out, const u32 *type, u32 **pair)
     for (u32 i = 0; i < map[0]; i++) if (data[i*2] == *type) { *pair = data+i*2; return 0; }
     *pair = data+map[0]*2; map[0]++; return 1;
 }
-static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (double)t.tv_sec+(double)t.tv_nsec*1e-9; }
 static u32 seed = 1;
 static float rnd(void) { seed = seed*1664525u+1013904223u; return (float)(seed >> 8)/16777216.0f; }
 static u8 fan_manager[0x200]; static void *fan_manager_p = fan_manager;
@@ -113,7 +114,7 @@ static int fan_main(void)
     g_los_terrain = fan_terrain; g_los_cells = fan_cells; g_los_walk = fan_walk; g_los_type = fan_type; g_los_type_blocks = fan_blocks;
     g_los_forest_cost = fan_cost; g_los_map_add = fan_map_add;
     g_los_fast = g_los_fan_ok = 1;
-    float worst = 0, sum = 0; u32 worlds = 0;
+    float worst = 0, sum = 0, half[2] = {0,0}; u32 worlds = 0;
     double cost = 0; u32 costed = 0;
     for (u32 w = 0; w < 24; w++) {
         los_ground_context g; memset(&g,0,sizeof g);
@@ -123,7 +124,7 @@ static int fan_main(void)
         g.range = 260000; g.kind = 2; g.relief = 1; g.obstacles = 1;
         float radius = w%2 ? 260000 : 120000, step = 2*radius/510;
         los_heights_begin(step,M);
-        los_fan_begin(&g,radius,step);
+        los_fan_begin(&g,radius,step,w < 12 ? LOS_FAN_SIDE : LOS_FAN_SIDE_MOVING);
         u32 asked = 0, wrong = 0, seen = 0, visible = 0;
         static float point[6000][3];
         for (u32 i = 0; i < 6000; i++) {
@@ -143,12 +144,13 @@ static int fan_main(void)
         for (u32 k = 0; k < 5; k++) for (u32 i = 0; i < 6000; i++) sink += los_fan_classify(&g,point[i],g_los_ground_offset);
         cost += seconds()-t; costed += 30000; CHECK(sink);
         float share = 100.0f*(float)wrong/(float)asked;
-        if (w < 12) printf("  world %u: %.0f%% visible, %.1f%% differ (%u wrongly visible of %u), %.0f m\n",w,100.0*visible/asked,share,seen,wrong,radius/M);
+        if (w%6 == 1) printf("  world %u: %.0f%% visible, %.1f%% differ (%u wrongly visible of %u), %.0f m\n",w,100.0*visible/asked,share,seen,wrong,radius/M);
         CHECK(asked > 5500);
         if (share > worst) worst = share;
-        sum += share; worlds++;
+        sum += share; worlds++; half[w >= 12] += share/12;
     }
     printf("fan: %.2f%% of points differ from whole rays on average, %.1f%% at worst; %.0f ns a point once its spoke is made\n",sum/worlds,worst,cost/costed*1e9);
+    printf("fan: %.2f%% with all spokes, %.2f%% with a moving unit's\n",half[0],half[1]);
     CHECK(sum/worlds < 5 && worst < 12);
     return failed != 0 || sweep_main();
 }

@@ -291,7 +291,7 @@ static void los_update(void *cursor, const float *position)
         los_overlay_begin(&unit,ground.snapshot,radius,cells,tick,!retain,&detection,mesh);
         frame->header.adaptive = moving;
         g_fan.on = 0;
-        if (mesh && !refresh && los_fan_available(&ground)) los_fan_begin(&ground,radius,frame->header.step);
+        if (mesh && !refresh && los_fan_available(&ground)) los_fan_begin(&ground,radius,frame->header.step,moving ? LOS_FAN_SIDE_MOVING : LOS_FAN_SIDE);
         if (moving) los_adaptive_begin(frame);
         memcpy(g_los_sweep_snapshot,ground.snapshot,sizeof g_los_sweep_snapshot);
         g_los_sweep_forest = ground.forest;
@@ -374,6 +374,7 @@ static void los_update(void *cursor, const float *position)
             "dui: LOS waiting: all ring terrain rays missed or returned invalid coordinates\n");
     }
     if (frame->header.complete) g_los_overlay_done_tick = tick;
+    if (frame->header.complete && moving && g_fan.on) { g_fan_checked.sweeps++; g_fan_checked.ms += tick-frame->header.started_tick; }
     /* Stationary refreshes retain finished detail; a stopped snapshot continues
      * its existing refinement. Moving sweeps retain the last finished result. */
     if (frame->header.complete || (!g_los_retain_detail && frame->header.next >= coarse_end)) {
