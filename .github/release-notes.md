@@ -1,9 +1,10 @@
 DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
 
 ## New in v1.0-karolcha.5
-- **The line of sight grid keeps up with a moving unit.** It has its finest detail in every update. In a match with "Time per frame" at 3 ms an update took 46 ms on average. A unit you select shows its whole picture almost at once.
+- **The line of sight grid keeps up with a moving unit.** It has its finest detail in every update, about 28 times a second in the last match. Before, it was a coarse one 10 times a second. A unit you select shows its whole picture almost at once.
 - **Smoke shows on the grid** about a tenth of a second after it lands or clears, in tests outside the game.
-- **Smoother frames with the grid on.** The grid is prepared on a thread of its own, and the grid and order lines are drawn once a frame instead of twice.
+- **Smoother frames with the grid on:** almost always 180 fps on the author's PC, where the version before these fixes had 120 to 150. The grid is prepared on a thread of its own, and the grid and order lines are drawn once a frame instead of twice.
+- "Time per frame" is 3 ms by default again. If you update and keep your `dui.ini`, set it under BATTLEFIELD.
 - New switch: BATTLEFIELD, "Fast line of sight". Off brings back the old, slower way.
 
 Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGELOG.md).
@@ -20,7 +21,7 @@ Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karol
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton), one of them online against a player without the mod, which stayed in sync. A solo match and its replay gave the same simulation at every checked moment. Never run on native Windows, and the online match was played before the routes of bought units, the squares and the order line changes were added.
+**Testing so far:** a handful of matches on Linux (Proton), one of them online against a player without the mod, which stayed in sync. A solo match and its replay gave the same simulation at every checked moment. Never run on native Windows, and the online match was played before the routes of bought units, the squares, the order line changes and the new line of sight grid were added.
 
 [How to use it](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/GUIDE.md)
 

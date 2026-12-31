@@ -14,7 +14,7 @@ static int g_label_stun_stripes = 1; /* [labels] stun_stripes: stun timer stripe
 static int g_weapon_icons = 1;   /* [weapons] instant_icons */
 static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
 static u32 g_los_overlay_cells = 512;
-static u32 g_los_overlay_budget = 1000;
+static u32 g_los_overlay_budget = 3000;
 static u32 g_los_overlay_opacity = 50;
 static u32 g_los_overlay_grid_metres = 25; /* [los] grid_m: hidden-ground grid spacing */
 static int g_los_fast = 1;       /* [los] fast: the sight fan (los_fan.h) */
@@ -109,7 +109,7 @@ static void load_config(HANDLE self)
     g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 1, path);
     g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 1, path);
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
-    g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 1000, path);
+    g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 50, path);
     g_los_overlay_grid_metres = GetPrivateProfileIntA("los", "grid_m", 25, path);
     g_los_fast = (int)GetPrivateProfileIntA("los", "fast", 1, path) != 0;
@@ -159,7 +159,7 @@ static void load_config(HANDLE self)
     GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
     if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))
         g_los_overlay_cells = 512;
-    if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 1000;
+    if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 3000;
     if (g_los_overlay_opacity < 1 || g_los_overlay_opacity > 100) g_los_overlay_opacity = 50;
     if (g_los_overlay_grid_metres > 1000) g_los_overlay_grid_metres = 25;
     /* A closer grid is a white sheet on screen, and takes millions of quads. */

@@ -205,8 +205,8 @@ the rules of the game's own walk. `tests/check-fan.py` runs that walk in an emul
 - A moving unit gets the finest detail in every sweep, up to 20 sweeps a second; before, sweeps stopped at whatever detail
   100 ms gave. A unit just selected shows its whole picture at once.
 - A unit at rest is then gone over by the engine point by point, as before, with the fan's picture up meanwhile.
-- In the made-up world of `tests/fan.c` 0.3% of points differ from whole rays (0.4% for a moving unit), and in a match 138
-  of 12,000 (1.2%). In the game one point in 64 is asked of the engine
+- In the made-up world of `tests/fan.c` 0.3% of points differ from whole rays (0.4% for a moving unit), and in
+  matches 1.0 to 2.6% of the points compared. In the game one point in 64 is asked of the engine
   as well and `dui.log` has the count (`LOS fan: of 1000 points ...`). Over 20% apart ends the fan for the session.
 - Finished sweeps become quads on a thread of their own (`src/los_builder.h`). With a 25 m grid that takes 5 to 15 ms, which
   used to fall between two frames. Without the thread it is done while drawing, as before.
@@ -219,7 +219,7 @@ the rules of the game's own walk. `tests/check-fan.py` runs that walk in an emul
 `budget_us` (1000..10000), and optional `profile` (0/1). Opacity scales the white wash's
 alpha 48 and grid lines' alpha 160; strokes and detection rings retain their own colours.
 `grid_m=0` hides the grid lines while keeping the wash.
-The default 1000us query budget and 512-slot cap apply per cursor update; one engine call can exceed
+The default 3000us query budget and 512-slot cap apply per cursor update; one engine call can exceed
 the budget. A garrison sample finishes its origin checks before yielding, so a hidden sample
 can also exceed that budget. `cells=256` trades stationary detail for faster refinement. Detection determines the
 displayed radius; engine sight still supplies the forest-cost budget. `profile=1` logs measured

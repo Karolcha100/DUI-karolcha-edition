@@ -40,13 +40,14 @@ The cost is about 12 MB more static memory.
 2.5 us each, so a moving unit got a coarse grid and a resting one waited seconds.
 - Everything a ray meets depends on its direction alone, apart from one height per kind of zone. The fan makes the engine's
   own line query once for each of 2048 directions and works out each point from that in about 55 ns.
-- A direction takes about 4 us in the game, so a moving unit uses 1024. In a host benchmark that charges for it, with a 1 ms
-  budget, that gives 20 full-detail sweeps a second; the first match, with 2048, still ran into the 100 ms limit.
+- A direction takes about 4 us in the game, so a moving unit uses 1024. In a match with a 3 ms budget a full-detail sweep
+  took 36 ms on average, 28 to 72.
 - The rules match the game's own walk on 2400 emulated rays. Points of a resting unit are still settled by the engine.
 - The mesh is turned into quads on its own thread (`src/los_builder.h`): 5 to 15 ms per sweep that used to hold up a frame.
 - **Everything on the ground was drawn twice a frame**: a match has two tactical-feedback proxies, each with your render task,
   over one batch (360 draws a second at 180 fps in the log). The second is skipped, and alphas are raised to look the same.
-- In one match 138 of 12,000 points compared with the engine differed (1.2%). The comparison always runs, and ends the fan
+  With both changes the player had 180 fps almost all the time, after 120 to 150 at the same settings.
+- In the last match 380 of 40,000 points compared with the engine differed (1.0%), in others up to 2.6%. The comparison always runs, and ends the fan
   when they disagree too much.
 
 ## New features
@@ -116,7 +117,7 @@ cause has not been looked into.
 ## Changed defaults
 
 The shipped `dui.ini` and the code's fallbacks follow the edition owner's own settings: `[los] opacity=50`, `grid_m=25`,
-`budget_us=1000`, `[minimap] compass=0` and `[weapons] instant_icons=1` differ from yours.
+`[minimap] compass=0` and `[weapons] instant_icons=1` differ from yours.
 
 ## Fixes to existing code
 
@@ -151,7 +152,7 @@ The shipped `dui.ini` and the code's fallbacks follow the edition owner's own se
 
 **Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other player
 without the mod. It ended normally, with no out-of-sync error and no faults in `dui.log`. It was played before the bought
-units' routes, the squares and the order line fixes were added.
+units' routes, the squares, the order line fixes and the sight fan were added.
 - A later solo match of 3:30, with the bell, the binoculars and a planned route in use, gave the same hashes as its replay at
   all 21 moments.
 - The changes add no patch site. The one game function DUI did not already call is the path finder.
