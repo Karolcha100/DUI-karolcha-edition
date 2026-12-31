@@ -35,3 +35,7 @@ EXPORTS
     GetShortPathNameW@12
     WideCharToMultiByte@32
     FatalAppExitA@8
+    CreateThread@24
+    CreateEventA@16
+    SetEvent@4
+    WaitForSingleObject@8

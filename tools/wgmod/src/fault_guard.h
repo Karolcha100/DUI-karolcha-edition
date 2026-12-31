@@ -53,7 +53,10 @@ static volatile u8 g_feature_off[WF_COUNT];
 /* The host tests built for a 64-bit target compile the same sources without the i386 asm: a guard runs its body
  * once and never resumes (the real thing is tested in crash-log.c, a 32-bit build). */
 #define WG_GUARD(feature) for (int _wg_run = 1; _wg_run; _wg_run = 0) if (!g_feature_off[feature])
-static u32 GetCurrentThreadId(void) { return 1; }
+#ifndef WG_HOST_THREAD
+#define WG_HOST_THREAD 1
+#endif
+static u32 GetCurrentThreadId(void) { return WG_HOST_THREAD; }
 static void guard_register_lock(volatile u32 *word) { (void)word; }
 #else
 

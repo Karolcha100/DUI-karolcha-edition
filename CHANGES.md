@@ -43,6 +43,9 @@ The cost is about 12 MB more static memory.
 - A direction takes about 4 us in the game, so a moving unit uses 1024. In a host benchmark that charges for it, with a 1 ms
   budget, that gives 20 full-detail sweeps a second; the first match, with 2048, still ran into the 100 ms limit.
 - The rules match the game's own walk on 2400 emulated rays. Points of a resting unit are still settled by the engine.
+- The mesh is turned into quads on its own thread (`src/los_builder.h`): 5 to 15 ms per sweep that used to hold up a frame.
+- **Everything on the ground was drawn twice a frame**: a match has two tactical-feedback proxies, each with your render task,
+  over one batch (360 draws a second at 180 fps in the log). The second is skipped, and alphas are raised to look the same.
 - In one match 138 of 12,000 points compared with the engine differed (1.2%). The comparison always runs, and ends the fan
   when they disagree too much.
 

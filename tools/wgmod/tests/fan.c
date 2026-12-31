@@ -1,6 +1,10 @@
 /* The sight fan (src/los_fan.h) against whole rays, over a made-up world of hills, forest, town and smoke: how often they agree,
  * what a point costs, and that a sweep through los_update uses it, notices smoke and gives way to the engine's answers. The
  * walk's rules themselves are compared with the game's code by check-fan.py. */
+#include <pthread.h>
+#define FAN_THREADS
+static __thread unsigned int this_thread = 1;
+#define WG_HOST_THREAD this_thread
 #define main los_regression_main
 #include "los.c"
 #undef main
@@ -154,10 +158,30 @@ static int fan_main(void)
     CHECK(sum/worlds < 5 && worst < 12);
     return failed != 0 || sweep_main();
 }
+/* A real builder thread behind the Windows calls. */
+static pthread_mutex_t event_lock = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t event_set = PTHREAD_COND_INITIALIZER; static int event_on;
+static BOOL WINAPI SetEvent(HANDLE h) { (void)h; pthread_mutex_lock(&event_lock); event_on = 1; pthread_cond_signal(&event_set); pthread_mutex_unlock(&event_lock); return 1; }
+static u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms)
+{ (void)h; (void)ms; pthread_mutex_lock(&event_lock); while (!event_on) pthread_cond_wait(&event_set,&event_lock); event_on = 0; pthread_mutex_unlock(&event_lock); return 0; }
+static u32 (WINAPI *thread_main)(void *);
+static void *thread_start(void *a) { this_thread = 2; thread_main(a); return 0; }
+static HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), void *c, u32 d, u32 *e)
+{ static pthread_t id; (void)a; (void)b; (void)d; (void)e; thread_main = run; return with_thread && !pthread_create(&id,0,thread_start,c) ? (HANDLE)&id : 0; }
+/* What one frame draws: how many quads, and a sum over every vertex. */
+static u32 drawn_quads; static unsigned long long drawn_sum;
 static struct { los_mesh_vertex v[256]; u32 i[384]; } quiet;
+static u32 quiet_vertices;
 static void THISCALL quiet_allocate(void *b, los_mesh_allocation *out, u32 v, u32 n, u32 a, u32 c)
-{ (void)b; (void)v; (void)n; (void)a; (void)c; out->vertices = (u32)quiet.v; out->indices = (u32)quiet.i; out->short_indices = 0; out->base_vertex = 0; out->handle = 1; }
-static void THISCALL quiet_commit(void *b, u32 handle) { (void)b; (void)handle; }
+{ (void)b; (void)n; (void)a; (void)c; quiet_vertices = v; out->vertices = (u32)quiet.v; out->indices = (u32)quiet.i; out->short_indices = 0; out->base_vertex = 0; out->handle = 1; }
+static void THISCALL quiet_commit(void *b, u32 handle)
+{
+    (void)b; (void)handle; drawn_quads += quiet_vertices/4;
+    const u32 *w = (const u32 *)quiet.v;
+    unsigned long long s = 0;
+    for (u32 i = 0; i < quiet_vertices*10; i++) s += (unsigned long long)w[i]*(i%1021+1);
+    drawn_sum += s;
+}
+static void draw_frame(void) { drawn_quads = 0; drawn_sum = 0; los_render_overlay(batch); }
 /* a zone map that puts a town right around the eye, which the rays do not meet */
 static void THISCALL blind_line(void *self, void *scratch, const los_fan_line *l, u32 mask, void *cells)
 {
@@ -250,6 +274,43 @@ static int sweep_main(void)
         double t = seconds(); los_render_overlay(batch); spent += seconds()-t; drawn++;
     }
     printf("fan: %.1f ms to draw a new sweep (%u recorded quads)\n",spent*1000/drawn,g_los_record.count);
+    /* the same from the builder's thread: the unit drives on while frames are drawn, never an empty one, each a whole recording;
+     * once both rest, the picture is the one made while drawing */
+    with_thread = 1; g_los_builder_tried = 0; g_los_front = 0; g_los_record.valid = 0;
+    los_render_overlay(batch); CHECK(g_los_builder);
+    for (u32 i = 0; i < 2000 && !g_los_front; i++) { struct timespec ms = {0,1000000}; nanosleep(&ms,0); los_render_overlay(batch); }
+    CHECK(g_los_front); if (!g_los_front) return 1;
+    double slowest = 0; u32 pictures = 0, last = 0;
+    for (u32 i = 0; i < 300; i++) {
+        tick += 5; *(float *)(shooter_spatial+0x30) += 15*M*.005f;
+        *(float *)(shooter_spatial+0x38) = land(*(float *)(shooter_spatial+0x30),*(float *)(shooter_spatial+0x34));
+        los_update(cursor,0);
+        double t = seconds(); draw_frame(); t = seconds()-t;
+        if (t > slowest) slowest = t;
+        CHECK(drawn_quads > 1000);
+        if (g_los_built[g_los_front-1].key.sequence != last) { last = g_los_built[g_los_front-1].key.sequence; pictures++; }
+    }
+    printf("fan: with a thread: %u pictures over 300 frames, the slowest frame %.1f ms\n",pictures,slowest*1000);
+    CHECK(pictures > 5);
+    for (u32 i = 0; i < 3000 && (g_los_building || g_los_built[g_los_front-1].key.sequence != g_los_overlay_published.header.sequence); i++) {
+        struct timespec ms = {0,1000000}; nanosleep(&ms,0); los_render_overlay(batch); }
+    draw_frame();
+    unsigned long long threaded = drawn_sum; u32 threaded_quads = drawn_quads;
+    while (g_los_building) {}
+    g_los_builder = 0; g_los_record.valid = 0; g_los_overlay_cache_sequence = 0;
+    draw_frame();
+    CHECK(threaded_quads == drawn_quads && threaded == drawn_sum);
+    /* two tasks a frame over one batch: the second is skipped and colours make up for it from the next frame on; over two
+     * batches both draw */
+    int one = 1, two = 2; u32 other[1];
+    memset(&g_los_frame,0,sizeof g_los_frame);
+    for (u32 i = 0; i < 4; i++) { CHECK(los_first_task(&one,batch) && g_los_drawn_twice == (i > 0)); CHECK(!los_first_task(&two,batch)); tick += 5; }
+    for (u32 i = 0; i < 4; i++) { CHECK(los_first_task(&one,batch) && los_first_task(&two,other)); tick += 5; }
+    CHECK(!g_los_drawn_twice);
+    for (u32 i = 0; i < 4; i++) { CHECK(los_first_task(&one,batch)); tick += 5; }     /* one alone */
+    tick += 500; CHECK(los_first_task(&two,batch)); tick += 5; CHECK(los_first_task(&two,batch));   /* the first one gone */
+    /* a colour drawn once in place of two layers of it */
+    g_los_drawn_twice = 1; CHECK(los_mesh_colour(0x80123456) == 0xC0123456 && los_mesh_colour(0xFF000000) == 0xFF000000 && !los_mesh_colour(0)); g_los_drawn_twice = 0;
     /* rules that do not fit: the comparison notices and hands over to the engine */
     cheap = 2; g_los_heights_of.step = 0; memset(&g_fan_checked,0,sizeof g_fan_checked);
     fan_vt[2] = (void *)blind_line;

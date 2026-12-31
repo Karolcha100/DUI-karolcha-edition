@@ -8,6 +8,7 @@ typedef struct {
     u32 copy_us, mesh_us, submit_us, chunks, max_chunk_us, preview_ms, edges, overflow;
 } los_profile_stats;
 static los_profile_stats g_los_profile_query, g_los_profile_render;
+static int g_los_profile_points = 1;    /* 0: the points are quicker than the clock is read (los_fan.h); only counted */
 static u32 g_los_profile_query_log_tick, g_los_profile_render_log_tick;
 
 static long long los_profile_begin(void)
@@ -16,6 +17,8 @@ static long long los_profile_begin(void)
     if (g_los_profile) QueryPerformanceCounter(&start);
     return start;
 }
+
+static long long los_profile_begin_point(void) { return g_los_profile_points ? los_profile_begin() : 0; }
 
 static u32 los_elapsed_us(long long start, long long end)
 {
@@ -26,6 +29,7 @@ static u32 los_elapsed_us(long long start, long long end)
 static u32 los_profile_end(long long start, u32 *total, u32 *calls)
 {
     if (!g_los_profile) return 0;
+    if (!start) { if (calls) (*calls)++; return 0; }
     long long end = 0;
     QueryPerformanceCounter(&end);
     u32 elapsed = los_elapsed_us(start,end);

@@ -26,7 +26,7 @@ static int memcmp(const void *a,const void *b,u32 n) { const u8 *p=a,*q=b; for (
 static void log_s(const char *s) { (void)s; }
 static void log_hex(const char *s,u32 v) { (void)s; (void)v; }
 #define IMAGE_LO 0x00400000u
-#define IMAGE_HI 0x02268000u
+#define IMAGE_HI 0x10000000u     /* the mocks lie in this program, whose buffers alone pass the game's size */
 static int heap_ptr(const void *p) { return (u32)p >= 0x10000; }
 static int mapped_ptr(const void *p, u32 n) { (void)n; return heap_ptr(p); }
 static int probe_copy(void *dst, const void *src, u32 n) { if (!heap_ptr(src)) return 0; memcpy(dst,src,n); return 1; }
@@ -47,6 +47,19 @@ static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
 static u32 g_orders_always_opacity = 100;
 static int g_artillery, g_air_bombs, g_air_path, g_air_heli_path, g_air_alert, g_orders_always, g_eyes_once;
 static int g_orders, g_orders_incoming, g_orders_targets;
+/* No builder thread: the mesh is made while drawing. fan.c starts a real one. */
+#define IMPORT static
+static int with_thread;
+static HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), void *c, u32 d, u32 *e);
+static HANDLE WINAPI CreateEventA(void *a, BOOL b, BOOL c, const char *d) { (void)a; (void)b; (void)c; (void)d; return with_thread ? &with_thread : 0; }
+static BOOL WINAPI SetEvent(HANDLE h);
+static u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms);
+static BOOL WINAPI CloseHandle(HANDLE h) { (void)h; return 1; }
+#ifndef FAN_THREADS
+static HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), void *c, u32 d, u32 *e) { (void)a; (void)b; (void)run; (void)c; (void)d; (void)e; return 0; }
+static BOOL WINAPI SetEvent(HANDLE h) { (void)h; return 1; }
+static u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms) { (void)h; (void)ms; return 0; }
+#endif
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"
 #include "../src/los.h"

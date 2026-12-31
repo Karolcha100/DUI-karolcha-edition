@@ -144,6 +144,12 @@ Helicopters force relief. The ground-only caller reproduces these branches:
 Terrain BAED80 converts XYZ to XZY internally. Raw mesh heights use a vertical ray from Z+1e6 to-1e6.
 No spatial setter or quantized simulation-height query is needed by the ground-only branch.
 
+### Two tasks a frame
+
+`dui.log` of 2026-12-31 has 360 overlay draws a second at a steady 180 frames. A match has two tactical-feedback proxies, so
+two of our tasks, whose resource (`+98` -> `+10` -> `+2C`) is taken to be one batch. `los_first_task` compares the pointers and logs
+the count. To be confirmed in a match: that the picture is unchanged.
+
 ### The walk's rules
 
 Read from the code and compared with it in an emulator (`tests/check-fan.py`):

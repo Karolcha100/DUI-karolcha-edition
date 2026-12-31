@@ -391,7 +391,7 @@ static int los_overlay_lattice_height(const los_overlay_header *h, u32 x, u32 y,
  * height or visibility of a refined boundary point. */
 static void los_overlay_classify_at(los_overlay_point *point, const los_ground_context *ground)
 {
-    long long start = los_profile_begin();
+    long long start = los_profile_begin_point();
     u32 state = g_fan.on ? los_fan_classify(ground,point->position,g_los_ground_offset) : 0;
     point->state = state ? state : los_ground_classify(ground,point->position,g_los_ground_offset);
     los_profile_end(start,&g_los_profile_query.visibility_us,&g_los_profile_query.visibility_calls);

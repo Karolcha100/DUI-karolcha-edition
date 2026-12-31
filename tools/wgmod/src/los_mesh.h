@@ -13,11 +13,20 @@ typedef void (THISCALL *fn_los_mesh_commit)(void *, u32);
 _Static_assert(sizeof(los_mesh_vertex) == 0x28, "Fire Pos. vertex stride");
 _Static_assert(sizeof(los_mesh_allocation) == 0x14, "Fire Pos. allocation result");
 
+/* The game gives each frame two tasks to draw from, over one batch, and until 2026-12-31 everything was drawn by both. Now
+ * the second is skipped (los_render_task.h), and colours are as strong as two layers of them were. */
+static int g_los_drawn_twice;
+static u32 los_mesh_colour(u32 argb)
+{
+    u32 a = argb >> 24;
+    return g_los_drawn_twice ? (2*a-(a*a+127)/255) << 24 | (argb & 0xFFFFFF) : argb;
+}
+
 static void los_mesh_point(los_mesh_vertex *vertex, float x, float y, float z, u32 colour)
 {
     memset(vertex, 0, sizeof *vertex);
     vertex->position[0] = x; vertex->position[1] = y; vertex->position[2] = z;
-    vertex->colour = colour;
+    vertex->colour = los_mesh_colour(colour);
     /* The line shader masks V outside its middle stripe and fades solid lines by
      * saturate(U / 13000). V=0 and U=0 each suppress the entire primitive, even with
      * nonzero vertex alpha. Use the stripe center and the fully faded-in distance.

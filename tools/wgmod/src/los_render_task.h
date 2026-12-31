@@ -20,6 +20,33 @@ typedef struct { void *proxy, *task; } los_owned_task;
 static los_owned_task g_los_owned_tasks[4];
 static u32 g_los_task_vtable[3];
 
+/* Whether task is the first this frame to draw into batch. Every tactical-feedback proxy has a task, in a match there are
+ * two, and both reach the same batch. A frame starts when its first task comes round again. */
+static struct { const void *first, *batch[4]; u32 n, tasks, skipped, tick; } g_los_frame;
+static int los_first_task(const void *task, const void *batch)
+{
+    u32 now = GetTickCount();
+    if (task == g_los_frame.first || !g_los_frame.first || now-g_los_frame.tick > 100) {
+        static u32 said = ~0u;
+        u32 seen = g_los_frame.tasks << 4 | g_los_frame.skipped;
+        if (g_los_frame.first && now-g_los_frame.tick <= 100 && seen != said && g_los_frame.tasks) {
+            static u32 lines;
+            said = seen;
+            if (lines++ < 6) {
+                sbuf b = SBUF(120);
+                sb_s(&b,"dui: LOS render: tasks a frame "); sb_u(&b,g_los_frame.tasks); sb_s(&b,", over a batch already drawn "); sb_u(&b,g_los_frame.skipped);
+                sb_log(&b);
+            }
+        }
+        g_los_drawn_twice = g_los_frame.skipped != 0;
+        g_los_frame.first = task; g_los_frame.n = g_los_frame.tasks = g_los_frame.skipped = 0;
+    }
+    g_los_frame.tick = now; g_los_frame.tasks++;
+    for (u32 i = 0; i < g_los_frame.n; i++) if (g_los_frame.batch[i] == batch) { g_los_frame.skipped++; return 0; }
+    if (g_los_frame.n < 4) g_los_frame.batch[g_los_frame.n++] = batch;
+    return 1;
+}
+
 static void THISCALL los_overlay_task_render(void *task)
 {
     /* Registration queues one execution. Match 1308B2E..1308B37: reschedule
@@ -33,6 +60,7 @@ static void THISCALL los_overlay_task_render(void *task)
     u8 *resources = (u8 *)*(u32 *)(proxy+0x98);
     u8 *resource = resources ? (u8 *)*(u32 *)(resources+0x10) : 0;
     void *batch = resource ? (void *)*(u32 *)(resource+0x2C) : 0;
+    if (batch && !los_first_task(task,batch)) return;
     /* Order lines show without Alt; they share the batch and the render lock. */
     if (batch) od_render(batch);   /* guards its own steps */
     if (!los_tool_active()) return;
@@ -82,6 +110,7 @@ static void *THISCALL hk_los_proxy_destroy(void *proxy, u32 flags)
     for (u32 i = 0; i < 4; i++) if (g_los_owned_tasks[i].proxy == proxy) {
         void *task = g_los_owned_tasks[i].task;
         g_los_owned_tasks[i].proxy = g_los_owned_tasks[i].task = 0;
+        g_los_frame.first = 0;
         g_los_task_destroy(task,1); /* Original deleting dtor unregisters, then frees 48. */
     }
     return orig_los_proxy_destroy(proxy,flags);

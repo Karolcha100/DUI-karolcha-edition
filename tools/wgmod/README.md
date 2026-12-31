@@ -208,6 +208,11 @@ the rules of the game's own walk. `tests/check-fan.py` runs that walk in an emul
 - In the made-up world of `tests/fan.c` 0.3% of points differ from whole rays (0.4% for a moving unit), and in a match 138
   of 12,000 (1.2%). In the game one point in 64 is asked of the engine
   as well and `dui.log` has the count (`LOS fan: of 1000 points ...`). Over 20% apart ends the fan for the session.
+- Finished sweeps become quads on a thread of their own (`src/los_builder.h`). With a 25 m grid that takes 5 to 15 ms, which
+  used to fall between two frames. Without the thread it is done while drawing, as before.
+- The game hands out two drawing tasks a frame over one batch, and both drew everything. The second is now skipped, for the
+  order lines too, and colours are made as strong as two layers of them (`los_first_task`, `los_mesh_colour`). `dui.log` has
+  `LOS render: tasks a frame N`.
 - Garrisoned infantry sees from many eyes and keeps the engine's queries. `fast=0` does so for everyone.
 
 `[los]` exposes `enabled`, `fast`, `cells` (even 16..512), `opacity` (1..100), `grid_m` (0, or 25..1000),
@@ -508,7 +513,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
 | `orders.h` | Visible orders: sim-side order/route/queue capture, ground ribbons and their submission |
 | `aircraft.h` | Bomb markers, flight paths and enemy planes coming into sight |
-| `los_fan.h` | Visibility from one line query per direction instead of one per point |
+| `los_fan.h` / `los_builder.h` | Visibility from one line query per direction instead of one per point; quads made on a thread of their own |
 | `incoming.h` / `targets.h` / `ruler.h` | Bought units' way in; squares around the selected units' targets; the distance tool |
 | `tile_names.h` | The name of the status tile under the mouse |
 | `unit_watch.h` / `contacts.h` | The units whose bell or binoculars are on; what a watched unit sees |

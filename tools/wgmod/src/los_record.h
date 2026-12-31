@@ -14,7 +14,7 @@
 #define LOS_RECORD_CHUNKS 3072
 #define LOS_RECORD_QUADS  (LOS_RECORD_CHUNKS*LOS_BATCH_QUADS)
 typedef struct { float p[4][3]; u32 colour; } los_recorded_quad;
-static los_recorded_quad g_los_recorded[LOS_RECORD_QUADS];
+static los_recorded_quad g_los_recorded_store[2][LOS_RECORD_QUADS], *g_los_recorded = g_los_recorded_store[0];   /* two: los_builder.h */
 
 /* What a recording was made of. Compared as a whole, so it is always cleared first. */
 typedef struct {
@@ -23,11 +23,12 @@ typedef struct {
 static struct {
     los_record_key key;
     u32 count, tick, cost_ms;
-    int on, valid, overflow;              /* on: quads go to the recording. overflow: it did not fit, draw as before */
+    u32 on;                               /* the thread whose quads go to the recording, 0 none */
+    int valid, overflow;                  /* overflow: it did not fit, draw as before */
 } g_los_record;
 
 /* The box of every 64 recorded quads. */
-static float g_los_record_box[LOS_RECORD_CHUNKS][2][3];
+static float g_los_record_box_store[2][LOS_RECORD_CHUNKS][2][3], (*g_los_record_box)[2][3] = g_los_record_box_store[0];
 
 static int los_record_quad(const float *a, const float *b, const float *c, const float *d, u32 colour)
 {
@@ -58,46 +59,56 @@ static int los_record_camera(float *m)
     return 1;
 }
 
-static int los_record_visible(const float *m, float box[2][3])
+/* The view's five planes, once a frame: a box is outside when it is wholly on the far side of one. */
+typedef struct { float n[5][4]; } los_record_planes;
+static void los_record_view(los_record_planes *o, const float *m)
 {
-    u32 out[5] = {0,0,0,0,0};
-    for (u32 i = 0; i < 8; i++) {
-        float p[3] = {box[i & 1][0],box[i >> 1 & 1][1],box[i >> 2][2]+26};
-        float x = p[0]*m[0]+p[1]*m[4]+p[2]*m[8]+m[12], y = p[0]*m[1]+p[1]*m[5]+p[2]*m[9]+m[13];
-        float w = p[0]*m[3]+p[1]*m[7]+p[2]*m[11]+m[15], edge = w*LOS_CULL_MARGIN;
-        out[0] += x > edge; out[1] += x < -edge; out[2] += y > edge; out[3] += y < -edge; out[4] += w <= 0;
+    for (u32 k = 0; k < 4; k++) {
+        float x = m[k*4], y = m[k*4+1], w = m[k*4+3];
+        o->n[0][k] = w*LOS_CULL_MARGIN-x; o->n[1][k] = w*LOS_CULL_MARGIN+x;
+        o->n[2][k] = w*LOS_CULL_MARGIN-y; o->n[3][k] = w*LOS_CULL_MARGIN+y; o->n[4][k] = w;
     }
-    for (u32 i = 0; i < 5; i++) if (out[i] == 8) return 0;   /* the whole box on the far side of one plane */
+}
+static int los_record_visible(const los_record_planes *view, float box[2][3])
+{
+    float x = (box[0][0]+box[1][0])*.5f, y = (box[0][1]+box[1][1])*.5f, z = (box[0][2]+box[1][2])*.5f+26;
+    float a = box[1][0]-x, b = box[1][1]-y, c = box[1][2]+26-z;
+    for (u32 i = 0; i < 5; i++) {
+        const float *n = view->n[i];
+        float reach = (n[0] < 0 ? -n[0] : n[0])*a+(n[1] < 0 ? -n[1] : n[1])*b+(n[2] < 0 ? -n[2] : n[2])*c;
+        if (n[0]*x+n[1]*y+n[2]*z+n[3]+reach < 0) return 0;
+    }
     return 1;
 }
 
-static int los_record_replay(void *batch)
+static int los_record_replay(void *batch, const los_recorded_quad *quad, float (*box)[2][3], u32 count)
 {
     float camera[16];
-    int cull = los_record_camera(camera);
-    for (u32 at = 0; at < g_los_record.count; at += LOS_BATCH_QUADS) {
-        if (cull && !los_record_visible(camera,g_los_record_box[at/LOS_BATCH_QUADS])) continue;
-        u32 n = g_los_record.count-at;
+    los_record_planes view;
+    int cull = los_record_camera(camera), valid = 1;
+    if (cull) los_record_view(&view,camera);
+    long long start = los_profile_begin();
+    u32 *vtable = (u32 *)(*(u32 *)batch);
+    for (u32 at = 0; at < count && valid; at += LOS_BATCH_QUADS) {
+        if (cull && !los_record_visible(&view,box[at/LOS_BATCH_QUADS])) continue;
+        u32 n = count-at;
         if (n > LOS_BATCH_QUADS) n = LOS_BATCH_QUADS;
-        long long start = los_profile_begin();
-        u32 *vtable = (u32 *)(*(u32 *)batch);
         los_mesh_allocation allocation;
         memset(&allocation,0,sizeof allocation);
         ((fn_los_mesh_allocate)vtable[0])(batch,&allocation,n*4,n*6,0,0);
-        int valid = los_mesh_allocated(&allocation,n);
+        valid = los_mesh_allocated(&allocation,n);
         if (valid) {
             los_mesh_vertex *v = (los_mesh_vertex *)allocation.vertices;
             for (u32 i = 0; i < n; i++) {
-                const los_recorded_quad *q = &g_los_recorded[at+i];
+                const los_recorded_quad *q = &quad[at+i];
                 for (u32 k = 0; k < 4; k++) los_mesh_point(v++,q->p[k][0],q->p[k][1],q->p[k][2]+26,q->colour);
                 los_mesh_quad_indices(&allocation,i);
             }
         }
         ((fn_los_mesh_commit)vtable[2])(batch,allocation.handle);
-        los_profile_end(start,&g_los_profile_render.submit_us,0);
-        if (!valid) return 0;
     }
-    return 1;
+    los_profile_end(start,&g_los_profile_render.submit_us,0);
+    return valid;
 }
 
 /* ---- joining grid lines ---- */

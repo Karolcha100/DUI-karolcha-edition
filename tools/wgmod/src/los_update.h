@@ -299,6 +299,7 @@ static void los_update(void *cursor, const float *position)
         g_los_sweep_garrison = ground.garrison;
     }
     g_los_overlay_last_query_tick = tick;
+    g_los_profile_points = !g_fan.on;
     /* Freeze the sight point for a coherent sweep, even across movement chunks.
      * These copied values contain no engine pointer. Live context pointers remain local. */
     memcpy(ground.snapshot,g_los_sweep_snapshot,sizeof ground.snapshot);

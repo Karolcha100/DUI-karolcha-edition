@@ -62,8 +62,9 @@ static int los_contour_stroke(void *batch, const los_overlay_frame *frame,
 static u32 los_contour_grid_colour(void)
 { return ((g_los_overlay_opacity*160+50)/100) << 24 | 0x00FFFFFFu; }
 
+static u32 g_los_grid_wider = 1;       /* los_builder.h: a grid too dense for the recording */
 static float los_contour_grid_spacing(const los_overlay_frame *frame)
-{ return frame->header.units_per_metre*(float)g_los_overlay_grid_metres; }
+{ return frame->header.units_per_metre*(float)(g_los_overlay_grid_metres*g_los_grid_wider); }
 
 /* One stretch of the grid line at coordinate c of axis: {along, height} at both ends. */
 static int los_contour_grid_line(void *batch, const los_overlay_frame *frame, u32 axis, float c, const float *from,

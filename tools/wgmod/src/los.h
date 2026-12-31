@@ -172,7 +172,7 @@ static int los_ground_height(float x, float y, float *height)
     /* BAED80 converts XYZ to XZY internally. Keep game coordinates here. */
     float from[3] = {x,y,1000000}, to[3] = {x,y,-1000000}, hit[3];
     if (!los_finite(x) || !los_finite(y) || !*g_los_terrain_manager) return 0;
-    long long start = los_profile_begin();
+    long long start = los_profile_begin_point();
     int found = g_los_terrain(*g_los_terrain_manager,from,to,hit,0);
     los_profile_end(start,&g_los_profile_query.terrain_us,&g_los_profile_query.terrain_calls);
     if (!found ||

@@ -80,6 +80,11 @@ u32 WINAPI TlsAlloc(void) { return 1; }
 void *WINAPI TlsGetValue(u32 i) { (void)i; return tls_value; }
 BOOL WINAPI TlsSetValue(u32 i, void *v) { (void)i; tls_value = v; return 1; }
 u32 WINAPI GetCurrentThreadId(void) { return 1; }
+HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), void *c, u32 d, u32 *e) { (void)a; (void)b; (void)run; (void)c; (void)d; (void)e; return 0; }
+HANDLE WINAPI CreateEventA(void *a, BOOL b, BOOL c, const char *d) { (void)a; (void)b; (void)c; (void)d; return 0; }
+BOOL WINAPI SetEvent(HANDLE h) { (void)h; return 1; }
+u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms) { (void)h; (void)ms; return 0; }
+BOOL WINAPI CloseHandle(HANDLE h) { (void)h; return 1; }
 BOOL WINAPI ReadFile(HANDLE h, void *b, u32 n, u32 *r, void *o) { (void)h; (void)b; (void)n; (void)o; *r = 0; return 0; }
 BOOL WINAPI DeleteFileA(const char *p) { (void)p; return 1; }
 

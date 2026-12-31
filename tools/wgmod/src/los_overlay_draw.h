@@ -13,12 +13,13 @@ static u32 g_los_overlay_cache_sequence;
 #include "los_record.h"
 /* While set, pieces of grid lines are collected and joined (los_record.h) instead of drawn one by one. */
 static int g_los_grid_joining;
+static int g_los_builder;      /* recordings are made by a thread of their own (los_builder.h) */
 
 /* Also ends a recording a fault left open (fault_guard.h): the next quads belong on screen. */
 static int los_render_enter(void)
 {
     if (!__sync_bool_compare_and_swap(&g_los_overlay_render_busy,0,GetCurrentThreadId())) return 0;
-    g_los_record.on = g_los_grid_joining = 0;
+    if (g_los_record.on == GetCurrentThreadId()) g_los_record.on = g_los_grid_joining = 0;
     return 1;
 }
 
@@ -56,7 +57,7 @@ static int los_overlay_add_quad(void *batch, const los_overlay_point *a, const l
 {
     /* Hidden ground: a faint white wash under the white grid lines. */
     u32 colour = ring_colour ? ring_colour : ((g_los_overlay_opacity * 48 + 50) / 100) << 24 | 0x00FFFFFFu;
-    if (g_los_record.on) return los_record_quad(a->position,b->position,c->position,d->position,colour);
+    if (g_los_record.on && g_los_record.on == GetCurrentThreadId()) return los_record_quad(a->position,b->position,c->position,d->position,colour);
     const los_overlay_point *points[4] = {a,b,c,d};
     for (u32 i = 0; i < 4; i++) {
         const float *p = points[i]->position;
@@ -260,18 +261,22 @@ static int los_overlay_draw_layers(void *batch, const los_overlay_frame *frame, 
 /* Records the frame's layers unless the recording already is of them. A sweep that refines publishes ten times a second:
  * while a rebuild is slow (large, hilly, closely gridded views), the last one is shown a little longer, so rebuilding
  * never takes more than about an eighth of the time. Another unit, mode or setting, and the finished sweep, never wait. */
+static void los_record_key_of(los_record_key *key, const los_overlay_header *h, u32 mode, int mesh, int rings)
+{
+    memset(key,0,sizeof *key);
+    key->shooter = h->shooter_id; key->mode = mode; key->mesh = (u32)mesh; key->rings = (u32)rings;
+    key->opacity = g_los_overlay_opacity; key->grid = g_los_overlay_grid_metres; key->sequence = h->sequence;
+}
 static void los_record_update(const los_overlay_frame *frame, u32 mode, int mesh, int rings)
 {
     los_record_key key;
-    memset(&key,0,sizeof key);
-    key.shooter = frame->header.shooter_id; key.mode = mode; key.mesh = (u32)mesh; key.rings = (u32)rings;
-    key.opacity = g_los_overlay_opacity; key.grid = g_los_overlay_grid_metres; key.sequence = frame->header.sequence;
+    los_record_key_of(&key,&frame->header,mode,mesh,rings);
     u32 now = GetTickCount();
     los_record_key same = g_los_record.key;
     int newer = same.sequence != key.sequence;
     same.sequence = key.sequence;
     if (g_los_record.valid && !memcmp(&same,&key,sizeof key) &&
-        (!newer || (!frame->header.complete && now-g_los_record.tick < g_los_record.cost_ms*8))) return;
+        (!newer || (!frame->header.complete && now-g_los_record.tick < g_los_record.cost_ms*(g_los_builder ? 2 : 8)))) return;
     long long start, end;
     QueryPerformanceCounter(&start);
     if (g_los_overlay_cache_sequence != frame->header.sequence) {
@@ -279,7 +284,7 @@ static void los_record_update(const los_overlay_frame *frame, u32 mode, int mesh
         g_los_overlay_cache_sequence = frame->header.sequence;
     }
     g_los_record.key = key; g_los_record.count = 0; g_los_record.overflow = 0;
-    g_los_record.valid = 0; g_los_record.on = 1;
+    g_los_record.valid = 0; g_los_record.on = GetCurrentThreadId();
     u32 none = 0;
     los_overlay_draw_layers(0,frame,mesh,rings,&none);
     g_los_record.on = 0; g_los_record.valid = 1; g_los_record.tick = now;
@@ -287,8 +292,11 @@ static void los_record_update(const los_overlay_frame *frame, u32 mode, int mesh
     g_los_record.cost_ms = los_elapsed_us(start,end)/1000;
 }
 
+#include "los_builder.h"
+
 static void los_render_overlay(void *batch)
 {
+    if (los_builder_ready()) { if (los_render_enter()) { los_render_built(batch); __sync_lock_release(&g_los_overlay_render_busy); } return; }
     if (!los_render_enter()) return;
     /* Never wait on simulation work or hold the exchange lock while submitting meshes.
      * A busy exchange (the producer copying a new sweep in, several MB at 512
@@ -327,7 +335,7 @@ static void los_render_overlay(void *batch)
     if (g_los_record.overflow) {
         if (!los_overlay_draw_layers(batch,frame,mesh,rings,&quads)) goto done;
         if (quads && !los_overlay_flush(batch, quads)) goto done;
-    } else if (!los_record_replay(batch)) goto done;
+    } else if (!los_record_replay(batch,g_los_recorded,g_los_record_box,g_los_record.count)) goto done;
     quads = 0;
     if (rings && !los_overlay_draw_labels(batch,frame,&quads)) goto done;
     if (!los_overlay_draw_marker(batch,frame,&quads)) goto done;
