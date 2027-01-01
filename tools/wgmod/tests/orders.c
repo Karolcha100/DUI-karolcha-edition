@@ -199,7 +199,8 @@ static void set_selection(u32 n, u32 a, u32 b)
 
 static void setup(void)
 {
-    ln_defaults(g_ln);
+    ln_defaults(g_ln); for (u32 k = 0; k < LN_COUNT; k++) g_ln[k].border = 0;      /* the tests count plain quads */
+    g_ln[LN_REVERSE].heads = 2; g_ln[LN_PLANE].style = LN_DASHED;
     g_los_distance_multiplier = &multiplier;
     g_los_terrain_manager = &world_ptr;
     g_los_terrain = mock_terrain;
@@ -335,8 +336,8 @@ static void style_checks(void)
     ln_parse("dotted, 3, 150,80 200 50 ff8800",LN_MOVE,&l);
     CHECK(l.style == LN_DOTTED && l.heads == 3 && l.width == 150 && l.opacity == 80 && l.head == 200 && l.border == 50 && l.rgb == 0xFF8800);
     ln_text(&b,&l); ln_parse(text,LN_HUNT,&again); CHECK(ln_same(&l,&again));
-    ln_parse("",LN_HUNT,&l); CHECK(l.style == LN_DASHED && l.width == 100 && !l.border);
-    ln_parse("wavy 4 9999 5 x 101 12345",LN_HUNT,&l); CHECK(l.style == LN_DASHED && l.heads == 1 && l.width == 100 && l.opacity == 100 && l.head == 100 && !l.border && !l.rgb);
+    ln_parse("",LN_HUNT,&l); CHECK(l.style == LN_DASHED && l.width == 100 && l.border == 50);
+    ln_parse("wavy 4 9999 5 x 101 12345",LN_HUNT,&l); CHECK(l.style == LN_DASHED && l.heads == 1 && l.width == 100 && l.opacity == 100 && l.head == 100 && l.border == 50 && !l.rgb);
     ln_parse("SOLID 0 50",LN_HUNT,&l); CHECK(l.style == LN_SOLID && !l.heads && l.width == 50 && l.opacity == 100);
     /* every pattern goes on without a jump as the camera zooms, also where its dashes double, and has gaps at any zoom */
     for (u32 style = LN_DASHED; style < LN_STYLES; style++) {
@@ -393,18 +394,42 @@ static void frame_checks(void)
         CHECK(g.h.strips == 1+heads && los_close(centre(&g,&g.strip[0],g.strip[0].pairs-1,0),3200-OD_ARROW_LENGTH_M*(float)heads,.1f));
         for (u32 k = 1; k <= heads; k++) CHECK(los_close(centre(&g,&g.strip[k],1,0),3200-OD_ARROW_LENGTH_M*(float)(heads-k),.1f) && g.strip[k].arrow == (k == 1));
     }
+    /* three on a way of 60 m: smaller, all there, and the line still shows; on 20 m fewer */
+    { static od_frame g; memset(&g.h,0,sizeof g.h); g_od_queries = 0; g_ln[LN_MOVE].heads = 3;
+      float to[2][2] = {{200,2000},{260,2000}}; od_emit_path(&g,to,2,1000,0xC0FFFFFF,&g_od_looks[OD_MOVE],1,0);
+      CHECK(g.h.strips == 4 && centre(&g,&g.strip[0],g.strip[0].pairs-1,0) > 205 && los_close(centre(&g,&g.strip[3],1,0),260,.1f));
+      float way[2][2] = {{200,2000},{230,2000}}; memset(&g.h,0,sizeof g.h); od_emit_path(&g,way,2,1000,0xC0FFFFFF,&g_od_looks[OD_MOVE],1,0); CHECK(g.h.strips >= 2 && g.h.strips < 4); }
     g_ln[LN_MOVE].heads = 1; g_od_lens = g_od_sight.lens;
     /* the ring around the unit shown: two circles about it */
     { static od_frame g; memset(&g.h,0,sizeof g.h); g_od_queries = 0; g_los_authorized_id = OWN; od_mark_sight(&g);
       CHECK(g.h.strips == 2 && g.strip[0].colour == (0xF0000000u | 0xFFE600) && g.strip[1].kind == OD_RING); g_los_authorized_id = 0xFFFFFFFFu; CHECK(!od_sight_marked()); }
+    /* a straight line over even ground is a few long stretches, at the same place; a bend keeps its corner */
+    {
+        static od_frame g; float to[3][2] = {{200,2000},{1700,2000},{3200,2600}};
+        memset(&g.h,0,sizeof g.h); g_od_lens.w[3] = .5f; g_od_sight.lens = g_od_lens;
+        for (u32 r = 0; r < 6; r++) { g.h.strips = g.h.next = 0; g_od_queries = 0; to[0][0] = 200; to[0][1] = to[1][1] = 2000; to[1][0] = 1700; to[2][0] = 3200; to[2][1] = 2600; od_emit_path(&g,to,3,1000,0xC0FFFFFF,&g_od_looks[OD_MOVE],0,0); }
+        u32 quads = 0; submitted_vertices = quads_submitted = 0;
+        CHECK(od_draw_strip(batch,&g,&g.strip[0],&quads)); los_overlay_flush(batch,quads);
+        CHECK(quads_submitted*5 < g.strip[0].pairs && quads_submitted >= 2);
+        float corner = 1e9f;
+        for (u32 i = 0; i < submitted_vertices; i++) {
+            float x = submitted[i].position[0], y = submitted[i].position[1], d = od_length(x-1700,y-2000);
+            if (d < corner) corner = d;
+            float side = x < 1700 ? y-2000 : ((y-2000)*1500-(x-1700)*600)/1615.5f;
+            CHECK((side < 0 ? -side : side) < OD_HALF_WIDTH_M+1);
+        }
+        CHECK(corner < 4);
+    }
     /* borders: both sides and the head's outline, in their colour; more strips than room for pieces still draw, plainly */
     g_ln[LN_MOVE].border = 50; g_ln[LN_MOVE].rgb = 0x102030; u32 quads = 0;
     submitted_vertices = quads_submitted = colour_count = 0;
     CHECK(od_draw_strip(batch,&f,&f.strip[0],&quads) && od_draw_strip(batch,&f,&f.strip[1],&quads)); los_overlay_flush(batch,quads);
-    u32 with = quads_submitted; CHECK(with >= 3*(f.strip[0].pairs-14));
+    u32 with = quads_submitted; g_ln[LN_MOVE].border = 0; quads = quads_submitted = submitted_vertices = 0;
+    CHECK(od_draw_strip(batch,&f,&f.strip[0],&quads)); los_overlay_flush(batch,quads); CHECK(with >= 3*quads_submitted+4);
+    g_ln[LN_MOVE].border = 50;
     g_od_pieces = OD_MAX_PIECES; quads = quads_submitted = submitted_vertices = 0;
     CHECK(od_draw_strip(batch,&f,&f.strip[0],&quads)); los_overlay_flush(batch,quads); CHECK(quads_submitted < f.strip[0].pairs);
-    g_od_pieces = 0; ln_defaults(g_ln); memset(&g_od_lens,0,sizeof g_od_lens); memset(&g_od_sight,0,sizeof g_od_sight);
+    g_od_pieces = 0; g_ln[LN_MOVE].border = g_ln[LN_MOVE].rgb = 0; memset(&g_od_lens,0,sizeof g_od_lens); memset(&g_od_sight,0,sizeof g_od_sight);
 }
 
 static int orders_test_main(void)
@@ -729,13 +754,12 @@ static int orders_test_main(void)
         CHECK(los_close(od_length(f->p[h->start].position[0]-wx,f->p[h->start].position[1]-wy),OD_REVERSE_HALF_M,.01f));
     }
     CHECK(los_close(centre(f,&f->strip[1],1,0),centre(f,&f->strip[0],f->strip[0].pairs-1,0),.05f));
-    /* A last leg with room for one head only (30 m) keeps that one. */
+    /* A last leg of 30 m, too short for both heads: they reach back over the corner, and none is lost. */
     float *before = (float *)(waypoints+(*(u32 *)(handler+0x260)-2)*0x34+4), kept[2] = {before[0],before[1]};
     before[0] = 370; before[1] = 100;
     refresh();
     f = published();
-    CHECK(f->h.strips == 4 && f->strip[1].pairs == 2 && los_close(centre(f,&f->strip[1],0,0),400,.01f) &&
-          los_close(centre(f,&f->strip[1],1,0),400-OD_ARROW_LENGTH_M,.05f));
+    CHECK(f->h.strips == 5 && f->strip[1].pairs == 2 && f->strip[2].pairs == 2 && los_close(centre(f,&f->strip[2],0,0),400,.01f));
     before[0] = kept[0]; before[1] = kept[1];
 
     /* Unload (no destination): a green circle where the unit stands, no line; the queued attack still starts there. */

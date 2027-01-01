@@ -3,7 +3,7 @@
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
 ## Next version
-- **An ARROWS tab on the options page.** It lists every kind of arrow with a sample, flight paths of planes and helicopters included. Click one, or "All arrows", and pick from samples: a line, dashes, dots, or dashes and dots, and none to three arrowheads. Below are its width and strength, the size of the arrowheads, and a border in a colour of your choice.
+- **An ARROWS tab on the options page.** It lists every kind of arrow with a sample, flight paths of planes and helicopters included. Click one, or "All arrows", and pick from samples: a line, dashes, dots, or dashes and dots, and none to three arrowheads. Below are its width and strength, the size of the arrowheads, and a border in a colour of your choice. Arrows now come with a thin border by default, and a reverse with three arrowheads.
 - **Line of sight with several units selected says whose it is.** A yellow double ring marks that unit, as the game's own white circles are under all of them. With one stack selected, **Tab** goes to its next unit while line of sight is kept open with a double tap of Alt. Switch: SIGHT, "Ring around that unit"; its colour is on the COLORS tab.
 - **Arrows follow the camera smoothly.** Arrowheads, circles and line widths used to change size in steps while you zoomed.
 

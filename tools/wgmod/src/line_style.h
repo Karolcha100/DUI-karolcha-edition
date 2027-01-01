@@ -16,18 +16,18 @@ typedef struct { u32 style, heads, width, opacity, head, border, rgb; } ln_look;
 
 /* name, key in dui.ini, default as written there, name on the page. tests/check-config.py reads these lines. */
 #define LN_LIST(X) \
-    X(MOVE,"move","solid 1 100 100 100 0 000000","MOVE") \
-    X(FAST,"fast_move","solid 1 100 100 100 0 000000","FAST MOVE") \
-    X(REVERSE,"reverse","solid 2 100 100 100 0 000000","REVERSE") \
-    X(HUNT,"attack_move","dashed 1 100 100 100 0 000000","ATTACK-MOVE") \
-    X(ATTACK,"attack","solid 0 100 100 100 0 000000","ATTACK") \
-    X(UNLOAD,"unload","solid 0 100 100 100 0 000000","UNLOAD") \
-    X(LOAD,"load","solid 0 100 100 100 0 000000","LOAD") \
-    X(SUPPLY,"supply","solid 1 100 100 100 0 000000","SUPPLY") \
-    X(OTHER,"other","solid 1 100 100 100 0 000000","OTHER ORDERS") \
-    X(BOUGHT,"bought","dashed 1 100 100 100 0 000000","BOUGHT UNITS") \
-    X(PLANE,"plane_path","dashed 1 100 100 100 0 000000","PLANES") \
-    X(HELICOPTER,"helicopter_path","dashed 1 100 100 100 0 000000","HELICOPTERS")
+    X(MOVE,"move","solid 1 100 100 100 50 000000","MOVE") \
+    X(FAST,"fast_move","solid 1 100 100 100 25 FFFFFF","FAST MOVE") \
+    X(REVERSE,"reverse","solid 3 100 100 100 50 000000","REVERSE") \
+    X(HUNT,"attack_move","dashed 1 100 100 100 50 000000","ATTACK-MOVE") \
+    X(ATTACK,"attack","solid 0 100 100 100 50 000000","ATTACK") \
+    X(UNLOAD,"unload","solid 0 100 100 100 50 000000","UNLOAD") \
+    X(LOAD,"load","solid 0 100 100 100 50 000000","LOAD") \
+    X(SUPPLY,"supply","solid 1 100 100 100 50 000000","SUPPLY") \
+    X(OTHER,"other","solid 1 100 100 100 50 000000","OTHER ORDERS") \
+    X(BOUGHT,"bought","dashed 1 100 100 100 50 000000","BOUGHT UNITS") \
+    X(PLANE,"plane_path","dotted 1 100 100 100 50 000000","PLANES") \
+    X(HELICOPTER,"helicopter_path","dashed 1 100 100 100 50 000000","HELICOPTERS")
 
 #define LN_ENUM(name,key,text,label) LN_##name,
 enum { LN_LIST(LN_ENUM) LN_COUNT, LN_PLAIN = LN_COUNT };       /* PLAIN: not to be chosen (circles of landings) */

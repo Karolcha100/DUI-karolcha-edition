@@ -1503,13 +1503,13 @@ static void options_page_checks(void)
         st_click(w,g_st.l.sub[ST_ARROWS]); st_frame(w); assert(g_st.l.shown == ST_ARROWS && !g_ln_open);
         u32 fast = 0, all = 0; while (g_st_rows[fast].value != &g_ln[LN_FAST].style) fast++; while (g_st_rows[all].value != &g_ln_all) all++;
         saved[1][0] = 0; st_click(w,g_st.l.up[fast]); st_frame(w); assert(g_ln_open == 2+LN_FAST && !saved[1][0] && g_st.l.cell[7][2] > 0 && !g_st.l.row[fast][2]);
-        st_click(w,g_st.l.cell[LN_DASHED]); assert(g_ln[LN_FAST].style == LN_DASHED && g_ln[LN_MOVE].style == LN_SOLID && !strcmp(saved[0],"arrows") && !strcmp(saved[1],"fast_move") && !strcmp(saved[2],"dashed 1 100 100 100 0 000000"));
-        st_click(w,g_st.l.cell[ST_LINE_CELLS+3]); assert(g_ln[LN_FAST].heads == 3 && !strcmp(saved[2],"dashed 3 100 100 100 0 000000"));
+        st_click(w,g_st.l.cell[LN_DASHED]); assert(g_ln[LN_FAST].style == LN_DASHED && g_ln[LN_MOVE].style == LN_SOLID && !strcmp(saved[0],"arrows") && !strcmp(saved[1],"fast_move") && !strcmp(saved[2],"dashed 1 100 100 100 25 ffffff") | !strcmp(saved[2],"dashed 1 100 100 100 25 FFFFFF"));
+        st_click(w,g_st.l.cell[ST_LINE_CELLS+3]); assert(g_ln[LN_FAST].heads == 3 && !strncmp(saved[2],"dashed 3 100 100 100 25 ",24));
         st_click(w,g_st.l.back); st_frame(w); assert(!g_ln_open && g_st.l.row[fast][2] > 0);
         st_click(w,g_st.l.up[all]); st_frame(w); assert(g_ln_open == 1);
-        st_click(w,g_st.l.cell[LN_DOTTED]); for (u32 k = 0; k < LN_COUNT; k++) assert(g_ln[k].style == LN_DOTTED && g_ln[k].width == 100 && g_ln[k].heads == (k == LN_FAST ? 3 : k == LN_REVERSE ? 2 : k == LN_ATTACK || k == LN_UNLOAD || k == LN_LOAD ? 0 : 1));
+        st_click(w,g_st.l.cell[LN_DOTTED]); for (u32 k = 0; k < LN_COUNT; k++) assert(g_ln[k].style == LN_DOTTED && g_ln[k].width == 100 && g_ln[k].heads == (k == LN_FAST || k == LN_REVERSE ? 3 : k == LN_ATTACK || k == LN_UNLOAD || k == LN_LOAD ? 0 : 1));
         st_frame(w); st_click(w,g_st.l.defaults); st_click(w,g_st.l.defaults); for (u32 k = 0; k < LN_COUNT; k++) assert(!st_ln_changed(k));
-        assert(!strcmp(saved[1],"helicopter_path") && !strcmp(saved[2],"dashed 1 100 100 100 0 000000"));
+        assert(!strcmp(saved[1],"helicopter_path") && !strcmp(saved[2],"dashed 1 100 100 100 50 000000"));
         st_click(w,g_st.l.sub[ST_LOG]); st_frame(w); assert(!g_ln_open);
         /* SOUNDS: the folder is read on the way in, a click chooses and plays, PLAY plays again and changes nothing */
         folder_count = 4; folder_made = 0;

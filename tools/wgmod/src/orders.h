@@ -459,16 +459,18 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     trim_m *= zoom*size;  /* the circle there grows as much */
     u32 heads = arrow ? ln->heads : 0;
     if (!heads) arrow = 0;
-    /* A route's last waypoints can lie closer together than the arrowhead is long: it takes their place. */
-    float room = arrow ? head : units*trim_m;
+    /* A route's last waypoints can lie closer together than the arrowheads are long: those take their place (user, 2027-01-01: one
+     * tank of three had a single head, its route ended in a short leg). */
+    float room = arrow ? head*(float)heads*1.2f : units*trim_m;
     while (n > 2 && !(od_length(tip[0]-path[n-2][0],tip[1]-path[n-2][1]) > room)) {
         path[n-2][0] = tip[0]; path[n-2][1] = tip[1]; n--;
     }
     if (arrow || trim_m > 0) {
         float dx = path[n-1][0]-path[n-2][0], dy = path[n-1][1]-path[n-2][1], l = od_length(dx,dy);
-        if (arrow && zoom > 1 && !(l > head*1.2f)) {              /* a short last leg keeps what fits */
-            zoom = l/(units*OD_ARROW_LENGTH_M*tall*1.2f);
-            if (zoom < 1) zoom = 1;
+        if (arrow && !(l > head*(float)heads*1.2f)) {              /* a way this short: smaller ones, down to half, then fewer */
+            float fits = l/(units*OD_ARROW_LENGTH_M*(float)heads*1.2f);
+            zoom = fits/tall;
+            if (zoom < 1) { zoom = 1; if (tall > fits) tall = fits > tall/2 ? fits : tall/2; }
             head = units*OD_ARROW_LENGTH_M*zoom*tall;
         }
         while (heads > 1 && !(l > head*(float)heads)) heads--;
@@ -1138,6 +1140,8 @@ static int od_add_quad(void *batch, const los_overlay_point *p, const u32 *colou
 typedef struct { view_lens lens; float clip[16]; int cull; } od_sight;
 static od_sight g_od_sight;
 static u32 g_od_pieces;            /* quads of patterns and borders in this frame */
+#define OD_JOIN 24                 /* samples in one stretch at most */
+#define OD_JOIN_PX .6f             /* and how far off it they may lie */
 #define OD_MAX_PIECES 60000        /* more: the rest of the lines are solid and without borders */
 
 static void od_sight_get(od_sight *o, u32 now)
@@ -1225,24 +1229,24 @@ static int od_draw_piece(void *batch, const od_strip *s, const ln_look *ln, cons
     return 1;
 }
 
-/* The section at share t of the way from pair i to the next; past the last one (t > 1) where the arrowhead has shrunk. */
-static void od_section_at(const od_frame *f, const od_strip *s, u32 i, float t, od_section *o)
+/* The section at share t of the way from pair i to pair j; past the last one (t > 1) where the arrowhead has shrunk. */
+static void od_section_at(const od_frame *f, const od_strip *s, u32 i, u32 j, float t, od_section *o)
 {
-    const los_overlay_point *p = &f->p[s->start+i*2];
+    const los_overlay_point *ends[2] = {&f->p[s->start+i*2],&f->p[s->start+j*2]};
     float half[2], n[2][2];
     for (u32 k = 0; k < 2; k++) {
-        float x = p[k*2].position[0]-p[k*2+1].position[0], y = p[k*2].position[1]-p[k*2+1].position[1], l = od_length(x,y);
+        float x = ends[k][0].position[0]-ends[k][1].position[0], y = ends[k][0].position[1]-ends[k][1].position[1], l = od_length(x,y);
         half[k] = l/2; n[k][0] = l > 0 ? x/l : 0; n[k][1] = l > 0 ? y/l : 0;
     }
     float u = t < 0 ? 0 : t > 1 ? 1 : t;
     for (u32 k = 0; k < 3; k++) {
-        float a = (p[0].position[k]+p[1].position[k])*.5f, b = (p[2].position[k]+p[3].position[k])*.5f;
+        float a = (ends[0][0].position[k]+ends[0][1].position[k])*.5f, b = (ends[1][0].position[k]+ends[1][1].position[k])*.5f;
         o->at[k] = a+(b-a)*t;
     }
     for (u32 k = 0; k < 2; k++) o->n[k] = n[0][k]+(n[1][k]-n[0][k])*u;
     o->half = od_half_now(s,o->at);
     if (!(o->half > 0)) o->half = half[0]+(half[1]-half[0])*u;
-    float a0 = (float)(p[0].state & OD_POINT_ALPHA ? p[0].state >> 8 & 0xFF : s->colour >> 24), a1 = (float)(p[2].state & OD_POINT_ALPHA ? p[2].state >> 8 & 0xFF : s->colour >> 24);
+    float a0 = (float)(ends[0]->state & OD_POINT_ALPHA ? ends[0]->state >> 8 & 0xFF : s->colour >> 24), a1 = (float)(ends[1]->state & OD_POINT_ALPHA ? ends[1]->state >> 8 & 0xFF : s->colour >> 24);
     o->alpha = (u32)(a0+(a1-a0)*u+.5f);
 }
 
@@ -1256,20 +1260,37 @@ static int od_draw_line(void *batch, const od_frame *f, const od_strip *s, u32 *
     int plain = g_od_pieces >= OD_MAX_PIECES, cut = !plain && ln_pattern_of(ln,s->scale,2*s->half,&pattern);
     ln_look bare = *ln;
     if (plain) bare.border = 0;
-    for (u32 i = 0; i+1 < s->pairs; i++) {
-        const los_overlay_point *p = &f->p[s->start+i*2];
-        if ((p[0].state & 0xFF) != 1 || (p[1].state & 0xFF) != 1 || (p[2].state & 0xFF) != 1 || (p[3].state & 0xFF) != 1) continue;
-        if (od_out_of_sight(&g_od_sight,p[0].position,p[2].position)) continue;
+    /* Samples lie 15 m apart, to follow the ground. Those that lie on one line, as far as the screen can show, make one stretch. */
+    const float *back = &f->back[s->start/2];
+    for (u32 i = 0, j; i+1 < s->pairs; i = j) {
+        const los_overlay_point *p = &f->p[s->start+i*2], *q = p+2;
+        j = i+1;
+        if ((p[0].state & 0xFF) != 1 || (p[1].state & 0xFF) != 1 || (q[0].state & 0xFF) != 1 || (q[1].state & 0xFF) != 1) continue;
+        float off = view_pixel(&g_od_sight.lens,p[0].position[0],p[0].position[1],p[0].position[2])*OD_JOIN_PX;
+        if (off > 0) {
+            float at[3], step[3], a0 = (float)(p->state >> 8 & 0xFF), rate;
+            for (u32 k = 0; k < 3; k++) { at[k] = (p[0].position[k]+p[1].position[k])*.5f; step[k] = (q[0].position[k]+q[1].position[k])*.5f-at[k]; }
+            float l0 = back[j]-back[i];
+            rate = l0 != 0 ? ((float)(q->state >> 8 & 0xFF)-a0)/l0 : 0;
+            while (l0 != 0 && j+1 < s->pairs && j-i < OD_JOIN && (q[2].state & 0xFF) == 1 && (q[3].state & 0xFF) == 1) {
+                float way = (back[j+1]-back[i])/l0, fits = 1;
+                for (u32 k = 0; k < 3; k++) { float d = (q[2].position[k]+q[3].position[k])*.5f-at[k]-step[k]*way; if (d > off || d < -off) fits = 0; }
+                float d = (float)(q[2].state >> 8 & 0xFF)-a0-rate*way*l0;
+                if (!(fits > 0) || d > 6 || d < -6) break;
+                j++; q += 2;
+            }
+        }
+        if (od_out_of_sight(&g_od_sight,p[0].position,q[0].position)) continue;
         /* back counts from the tip, whichever end of the strip that is */
-        float ua = f->back[s->start/2+i], ub = f->back[s->start/2+i+1], lo = ua < ub ? ua : ub, hi = ua < ub ? ub : ua, l = ub-ua;
-        int first = !i, last = i+2 == s->pairs, tail = ua < ub ? first : last, start = ua < ub ? last : first;
+        float ua = back[i], ub = back[j], lo = ua < ub ? ua : ub, hi = ua < ub ? ub : ua, l = ub-ua;
+        int first = !i, last = j+1 == s->pairs, tail = ua < ub ? first : last, start = ua < ub ? last : first;
         if (!(hi > end) || l == 0) continue;
         if (tail || lo < end) lo = end;
         if (!(hi > lo)) continue;
         if (!cut) {
             float t0 = ((ua < ub ? lo : hi)-ua)/l, t1 = ((ua < ub ? hi : lo)-ua)/l;
             od_section a, b;
-            od_section_at(f,s,i,t0,&a); od_section_at(f,s,i,t1,&b);
+            od_section_at(f,s,i,j,t0,&a); od_section_at(f,s,i,j,t1,&b);
             int far = start, near = tail && !s->arrow && !(s->end > 0);
             if (!od_draw_piece(batch,s,&bare,&a,&b,0,ua < ub ? near : far,ua < ub ? far : near,quads)) return 0;
             continue;
@@ -1288,7 +1309,7 @@ static int od_draw_line(void *batch, const od_frame *f, const od_strip *s, u32 *
                 if (to > hi) to = hi;
             }
             od_section a, b;
-            od_section_at(f,s,i,((ua < ub ? from : to)-ua)/l,&a); od_section_at(f,s,i,((ua < ub ? to : from)-ua)/l,&b);
+            od_section_at(f,s,i,j,((ua < ub ? from : to)-ua)/l,&a); od_section_at(f,s,i,j,((ua < ub ? to : from)-ua)/l,&b);
             a.alpha = (u32)((float)a.alpha*strong); b.alpha = (u32)((float)b.alpha*strong);
             if (!od_draw_piece(batch,s,ln,&a,&b,dot,ua < ub ? own_lo : own_hi,ua < ub ? own_hi : own_lo,quads)) return 0;
         }

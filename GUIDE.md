@@ -40,7 +40,7 @@ Switch: *ORDERS > "Bought units on their way"*.
 - Bombs only, no missiles. Enemy bombing is never shown.
 - The X and its text keep a readable size when you zoom out, as the artillery markers do. Settings: *STRIKES > "Text size"* and *"Text grows with distance"*, for artillery and bombing apart.
 
-**Flight paths.** White dashes show where your planes and helicopters are going, turns included. A helicopter's dashes go on through its Shift orders, fainter, above the arrows on the ground.
+**Flight paths.** White dots for planes and white dashes for helicopters show where they are going, turns included. A helicopter's dashes go on through its Shift orders, fainter, above the arrows on the ground.
 
 **Enemy aircraft.** When your side first sees an enemy plane, you get an alarm, a banner and a log row. The type is named once the plane is identified. After 30 seconds out of sight, the plane counts as new.
 
@@ -223,7 +223,7 @@ Select your units to see where they are going. The current order follows the pla
 |---|---|---|
 | Move | light blue | arrow |
 | Fast move | dark blue | arrow |
-| Reverse | violet | two arrowheads pointing back |
+| Reverse | violet | three arrowheads pointing back |
 | Attack-move | amber, dashed | arrow |
 | Attack, fire position | red | circle on the target |
 | Unload | green, or none if done on the spot | green circle |
