@@ -1,5 +1,6 @@
-/* Where the unit whose sight is shown is seen: for the smooth line of sight's eye, and for the double ring around it when several
- * are selected ([los] mark_unit; the game has its own white circle under every selected unit).
+/* Where the unit whose sight or ranges are shown is seen: for the smooth line of sight's eye, for every ring around it and the
+ * names on them (los_glide), and for the double ring when several are selected ([los] mark_unit; the game has its own white
+ * circle under every selected unit).
  *
  * The simulation moves a unit five times a second (log of 2027-01-01) and is ahead of the picture; the
  * game draws the model on the way between two such places, worked out in every frame for every moving model (0x982A30, a movement
@@ -36,10 +37,17 @@ static const void *g_mk_of; static u32 g_mk_of_id = 0xFFFFFFFFu; static int g_mk
 static int od_sight_marked(void)
 { return g_los_mark_unit && g_los_overlay && g_los_selected > 1 && g_los_authorized_id != 0xFFFFFFFFu && g_los_authorized_id != LOS_CURSOR_ID && los_tool_active(); }
 
-/* The game's thread, every callback while a ring is wanted. */
-static void los_mark_track(u32 tick)
+/* The unit to follow: the sight's, or the one only ranges are shown of. 0xFFFFFFFF none. */
+static u32 los_mark_unit(void)
 {
     u32 id = g_los_authorized_id;
+    if (!los_tool_active()) return 0xFFFFFFFFu;
+    return id != 0xFFFFFFFFu && id != LOS_CURSOR_ID ? id : g_los_extras_authorized_id;
+}
+
+/* The game's thread, every callback while there is such a unit. */
+static void los_mark_track(u32 id, u32 tick)
+{
     float at[3], ground = 0;
     if (!od_unit_position(od_object(id),id,at)) { g_mk.turn++; __sync_synchronize(); g_mk.id = 0xFFFFFFFFu; __sync_synchronize(); g_mk.turn++; return; }
     int same = g_mk.id == id, moved = !same || at[0] != g_mk.place[0].at[0] || at[1] != g_mk.place[0].at[1] || at[2] != g_mk.place[0].at[2];
@@ -107,7 +115,7 @@ static u8 THISCALL hk_mk_move(void *m, float time, void *a, void *b, void *c)
 /* Where the ring is to be now. ground: the height under it at the unit's last place, when known. */
 /* o: the caller's copy of the last places, for when they are being written just now. */
 typedef struct { mk_place place[MK_PLACES]; u32 id, n; float under; int known; } mk_copy;
-static int los_mark_place(mk_copy *o, u32 now, float *at, float *ground, int *grounded)
+static int los_mark_place(mk_copy *o, u32 id, u32 now, float *at, float *ground, int *grounded)
 {
     const mk_place *place = o->place; u32 n;
     u32 turn = g_mk.turn;
@@ -118,7 +126,7 @@ static int los_mark_place(mk_copy *o, u32 now, float *at, float *ground, int *gr
         if (turn == g_mk.turn) { memcpy(o->place,copy,sizeof copy); o->id = i; o->n = k; o->under = g; o->known = gk; }
     }
     n = o->n;
-    if (o->id != g_los_authorized_id || !n || n > MK_PLACES) return 0;
+    if (o->id != id || !n || n > MK_PLACES) return 0;
     *ground = o->under; *grounded = o->known;
     turn = g_mk_drawn.turn;
     if (!(turn & 1) && g_mk_drawn.id == o->id && now-g_mk_drawn.tick <= MK_FRESH) {
@@ -143,10 +151,43 @@ static void los_mark_shift(u32 id, const float *sim, float *by)
     static mk_copy copy;
     float at[3], ground; int grounded;
     by[0] = by[1] = by[2] = 0;
-    if (g_mk.id != id || !los_mark_place(&copy,GetTickCount(),at,&ground,&grounded)) return;
+    if (g_mk.id != id || !los_mark_place(&copy,id,GetTickCount(),at,&ground,&grounded)) return;
     float far = los_units_per_metre()*MK_FAR_M;
     for (u32 i = 0; i < 3; i++) if (!los_close(at[i],sim[i],far)) return;
     for (u32 i = 0; i < 3; i++) by[i] = at[i]-sim[i];
+}
+
+/* Render thread: rings are laid out around the unit's place in the simulation (origin) and drawn moved to where it is seen. The
+ * ground's shape under them comes from the copy of the world; without one they keep the height they had. forward: the
+ * front armor cone turns with the hull, evenly instead of in steps. */
+static struct { int on, shape; float from[2], by[2], turn[2]; } g_glide;
+static void los_glide_begin(u32 id, const float *origin, const float *forward)
+{
+    static mk_copy copy; static float shown[2]; static u32 of = 0xFFFFFFFFu, last;
+    float at[3], ground; int grounded; u32 now = GetTickCount();
+    memset(&g_glide,0,sizeof g_glide); g_glide.turn[0] = 1;
+    if (!los_mark_place(&copy,id,now,at,&ground,&grounded)) return;
+    float far = los_units_per_metre()*MK_FAR_M;
+    if (!los_close(at[0],origin[0],far) || !los_close(at[1],origin[1],far)) return;
+    g_glide.on = 1; g_glide.shape = g_world.ready && g_world.battle == g_los_battle;
+    for (u32 i = 0; i < 2; i++) { g_glide.from[i] = origin[i]; g_glide.by[i] = at[i]-origin[i]; }
+    if (!forward) return;
+    float passed = (float)(now-last), part = passed/(passed+70), cosine = shown[0]*forward[0]+shown[1]*forward[1];
+    if (of != id || passed > 500 || cosine < .2f) { shown[0] = forward[0]; shown[1] = forward[1]; of = id; }
+    for (u32 i = 0; i < 2; i++) shown[i] += (forward[i]-shown[i])*part;
+    float l = wg_sqrt(shown[0]*shown[0]+shown[1]*shown[1]);
+    if (!(l > .1f)) return;
+    shown[0] /= l; shown[1] /= l; last = now;
+    g_glide.turn[0] = shown[0]*forward[0]+shown[1]*forward[1]; g_glide.turn[1] = shown[1]*forward[0]-shown[0]*forward[1];
+}
+static void los_glide_end(void) { g_glide.on = 0; }
+static void los_glide_point(float *p, int turns)
+{
+    if (!g_glide.on) return;
+    float x = p[0]-g_glide.from[0], y = p[1]-g_glide.from[1], was = g_glide.shape ? los_world_height(p[0],p[1]) : LOS_WORLD_NONE, now;
+    if (turns) { float u = x*g_glide.turn[0]-y*g_glide.turn[1]; y = x*g_glide.turn[1]+y*g_glide.turn[0]; x = u; }
+    p[0] = g_glide.from[0]+x+g_glide.by[0]; p[1] = g_glide.from[1]+y+g_glide.by[1];
+    if (was < LOS_WORLD_NONE && (now = los_world_height(p[0],p[1])) < LOS_WORLD_NONE) p[2] += now-was;
 }
 
 /* Half the picture's size rule of the captions: from afar it grows by mark_scaling of what would keep it as large. */

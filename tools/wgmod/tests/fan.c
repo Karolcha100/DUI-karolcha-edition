@@ -357,7 +357,8 @@ static void world_main(void)
     /* a garrison is the grid's; so is a place outside the window, which moves there after a second */
     g.garrison.count = 2; CHECK(!los_smooth_submit(&g,5,1,120000)); g.garrison.count = 0;
     g.eye[1] = 4*half; CHECK(!los_smooth_submit(&g,5,1,120000) && g_world_wants);
-    los_world_step(middle); CHECK(g_world.ready); tick += 1500; los_smooth_submit(&g,5,1,120000);
+    los_world_step(middle); CHECK(g_world.ready); los_world_step(middle); CHECK(g_world.ready);      /* the second hook of a frame, which asks for nothing */
+    for (u32 i = 0; i < 9; i++) { tick += 150; los_smooth_submit(&g,5,1,120000); if (i < 6) { los_world_step(middle); los_world_step(middle); CHECK(g_world.ready); } }
     smoke_list[0].on = 0; smoke[2] = -1;
     los_world_step(middle); CHECK(!g_world.ready && g_world.low[1] > 0);
     for (calls = 0; !g_world.ready && calls < 200000; calls++) los_world_step(middle);

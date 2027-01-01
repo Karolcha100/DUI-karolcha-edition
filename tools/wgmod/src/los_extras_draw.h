@@ -11,13 +11,15 @@ static u32 los_weapon_ring_colour(const los_weapon_ring *ring)
 }
 
 static int los_extras_draw_strip(void *batch, const los_extras_frame *frame,
-                                 u32 start, u32 pairs, u32 colour, int dashed, u32 *quads)
+                                 u32 start, u32 pairs, u32 colour, int dashed, int turns, u32 *quads)
 {
     for (u32 i = 0; i+1 < pairs && start+(i+2)*2 <= frame->header.next; i++) {
         if (dashed && (i & 1)) continue;
         const los_overlay_point *p = &frame->points[start+i*2];
         if (p[0].state != 1 || p[1].state != 1 || p[2].state != 1 || p[3].state != 1) continue;
-        if (!los_overlay_add_quad(batch,&p[0],&p[1],&p[2],&p[3],colour,quads)) return 0;
+        los_overlay_point to[4] = {p[0],p[1],p[2],p[3]};
+        for (u32 k = 0; k < 4; k++) los_glide_point(to[k].position,turns);
+        if (!los_overlay_add_quad(batch,&to[0],&to[1],&to[2],&to[3],colour,quads)) return 0;
     }
     return 1;
 }
@@ -39,16 +41,17 @@ static void los_render_extras(void *batch)
     if (!h->flags || (h->flags & ~flags) || h->id != g_los_extras_authorized_id ||
         GetTickCount()-h->tick > (los_input_active() ? 250u : 2000u)) goto done;
     u32 quads = 0;
+    los_glide_begin(h->id,h->origin,h->armor ? h->forward : 0);
     if (h->armor) {
-        if (!los_extras_draw_strip(batch,frame,0,25,co_argb(0xFF,CO_ARMOR),0,&quads) ||
-            !los_extras_draw_strip(batch,frame,50,9,co_argb(0xFF,CO_ARMOR),0,&quads) ||
-            !los_extras_draw_strip(batch,frame,68,9,co_argb(0xFF,CO_ARMOR),0,&quads)) goto done;
+        if (!los_extras_draw_strip(batch,frame,0,25,co_argb(0xFF,CO_ARMOR),0,1,&quads) ||
+            !los_extras_draw_strip(batch,frame,50,9,co_argb(0xFF,CO_ARMOR),0,1,&quads) ||
+            !los_extras_draw_strip(batch,frame,68,9,co_argb(0xFF,CO_ARMOR),0,1,&quads)) goto done;
     }
     for (u32 i = 0; i < h->count; i++) {
         u32 start = los_extras_ring_base(h)+i*LOS_EXTRA_RING_POINTS;
         if (!los_extras_draw_strip(batch,frame,start,LOS_EXTRA_SEGMENTS+1,
                 i < h->supply ? co_argb(0xFF,CO_RESUPPLY) : los_weapon_ring_colour(&h->rings[i]),
-                h->rings[i].minimum,&quads)) goto done;
+                h->rings[i].minimum,0,&quads)) goto done;
     }
     /* Each weapon ring's name, as the detection rings' captions. */
     for (u32 i = h->supply; i < h->count; i++) {
@@ -60,5 +63,6 @@ static void los_render_extras(void *batch)
     }
     if (quads) los_overlay_flush(batch,quads);
 done:
+    los_glide_end();
     __sync_lock_release(&g_los_overlay_render_busy);
 }

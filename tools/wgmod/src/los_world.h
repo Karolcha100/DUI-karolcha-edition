@@ -41,7 +41,7 @@ static struct {
     u32 w, h, fw, fh;
     u32 slices, longest, seed, watched, changed, at, cell, us_heights, us_zones, started, holes, away;
     u32 kinds, type[LOS_WORLD_KINDS];
-    u32 triangles, corners; u8 *raw;    /* corner indices, types, corners' XY, as copied */
+    u32 triangles, corners, mask; u8 *raw;    /* corner indices, types, corners' XY, as copied; the types that count */
 } g_world;
 static float *g_world_height; static u8 *g_world_zone;
 static volatile u32 g_world_zones;      /* LOS_ZONES_*: ASKED is the thread's to work on */
@@ -101,6 +101,7 @@ static int los_world_take(const u8 *layer)
     u8 *raw = VirtualAlloc(0,n*16+corners*8,0x3000,4);
     if (!raw) return 0;
     memcpy(raw,index,n*12); memcpy(raw+n*12,type,n*4); memcpy(raw+n*16,corner,corners*8);
+    g_world.mask = los_world_mask();       /* the thread must not ask: the match may be over by then */
     g_world.raw = raw; g_world.triangles = n; g_world.corners = corners;
     return 1;
 }
@@ -184,7 +185,7 @@ static void los_world_finished(u32 wrong)
 static int los_smooth_thread(void);     /* los_smooth.h: starts it, 0 when it cannot be */
 static HANDLE g_smooth_event;
 static void los_smooth_wake(void);
-static float g_world_wanted[3]; static int g_world_wants;   /* an eye the window does not hold */
+static float g_world_wanted[3]; static u32 g_world_wants;   /* an eye the window does not hold, and when it was last asked for; 0 never */
 
 /* On the thread that may ask the game, every callback. at: where the player is at work. */
 static void los_world_step(const float *at)
@@ -194,10 +195,10 @@ static void los_world_step(const float *at)
     if (!(units > 0) || !los_smooth_thread()) return;
     int other = g_world.battle != g_los_battle || g_world.map != *g_los_zone_map || g_world.units != units;
     /* Another window only after a second of wanting it: a glance with the mouse does not start the copy again. */
-    if (!g_world_wants || !g_world.ready) g_world.away = 0;
-    else if (!g_world.away) g_world.away = GetTickCount() | 1;
-    int away = g_world.away && (int)(GetTickCount()-g_world.away) > 1000;
-    g_world_wants = 0;
+    u32 tick = GetTickCount();       /* two hooks come here, and not both of them ask for a sight each time */
+    if (!g_world_wants || (int)(tick-g_world_wants) > 300 || !g_world.ready) g_world.away = 0;
+    else if (!g_world.away) g_world.away = tick | 1;
+    int away = g_world.away && (int)(tick-g_world.away) > 1000;
     if (other || away) {
         /* First the middle of the map, which holds all of most; for another window around the eye that is out of this one. */
         float middle[2] = {at ? at[0] : 0,at ? at[1] : 0};
@@ -207,10 +208,11 @@ static void los_world_step(const float *at)
             if (los_finite(low) && los_finite(high)) middle[i] = (low+high)*.5f;
         }
         const float *around = away && !other ? g_world_wanted : middle;
-        if ( !los_finite(around[0]) || !los_finite(around[1]) || g_world_zones == LOS_ZONES_ASKED) return;
+        if (!los_finite(around[0]) || !los_finite(around[1]) || g_world_zones == LOS_ZONES_ASKED) return;
         g_world.ready = 0;
         if (!__sync_bool_compare_and_swap(&g_world_lock,0,GetCurrentThreadId())) return;     /* the thread ends its round first */
         los_world_begin(*g_los_zone_map,units,around);
+        g_world_wants = 0;
         __sync_lock_release(&g_world_lock);
         if (g_world_zones == LOS_ZONES_ASKED) los_smooth_wake();
     }
@@ -223,7 +225,8 @@ static void los_world_step(const float *at)
     QueryPerformanceCounter(&start);
     u32 points = g_world.w*g_world.h, cells = g_world.fw*g_world.fh, spent = 0;
     int heights = g_world.at < points;
-    if (!heights && g_world_zones == LOS_ZONES_ASKED) return;      /* the thread is still at it */
+    /* The thread is still at it, or, when their number has just been changed, another one has to be. */
+    if (!heights && g_world_zones == LOS_ZONES_ASKED) { los_smooth_wake(); return; }
     while (spent < LOS_WORLD_US && (heights ? g_world.at < points : g_world_zones == LOS_ZONES_BY_POINT && g_world.cell < cells)) {
         for (u32 i = 0; i < 64; i++) {
             if (heights) {
@@ -266,7 +269,7 @@ static void los_world_draw_zones(void)
     QueryPerformanceCounter(&start);
     const u32 *index = (const u32 *)g_world.raw, *type = index+g_world.triangles*3;
     const float *corner = (const float *)(type+g_world.triangles);
-    u32 mask = los_world_mask(), last = 0, kind = LOS_WORLD_KINDS;
+    u32 mask = g_world.mask, last = 0, kind = LOS_WORLD_KINDS;
     u8 rank[LOS_WORLD_KINDS];
     rank[0] = g_los_zone_rank(0); rank[1] = g_los_zone_rank(1);
     memset(g_world_zone,1,g_world.fw*g_world.fh);
@@ -313,10 +316,12 @@ static void los_world_draw_zones(void)
 
 static float los_world_height(float x, float y)
 {
+    /* The renderer comes here too (los_mark.h), also while the copy starts again: what it finds then is wrong, never outside. */
+    u32 w = g_world.w, h = g_world.h;
     float u = (x-g_world.low[0])/LOS_WORLD_STEP, v = (y-g_world.low[1])/LOS_WORLD_STEP;
-    if (!(u >= 0 && v >= 0 && u < (float)(g_world.w-1) && v < (float)(g_world.h-1))) return LOS_WORLD_NONE;
+    if (w < 2 || h < 2 || w > LOS_WORLD_SIDE || h > LOS_WORLD_SIDE || !(u >= 0 && v >= 0 && u < (float)(w-1) && v < (float)(h-1))) return LOS_WORLD_NONE;
     u32 i = (u32)u, j = (u32)v;
-    const float *p = &g_world_height[j*g_world.w+i], *q = p+g_world.w;
+    const float *p = &g_world_height[j*w+i], *q = p+w;
     u -= (float)i; v -= (float)j;
     if (p[0] >= LOS_WORLD_NONE || p[1] >= LOS_WORLD_NONE || q[0] >= LOS_WORLD_NONE || q[1] >= LOS_WORLD_NONE) return LOS_WORLD_NONE;
     return (p[0]*(1-u)+p[1]*u)*(1-v)+(q[0]*(1-u)+q[1]*u)*v;

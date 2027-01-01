@@ -1068,10 +1068,11 @@ static void od_update(void *cursor)
 {
     if (g_od_also) g_od_also();
     int aircraft = g_air_ok && (g_air_bombs || g_air_path || g_air_heli_path || g_air_alert);
-    int contacts = g_ct_ok && g_uw[UW_EYES].count, mark = los_tool_active() && g_los_authorized_id != 0xFFFFFFFFu && g_los_authorized_id != LOS_CURSOR_ID;
-    g_mk_wanted = mark;
+    int contacts = g_ct_ok && g_uw[UW_EYES].count;
+    u32 mark_of = los_mark_unit();
+    g_mk_wanted = mark_of != 0xFFFFFFFFu;
     u32 tick = GetTickCount();
-    if (mark) { WG_GUARD(WF_RULER) { los_mark_track(tick); } }
+    if (g_mk_wanted) { WG_GUARD(WF_RULER) { los_mark_track(mark_of,tick); } }
     if (!g_orders && !g_artillery && !aircraft && !contacts && !g_rule_on) return;
     if (tick-g_od_last < OD_PERIOD_MS) return;
     g_od_last = tick;
@@ -1430,7 +1431,7 @@ static void od_draw_mark(void *batch)
     }
     u32 now = GetTickCount(); float at[3], ground = 0, units = los_units_per_metre(); int grounded = 0;
     static mk_copy copy;
-    if (!(units > 0) || !los_mark_place(&copy,now,at,&ground,&grounded)) return;
+    if (!(units > 0) || !los_mark_place(&copy,g_los_authorized_id,now,at,&ground,&grounded)) return;
     g_od_pull = view_eye(g_od_eye,now); od_sight_get(&g_od_sight,now);
     int shape = g_world.ready && g_world.battle == g_los_battle;
     float middle = shape ? los_world_height(at[0],at[1]) : LOS_WORLD_NONE, base = at[2];

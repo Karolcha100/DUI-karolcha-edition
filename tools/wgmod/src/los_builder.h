@@ -90,7 +90,12 @@ static void los_render_built(void *batch)
 {
     static los_overlay_header live;
     static los_overlay_point labels[LOS_OVERLAY_MAX_RINGS*4];
+    static los_overlay_frame drawn;      /* its header, rings and labels alone are used */
     if (__sync_bool_compare_and_swap(&g_los_overlay_exchange,0,1)) {
+        if (live.sequence != g_los_overlay_published.header.sequence || !drawn.header.active) {
+            drawn.header = g_los_overlay_published.header;
+            memcpy(drawn.ring,g_los_overlay_published.ring,los_overlay_ring_points(&g_los_overlay_published)*sizeof drawn.ring[0]);
+        }
         live = g_los_overlay_published.header;
         memcpy(labels,g_los_overlay_published.labels,sizeof labels);
         __sync_lock_release(&g_los_overlay_exchange);
@@ -109,23 +114,16 @@ static void los_render_built(void *batch)
     int mesh = (controls & LOS_CONTROL_MESH) && live.mesh, rings = (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH)) != 0 || ((mesh || smooth) && los_detection_lone(&live.detection));
     los_log_once(LOS_DIAG_FRAME,"dui: LOS render received active frame\n");
     los_record_key key;
-    los_record_key_of(&key,&live,mode,mesh,rings);
+    los_record_key_of(&key,&live,mode,mesh,0);       /* the rings are drawn below */
     /* Claim the front buffer; a switch in between makes it claim again. */
     do { front = g_los_front; g_los_reading = front; __sync_synchronize(); } while (front != g_los_front);
     const los_built *b = front ? &g_los_built[front-1] : 0;
     if ((!b || memcmp(&b->key,&key,sizeof key)) && __sync_bool_compare_and_swap(&g_los_building,0,1)) {
-        g_los_wanted.mode = mode; g_los_wanted.mesh = mesh; g_los_wanted.rings = rings;
+        g_los_wanted.mode = mode; g_los_wanted.mesh = mesh; g_los_wanted.rings = 0;
         SetEvent(g_los_builder_event);
     }
     if (b && b->key.shooter == key.shooter && b->key.mode == mode && b->key.mesh == key.mesh && b->key.rings == key.rings) {
-        static los_overlay_frame drawn;      /* its header and labels alone are used */
-        u32 quads = 0;
-        int ok = los_record_replay(batch,g_los_recorded_store[front-1],g_los_record_box_store[front-1],b->count);
-        drawn.header = b->header;
-        memcpy(drawn.labels,live.sequence == b->header.sequence ? labels : b->labels,sizeof drawn.labels);
-        if (ok && rings) ok = los_overlay_draw_labels(batch,&drawn,&quads);
-        if (ok) ok = los_overlay_draw_marker(batch,&drawn,&quads);
-        if (ok && quads) los_overlay_flush(batch,quads);
+        los_record_replay(batch,g_los_recorded_store[front-1],g_los_record_box_store[front-1],b->count);
         if (!b->count && b->header.next >= los_overlay_ring_points(&drawn))
             los_log_once(LOS_DIAG_EMPTY,"dui: LOS waiting: sampled mesh contains no drawable surfaces\n");
         g_los_profile_render.chunks++;
@@ -135,4 +133,9 @@ static void los_render_built(void *batch)
         }
     }
     g_los_reading = 0;
+    u32 quads = 0;
+    memcpy(drawn.labels,labels,sizeof drawn.labels);
+    int ok = !rings || los_overlay_draw_rings(batch,&drawn,&quads);
+    if (ok) ok = los_overlay_draw_marker(batch,&drawn,&quads);
+    if (ok && quads) los_overlay_flush(batch,quads);
 }

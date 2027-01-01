@@ -23,6 +23,8 @@ void WINAPI OutputDebugStringA(const char *s) { (void)s; }
 BOOL WINAPI WriteFile(HANDLE h, const void *p, u32 n, u32 *w, void *o)
 { (void)h; (void)p; (void)o; *w = n; return 1; }
 HANDLE WINAPI GetCurrentProcess(void) { return (HANDLE)-1; }
+BOOL WINAPI VirtualFree(void *p, u32 n, u32 kind) { (void)p; (void)n; (void)kind; return 1; }
+void WINAPI Sleep(u32 ms) { (void)ms; }
 void *WINAPI VirtualAlloc(void *p, u32 n, u32 kind, u32 protection)
 {
     (void)p; (void)kind; (void)protection;

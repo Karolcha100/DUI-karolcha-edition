@@ -63,7 +63,7 @@ click a unit to follow it again. Changing the selected unit also restores unit t
 selected it shows one of them: the first that can spot ground units, and the same one while it stays selected. Picking a stack
 in the unit panel, or with Tab, moves it there. The viewing team must have identified a selected unit; merely spotted,
 unidentified enemies cannot activate either tool. Hidden ground carries a world-aligned white grid
-(`grid_m`, default 25 tactical metres) over a faint white wash; visible ground stays clear, with an
+(`grid_m`, off by default) over a faint white wash; visible ground stays clear, with an
 explicit white contour between them. Fire Pos. is not required.
 For infantry occupying a building, visibility combines every available firing position in
 that building block, using the game's Fire Pos. position list and sight offset. A sampled

@@ -94,7 +94,7 @@ static void capture_triangle(const los_mesh_vertex *, const los_mesh_vertex *, c
 static u8 visited[LOS_OVERLAY_MAX_POINTS];
 static u8 module_descriptor[0x20C], optics[0x80];
 static void *module_descriptor_ptr = module_descriptor;
-static u32 module_tables[4], table[1], table_vtable[16], optics_array[32];
+static u32 module_tables[4], table[1], table_vtable[64], optics_array[32];
 static u8 relief_enabled = 1, obstacles_enabled = 1;
 static u8 terrain_types[3][0x60];
 static float run_lengths[16];

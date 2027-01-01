@@ -37,10 +37,13 @@ static int los_overlay_label_glyph(void *batch, const los_overlay_point *corners
     return 1;
 }
 
-/* One caption on its four ground corners: the dark plate, then the text in rgb. */
-static int los_overlay_draw_label(void *batch, const los_overlay_point *corners, const char *text,
+static void los_glide_point(float *p, int turns);      /* los_mark.h */
+/* One caption on its four ground corners, moved along with its unit: the dark plate, then the text in rgb. */
+static int los_overlay_draw_label(void *batch, const los_overlay_point *at, const char *text,
                                   u32 rgb, u32 *quads)
 {
+    los_overlay_point corners[4];
+    for (u32 i = 0; i < 4; i++) { corners[i] = at[i]; if (los_overlay_surface(&at[i])) los_glide_point(corners[i].position,0); }
     const pf_size *font = &pf_sizes[14-PF_MIN_PX];
     for (u32 i = 0; i < 4; i++) if (!los_overlay_surface(&corners[i])) return 1;
     float width = los_overlay_label_width(text), pen = 3;

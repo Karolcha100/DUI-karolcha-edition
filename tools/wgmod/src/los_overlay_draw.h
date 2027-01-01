@@ -187,6 +187,10 @@ static void los_overlay_ring_between(const los_overlay_frame *frame, const los_o
     out->position[1] = frame->header.origin[1]+y*scale;
 }
 
+/* los_mark.h: a ring's point moved to where its unit is seen. Nothing outside a los_glide_begin. */
+static void los_glide_begin(u32 id, const float *origin, const float *forward);
+static void los_glide_end(void);
+static void los_glide_point(float *p, int turns);
 static int los_overlay_draw_ring(void *batch, const los_overlay_frame *frame,
                                  const los_overlay_quad *q, u32 colour, u32 *quads)
 {
@@ -198,7 +202,9 @@ static int los_overlay_draw_ring(void *batch, const los_overlay_frame *frame,
         los_overlay_point next_left, next_right;
         los_overlay_ring_between(frame,a,c,(float)i/pieces,&next_left);
         los_overlay_ring_between(frame,b,d,(float)i/pieces,&next_right);
-        if (!los_overlay_add_quad(batch,&left,&right,&next_left,&next_right,colour,quads)) return 0;
+        los_overlay_point p[4] = {left,right,next_left,next_right};
+        for (u32 k = 0; k < 4; k++) los_glide_point(p[k].position,0);
+        if (!los_overlay_add_quad(batch,&p[0],&p[1],&p[2],&p[3],colour,quads)) return 0;
         left = next_left; right = next_right;
     }
     return 1;
@@ -229,6 +235,24 @@ static int los_overlay_draw_marker(void *batch, const los_overlay_frame *frame, 
         }
     }
     return 1;
+}
+
+/* The rings with their names, in every frame anew: they go with their unit. The caller holds the render lock. */
+static int los_overlay_draw_rings(void *batch, const los_overlay_frame *frame, u32 *quads)
+{
+    const los_overlay_header *h = &frame->header;
+    u32 segments = los_overlay_ring_segments(frame);
+    los_glide_begin(h->shooter_id,h->origin,0);
+    int ok = 1;
+    for (u32 ring = 0; ok && ring < h->detection.count; ring++) for (u32 i = 0; ok && i < segments; i++) {
+        u32 base = ring*segments*2, a = base+i*2, c = base+((i+1)%segments)*2;
+        if (!los_overlay_surface(&frame->ring[a]) || !los_overlay_surface(&frame->ring[a+1]) || !los_overlay_surface(&frame->ring[c]) || !los_overlay_surface(&frame->ring[c+1])) continue;
+        los_overlay_quad q = {LOS_OVERLAY_MAX_POINTS+a,LOS_OVERLAY_MAX_POINTS+a+1,LOS_OVERLAY_MAX_POINTS+c,LOS_OVERLAY_MAX_POINTS+c+1};
+        ok = los_overlay_draw_ring(batch,frame,&q,los_ring_colour(&h->detection,ring),quads);
+    }
+    ok = ok && los_overlay_draw_labels(batch,frame,quads);
+    los_glide_end();
+    return ok;
 }
 
 /* Fill and rings, then grid, then stroke, so adjacent hidden faces cannot paint over the lines. */
@@ -329,15 +353,15 @@ static void los_render_overlay(void *batch)
     long long draw_start = los_profile_begin();
     u32 submit_before = g_los_profile_render.submit_us;
     u32 quads = 0;
-    los_record_update(frame,mode,mesh,rings);
+    los_record_update(frame,mode,mesh,0);
     if (!g_los_overlay_quad_count && frame->header.next >= los_overlay_ring_points(frame))
         los_log_once(LOS_DIAG_EMPTY,"dui: LOS waiting: sampled mesh contains no drawable surfaces\n");
     if (g_los_record.overflow) {
-        if (!los_overlay_draw_layers(batch,frame,mesh,rings,&quads)) goto done;
+        if (!los_overlay_draw_layers(batch,frame,mesh,0,&quads)) goto done;
         if (quads && !los_overlay_flush(batch, quads)) goto done;
     } else if (!los_record_replay(batch,g_los_recorded,g_los_record_box,g_los_record.count)) goto done;
     quads = 0;
-    if (rings && !los_overlay_draw_labels(batch,frame,&quads)) goto done;
+    if (rings && !los_overlay_draw_rings(batch,frame,&quads)) goto done;
     if (!los_overlay_draw_marker(batch,frame,&quads)) goto done;
     if (quads) los_overlay_flush(batch,quads);
     u32 draw_us = los_profile_end(draw_start,0,&g_los_profile_render.chunks);

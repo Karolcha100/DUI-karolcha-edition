@@ -204,7 +204,7 @@ selected and the tool is open, Tab steps through its units (`g_los_step`, by id)
 
 ## Changed defaults
 
-The shipped `dui.ini` and the code's fallbacks follow the edition owner's own settings: `[los] opacity=50`, `grid_m=25`,
+The shipped `dui.ini` and the code's fallbacks follow the edition owner's own settings: `[los] opacity=50`, `grid_m=0`,
 `[minimap] compass=0` and `[weapons] instant_icons=1` differ from yours.
 
 ## Fixes to existing code

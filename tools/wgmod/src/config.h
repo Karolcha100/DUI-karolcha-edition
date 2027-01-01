@@ -24,14 +24,14 @@ static u32 g_los_mode = LOS_SMOOTH;
 static const char *const g_los_mode_ini[] = {"exact","grid","smooth"};
 static int g_los_smooth = 1;    /* one surface with a gliding edge, from a copy of the world (los_smooth.h) */
 static u32 g_los_threads = 2; /* [los] threads: how many work on it, 1..4 (los_smooth.h) */
-static u32 g_los_mark_size = 100, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
+static u32 g_los_mark_size = 70, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
 static u32 g_los_range_m = 3500; /* [los] range_m: how far hidden ground is drawn, past what the unit itself can spot; 0: that far */
-static u32 g_los_spots_width = 100; /* [los] spots_width: percent of 4 m, the ring at the spotting range */
+static u32 g_los_spots_width = 150; /* [los] spots_width: percent of 4 m, the ring at the spotting range */
 static int g_los_end_ring = 1;  /* [los] end_ring: a circle where the smooth picture ends */
 static u32 g_los_overlay_cells = 512;
 static u32 g_los_overlay_budget = 3000;
 static u32 g_los_overlay_opacity = 50;
-static u32 g_los_overlay_grid_metres = 25; /* [los] grid_m: hidden-ground grid spacing */
+static u32 g_los_overlay_grid_metres = 0; /* [los] grid_m: hidden-ground grid spacing */
 static int g_los_true_colours = 1; /* [los] true_colours: colours on the ground turned into light (los_mesh.h) */
 static int g_los_fast = 1;       /* the sight fan (los_fan.h); not in the exact mode */
 static int g_los_profile;        /* [los] profile: bounded query/render timing logs */
@@ -157,20 +157,20 @@ static void load_settings(const char *path)
     if (!config_has("mode",path)) g_los_mode = !config_old("fast",1,path) ? LOS_EXACT : !config_old("smooth",1,path) ? LOS_GRID : LOS_SMOOTH;
     g_los_threads = GetPrivateProfileIntA("los", "threads", 2, path);
     if (g_los_threads < 1 || g_los_threads > 4) g_los_threads = 2;
-    g_los_mark_size = GetPrivateProfileIntA("los", "mark_size", 100, path);
-    if (g_los_mark_size < 50 || g_los_mark_size > 300) g_los_mark_size = 100;
+    g_los_mark_size = GetPrivateProfileIntA("los", "mark_size", 70, path);
+    if (g_los_mark_size < 50 || g_los_mark_size > 300) g_los_mark_size = 70;
     g_los_mark_scaling = GetPrivateProfileIntA("los", "mark_scaling", 50, path);
     if (g_los_mark_scaling > 100) g_los_mark_scaling = 50;
     g_los_range_m = GetPrivateProfileIntA("los", "range_m", 3500, path);
     if (g_los_range_m && (g_los_range_m < 500 || g_los_range_m > 7000)) g_los_range_m = 3500;
     if (!config_old("full_range",1,path) && !config_has("range_m",path)) g_los_range_m = 0;
-    g_los_spots_width = GetPrivateProfileIntA("los", "spots_width", 100, path);
-    if (g_los_spots_width < 50 || g_los_spots_width > 500) g_los_spots_width = 100;
+    g_los_spots_width = GetPrivateProfileIntA("los", "spots_width", 150, path);
+    if (g_los_spots_width < 50 || g_los_spots_width > 500) g_los_spots_width = 150;
     g_los_end_ring = (int)GetPrivateProfileIntA("los", "end_ring", 1, path) != 0;
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 50, path);
-    g_los_overlay_grid_metres = GetPrivateProfileIntA("los", "grid_m", 25, path);
+    g_los_overlay_grid_metres = GetPrivateProfileIntA("los", "grid_m", 0, path);
     g_los_true_colours = (int)GetPrivateProfileIntA("los", "true_colours", 1, path) != 0;
     g_los_profile = (int)GetPrivateProfileIntA("los", "profile", 0, path);
     g_sync_log = (int)GetPrivateProfileIntA("debug", "sync_log", 0, path) != 0;
@@ -242,7 +242,7 @@ static void load_settings(const char *path)
         g_los_overlay_cells = 512;
     if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 3000;
     if (g_los_overlay_opacity < 1 || g_los_overlay_opacity > 100) g_los_overlay_opacity = 50;
-    if (g_los_overlay_grid_metres > 1000) g_los_overlay_grid_metres = 25;
+    if (g_los_overlay_grid_metres > 1000) g_los_overlay_grid_metres = 0;
     /* A closer grid is a white sheet on screen, and takes millions of quads. */
     if (g_los_overlay_grid_metres && g_los_overlay_grid_metres < 25) g_los_overlay_grid_metres = 25;
 }

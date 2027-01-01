@@ -611,6 +611,12 @@ static int los_smooth_thread(void)
         ok &= (g_sm_picture[i].quad = VirtualAlloc(0,LOS_SM_QUADS*(u32)sizeof(los_recorded_quad),0x3000,4)) != 0;
         ok &= (g_sm_picture[i].box = VirtualAlloc(0,LOS_SM_QUADS/64*24,0x3000,4)) != 0;
     }
+    if (!ok) {      /* a 32-bit game may be short of room: give back what there was */
+        for (u32 i = 0; i < 3; i++) { if (g_sm_picture[i].quad) VirtualFree(g_sm_picture[i].quad,0,0x8000); if (g_sm_picture[i].box) VirtualFree(g_sm_picture[i].box,0,0x8000); g_sm_picture[i].quad = 0; g_sm_picture[i].box = 0; }
+        for (u32 i = 0; i < 2; i++) { if (g_sm_sight[i].point) VirtualFree(g_sm_sight[i].point,0,0x8000); g_sm_sight[i].point = 0; }
+        if (g_sm_now) VirtualFree(g_sm_now,0,0x8000);
+        g_sm_now = 0;
+    }
     /* All of them from the start, asleep: how many work is a matter of whom is woken. */
     ok = ok && (g_sm_sight_event = CreateEventA(0,0,0,0)) != 0;
     for (u32 i = 0; i < LOS_SM_THREADS-2; i++) ok = ok && (g_sm_help_event[i] = CreateEventA(0,0,0,0)) != 0;
@@ -629,7 +635,7 @@ static int los_smooth_submit(const los_ground_context *g, u32 id, u32 mode, floa
 {
     if (!g_los_smooth || !g_los_world_ok || !g_smooth_event || g->garrison.count || !g->obstacles || !(radius > LOS_WORLD_STEP) || radius > LOS_WORLD_STEP*(LOS_SM_SIDE/2-2)) return 0;
     if (!g_world.ready) return 0;
-    if (!los_world_covers(g->eye,radius > LOS_WORLD_NEAR ? LOS_WORLD_NEAR : radius)) { g_world_wants = 1; memcpy(g_world_wanted,g->eye,sizeof g_world_wanted); return 0; }
+    if (!los_world_covers(g->eye,radius > LOS_WORLD_NEAR ? LOS_WORLD_NEAR : radius)) { g_world_wants = GetTickCount() | 1; memcpy(g_world_wanted,g->eye,sizeof g_world_wanted); return 0; }
     g_sm_id = id; g_sm_tick = GetTickCount();
     if (!__sync_bool_compare_and_swap(&g_smooth_lock,0,GetCurrentThreadId())) return 1;      /* next time */
     los_smooth_job *job = &g_sm_asked;
