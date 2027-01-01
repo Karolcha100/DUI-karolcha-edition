@@ -1371,10 +1371,13 @@ static void options_page_checks(void)
         g_sd_choice[EQ_ENEMY_AIRCRAFT] = 0; sd_take(EQ_ENEMY_AIRCRAFT);
         g_events_wav_loaded = 1; g_events_play_wav = st_mock_wav; st_wavs = 0;
         st_click(w,g_st.l.track[plane]); assert(!st_wavs);                                    /* OFF */
-        st_click(w,g_st.l.down[plane]); assert(st_wavs == 1 && strstr(st_wav,"sounds/radar.wav") && g_events_sound[EQ_ENEMY_AIRCRAFT].cue == ES_WAV);
+        st_click(w,g_st.l.up[plane]); st_frame(w); assert(g_st.picking == EQ_ENEMY_AIRCRAFT+1 && g_st.l.pick == EQ_ENEMY_AIRCRAFT && !g_st.l.row[plane][2]);
+        st_click(w,g_st.l.cell[SD_BUILT+1]); assert(st_wavs == 1 && strstr(st_wav,"sounds/radar.wav") && g_events_sound[EQ_ENEMY_AIRCRAFT].cue == ES_WAV);
         assert(!strcmp(saved[0],"event_sounds") && !strcmp(saved[1],"enemy_aircraft_spotted") && !strcmp(saved[2],"sounds/radar.wav"));
-        saved[2][0] = 0; st_click(w,g_st.l.track[plane]); assert(st_wavs == 2 && !saved[2][0] && !g_st.drag);
-        st_click(w,g_st.l.up[plane]); assert(!strcmp(saved[2],"0") && st_wavs == 2 && !g_events_sound[EQ_ENEMY_AIRCRAFT].cue);
+        saved[2][0] = 0; st_click(w,g_st.l.cell[SD_BUILT+1]); assert(st_wavs == 2 && !saved[2][0]);  /* again: heard, not saved */
+        st_click(w,g_st.l.back); st_frame(w); assert(!g_st.picking && g_st.l.row[plane][2] && g_st.sub == ST_SOUNDS);
+        st_click(w,g_st.l.track[plane]); assert(st_wavs == 3 && !saved[2][0] && !g_st.drag);
+        st_click(w,g_st.l.up[plane]); st_frame(w); st_click(w,g_st.l.cell[0]); assert(!strcmp(saved[2],"0") && st_wavs == 3 && !g_events_sound[EQ_ENEMY_AIRCRAFT].cue);
         st_click(w,g_st.l.sub[ST_HUD]); st_frame(w); assert(g_st.l.shown == ST_HUD);
         st_mouse(w,g_st.l.up[scale],1,0); st_mouse(w,g_st.l.down[scale],2,0); assert(g_panel_scale == 125);   /* dragged off */
         assert(st_native_inputs == inputs);

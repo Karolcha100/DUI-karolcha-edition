@@ -6,7 +6,8 @@
  * click goes to g_st_want and dui.ini, and the row says AFTER RESTART while the two differ. A value outside a row's
  * steps (typed into dui.ini) is shown as it is; the next click moves to the nearest step on that side. Numbers also have a
  * slider over their steps; what it is dragged to counts when it is let go. A colour has a field of colours to click (colors.h),
- * which works as a slider over its cells, the colour itself beside it, and RESET. A sound has its name between two buttons, and one to hear it (sound_choice.h).
+ * which works as a slider over its cells, the colour itself beside it, and RESET. A sound has
+ * a button with its name, which opens a grid of all there are (st_arrange_grid), and one to hear it (sound_choice.h).
  *
  * The page keeps a readable size ([panel] menu_scale) and scrolls by whole rows when a sub-tab does not fit.
  * Requires panel.h, rail_layout.h (rh_click), and config.h's and events.h's variables. */
@@ -38,6 +39,8 @@ typedef struct {
 
 #define ST_CUE(sub,group,section,key,label,hint,which,needs) \
     {sub,group,section,key,label,hint,ST_SOUND,ST_LIVE,&g_sd_choice[which],needs,0,0,0,0,0,0,1,{0},0}
+
+static int g_st_battle;     /* settings.h: a battle is on, so the game's own cues can be heard */
 
 /* Two settings that are text in dui.ini, as numbers (st_remember). */
 static u32 g_st_font, g_st_objectives;
@@ -211,13 +214,15 @@ static const st_row g_st_rows[] = {
 #define ST_LEAST_ROWS 5  /* the page is never so large that fewer show */
 
 enum { ST_NONE, ST_TAB, ST_SUB0, ST_DOWN0 = ST_SUB0+ST_SUBS, ST_UP0 = ST_DOWN0+(int)ST_ROWS, ST_TRACK0 = ST_UP0+(int)ST_ROWS,
-       ST_SCROLL = ST_TRACK0+(int)ST_ROWS, ST_HITS };
+       ST_SCROLL = ST_TRACK0+(int)ST_ROWS, ST_BACK, ST_CELL0, ST_HITS = ST_CELL0+SD_MOST };
 typedef struct {
     float s, tab[4], body[4], sub[ST_SUBS][4];
     /* A toggle has only `up`: the whole control. track: a number's slider. All 0 on the other sub-tabs and scrolled away. */
     float row[ST_ROWS][4], down[ST_ROWS][4], up[ST_ROWS][4], track[ST_ROWS][4];
     float bar[4], thumb[4];             /* the scroll bar; 0 when everything fits */
     int open, shown;                    /* shown: the sub-tab */
+    int pick;                           /* the event whose sounds are shown in place of the rows, or -1 */
+    float back[4], cell[SD_MOST][4];
     int scroll, scrolls;                /* rows scrolled away at the top, and how many can be */
 } st_layout;
 
@@ -274,7 +279,7 @@ static u32 st_next(const st_row *r, u32 v, int dir)
 {
     if (r->kind == ST_TOGGLE) return !v;
     if (r->kind == ST_COLOR) return g_co_default[r->value-g_co];      /* its one button puts the default back */
-    if (r->kind == ST_SOUND) { u32 n = sd_count((u32)(r->value-g_sd_choice)); return dir > 0 ? (v+1 < n ? v+1 : 0) : v ? (v < n ? v : n)-1 : n-1; }
+    if (r->kind == ST_SOUND) return v;      /* chosen in the grid */
     if (r->listed) {
         if (dir > 0) { for (u32 i = 0; i < r->listed; i++) if (r->list[i] > v) return r->list[i]; }
         else for (u32 i = r->listed; i-- > 0;) if (r->list[i] < v) return r->list[i];
@@ -296,12 +301,23 @@ static int st_row_of(int sub, int k)
 static float st_row_height(const st_layout *l, int i)
 { return st_px(l,ST_ROW)+(g_st_rows[i].group ? st_px(l,ST_GROUP) : 0); }
 
+/* The scroll bar beside what starts at y and has `room` of its `total` height; l->scroll and l->scrolls are set. */
+static void st_bar(st_layout *l, float y, float room, float total)
+{
+    float in = st_px(l,4), width = st_px(l,ST_BAR_W), tall = snap(room-2*in), size = snap(tall*room/total), x = l->body[2]-in-width;
+    if (size < st_px(l,24)) size = st_px(l,24);
+    pl_set(l->bar,x,y+in,x+width,y+in+tall);
+    float at = snap(l->bar[1]+(tall-size)*(float)l->scroll/(float)l->scrolls);
+    pl_set(l->thumb,l->bar[0],at,l->bar[2],at+size);
+}
+
 /* page: the native options page's rectangle, which ours covers and may outgrow; screen: the whole UI. The tab depends
  * on those alone, so it stays under the mouse when the page opens and closes. s: the wanted size, kept unless the page would
  * be wider than the screen or show hardly any rows. scroll: rows scrolled away, limited to what makes sense. */
 static int st_arrange(st_layout *l, const float *page, const float *screen, float s, int open, int shown, int scroll)
 {
     memset(l,0,sizeof *l);
+    l->pick = -1;
     float sw = screen[2]-screen[0], sh = screen[3]-screen[1];
     if (!(s > 0) || !(sw > 0) || !(sh > 0)) return 0;
     float least = ST_TAB_H+8+ST_HEAD+ST_SUB_H+ST_FOOT+ST_GROUP+ST_LEAST_ROWS*ST_ROW;
@@ -355,14 +371,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
     float x1 = x0+w-pad, cw = st_px(l,ST_CONTROL)+w-st_px(l,ST_WIDTH), foot = y+room;
     if (cw > st_px(l,ST_CONTROL_MAX)) cw = st_px(l,ST_CONTROL_MAX);
     if (cw < st_px(l,ST_CONTROL)) cw = st_px(l,ST_CONTROL);
-    if (last) {
-        float width = st_px(l,ST_BAR_W), tall = snap(room-2*in), size = snap(tall*room/total);
-        if (size < st_px(l,24)) size = st_px(l,24);
-        pl_set(l->bar,x0+w-in-width,y+in,x0+w-in,y+in+tall);
-        float at = snap(l->bar[1]+(tall-size)*(float)l->scroll/(float)last);
-        pl_set(l->thumb,l->bar[0],at,l->bar[2],at+size);
-        x1 = l->bar[0]-st_px(l,8);
-    }
+    if (last) { st_bar(l,y,room,total); x1 = l->bar[0]-st_px(l,8); }
     for (int k = l->scroll; k < count; k++) {
         int i = st_row_of(shown,k);
         if (y+st_row_height(l,i) > foot) break;
@@ -377,8 +386,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
             pl_set(l->track[i],reset-in-cell*CO_COLUMNS,top,reset-in,top+tall*CO_SHADES);
         } else if (g_st_rows[i].kind == ST_SOUND) {
             float play = x1-st_px(l,ST_PLAY), left = x1-cw-st_px(l,ST_VALUE);
-            pl_set(l->down[i],left,y+in,left+bw,y+rh-in);
-            pl_set(l->up[i],play-in-bw,y+in,play-in,y+rh-in);
+            pl_set(l->up[i],left,y+in,play-in,y+rh-in);
             pl_set(l->track[i],play,y+in,x1,y+rh-in);
         } else {
             pl_set(l->down[i],x1-cw,y+in,x1-cw+bw,y+rh-in);
@@ -388,6 +396,30 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
         y += rh;
     }
     return 1;
+}
+
+/* The grid of sounds for event `pick`, in place of the rows of a page just arranged: its name and BACK, then three to a line, the
+ * game's nine first, so that the player's own start a line. scroll: lines scrolled away, limited. */
+#define ST_ACROSS 3
+static void st_arrange_grid(st_layout *l, int pick, int scroll)
+{
+    memset(l->row,0,sizeof l->row); memset(l->up,0,sizeof l->up); memset(l->down,0,sizeof l->down); memset(l->track,0,sizeof l->track);
+    memset(l->bar,0,sizeof l->bar); memset(l->thumb,0,sizeof l->thumb);
+    l->pick = pick;
+    float pad = st_px(l,ST_PAD), in = st_px(l,4), rh = st_px(l,ST_ROW), x0 = l->body[0]+pad, x1 = l->body[2]-pad, y = l->sub[0][3];
+    pl_set(l->back,x1-st_px(l,ST_CONTROL/2),y+in*2,x1,y+rh+in);
+    y += rh+2*in;
+    float foot = l->body[3]-st_px(l,ST_FOOT), room = foot-y;
+    int n = (int)sd_count((u32)pick), lines = (n+ST_ACROSS-1)/ST_ACROSS, fit = (int)(room/rh);
+    if (fit < 1) fit = 1;
+    l->scrolls = lines > fit ? lines-fit : 0;
+    l->scroll = scroll < 0 ? 0 : scroll > l->scrolls ? l->scrolls : scroll;
+    if (l->scrolls) { st_bar(l,y,room,rh*(float)lines); x1 = l->bar[0]-st_px(l,8); }
+    float w = (float)(int)((x1-x0-in*(ST_ACROSS-1))/ST_ACROSS);
+    for (int c = l->scroll*ST_ACROSS; c < n && c < (l->scroll+fit)*ST_ACROSS; c++) {
+        float x = x0+(w+in)*(float)(c%ST_ACROSS), top = y+rh*(float)(c/ST_ACROSS-l->scroll);
+        pl_set(l->cell[c],x,top+in/2,x+w,top+rh-in/2);
+    }
 }
 
 /* The slider's knob for step k of row i, and the step under x. */
@@ -426,6 +458,11 @@ static int st_hit(const st_layout *l, float x, float y)
     if (pl_in(l->tab,x,y)) return ST_TAB;
     if (l->open) for (int i = 0; i < ST_SUBS; i++) if (pl_in(l->sub[i],x,y)) return ST_SUB0+i;
     if (l->open && pl_in(l->bar,x,y)) return ST_SCROLL;
+    if (l->open && l->pick >= 0) {
+        if (pl_in(l->back,x,y)) return ST_BACK;
+        for (int c = 0; c < SD_MOST; c++) if (pl_in(l->cell[c],x,y)) return ST_CELL0+c;
+        return ST_NONE;
+    }
     if (l->open) for (u32 i = 0; i < ST_ROWS; i++) {
         if (pl_in(l->down[i],x,y)) return ST_DOWN0+(int)i;
         if (pl_in(l->up[i],x,y)) return ST_UP0+(int)i;
@@ -435,6 +472,12 @@ static int st_hit(const st_layout *l, float x, float y)
 }
 static int st_plays(int hit)
 { return hit >= ST_TRACK0 && hit < ST_SCROLL && g_st_rows[hit-ST_TRACK0].kind == ST_SOUND; }
+/* The event whose grid a click on this opens, or -1. */
+static int st_opens(int hit)
+{
+    if (hit < ST_UP0 || hit >= ST_TRACK0 || g_st_rows[hit-ST_UP0].kind != ST_SOUND) return -1;
+    return (int)(g_st_rows[hit-ST_UP0].value-g_sd_choice);
+}
 static int st_over(const st_layout *l, float x, float y)
 { return pl_in(l->tab,x,y) || (l->open && pl_in(l->body,x,y)); }
 
@@ -470,7 +513,7 @@ static void st_number_text(sbuf *b, const st_row *r, u32 v)
     if (r->kind == ST_TOGGLE) { sb_s(b,v ? "ON" : "OFF"); return; }
     if (r->kind == ST_CHOICE) { sb_s(b,r->names[v <= r->hi ? v : 0]); return; }
     if (r->kind == ST_COLOR) { co_text(b,v); return; }
-    if (r->kind == ST_SOUND) { sd_name(b,(u32)(r->value-g_sd_choice)); return; }
+    if (r->kind == ST_SOUND) { u32 kind = (u32)(r->value-g_sd_choice); sd_name(b,kind,g_sd_choice[kind]); return; }
     if (!v && r->zero) { sb_s(b,r->zero); return; }
     if (r->kind == ST_THOUSANDTHS) { if (v%1000) sb_f(b,(float)v/1000,1); else sb_u(b,v/1000); sb_s(b,r->unit); return; }
     sb_u(b,v);
@@ -566,21 +609,43 @@ static void st_draw_color(pdraw *d, const st_layout *l, u32 i, u32 v, int hover,
     st_button(d,small,up,"RESET",t,0,changed && hover == ST_UP0+(int)i,changed ? PL_TEXT : PL_OFF);
 }
 
-/* A sound row: its name between the buttons, and the one to hear it. */
-static void st_draw_sound(pdraw *d, const st_layout *l, u32 i, int hover, int off)
+/* A sound's box: green the game's, blue the player's own, neither for silence. */
+#define ST_GAME_SOUND GP_BLOCK_11
+#define ST_OWN_SOUND  0x0F55CCFFu
+static void st_draw_choice(pdraw *d, const pf_size *f, const float *r, u32 kind, u32 c, float t, float s, int lit, int hover)
 {
-    const float *down = l->down[i], *up = l->up[i], *play = l->track[i];
-    float t = snap(l->s) < 1 ? 1 : snap(l->s), in = st_px(l,4), room = up[0]-down[2]-2*in;
-    const pf_size *text = pf_pick(12*l->s), *small = pf_pick(11*l->s);
-    int silent = !*st_value(i);
-    st_button(d,text,down,"<",t,0,hover == ST_DOWN0+(int)i,PL_TEXT);
-    st_button(d,text,up,">",t,0,hover == ST_UP0+(int)i,PL_TEXT);
-    st_button(d,small,play,"PLAY",t,0,!silent && hover == ST_TRACK0+(int)i,silent ? PL_OFF : PL_TEXT);
     char name[SD_NAME+8];
     sbuf b = {name,0,sizeof name};
-    sb_clear(&b); st_value_text(&b,i);
-    float w = pl_text_w(small,name);
-    pl_text_fit(d,small,down[2]+in+(w < room ? snap((room-w)/2) : 0),pl_base(small,down[1],down[3]),name,room,off ? PL_OFF : silent ? PL_MUTE : PL_TEXT);
+    sb_clear(&b); sd_name(&b,kind,c);
+    float pad = 5*s, room = r[2]-r[0]-2*pad, w = pl_text_w(f,name);
+    pd_rect(d,r[0],r[1],r[2],r[3],!c ? PL_BG : c < SD_BUILT ? ST_GAME_SOUND : ST_OWN_SOUND);
+    pl_button(d,r[0],r[1],r[2],r[3],t,0);
+    if (lit) pd_frame(d,r[0],r[1],r[2],r[3],2*t,GP_LINE_1);
+    if (hover) pl_hover(d,r[0],r[1],r[2],r[3],t);
+    pl_text_fit(d,f,r[0]+pad+(w < room ? snap((room-w)/2) : 0),pl_base(f,r[1],r[3]),name,room,GP_LINE_1);
+}
+
+/* A sound row: what it plays, which opens the grid, and the button to hear it. */
+static void st_draw_sound(pdraw *d, const st_layout *l, u32 i, int hover)
+{
+    float t = snap(l->s) < 1 ? 1 : snap(l->s);
+    const pf_size *small = pf_pick(11*l->s);
+    u32 kind = (u32)(g_st_rows[i].value-g_sd_choice);
+    int silent = !g_sd_choice[kind];
+    st_draw_choice(d,small,l->up[i],kind,g_sd_choice[kind],t,l->s,0,hover == ST_UP0+(int)i);
+    st_button(d,small,l->track[i],"PLAY",t,0,!silent && hover == ST_TRACK0+(int)i,silent ? PL_OFF : PL_TEXT);
+}
+
+static void st_draw_grid(pdraw *d, const st_layout *l, int hover)
+{
+    float t = snap(l->s) < 1 ? 1 : snap(l->s);
+    const pf_size *small = pf_pick(11*l->s), *text = pf_pick(12*l->s);
+    const char *label = "";
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == &g_sd_choice[l->pick]) label = g_st_rows[i].label;
+    pl_text_fit(d,text,l->body[0]+st_px(l,ST_PAD),pl_base(text,l->back[1],l->back[3]),label,l->back[0]-l->body[0]-2*st_px(l,ST_PAD),PL_TEXT);
+    st_button(d,text,l->back,"BACK",t,0,hover == ST_BACK,PL_TEXT);
+    for (u32 c = 0; c < SD_MOST; c++) if (l->cell[c][2] > 0)
+        st_draw_choice(d,small,l->cell[c],(u32)l->pick,c,t,l->s,c == g_sd_choice[l->pick],hover == ST_CELL0+(int)c);
 }
 
 /* hover: st_hit's; row: the row under the mouse or -1, whose hint is shown; unsaved: dui.ini could not be written. drag: the
@@ -611,7 +676,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             const float *up = l->up[i], *down = l->down[i];
             int slides = st_slides(r);
             int color = r->kind == ST_COLOR;
-            float room = (r->kind == ST_TOGGLE ? up[0] : color ? l->track[i][0] : down[0])-q[0]-pad-(slides || color ? st_px(l,ST_VALUE) : 0);
+            float room = (r->kind == ST_TOGGLE || r->kind == ST_SOUND ? up[0] : color ? l->track[i][0] : down[0])-q[0]-pad-(slides || color ? st_px(l,ST_VALUE) : 0);
             if (st_pending(i)) {
                 float w = pl_text_w(small,ST_LATER);
                 pd_text(d,small,q[0]+room-w,pl_base(small,q[1],q[3]),ST_LATER,GP_BLOCK_30);
@@ -622,7 +687,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             st_value_text(&b2,i);
             if (r->kind == ST_TOGGLE) { st_button(d,text,up,b2.b,t,v != 0,hover == ST_UP0+(int)i,v ? PL_TEXT : PL_MUTE); continue; }
             if (color) { st_draw_color(d,l,i,v,hover,drag == ST_TRACK0+(int)i,drag_step,off); continue; }
-            if (r->kind == ST_SOUND) { st_draw_sound(d,l,i,hover,off); continue; }
+            if (r->kind == ST_SOUND) { st_draw_sound(d,l,i,hover); continue; }
             int choice = r->kind == ST_CHOICE;
             st_button(d,text,down,choice ? "<" : "-",t,0,hover == ST_DOWN0+(int)i,PL_TEXT);
             st_button(d,text,up,choice ? ">" : "+",t,0,hover == ST_UP0+(int)i,PL_TEXT);
@@ -644,6 +709,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             pd_rect(d,knob[0],knob[1],knob[2],knob[3],off ? PL_OFF : PL_TEXT);
             if (held || hover == ST_TRACK0+(int)i) pl_hover(d,knob[0],knob[1],knob[2],knob[3],t);
         }
+        if (l->pick >= 0) st_draw_grid(d,l,hover);
         if (l->bar[2] > l->bar[0]) {
             pd_rect(d,l->bar[0],l->bar[1],l->bar[2],l->bar[3],PL_BTN);
             pd_rect(d,l->thumb[0],l->thumb[1],l->thumb[2],l->thumb[3],PL_EDGE);
@@ -653,7 +719,8 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         pd_rect(d,b[0]+pad,fy,b[2]-pad,fy+t,PL_LINE);
         sbuf hint = SBUF(160);
         if (l->shown == ST_SOUNDS && row < 0 && !unsaved)
-            sb_s(&hint,"Your own: put .wav files into the folder \"" SD_FOLDER "\" beside dui.dll and open this tab again.");
+            sb_s(&hint,l->pick >= 0 && !g_st_battle ? "Green: the game's, heard here only during a battle. Blue: your own, .wav files from the folder \"" SD_FOLDER "\"." :
+                 "Green: the game's. Blue: your own: put .wav files into the folder \"" SD_FOLDER "\" beside dui.dll and open this tab again.");
         else st_hint(&hint,row,unsaved);
         /* one line, or two */
         float width = b[2]-b[0]-2*pad, mid = snap((fy+b[3])/2), in = st_px(l,4);

@@ -150,7 +150,8 @@ a few pixels high from a high camera. Now it grows as the camera goes up, at 100
 
 **Sounds of your choice** (`src/sound_choice.h`, the options page's sixth tab, SOUNDS). `[event_sounds]` could only be set in the file.
 - Each of the 39 events has the game's cues, the `.wav` files of the folder `sounds` beside `dui.dll`, and what `dui.ini` had before,
-  such as a list. A choice plays at once and is saved; PLAY plays it again.
+  such as a list. They are
+  chosen from a grid, the game's green and the player's blue. A choice plays at once and is saved; PLAY plays it again.
 - The folder is made, and read, when the tab is opened. The game's own cues are only heard there during a battle.
 - `_red` voices and `[objective:...]` sounds stay in the file. Not yet tried in the game.
 

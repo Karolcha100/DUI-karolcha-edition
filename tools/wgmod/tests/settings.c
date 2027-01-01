@@ -158,9 +158,8 @@ static void steps(void)
         const st_row *r = &g_st_rows[i];
         if (r->kind == ST_TOGGLE) { CHECK(st_next(r, 0, 1) == 1 && st_next(r, 1, 1) == 0); continue; }
         if (r->kind == ST_SOUND) {
-            u32 k = (u32)(r->value-g_sd_choice), n = sd_count(k);
-            CHECK(k < EQ_KINDS && !strcmp(r->key, eq_keys[k]) && n >= SD_BUILT);
-            for (u32 v = 0; v < n; v++) CHECK(st_next(r, v, 1) == (v+1)%n && st_next(r, st_next(r, v, 1), -1) == v);
+            u32 k = (u32)(r->value-g_sd_choice);
+            CHECK(k < EQ_KINDS && !strcmp(r->key, eq_keys[k]) && sd_count(k) >= SD_BUILT && st_next(r, 3, 1) == 3);
             continue;
         }
         if (r->kind == ST_COLOR) { u32 k = (u32)(r->value-g_co); CHECK(k < CO_COUNT && !strcmp(r->key, g_co_keys[k]) && st_next(r, 1, 1) == g_co_default[k]); continue; }
@@ -202,6 +201,8 @@ static void clicks(void)
             CHECK(o.row[i][1] >= (before_row ? before_row[3] : o.sub[0][3]));
             before_row = o.row[i];
             CHECK(st_row_at(&o, o.row[i][0]+1, o.row[i][1]+1) == (int)i);
+            if (r->kind == ST_SOUND) { int h = click(&o, o.up[i]); CHECK(h == ST_UP0+(int)i && st_opens(h) == (int)(r->value-g_sd_choice) && st_apply(h) == -1); continue; }
+            CHECK(st_opens(ST_UP0+(int)i) == -1);
             int hit = click(&o, r->kind == ST_TOGGLE || r->kind == ST_COLOR || st_next(r, before, 1) != before ? o.up[i] : o.down[i]);
             CHECK(st_apply(hit) == (int)i && *value != before);
             if (r->when == ST_RESTART) CHECK(*r->value == running && st_pending(i));   /* what runs is left alone */
@@ -312,10 +313,40 @@ static void sounds(void)
         int k = 0; while (st_row_of(ST_SOUNDS, k) != (int)i) k++;
         CHECK(st_arrange(&l, page, screen, 1, 1, ST_SOUNDS, k));
         if (!l.row[i][2]) continue;
-        CHECK(l.down[i][2]+60 < l.up[i][0] && l.up[i][2] < l.track[i][0] && l.track[i][2] <= l.row[i][2] && l.down[i][0] > l.row[i][0]+150);
+        CHECK(!l.down[i][2] && l.up[i][2]-l.up[i][0] > 100 && l.up[i][2] < l.track[i][0] && l.track[i][2] <= l.row[i][2] && l.up[i][0] > l.row[i][0]+150);
         int hit = st_hit(&l, (l.track[i][0]+l.track[i][2])/2, (l.track[i][1]+l.track[i][3])/2);
         CHECK(hit == ST_TRACK0+(int)i && st_plays(hit) && st_apply(hit) == -1);
     }
+    /* the grid: every sound has one cell, on the page and apart from the others; all can be reached; BACK and the tabs still work */
+    for (int many = 0; many < 3; many++) {
+        char name[40];
+        if (many) for (int i = 0; i < (many == 1 ? 7 : 200); i++) { snprintf(name, sizeof name, "file %03d.wav", i); sd_add(name); }
+        u32 n = sd_count(EQ_BEACON);
+        CHECK(n <= SD_MOST && (many < 2 || g_sd_files == SD_FILES));
+        for (int size = 0; size < 3; size++) {
+            st_layout l; float seen2[4] = {25,25,802,627}, whole2[4] = {0,0,827,652};
+            static u8 met[SD_MOST]; memset(met, 0, sizeof met);
+            int last = 0;
+            for (int at = 0; at <= last; at++) {
+                CHECK(st_arrange(&l, whole2, seen2, .8f+.3f*(float)size, 1, ST_SOUNDS, 0) && l.pick == -1);
+                st_arrange_grid(&l, EQ_BEACON, at); last = l.scrolls;
+                CHECK(l.scroll == at && l.pick == EQ_BEACON);
+                CHECK(st_hit(&l, (l.back[0]+l.back[2])/2, (l.back[1]+l.back[3])/2) == ST_BACK && st_hit(&l, l.sub[2][0]+2, l.sub[2][1]+2) == ST_SUB0+2);
+                for (u32 c = 0; c < SD_MOST; c++) {
+                    const float *q = l.cell[c];
+                    if (!(q[2] > 0)) continue;
+                    met[c] = 1;
+                    CHECK(c < n && q[0] >= l.body[0] && q[2] <= (last ? l.bar[0] : l.body[2]) && q[1] >= l.back[3] && q[3] <= l.body[3]-ST_FOOT*l.s+1);
+                    CHECK(st_hit(&l, q[0]+1, q[1]+1) == ST_CELL0+(int)c && st_hit(&l, q[2]-1, q[3]-1) == ST_CELL0+(int)c && st_apply(ST_CELL0+(int)c) == -1);
+                }
+                if (last) CHECK(st_scroll_at(&l, (l.thumb[1]+l.thumb[3])/2) == at);
+            }
+            for (u32 c = 0; c < n; c++) CHECK(met[c]);
+            st_arrange_grid(&l, EQ_BEACON, 999); CHECK(l.scroll == last); st_arrange_grid(&l, EQ_BEACON, -3); CHECK(!l.scroll);
+        }
+    }
+    g_sd_files = 0; sd_add("radar ping.wav"); sd_add("bell.wav"); sd_add("a very long name of a sound file that does not fit.wav"); sd_add("spotted.wav"); sd_refresh();
+    g_sd_choice[EQ_ENEMY_AIRCRAFT] = SD_BUILT+2; g_sd_choice[EQ_UNDER_ATTACK] = SD_BUILT+1; g_sd_choice[EQ_CONTACT] = SD_BUILT; g_sd_choice[EQ_BEACON] = 6;
     CHECK(!st_plays(ST_SCROLL) && !st_plays(ST_NONE) && !st_plays(ST_TAB));
 }
 
@@ -510,7 +541,17 @@ int main(void)
         fill(0, 0, W, H, 0x5B6650);
         g_pb_n = g_pb_dropped = 0;
         st_draw(&d, &l, ST_TRACK0+(int)sound_row(EQ_CONTACT), -1, 0, 0, 0);
-        flush(); save("build/settings-sounds.ppm");
+        {   /* the events' names are written out: light pixels well into the name's column */
+            const float *q = l.row[sound_row(EQ_ENEMY_AIRCRAFT)]; u32 lit = 0;
+            flush();
+            for (int y = (int)q[1]; y < (int)q[3]; y++) for (int x = (int)q[0]+60; x < (int)q[0]+140; x++) lit += fb[y][x][1] > .6f;
+            CHECK(lit > 40);
+        }
+        save("build/settings-sounds.ppm");
+        st_arrange_grid(&l, EQ_ENEMY_AIRCRAFT, 0);
+        fill(0, 0, W, H, 0x5B6650); g_pb_n = 0;
+        st_draw(&d, &l, ST_CELL0+2, -1, 0, 0, 0);
+        flush(); save("build/settings-grid.ppm");
     }
     if (!fails) puts("options page: steps, clicks and bounds checked; render in build/settings.ppm");
     return fails ? 1 : 0;

@@ -47,6 +47,7 @@ IMPORT BOOL WINAPI CreateDirectoryA(const char *, void *);
 static struct {
     const void *page; u32 tick; int open, sub, drawn, pressed, hover, row, unsaved; float at[2]; st_layout l;
     int scroll[ST_SUBS];                /* kept while the game runs */
+    int picking, grid;                  /* 1 + the event whose sounds are shown, and how far those are scrolled */
     int wheel;                          /* turned, not yet a whole row */
     int drag; u32 drag_step;            /* the slider held (ST_TRACK0..) or ST_SCROLL, and the step it is at */
     float rect[4], seen[4], s;          /* what the page was laid out in, to do it again after scrolling */
@@ -61,11 +62,15 @@ static u32 st_page_index(const void *w)
     return 0;
 }
 
-static void st_close(void) { g_st.open = g_st.pressed = g_st.hover = g_st.drag = g_st.wheel = 0; g_st.row = -1; }
+static void st_close(void) { g_st.open = g_st.pressed = g_st.hover = g_st.drag = g_st.wheel = g_st.picking = 0; g_st.row = -1; }
+/* What the wheel and the scroll bar move. */
+static int *st_scroll(void) { return g_st.l.pick >= 0 ? &g_st.grid : &g_st.scroll[g_st.sub]; }
 static int st_lay_out(void)
 {
     int ok = st_arrange(&g_st.l,g_st.rect,g_st.seen,g_st.s*(float)g_menu_scale/100,g_st.open,g_st.sub,g_st.scroll[g_st.sub]);
     if (ok && g_st.open) g_st.scroll[g_st.sub] = g_st.l.scroll;
+    g_st_battle = *(u32 *)0x201D318 != 0;
+    if (ok && g_st.open && g_st.sub == ST_SOUNDS && g_st.picking) { st_arrange_grid(&g_st.l,g_st.picking-1,g_st.grid); g_st.grid = g_st.l.scroll; }
     return ok;
 }
 
@@ -189,7 +194,7 @@ static void st_read_sounds(void)
 static void st_hear(u32 kind)
 {
     const es_sound *s = &g_events_sound[kind];
-    if (s->cue == ES_WAV || (s->cue && *(u32 *)0x201D318)) events_play_sound(kind,s);
+    if (s->cue == ES_WAV || (s->cue && g_st_battle)) events_play_sound(kind,s);
 }
 
 static void st_save(int row)
@@ -216,7 +221,7 @@ static void st_drag(float x, float y, int held, int release)
     u32 row = (u32)(g_st.drag-ST_TRACK0);
     if (bar ? !g_st.l.scrolls : !(g_st.l.track[row][2] > 0)) { g_st.drag = 0; return; }     /* no longer there */
     if (!held && !release) return;
-    if (bar) { g_st.scroll[g_st.sub] = st_scroll_at(&g_st.l,y); st_lay_out(); }
+    if (bar) { *st_scroll() = st_scroll_at(&g_st.l,y); st_lay_out(); }
     else { g_st.drag_step = g_st_rows[row].kind == ST_COLOR ? st_cell_at(&g_st.l,row,x,y) : st_step_at(&g_st.l,row,x); g_st.row = (int)row; }
     if (!release) return;
     g_st.drag = 0;
@@ -233,7 +238,7 @@ static void st_wheel(int *turn)
     int rows = g_st.wheel/(120/ST_WHEEL_ROWS);
     if (!rows) return;
     g_st.wheel -= rows*(120/ST_WHEEL_ROWS);
-    g_st.scroll[g_st.sub] = g_st.l.scroll-rows;
+    *st_scroll() = g_st.l.scroll-rows;
     st_lay_out();
 }
 
@@ -261,17 +266,28 @@ static int st_input(const void *w, u8 *event)
     if (!blocked && ours) { event[0x33] = 1; *(u32 *)(event+0x34) = 0; }
     if (action == ST_TAB) { int open = !g_st.open; st_close(); g_st.open = open; g_st.drawn = 0; }
     else if (action >= ST_SUB0 && action < ST_DOWN0) {
-        g_st.sub = action-ST_SUB0; g_st.row = -1; g_st.drawn = 0;
+        g_st.sub = action-ST_SUB0; g_st.picking = 0; g_st.row = -1; g_st.drawn = 0;
         if (g_st.sub == ST_SOUNDS) st_read_sounds();
         if (first_time(&g_st_logged,8+(u32)g_st.sub)) { sbuf b = SBUF(80); sb_s(&b,"dui: options page: tab "); sb_s(&b,g_st_subs[g_st.sub]); sb_s(&b," opened"); sb_log(&b); }
     }
-    else {
-        int row = st_apply(action), heard = st_plays(action) ? action-ST_TRACK0 : row >= 0 && g_st_rows[row].kind == ST_SOUND ? row : -1;
-        if (row >= 0) {
-            if (heard >= 0) sd_take((u32)(g_st_rows[row].value-g_sd_choice));
-            st_save(row);
+    else if (st_opens(action) >= 0) {
+        g_st.picking = st_opens(action)+1;
+        g_st.grid = (int)g_sd_choice[g_st.picking-1]/ST_ACROSS-2;       /* the chosen one in sight */
+        g_st.row = -1; st_lay_out();
+    }
+    else if (action == ST_BACK) { g_st.picking = 0; st_lay_out(); }
+    else if (action >= ST_CELL0 && g_st.picking) {
+        u32 kind = (u32)g_st.picking-1, c = (u32)(action-ST_CELL0);
+        if (c < sd_count(kind) && c != g_sd_choice[kind]) {
+            g_sd_choice[kind] = c; sd_take(kind);
+            for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == &g_sd_choice[kind]) st_save((int)i);
         }
-        if (heard >= 0) st_hear((u32)(g_st_rows[heard].value-g_sd_choice));
+        st_hear(kind);
+    }
+    else if (st_plays(action)) st_hear((u32)(g_st_rows[action-ST_TRACK0].value-g_sd_choice));
+    else {
+        int row = st_apply(action);
+        if (row >= 0) st_save(row);
     }
     return ours;
 }

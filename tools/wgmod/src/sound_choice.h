@@ -16,7 +16,9 @@ static const struct { const char *name, *ini; u32 cue; } g_sd_built[] = {
     {"SUPPLY LOST","supply_vehicle_lost",ES_SUPPLY_LOST}, {"BEACON","beacon_placed",ES_BEACON},
     {"AIR CORRIDOR LOST","air_corridor_lost",ES_AIR_LOST}, {"SEA CORRIDOR LOST","naval_corridor_lost",ES_NAVAL_LOST},
 };
-#define SD_BUILT (sizeof g_sd_built/sizeof g_sd_built[0])
+#define SD_BUILT 9
+_Static_assert(sizeof g_sd_built/sizeof g_sd_built[0] == SD_BUILT,"the grid counts on nine");
+#define SD_MOST (SD_BUILT+SD_FILES+1)        /* the longest list */
 
 static char g_sd_file[SD_FILES][SD_NAME];
 static u32 g_sd_files;
@@ -115,9 +117,9 @@ static void sd_take(u32 kind)
     g_events_sound_warned &= ~EQ_BIT(kind);
 }
 
-static void sd_name(sbuf *b, u32 kind)
+/* Entry c of an event's list. */
+static void sd_name(sbuf *b, u32 kind, u32 c)
 {
-    u32 c = g_sd_choice[kind];
     if (c < SD_BUILT) { sb_s(b,g_sd_built[c].name); return; }
     if (c >= SD_BUILT+g_sd_files) { sb_s(b,g_sd_own[kind].files > 1 ? "SEVERAL, FROM DUI.INI" : "FROM DUI.INI"); return; }
     char name[SD_NAME];
