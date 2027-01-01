@@ -174,6 +174,9 @@ feature's flag on every call and forward to the game, for the fault guards; the 
 **Options page in ten tabs** (`src/settings_layout.h`). HUD, BATTLEFIELD and EVENTS had grown to 59 rows between them. The tabs are now a column: START,
 PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS, LOG, COLORS, SOUNDS. START repeats the eight switches of whole features
 (`g_st_main`); the name of one leads to its tab. No key in `dui.ini` has changed.
+- ALERTS repeats the sound rows of its three alerts in the same way.
+- A dot marks what differs from the shipped settings, and RESET THIS TAB puts them back after a second click. The defaults come from
+  reading the settings once from a file that does not exist (`load_settings`), so they are not written down twice.
 
 **Self-test** (`src/selftest.h`, the button in the options page's title bar). During a battle it selects own units, opens the LoS layers and the
 ruler, flips every toggle and plays three alerts. It checks what can be told from the mod's side: faults, whether the rail, panel,

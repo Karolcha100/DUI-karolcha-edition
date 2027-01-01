@@ -22,6 +22,7 @@ _Static_assert(sizeof g_sd_built/sizeof g_sd_built[0] == SD_BUILT,"the grid coun
 
 static char g_sd_file[SD_FILES][SD_NAME];
 static u32 g_sd_files;
+static u32 g_sd_default[EQ_KINDS];           /* the shipped sound's place, or ~0: its file is not there */
 static u32 g_sd_choice[EQ_KINDS];            /* the rows' values: a place in the list above */
 static es_sound g_sd_own[EQ_KINDS];          /* cue set: the last entry, from dui.ini */
 
@@ -75,6 +76,10 @@ static void sd_refresh(void)
         if (at == ~0u) g_sd_own[k] = g_events_sound[k];
         else if (g_sd_own[k].cue && sd_find(&g_sd_own[k]) != ~0u) g_sd_own[k].cue = 0;
         g_sd_choice[k] = at == ~0u ? sd_count(k)-1 : at;
+        es_sound shipped;
+        u32 used = g_es_pool_used;
+        g_sd_default[k] = es_parse(&shipped,k,eq_default_sounds[k],g_dir) ? sd_find(&shipped) : ~0u;
+        g_es_pool_used = used;
     }
 }
 

@@ -1461,6 +1461,15 @@ static void options_page_checks(void)
         /* a main switch's name on START opens its tab */
         u32 panel_row = (u32)st_row_of(ST_START,0); float name[4] = {g_st.l.row[panel_row][0],g_st.l.row[panel_row][1],g_st.l.row[panel_row][0]+20,g_st.l.row[panel_row][3]};
         st_click(w,name); assert(g_st.sub == ST_PANELS); st_frame(w); assert(g_st.l.shown == ST_PANELS && g_st.l.row[detail][2] > 0);
+        /* RESET THIS TAB: two clicks on it, and nothing in between; only this tab's settings, each into dui.ini */
+        for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].kind != ST_SOUND) g_st_default[i] = *st_value(i);
+        g_st_default[detail] = 1; g_st_default[scale] = 150; saved[1][0] = 0;
+        st_click(w,g_st.l.defaults); assert(g_st_sure && !g_panel_detail_always && !saved[1][0]);
+        st_click(w,g_st.l.sub[ST_PANELS]); st_frame(w); assert(!g_st_sure);
+        st_click(w,g_st.l.defaults); st_click(w,g_st.l.defaults);
+        assert(!g_st_sure && g_panel_detail_always == 1 && g_panel_scale == 125 && !strcmp(saved[1],"fire_detail") && !strcmp(saved[2],"1"));
+        st_click(w,g_st.l.defaults); assert(!g_st_sure);      /* nothing left to reset */
+        g_st_default[detail] = 0; g_panel_detail_always = 0; g_st_default[scale] = 125;
         /* the wheel: three rows a notch, cleared, and only over our page; fine wheels add up */
         assert(!g_st.l.scroll && !st_turn(w,g_st.l.body,-120) && g_st.l.scroll == 3 && !g_st.l.row[detail][2]);
         st_turn(w,g_st.l.body,-20); assert(g_st.l.scroll == 3); st_turn(w,g_st.l.body,-20); assert(g_st.l.scroll == 4);

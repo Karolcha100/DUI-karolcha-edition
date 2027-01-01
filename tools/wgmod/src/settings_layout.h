@@ -41,6 +41,7 @@ typedef struct {
     {sub,group,section,key,label,hint,ST_SOUND,ST_LIVE,&g_sd_choice[which],needs,0,0,0,0,0,0,1,{0},0}
 
 static int g_st_test;       /* the self-test waits for the page to close */
+static int g_st_sure;       /* 1 + the tab whose RESET waits for the second click */
 static int g_st_battle;     /* settings.h: a battle is on, so the game's own cues can be heard */
 
 /* Two settings that are text in dui.ini, as numbers (st_remember). */
@@ -232,12 +233,13 @@ static int st_is_main(u32 i)
 #define ST_VALUE  56     /* a number's value, left of them */
 #define ST_PLAY   44     /* a sound's button to hear it */
 #define ST_TEST_W 230
+#define ST_DEFAULTS_W 150
 #define ST_RESET  52     /* a colour's reset button */
 #define ST_BAR_W  12     /* the scroll bar, in the right margin */
 #define ST_LEAST_ROWS 5  /* the page is never so large that fewer show */
 
 enum { ST_NONE, ST_TAB, ST_SUB0, ST_DOWN0 = ST_SUB0+ST_SUBS, ST_UP0 = ST_DOWN0+(int)ST_ROWS, ST_TRACK0 = ST_UP0+(int)ST_ROWS,
-       ST_SCROLL = ST_TRACK0+(int)ST_ROWS, ST_BACK, ST_TEST, ST_CELL0, ST_HITS = ST_CELL0+SD_MOST };
+       ST_SCROLL = ST_TRACK0+(int)ST_ROWS, ST_BACK, ST_TEST, ST_DEFAULTS, ST_CELL0, ST_HITS = ST_CELL0+SD_MOST };
 typedef struct {
     float s, tab[4], body[4], sub[ST_SUBS][4];
     /* A toggle has only `up`: the whole control. track: a number's slider. All 0 on the other sub-tabs and scrolled away. */
@@ -245,6 +247,7 @@ typedef struct {
     float bar[4], thumb[4];             /* the scroll bar; 0 when everything fits */
     int open, shown;                    /* shown: the sub-tab */
     int pick;                           /* the event whose sounds are shown in place of the rows, or -1 */
+    float defaults[4];                  /* puts the tab's settings back; left of */
     float test[4];                      /* the self-test's button, in the title bar */
     float back[4], cell[SD_MOST][4];
     int scroll, scrolls;                /* rows scrolled away at the top, and how many can be */
@@ -265,6 +268,9 @@ static void st_remember(const char *font, int objectives)
     for (u32 i = 0; i < ST_ROWS; i++) g_st_want[i] = *g_st_rows[i].value;
 }
 
+static u32 g_st_default[ST_ROWS];       /* the shipped settings */
+static void st_note_defaults(void) { for (u32 i = 0; i < ST_ROWS; i++) g_st_default[i] = *g_st_rows[i].value; }
+
 static u32 *st_value(u32 i) { return g_st_rows[i].when == ST_HOOKED ? &g_st_want[i] : g_st_rows[i].value; }
 
 /* The row of the feature that keeps row i from having an effect, or -1. now: go by what runs, not by dui.ini. */
@@ -279,6 +285,11 @@ static int st_blocker(u32 i, int now)
     }
     return -1;
 }
+
+static u32 st_default(u32 i)
+{ const st_row *r = &g_st_rows[i]; return r->kind == ST_SOUND ? g_sd_default[r->value-g_sd_choice] : g_st_default[i]; }
+/* Whether row i differs from what the mod comes with. */
+static int st_changed(u32 i) { u32 d = st_default(i); return *st_value(i) != d && !(g_st_rows[i].kind == ST_SOUND && d == ~0u); }
 
 /* A number's steps in order: how many, the k-th, and which is nearest to v. */
 static u32 st_steps(const st_row *r) { return r->kind == ST_COLOR ? CO_CELLS : r->listed ? r->listed : (r->hi-r->lo)/r->step+1; }
@@ -315,16 +326,27 @@ static u32 st_next(const st_row *r, u32 v, int dir)
 
 static float st_px(const st_layout *l, float v) { float p = snap(v*l->s); return p < 1 ? 1 : p; }
 
+static int st_sound_row(u32 kind)
+{
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == &g_sd_choice[kind]) return (int)i;
+    return 0;
+}
 /* The k-th row of the sub-tab, or -1. */
 static int st_row_of(int sub, int k)
 {
     if (sub == ST_START) { if (k < ST_MAINS) return st_main_row(k); k -= ST_MAINS; }
-    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].sub == sub && !k--) return (int)i;
+    for (u32 i = 0; i < ST_ROWS; i++) {
+        if (g_st_rows[i].sub != sub) continue;
+        if (!k--) return (int)i;
+        if (sub != ST_ALERTS) continue;
+        /* ALERTS: each alert's sound, from the SOUNDS tab, under its banner */
+        for (u32 b = 0; b < 3; b++) if (g_st_rows[i].value == &g_banner_ms[b] && !k--) return st_sound_row(b == 0 ? EQ_ENEMY_AIRCRAFT : b == 1 ? EQ_UNDER_ATTACK : EQ_CONTACT);
+    }
     return -1;
 }
 /* The heading over row i on tab sub, or 0. */
 static const char *st_group(int sub, int i)
-{ return g_st_rows[i].sub == sub ? g_st_rows[i].group : i == st_main_row(0) ? "MAIN SWITCHES" : 0; }
+{ return g_st_rows[i].sub == sub ? g_st_rows[i].group : sub == ST_START && i == st_main_row(0) ? "MAIN SWITCHES" : 0; }
 static float st_row_height(const st_layout *l, int sub, int i)
 { return st_px(l,ST_ROW)+(st_group(sub,i) ? st_px(l,ST_GROUP) : 0); }
 
@@ -381,6 +403,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
     if (y0+h > screen[3]) h = snap(screen[3]-y0);
     pl_set(l->body,x0,y0,x0+w,y0+h);
     pl_set(l->test,x0+w-st_px(l,ST_PAD)-st_px(l,ST_TEST_W),y0+st_px(l,6),x0+w-st_px(l,ST_PAD),y0+st_px(l,ST_HEAD-6));
+    if (shown < ST_COLORS) pl_set(l->defaults,l->test[0]-st_px(l,8)-st_px(l,ST_DEFAULTS_W),l->test[1],l->test[0]-st_px(l,8),l->test[3]);
     float y = y0+st_px(l,ST_HEAD), pad = st_px(l,ST_PAD), rh = st_px(l,ST_ROW), in = st_px(l,4), bw = st_px(l,26);
     float side_w = st_px(l,ST_SIDE), tall = st_px(l,ST_SUB_H);
     for (int i = 0; i < ST_SUBS; i++) {
@@ -486,6 +509,7 @@ static int st_hit(const st_layout *l, float x, float y)
     if (pl_in(l->tab,x,y)) return ST_TAB;
     if (l->open) for (int i = 0; i < ST_SUBS; i++) if (pl_in(l->sub[i],x,y)) return ST_SUB0+i;
     if (l->open && pl_in(l->test,x,y)) return ST_TEST;
+    if (l->open && pl_in(l->defaults,x,y)) return ST_DEFAULTS;
     if (l->open && pl_in(l->bar,x,y)) return ST_SCROLL;
     if (l->open && l->pick >= 0) {
         if (pl_in(l->back,x,y)) return ST_BACK;
@@ -689,6 +713,11 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         pd_text(d,title,b[0]+pad,pl_base(title,b[1],b[1]+st_px(l,ST_HEAD)),"DOSTOYEVSKY UI",PL_TEXT);
         st_button(d,small,l->test,!g_st_battle ? "SELF-TEST: ONLY DURING A BATTLE" : g_st_test ? "CLOSE THE MENU TO START IT" : "SELF-TEST",t,g_st_test,
                   g_st_battle && hover == ST_TEST,g_st_battle ? PL_TEXT : PL_OFF);
+        int changes = 0;
+        for (int k = 0, i; (i = st_row_of(l->shown,k)) >= 0; k++) changes += st_changed((u32)i);
+        if (l->defaults[2] > 0)
+            st_button(d,small,l->defaults,g_st_sure == l->shown+1 ? "SURE? CLICK AGAIN" : "RESET THIS TAB",t,changes && g_st_sure == l->shown+1,
+                      changes && hover == ST_DEFAULTS,changes ? PL_TEXT : PL_OFF);
         float column = l->sub[0][2]+st_px(l,ST_PAD)/2;
         pd_rect(d,column,b[1]+st_px(l,ST_HEAD),column+t,b[3]-st_px(l,ST_FOOT),PL_LINE);
         for (int i = 0; i < ST_SUBS; i++)
@@ -713,12 +742,17 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             float room = (r->kind == ST_TOGGLE || r->kind == ST_SOUND ? up[0] : color ? l->track[i][0] : down[0])-q[0]-pad-(slides || color ? st_px(l,ST_VALUE) : 0);
             const pf_size *font = large ? title : text;
             if (large && pl_text_w(title,r->label) > room) font = text;
-            pl_text_fit(d,font,q[0],pl_base(font,q[1],q[3]),r->label,room,off ? PL_OFF : PL_TEXT);
+            const char *label = there && l->shown == ST_ALERTS ? "Sound" : r->label;
+            if (l->shown < ST_COLORS && st_changed(i)) {       /* a dot: not as shipped */
+                float size = st_px(l,5), mid = snap((q[1]+q[3]-size)/2), at = q[0]-pad/2-size/2;
+                pd_rect(d,at,mid,at+size,mid+size,GP_BLOCK_30);
+            }
+            pl_text_fit(d,font,q[0],pl_base(font,q[1],q[3]),label,room,off ? PL_OFF : PL_TEXT);
             if (there) {        /* START: which tab has the rest of it */
                 sbuf to = SBUF(24);
                 sb_s(&to,g_st_subs[r->sub]); sb_s(&to," >");
                 float w = pl_text_w(small,to.b);
-                if (pl_text_w(text,r->label)+w+pad < room) pd_text(d,small,q[0]+room-w,pl_base(small,q[1],q[3]),to.b,(int)i == row ? PL_TEXT : PL_MUTE);
+                if (pl_text_w(text,label)+w+pad < room) pd_text(d,small,q[0]+room-w,pl_base(small,q[1],q[3]),to.b,(int)i == row ? PL_TEXT : PL_MUTE);
             }
             sbuf b2 = SBUF(24);
             st_value_text(&b2,i);
@@ -755,9 +789,10 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         float fy = b[3]-st_px(l,ST_FOOT);
         pd_rect(d,b[0]+pad,fy,b[2]-pad,fy+t,PL_LINE);
         sbuf hint = SBUF(240);
-        if (hover == ST_TEST && !unsaved)
+        if (hover == ST_DEFAULTS && !unsaved) sb_s(&hint,"Puts every setting on this tab back to what the mod comes with. A dot marks those that differ.");
+        else if (hover == ST_TEST && !unsaved)
             sb_s(&hint,"Tries every feature by itself, in a minute and a half. Play against bots or watch a replay, have a few units on the map, click here and close the menu.");
-        else if (l->shown == ST_SOUNDS && row < 0 && !unsaved)
+        else if ((l->shown == ST_SOUNDS || l->pick >= 0) && row < 0 && !unsaved)
             sb_s(&hint,l->pick >= 0 && !g_st_battle ? "Green: the game's, heard here only during a battle. Blue: your own, .wav files from the folder \"" SD_FOLDER "\"." :
                  "Green: the game's. Blue: your own: put .wav files into the folder \"" SD_FOLDER "\" beside dui.dll and open this tab again.");
         else if (l->shown == ST_START && row < 0 && !unsaved) sb_s(&hint,"Click a name for the rest of its settings. Changes show at once and are saved to dui.ini.");

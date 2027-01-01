@@ -170,6 +170,32 @@ static void steps(void)
     }
 }
 
+static int on_tab(int sub, u32 row) { for (int k = 0, i; (i = st_row_of(sub, k)) >= 0; k++) if ((u32)i == row) return 1; return 0; }
+
+static u32 sound_row(u32 kind);
+/* What is not as shipped is known, and the button to undo it is there but for COLORS and SOUNDS, which have their own. */
+static void defaults(void)
+{
+    float screen[4] = {0, 0, 1920, 1080}, page[4] = {710, 300, 1210, 780};
+    st_layout o;
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].kind != ST_SOUND) CHECK(!st_changed(i) && st_default(i) == *st_value(i));
+    u32 grid = at("los","grid_m"), plane = sound_row(EQ_ENEMY_AIRCRAFT), was = g_los_overlay_grid_metres;
+    g_los_overlay_grid_metres = was == 50 ? 100 : 50; CHECK(st_changed(grid)); g_los_overlay_grid_metres = was; CHECK(!st_changed(grid));
+    /* the shipped sound's file: without it there is nothing to go back to */
+    g_sd_files = 0; sd_refresh(); CHECK(g_sd_default[EQ_ENEMY_AIRCRAFT] == ~0u && !st_changed(plane) && g_sd_default[EQ_BEACON] == 6);
+    u32 pool = g_es_pool_used;
+    CHECK(sd_add("air-alarm.wav")); sd_refresh(); CHECK(g_es_pool_used == pool && g_sd_default[EQ_ENEMY_AIRCRAFT] == SD_BUILT && !st_changed(plane));
+    u32 chosen = g_sd_choice[EQ_ENEMY_AIRCRAFT]; g_sd_choice[EQ_ENEMY_AIRCRAFT] = 1; CHECK(st_changed(plane)); g_sd_choice[EQ_ENEMY_AIRCRAFT] = chosen;
+    g_sd_files = 0; sd_refresh();
+    for (int sub = 0; sub < ST_SUBS; sub++) {
+        CHECK(st_arrange(&o, page, screen, 1, 1, sub, 0) && (o.defaults[2] > 0) == (sub < ST_COLORS));
+        if (sub < ST_COLORS) CHECK(click(&o, o.defaults) == ST_DEFAULTS && o.defaults[0] > o.body[0]+150 && o.defaults[2] < o.test[0]);
+    }
+    /* each alert's sound stands under its banner on ALERTS */
+    for (int k = 0, i; (i = st_row_of(ST_ALERTS, k)) >= 0; k++) for (u32 b = 0; b < 3; b++) if (g_st_rows[i].value == &g_banner_ms[b])
+        CHECK(st_row_of(ST_ALERTS, k+1) == (int)sound_row(b == 0 ? EQ_ENEMY_AIRCRAFT : b == 1 ? EQ_UNDER_ATTACK : EQ_CONTACT));
+}
+
 static void clicks(void)
 {
     float screen[4] = {0, 0, 1920, 1080}, page[4] = {710, 300, 1210, 780};
@@ -189,7 +215,7 @@ static void clicks(void)
         const float *before_row = 0;
         for (u32 i = 0; i < ST_ROWS; i++) {
             const st_row *r = &g_st_rows[i];
-            if (r->sub != sub && sub == ST_START && st_is_main(i)) continue;
+            if (r->sub != sub && on_tab(sub, i)) continue;
             if (r->sub != sub) { CHECK(o.row[i][2] == 0 && o.up[i][2] == 0 && o.down[i][2] == 0); continue; }
             if (!o.row[i][2]) {      /* longer than the screen: scrolled to */
                 int k = 0; while (st_row_of(sub, k) != (int)i) k++;
@@ -440,7 +466,7 @@ static void bounds(void)   /* odd windows and native rectangles: always on scree
         if (!st_arrange(&l, pages[p], screen, s, 1, sub, 0)) { CHECK(w < 1024); continue; }
         CHECK(l.s == s || l.s*ST_WIDTH > w-1 || l.s*500 > h-ST_FOOT*l.s*4);     /* smaller than asked only if it must be */
         u32 all = 0;
-        for (u32 i = 0; i < ST_ROWS; i++) all += g_st_rows[i].sub == sub || (sub == ST_START && st_is_main(i));
+        for (u32 i = 0; i < ST_ROWS; i++) all += (u32)on_tab(sub, i);
         int last = l.scrolls;
         for (int at = 0; at <= last; at++) {
             CHECK(st_arrange(&l, pages[p], screen, s, 1, sub, at) && l.scroll == at && l.scrolls == last);
@@ -448,7 +474,7 @@ static void bounds(void)   /* odd windows and native rectangles: always on scree
             CHECK(l.body[0] >= 0 && l.body[1] >= l.tab[3] && l.body[2] <= w+.5f && l.body[3] <= h+.5f);
             u32 shown = 0;
             for (u32 i = 0; i < ST_ROWS; i++) if (l.row[i][2] > 0) {
-                CHECK(g_st_rows[i].sub == sub || (sub == ST_START && st_is_main(i)));
+                CHECK(on_tab(sub, i));
                 CHECK(l.row[i][3] <= l.body[3]-(float)(int)(ST_FOOT*l.s) && l.row[i][1] >= l.body[1]+ST_HEAD*l.s-1 && l.row[i][0] >= l.sub[0][2] && l.row[i][2] <= l.body[2]);
                 if (l.scrolls) CHECK(l.row[i][2] <= l.bar[0]);
                 shown++;
@@ -496,8 +522,8 @@ int main(void)
 {
     for (u32 k = 0; k < EQ_KINDS; k++) es_parse(&g_events_sound[k], k, eq_default_sounds[k], g_dir);
     sd_refresh();
-    st_remember("BOMBARD_.ttf", -1);
-    steps(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds();
+    st_remember("BOMBARD_.ttf", -1); st_note_defaults();
+    steps(); defaults(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds();
     fill(0, 0, W, H, 0x5B6650);
     u32 compass = at("minimap","compass"), los = at("los","enabled"), opacity = at("los","opacity");
     g_st_want[compass] = 0; g_st_want[at("panel","font")] = 0;
@@ -552,6 +578,12 @@ int main(void)
             CHECK(lit > 40);
         }
         save("build/settings-sounds.ppm");
+        g_sd_files = 0; sd_add("air-alarm.wav"); sd_add("unit-attacked.wav"); sd_add("enemy-detected.wav"); sd_refresh();
+        g_banner_ms[1] = 10000; g_bell_once = !g_bell_once;
+        st_layout al; CHECK(st_arrange(&al, whole3, seen3, 0.9f*1.4f, 1, ST_ALERTS, 0));
+        fill(0, 0, W, H, 0x5B6650); g_pb_n = 0;
+        st_draw(&d, &al, ST_DEFAULTS, -1, 0, 0, 0); flush(); save("build/settings-alerts.ppm");
+        g_banner_ms[1] = 6000; g_bell_once = !g_bell_once;
         st_arrange_grid(&l, EQ_ENEMY_AIRCRAFT, 0);
         fill(0, 0, W, H, 0x5B6650); g_pb_n = 0;
         st_draw(&d, &l, ST_CELL0+2, -1, 0, 0, 0);

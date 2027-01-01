@@ -91,6 +91,11 @@ static void find_folder(HANDLE self)
     if (n && n < 260 && folder_ansi(brief, ansi, sizeof ansi)) { g_dir[0] = 0; scat(g_dir, ansi); }
 }
 
+/* Every setting from the file at path; what is not there gets its default. */
+static void load_settings(const char *path);
+
+/* dui.ini's path in g_ini. */
+static char g_ini[300];
 static void load_config(HANDLE self)
 {
     char path[300];
@@ -104,6 +109,11 @@ static void load_config(HANDLE self)
     HANDLE ini = CreateFileA(path, 0x80000000u /*GENERIC_READ*/, 3 /*SHARE_READ|WRITE*/, 0, 3 /*OPEN_EXISTING*/, 0x80, 0);
     if (ini != (HANDLE)-1) CloseHandle(ini);
     else log_s("dui: dui.ini not found beside dui.dll (is it named dui.ini.txt?); using the default settings\n");
+    g_ini[0] = 0; scat(g_ini, path);
+}
+
+static void load_settings(const char *path)
+{
     events_config(path);
     g_countdown = (int)GetPrivateProfileIntA("airport", "countdown", 1, path);
     g_label_redesign = (int)GetPrivateProfileIntA("labels", "redesign", 1, path);

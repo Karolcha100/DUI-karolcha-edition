@@ -62,7 +62,7 @@ static u32 st_page_index(const void *w)
     return 0;
 }
 
-static void st_close(void) { g_st.open = g_st.pressed = g_st.hover = g_st.drag = g_st.wheel = g_st.picking = 0; g_st.row = -1; }
+static void st_close(void) { g_st.open = g_st.pressed = g_st.hover = g_st.drag = g_st.wheel = g_st.picking = g_st_sure = 0; g_st.row = -1; }
 /* What the wheel and the scroll bar move. */
 static int *st_scroll(void) { return g_st.l.pick >= 0 ? &g_st.grid : &g_st.scroll[g_st.sub]; }
 static int st_lay_out(void)
@@ -70,7 +70,7 @@ static int st_lay_out(void)
     int ok = st_arrange(&g_st.l,g_st.rect,g_st.seen,g_st.s*(float)g_menu_scale/100,g_st.open,g_st.sub,g_st.scroll[g_st.sub]);
     if (ok && g_st.open) g_st.scroll[g_st.sub] = g_st.l.scroll;
     g_st_battle = *(u32 *)0x201D318 != 0;
-    if (ok && g_st.open && g_st.sub == ST_SOUNDS && g_st.picking) { st_arrange_grid(&g_st.l,g_st.picking-1,g_st.grid); g_st.grid = g_st.l.scroll; }
+    if (ok && g_st.open && (g_st.sub == ST_SOUNDS || g_st.sub == ST_ALERTS) && g_st.picking) { st_arrange_grid(&g_st.l,g_st.picking-1,g_st.grid); g_st.grid = g_st.l.scroll; }
     return ok;
 }
 
@@ -217,6 +217,27 @@ static void st_save(int row)
     sb_log(&b);
 }
 
+static int st_tab_changed(void)
+{
+    for (int k = 0, i; (i = st_row_of(g_st.sub,k)) >= 0; k++) if (st_changed((u32)i)) return 1;
+    return 0;
+}
+/* Every setting shown on this tab back to its default, and into dui.ini. */
+static void st_reset_tab(void)
+{
+    static u8 reset[ST_ROWS];
+    memset(reset,0,sizeof reset);
+    for (int k = 0, i; (i = st_row_of(g_st.sub,k)) >= 0; k++) if (st_changed((u32)i)) {
+        reset[i] = 1; *st_value((u32)i) = st_default((u32)i);
+        if (g_st_rows[i].kind == ST_SOUND) sd_take((u32)(g_st_rows[i].value-g_sd_choice));
+    }
+    live_apply();
+    int failed = 0;
+    for (u32 i = 0; i < ST_ROWS; i++) if (reset[i]) { st_save((int)i); failed |= g_st.unsaved; }
+    g_st.unsaved = failed;
+    st_lay_out();       /* the menu's own size may be among them */
+}
+
 /* A slider or the scroll bar follows the mouse from the press on it to the release, wherever that is. held: the left button is
  * down in this event. The game also passes on touch events, with the place of the last touch: those never have it. */
 static void st_drag(float x, float y, int held, int release)
@@ -268,10 +289,15 @@ static int st_input(const void *w, u8 *event)
     g_st.hover = blocked ? ST_NONE : hit;
     g_st.row = blocked ? -1 : st_row_at(&g_st.l,x,y);
     if (!blocked && ours) { event[0x33] = 1; *(u32 *)(event+0x34) = 0; }
+    if (action == ST_DEFAULTS) {
+        if (g_st_sure == g_st.sub+1) { g_st_sure = 0; st_reset_tab(); } else g_st_sure = st_tab_changed() ? g_st.sub+1 : 0;
+        return ours;
+    }
+    if (action) g_st_sure = 0;
     if (action == ST_TAB) { int open = !g_st.open; st_close(); g_st.open = open; g_st.drawn = 0; }
     else if (action >= ST_SUB0 && action < ST_DOWN0) {
         g_st.sub = action-ST_SUB0; g_st.picking = 0; g_st.row = -1; g_st.drawn = 0;
-        if (g_st.sub == ST_SOUNDS) st_read_sounds();
+        if (g_st.sub == ST_SOUNDS || g_st.sub == ST_ALERTS) st_read_sounds();
         if (first_time(&g_st_logged,8+(u32)g_st.sub)) { sbuf b = SBUF(80); sb_s(&b,"dui: options page: tab "); sb_s(&b,g_st_subs[g_st.sub]); sb_s(&b," opened"); sb_log(&b); }
     }
     else if (st_opens(action) >= 0) {

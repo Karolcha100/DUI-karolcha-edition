@@ -103,6 +103,8 @@ The *SOUNDS* tab has a row for each of 39 events: the enemy aircraft alarm, the 
 2. Click one. It plays, is chosen and saved; the white frame marks it. **BACK** returns to the list.
 3. **PLAY** in the list plays the chosen one again.
 
+The sounds of the three alerts are on the *ALERTS* tab as well.
+
 The game's own sounds can only be heard in the tab during a battle.
 
 The mod comes with three sounds, used by default: `air-alarm` for enemy aircraft, `unit-attacked` for the bell and `enemy-detected` for the binoculars. If you kept your old `dui.ini`, pick them here.
@@ -147,6 +149,8 @@ The tabs stand in a column on the left:
 | **ALERTS** | Enemy aircraft, bell, binoculars, banners |
 | **LOG** | Event log |
 | **COLORS**, **SOUNDS** | Your [colours](#colours) and [sounds](#sounds) |
+
+A yellow dot marks a setting that differs from what the mod comes with. **RESET THIS TAB** in the title bar puts all of the tab's settings back; it asks for a second click. On *COLORS* each row has its own RESET.
 
 Larger text, scrolling with the wheel or the bar, and sliders for numbers. A dragged value counts when you let go. *START > "Size of this menu"* changes the text size.
 

@@ -101,6 +101,10 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
     if (reason == 1 /*DLL_PROCESS_ATTACH*/) {
         DisableThreadLibraryCalls(self);
         load_config(self);
+        load_settings("?");     /* no such file: the defaults, for the options page to compare with */
+        st_remember(g_panel_font,g_zone_names);
+        st_note_defaults();
+        load_settings(g_ini);
         st_remember(g_panel_font,g_zone_names);
         live_begin();
         install_fault_log(self);
