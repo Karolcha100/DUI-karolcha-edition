@@ -79,7 +79,7 @@ SLT, OPT, WPN, FA and MESH have their own column on the rail. Click one to keep 
 Switch off *SIGHT > "Layers always on the rail"* to get the slim rail back.
 
 How hidden ground is drawn is up to you, under *SIGHT > "Mode"*:
-- **SMOOTH**: one surface with a rounded edge that glides along with the unit. *"Processor threads"* sets how many work on it. Squads in buildings use the grid either way.
+- **SMOOTH**: one surface with a rounded edge that glides along with the unit. *"Processor threads"* sets how many work on it. For a squad in a building it shows what any firing position of its block sees, which takes a moment longer to appear.
 - **GRID**: redrawn step by step, and checked with the game once the unit rests.
 - **EXACT**: every point asked of the game, which takes seconds.
 

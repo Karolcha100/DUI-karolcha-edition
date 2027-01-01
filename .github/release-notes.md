@@ -1,21 +1,17 @@
 DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
 
-## New in v1.0-karolcha.9
-- **An ARROWS tab on the options page.** It lists every kind of arrow with a sample, flight paths of planes and helicopters included. Click one, or "All arrows", and pick from samples: a line, dashes, dots, or dashes and dots, and none to three arrowheads. Below are its width and strength, the size of the arrowheads, and a border in a colour of your choice. Arrows now come with a thin border by default, and a reverse with three arrowheads.
+## New in v1.0-karolcha.10
+- **Smooth line of sight.** Hidden ground is now one surface with a rounded edge instead of squares. It is worked out from where you see the vehicle, not from the five places a second the game moves it to, so the edge glides along with it. One to four processor threads do the work from a copy of the map, which is made in the first seconds of a match. Smoke counts as before. There are no grid lines on it by default; SIGHT > "Grid spacing" (`[los] grid_m`) brings them back. Squads in buildings have it too: what any firing position of their block sees. It needs about 100 MB of memory.
 
-  <img width="800" alt="The ARROWS tab: a list of arrows, each with a sample of its style" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.9/docs/screenshots/18-arrows-tab.png" />
+  <img width="760" alt="The smooth line of sight follows the mouse over fields and a river" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.10/docs/screenshots/21-smooth-los.gif" />
 
-  *The ARROWS tab. A click on a sample opens the choices for that arrow.*
-
-  <img width="977" alt="Arrows on the battlefield: a violet reverse with three arrowheads, a dashed amber attack-move, a dark blue fast move along the road" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.9/docs/screenshots/19-arrows.png" />
-
-  *The default arrows in a battle: three tanks reversing (violet), an attack-move (amber dashes), moves (light blue), a fast move by road (dark blue) and a helicopter's path (white dashes).*
-- **Line of sight with several units selected says whose it is.** A yellow double ring marks that unit, as the game's own white circles are under all of them. With one stack selected, **Tab** goes to its next unit while line of sight is kept open with a double tap of Alt. Switch: SIGHT, "Ring around that unit"; its colour is on the COLORS tab.
-
-  <img width="773" alt="Three tanks of one stack with white circles; a yellow double ring around the one whose line of sight is shown" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.9/docs/screenshots/20-los-unit.png" />
-
-  *Three tanks of one stack. The hidden ground is what the one in the yellow ring cannot see.*
-- **Arrows follow the camera smoothly.** Arrowheads, circles and line widths used to change size in steps while you zoomed. Drawing many of them is cheap: in a battle with a few hundred pieces on screen it took 0.02 ms a frame.
+  *The line of sight from the mouse pointer, with two threads.*
+- **A choice of modes**: EXACT, GRID or SMOOTH, under SIGHT > "Mode" (`[los] mode`). The page shows only the settings that work with the one you picked, and all of them change during a match. It replaces `fast`; a `dui.ini` from before keeps what it had.
+- **Drawing range** (`[los] range_m`), up to 7000 m. Nobody spots ground units past 3500 m; from there on, the smooth mode shows what a clear line would reach, for weapons and for units you move up. A white circle marks where the picture ends (`end_ring`). It replaces `full_range`.
+- **The ring "Spotting range"** has a width and a colour of its own, both under SIGHT (`[los] spots_width`, `[colors] los_spotting`).
+- **Every ring around a unit follows the vehicle you see** instead of moving in steps ahead of it: spotting and stealth rings, weapon ranges, resupply radius, the front armor cone with its turning, and the names on them.
+- **The double ring around the unit whose sight is shown** does so too. Its size and how much it grows with distance can be set under SIGHT (`[los] mark_size`, `mark_scaling`).
+- **The options page shows what settings cost.** Settings that matter for the frame rate say NONE, LOW, MEDIUM or HIGH as they are set now. A bar at the top adds them up and names the largest. After a battle it also shows how long the mod's drawing on the ground took per frame. The bar is an estimate; that time is measured.
 
 Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGELOG.md).
 

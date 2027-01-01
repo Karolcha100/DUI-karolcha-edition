@@ -354,8 +354,29 @@ static void world_main(void)
     }
     /* shown for its unit only, and while it is asked for */
     CHECK(los_smooth_shown(5) && !los_smooth_shown(6)); tick += 1000; CHECK(!los_smooth_shown(5));
-    /* a garrison is the grid's; so is a place outside the window, which moves there after a second */
-    g.garrison.count = 2; CHECK(!los_smooth_submit(&g,5,1,120000)); g.garrison.count = 0;
+    /* a squad in a block 60 m wide: what any of its positions sees */
+    {
+        static los_ground_context one; u32 asked = 0, wrong = 0, seen = 0, alone = 0;
+        memset(smoke_list,0,sizeof smoke_list); smoke[2] = -1;
+        g.eye[0] = 20000; g.eye[1] = -30000; g.eye[2] = land(g.eye[0],g.eye[1])+7*M; g.garrison.count = 20;
+        for (u32 i = 0; i < 20; i++) {
+            double a = i*.314; float *e = g.garrison.eye[i];
+            e[0] = g.eye[0]+(float)sin(a)*30*M; e[1] = g.eye[1]+(float)sin(a+1.5708)*30*M; e[2] = land(e[0],e[1])+(float)(i%3)*3*M+7*M;
+        }
+        memset(&g_sm_stat,0,sizeof g_sm_stat); settle(&g,120000,200); one = g; one.garrison.count = 0;
+        const los_smooth_sight *now = &g_sm_sight[g_sm_drawn]; CHECK(now->job.eyes == 20 && now->job.apart > 29*M);
+        for (int y = now->centre[1]-now->n; y <= now->centre[1]+now->n; y += 5) for (int x = now->centre[0]-now->n; x <= now->centre[0]+now->n; x += 5) {
+            const los_smooth_point *p = &now->point[LOS_SM_AT(x,y)];
+            float q[3] = {(float)x*LOS_WORLD_STEP,(float)y*LOS_WORLD_STEP,0}, dx = q[0]-g.eye[0], dy = q[1]-g.eye[1];
+            if ((p->raw != 1 && p->raw != 2) || dx*dx+dy*dy > 118000.f*118000.f) continue;
+            q[2] = land(q[0],q[1]); u32 real = los_ground_classify(&g,q,g_los_ground_offset);
+            asked++; wrong += real != p->raw; seen += real == 1; alone += los_ground_classify(&one,q,g_los_ground_offset) == 1;
+        }
+        printf("smooth: a garrison of 20 positions in %u ms: %.1f%% differ from all rays of all positions (%u%% visible, %u%% from its middle alone)\n",(g_sm_stat.lines+g_sm_stat.points)/1000,100.0*wrong/asked,100*seen/asked,100*alone/asked);
+        CHECK(asked > 1000 && wrong*100 < asked && seen > alone);
+        g.garrison.count = 0; g.eye[0] = g.eye[1] = 0; g.eye[2] = land(0,0)+500; settle(&g,120000,200);
+    }
+    /* a place outside the window is the grid's; the window moves there after a second */
     g.eye[1] = 4*half; CHECK(!los_smooth_submit(&g,5,1,120000) && g_world_wants);
     los_world_step(middle); CHECK(g_world.ready); los_world_step(middle); CHECK(g_world.ready);      /* the second hook of a frame, which asks for nothing */
     for (u32 i = 0; i < 9; i++) { tick += 150; los_smooth_submit(&g,5,1,120000); if (i < 6) { los_world_step(middle); los_world_step(middle); CHECK(g_world.ready); } }

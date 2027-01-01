@@ -30,29 +30,38 @@ static void los_eyes_look(const los_overlay_header *h, u32 eye)
     los_fan_begin(&g_eyes_one,h->radius+g_eyes.reach,h->step,LOS_FAN_SIDE_MOVING);
 }
 
-static void los_eyes_begin(const los_ground_context *g, const los_overlay_header *h)
+/* The positions to use, those far apart first; *reach: how far the furthest of all lies from the centre. Game's thread only. */
+static u32 los_eyes_pick(const los_garrison *of, const float *origin, float (*eye)[3], float *reach)
 {
     static float apart[LOS_GARRISON_MAX_POINTS];
-    u32 n = g->garrison.count, next = 0;
-    g_eyes.count = 0; g_eyes.reach = 0; g_eyes.phase = 0; g_eyes.of = g->garrison;
+    u32 n = of->count, next = 0, count = 0;
+    *reach = 0;
     for (u32 i = 0; i < n; i++) {
-        float dx = g->garrison.eye[i][0]-h->origin[0], dy = g->garrison.eye[i][1]-h->origin[1], d = wg_sqrt(dx*dx+dy*dy);
-        if (d > g_eyes.reach) g_eyes.reach = d;
+        float dx = of->eye[i][0]-origin[0], dy = of->eye[i][1]-origin[1], d = wg_sqrt(dx*dx+dy*dy);
+        if (d > *reach) *reach = d;
         apart[i] = 1e30f;
     }
-    while (g_eyes.count < LOS_EYES_MOST && g_eyes.count < n) {
-        const float *e = g->garrison.eye[next];
-        memcpy(g_eyes.eye[g_eyes.count++],e,sizeof g_eyes.eye[0]);
+    while (count < LOS_EYES_MOST && count < n) {
+        const float *e = of->eye[next];
+        memcpy(eye[count++],e,sizeof eye[0]);
         float most = -1;
         for (u32 i = 0; i < n; i++) {
             float d = 0;
-            for (u32 k = 0; k < 3; k++) d += (g->garrison.eye[i][k]-e[k])*(g->garrison.eye[i][k]-e[k]);
+            for (u32 k = 0; k < 3; k++) d += (of->eye[i][k]-e[k])*(of->eye[i][k]-e[k]);
             if (i == next) d = -1;
             if (d < apart[i]) apart[i] = d;
         }
         for (u32 i = 0; i < n; i++) if (apart[i] > most) { most = apart[i]; next = i; }
         if (most < 0) break;
     }
+    return count;
+}
+
+static void los_eyes_begin(const los_ground_context *g, const los_overlay_header *h)
+{
+    u32 n = g->garrison.count;
+    g_eyes.phase = 0; g_eyes.of = g->garrison;
+    g_eyes.count = los_eyes_pick(&g->garrison,h->origin,g_eyes.eye,&g_eyes.reach);
     memset(g_eyes_by,LOS_EYES_NONE,sizeof g_eyes_by);
     static int said;
     if (!said) {
