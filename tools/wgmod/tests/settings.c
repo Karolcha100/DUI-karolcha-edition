@@ -55,6 +55,7 @@ static u32 g_panel_scale = 100;
 #include "../src/fault_guard.h"
 #include "../src/panel.h"
 #include "../src/event_queue.h"
+#include "../src/colors.h"
 static int g_rail_wide = 1;
 #include "../src/los_controls.h"
 #include "../src/rail_layout.h"
@@ -149,6 +150,7 @@ static void steps(void)
     for (u32 i = 0; i < ST_ROWS; i++) {   /* every step can be reached, and both directions end */
         const st_row *r = &g_st_rows[i];
         if (r->kind == ST_TOGGLE) { CHECK(st_next(r, 0, 1) == 1 && st_next(r, 1, 1) == 0); continue; }
+        if (r->kind == ST_COLOR) { u32 k = (u32)(r->value-g_co); CHECK(k < CO_COUNT && !strcmp(r->key, g_co_keys[k]) && st_next(r, 1, 1) == g_co_default[k]); continue; }
         u32 v = r->listed ? r->list[0] : r->lo, n = 0, next;
         while ((next = st_next(r, v, 1)) != v) { CHECK(next > v && st_next(r, next, -1) == v); v = next; if (++n > 100) break; }
         CHECK(n && n <= 100 && v == (r->listed ? r->list[r->listed-1] : r->hi));
@@ -177,16 +179,18 @@ static void clicks(void)
             seen++;
             u32 *value = st_value(i), before = *value, running = *r->value;
             CHECK(click(&l, o.up[i]) == ST_NONE);        /* nothing of the page is live while it is closed */
-            CHECK(!!o.track[i][2] == st_slides(r));
+            CHECK(!!o.track[i][2] == (st_slides(r) || r->kind == ST_COLOR));
+            if (r->kind == ST_COLOR) *value = before = running = 0x010203;      /* RESET has something to do */
             CHECK(o.row[i][3] <= o.body[3]-ST_FOOT && o.row[i][0] >= o.body[0] && o.up[i][2] <= o.body[2]);
             CHECK(o.row[i][1] >= (before_row ? before_row[3] : o.sub[0][3]));
             before_row = o.row[i];
             CHECK(st_row_at(&o, o.row[i][0]+1, o.row[i][1]+1) == (int)i);
-            int hit = click(&o, r->kind == ST_TOGGLE || st_next(r, before, 1) != before ? o.up[i] : o.down[i]);
+            int hit = click(&o, r->kind == ST_TOGGLE || r->kind == ST_COLOR || st_next(r, before, 1) != before ? o.up[i] : o.down[i]);
             CHECK(st_apply(hit) == (int)i && *value != before);
             if (r->when == ST_RESTART) CHECK(*r->value == running && st_pending(i));   /* what runs is left alone */
             else CHECK(*r->value != running && !st_pending(i));
             for (u32 k = 0; k < ST_ROWS; k++) if (k != i) CHECK(!st_pending(k));
+            if (r->kind == ST_COLOR) before = g_co_default[r->value-g_co];
             *value = before;
             CHECK(!st_pending(i));
         }
@@ -195,6 +199,38 @@ static void clicks(void)
     CHECK(st_apply(ST_NONE) == -1 && st_apply(ST_TAB) == -1 && st_apply(ST_HITS) == -1);
     u32 i = at("panel","scale"), was = g_panel_scale;
     g_panel_scale = 200; CHECK(st_apply(ST_UP0+(int)i) == -1 && g_panel_scale == 200); g_panel_scale = was;   /* at the end: no write */
+}
+
+static void colors(void)
+{
+    float screen[4] = {0, 0, 1920, 1080}, page[4] = {710, 300, 1210, 780};
+    for (int size = 1; size <= 3; size++) for (u32 i = 0; i < ST_ROWS; i++) {
+        const st_row *r = &g_st_rows[i];
+        if (r->kind != ST_COLOR) continue;
+        st_layout l;
+        int k = 0;
+        while (st_row_of(ST_COLORS, k) != (int)i) k++;
+        CHECK(st_arrange(&l, page, screen, (float)size*.75f, 1, ST_COLORS, k));
+        const float *t = l.track[i];
+        if (!(t[2] > 0)) { CHECK(st_arrange(&l, page, screen, (float)size*.75f, 1, ST_COLORS, 99)); }
+        float w = (t[2]-t[0])/CO_COLUMNS, h = (t[3]-t[1])/CO_SHADES;
+        CHECK(w == (float)(int)w && h == (float)(int)h && w >= 5 && h >= 4 && t[2] < l.up[i][0] && t[1] >= l.row[i][1] && t[3] <= l.row[i][3]);
+        for (u32 c = 0; c < CO_CELLS; c++) {
+            float x = t[0]+w*((float)(c%CO_COLUMNS)+.5f), y = t[1]+h*((float)(c/CO_COLUMNS)+.5f);
+            CHECK(st_hit(&l, x, y) == ST_TRACK0+(int)i && st_cell_at(&l, i, x, y) == c);
+            int changed = st_slide(i, st_cell_at(&l, i, x, y));
+            CHECK((changed == (int)i || changed < 0) && *r->value == g_co_cells[c]);
+            sbuf b = SBUF(24); st_ini_text(&b, i); CHECK(co_parse(b.b, 1) == g_co_cells[c]);
+        }
+        CHECK(st_cell_at(&l, i, -50, -50) == 0 && st_cell_at(&l, i, 9000, 9000) == CO_CELLS-1);
+        CHECK(st_apply(ST_UP0+(int)i) == (int)i && *r->value == g_co_default[r->value-g_co] && st_apply(ST_UP0+(int)i) == -1);
+    }
+    for (u32 a = 0; a < CO_CELLS; a++) for (u32 b = 0; b < a; b++) CHECK(g_co_cells[a] != g_co_cells[b]);
+    CHECK(co_parse("#1e8cFF", 7) == 0x1E8CFF && co_parse(" 1E8CFF ; blue", 7) == 0x1E8CFF);
+    CHECK(co_parse("", 7) == 7 && co_parse("red", 7) == 7 && co_parse("12345", 7) == 7 && co_parse("1234567", 7) == 7 && co_parse("12345G", 7) == 7);
+    CHECK(co_shade(CO_SALVO_OWN, 0x123456, 110) == 0x123456);
+    g_co[CO_SALVO_OWN] = 0x6480C8; CHECK(co_shade(CO_SALVO_OWN, 0x123456, -255) == 0 && co_shade(CO_SALVO_OWN, 0, 255) == 0xFFFFFF && co_shade(CO_SALVO_OWN, 1, 0) == 0x6480C8);
+    g_co[CO_SALVO_OWN] = g_co_default[CO_SALVO_OWN];
 }
 
 static int hint_is(u32 row, int unsaved, const char *part)
@@ -275,7 +311,7 @@ static void texts(void)     /* at the page's least width: two lines hold every h
             st_hint(&b, (int)i, 0);
             u32 cut = st_break(small, b.b, width);
             if (pl_text_w(small, b.b+(cut ? cut+1 : 0)) > width) { printf("%s at %.2f: ", b.b, s); CHECK(!"the hint fits two lines"); }
-            float room = width-(ST_CONTROL+ST_PAD+20+(st_slides(r) ? ST_VALUE : 0))*s;
+            float room = width-(r->kind == ST_COLOR ? ST_VALUE : 0)*s-(ST_CONTROL+ST_PAD+20+(st_slides(r) ? ST_VALUE : 0))*s;
             float name = pl_text_w(text, r->label)+(r->when == ST_RESTART ? pl_text_w(small, "AFTER RESTART")+8*s : 0);
             if (name > room) { printf("%s at %.2f (%.0f of %.0f): ", r->label, s, name, room); CHECK(!"the name fits"); }
         }
@@ -348,7 +384,7 @@ static void save(const char *path)
 int main(void)
 {
     st_remember("BOMBARD_.ttf", -1);
-    steps(); clicks(); sliders(); texts(); words(); bounds();
+    steps(); clicks(); colors(); sliders(); texts(); words(); bounds();
     fill(0, 0, W, H, 0x5B6650);
     u32 compass = at("minimap","compass"), los = at("los","enabled"), opacity = at("los","opacity");
     g_st_want[compass] = 0; g_st_want[at("panel","font")] = 0;
@@ -373,6 +409,20 @@ int main(void)
         CHECK(!g_pb_dropped);
         flush();
         save(k ? "build/settings-events.ppm" : "build/settings-hud.ppm");
+    }
+    fill(0, 0, W, H, 0x5B6650);
+    g_co[CO_REVERSE] = 0xFF35B5; g_co[CO_FAST] = 0x123456;
+    for (int k = 0; k < 2; k++) {
+        static const float seen2[4] = {25, 25, 802, 627}, whole2[4] = {0, 0, 827, 652};
+        st_layout l;
+        CHECK(st_arrange(&l, whole2, seen2, 0.9f*1.4f, 1, ST_COLORS, k*99));
+        pdraw d = {0, 0, l.s, 0, 0};
+        fill(0, 0, W, H, 0x5B6650);
+        g_pb_n = g_pb_dropped = 0;
+        st_draw(&d, &l, ST_NONE, (int)at("colors", k ? "ruler" : "reverse"), 0, 0, 0);
+        CHECK(!g_pb_dropped);
+        flush();
+        save(k ? "build/settings-colors-end.ppm" : "build/settings-colors.ppm");
     }
     if (!fails) puts("options page: steps, clicks and bounds checked; render in build/settings.ppm");
     return fails ? 1 : 0;

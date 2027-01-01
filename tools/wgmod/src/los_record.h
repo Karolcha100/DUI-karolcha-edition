@@ -18,7 +18,7 @@ static los_recorded_quad g_los_recorded_store[2][LOS_RECORD_QUADS], *g_los_recor
 
 /* What a recording was made of. Compared as a whole, so it is always cleared first. */
 typedef struct {
-    u32 shooter, mode, mesh, rings, opacity, grid, sequence;
+    u32 shooter, mode, mesh, rings, opacity, grid, colors[2], sequence;
 } los_record_key;
 static struct {
     los_record_key key;

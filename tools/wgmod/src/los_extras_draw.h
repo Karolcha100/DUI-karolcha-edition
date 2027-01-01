@@ -40,14 +40,14 @@ static void los_render_extras(void *batch)
         GetTickCount()-h->tick > (los_input_active() ? 250u : 2000u)) goto done;
     u32 quads = 0;
     if (h->armor) {
-        if (!los_extras_draw_strip(batch,frame,0,25,0xFFFFFFFFu,0,&quads) ||
-            !los_extras_draw_strip(batch,frame,50,9,0xFFFFFFFFu,0,&quads) ||
-            !los_extras_draw_strip(batch,frame,68,9,0xFFFFFFFFu,0,&quads)) goto done;
+        if (!los_extras_draw_strip(batch,frame,0,25,co_argb(0xFF,CO_ARMOR),0,&quads) ||
+            !los_extras_draw_strip(batch,frame,50,9,co_argb(0xFF,CO_ARMOR),0,&quads) ||
+            !los_extras_draw_strip(batch,frame,68,9,co_argb(0xFF,CO_ARMOR),0,&quads)) goto done;
     }
     for (u32 i = 0; i < h->count; i++) {
         u32 start = los_extras_ring_base(h)+i*LOS_EXTRA_RING_POINTS;
         if (!los_extras_draw_strip(batch,frame,start,LOS_EXTRA_SEGMENTS+1,
-                i < h->supply ? 0xFF000000u | (GP_BLOCK_30 >> 8) : los_weapon_ring_colour(&h->rings[i]),
+                i < h->supply ? co_argb(0xFF,CO_RESUPPLY) : los_weapon_ring_colour(&h->rings[i]),
                 h->rings[i].minimum,&quads)) goto done;
     }
     /* Each weapon ring's name, as the detection rings' captions. */

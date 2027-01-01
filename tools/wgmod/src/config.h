@@ -2,6 +2,8 @@
 #ifndef WGMOD_CONFIG_H
 #define WGMOD_CONFIG_H
 
+#include "colors.h"
+
 static int g_countdown = 1;   /* [airport] countdown */
 static int g_label_redesign;     /* [labels] redesign: the redesigned label status elements (labels.h) */
 static int g_label_tiles = 1;        /* [labels] tiles: packed status tiles instead of vanilla's squares */
@@ -161,6 +163,11 @@ static void load_config(HANDLE self)
     g_zone_names = !memcmp(names, "blue", 5) ? 0 : !memcmp(names, "red", 4) ? 1 : -1;
     GetPrivateProfileStringA("panel", "font", "BOMBARD_.ttf", g_panel_font, sizeof g_panel_font, path);
     GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
+    for (u32 i = 0; i < CO_COUNT; i++) {
+        char text[16];
+        GetPrivateProfileStringA("colors", g_co_keys[i], "", text, sizeof text, path);
+        g_co[i] = co_parse(text, g_co_default[i]);
+    }
     if (g_los_overlay_cells < 16 || g_los_overlay_cells > 512 || (g_los_overlay_cells & 1))
         g_los_overlay_cells = 512;
     if (g_los_overlay_budget < 1000 || g_los_overlay_budget > 10000) g_los_overlay_budget = 3000;

@@ -6,7 +6,7 @@
  * takes the game's own ground point under the mouse (cursor +0C, as the LoS observer) when the count changes, and draws in
  * the order display's frame (orders.h). */
 #define RULE_SAMPLES 64
-#define RULE_COLOUR  0xE0FFE060u
+#define RULE_COLOUR  co_argb(0xE0,CO_RULER)
 #define RULE_EDGE    0xA0101010u
 #define RULE_DRAG_PX 8.0f      /* a release this far from its press is the second point */
 
@@ -76,7 +76,7 @@ static void rule_update(od_frame *f, const u8 *cursor, u32 now)
     rule_line(f,a,b,wide*3,RULE_EDGE,AR_LIFT);
     char text[24];
     u8 colour[24] = {0};
-    static const u32 rgb[3] = {RULE_COLOUR & 0xFFFFFF,GP_TEXT_4 >> 8,GP_TEXT_4 >> 8};
+    const u32 rgb[3] = {RULE_COLOUR & 0xFFFFFF,GP_TEXT_4 >> 8,GP_TEXT_4 >> 8};
     sbuf t = {text,0,sizeof text};
     sb_u(&t,(u32)(od_length(b[0]-a[0],b[1]-a[1])/g_od_units+.5f)); sb_s(&t," m");
     ar_ring_geo g;

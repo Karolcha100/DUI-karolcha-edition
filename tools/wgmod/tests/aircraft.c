@@ -144,7 +144,7 @@ static u32 squares(const od_frame *f, float *at, float *side, float *height)
     u32 n = 0;
     for (u32 i = 0; i < f->h.orders; i++) {
         const od_strip *s = &f->strip[i];
-        if (s->colour != TG_COLOUR) continue;
+        if (s->colour != co_argb(TG_ALPHA,CO_TARGET)) continue;
         if (!n) {    /* its first two sides lie across from each other */
             const od_strip *o = s+1;
             for (u32 k = 0; k < 2; k++) at[k] = (centre(f,s,3,k)+centre(f,o,3,k))/2;

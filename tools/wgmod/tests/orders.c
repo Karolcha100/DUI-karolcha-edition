@@ -959,10 +959,10 @@ static int orders_test_main(void)
         for (u32 i = 0; i < 4; i++) refresh();
         const od_frame *p = published();
         CHECK(!bare && p->h.strips == 2 && p->h.orders == 2 && p->h.air == 2);
-        CHECK(p->strip[0].colour == (OD_ALPHA_CURRENT << 24 | IN_BLUE) && gaps(p,&p->strip[0]) > 3 && strip_known(p,&p->strip[0]));
+        CHECK(p->strip[0].colour == co_argb(OD_ALPHA_CURRENT,CO_BOUGHT_BLUE) && gaps(p,&p->strip[0]) > 3 && strip_known(p,&p->strip[0]));
         CHECK(los_close(centre(p,&p->strip[0],0,0),-300,.01f) && los_close(p->p[p->strip[1].start+2].position[0],200,.01f));
         g_in_side = 1; refresh();
-        CHECK(p->strip[0].colour == (OD_ALPHA_CURRENT << 24 | IN_RED));
+        CHECK(p->strip[0].colour == co_argb(OD_ALPHA_CURRENT,CO_BOUGHT_RED));
         g_in_side = -1;
         /* Its units' own orders wait until they are there; another stack's do not. */
         put_module(K_STACK,OWN,company,OD_VT_COMPANY_UNIT); *(u32 *)(company+0x10) = STACK;

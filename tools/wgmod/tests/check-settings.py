@@ -35,7 +35,7 @@ layout = (src / 'settings_layout.h').read_text()
 config = (src / 'config.h').read_text() + (src / 'events.h').read_text()
 text = r'"[^"]*"'
 rows = []
-for kind, args in re.findall(r'^    ST_(SWITCH|STEPS|LIST|PICK)\((.*)\),$', layout, re.M):
+for kind, args in re.findall(r'^    ST_(SWITCH|STEPS|LIST|PICK|TINT)\((.*)\),$', layout, re.M):
     a = re.findall(rf'{text}|[^,]+', args)
     rows.append((kind, a[2].strip('"'), a[3].strip('"'), a[6:]))
 assert len(rows) == layout[layout.index('g_st_rows[] = {'):layout.index('#define ST_ROWS')].count('\n    ST_')
@@ -44,9 +44,14 @@ kept = {**dict.fromkeys(('banner_aircraft_ms', 'banner_attack_ms', 'banner_conta
         'merge_ms': lambda v: v <= 60000, 'sound_cooldown_ms': lambda v: v <= 60000,
         'threshold_window_ms': lambda v: 1 <= v <= 60000, 'damage_threshold': lambda v: v <= 1000000,
         'suppression_threshold': lambda v: v <= 1000000}
+colors = {k: n for n, k in re.findall(r'X\((\w+),"(\w+)"', (src / 'colors.h').read_text())}
+assert {k for kind, _, k, _ in rows if kind == 'TINT'} == set(colors)
 for kind, section, key, rest in rows:
     if kind == 'PICK':
         assert (section, key) in {('panel', 'font'), ('objectives', 'names')}
+        continue
+    if kind == 'TINT':
+        assert section == 'colors' and key in colors and rest[0] == 'CO_' + colors[key], key
         continue
     variable = rest[1]
     read = re.search(rf'{re.escape(variable)} = (?:\(int\))?GetPrivateProfileIntA\("{section}",\s*"{key}",\s*(\d+)', config)
@@ -65,6 +70,7 @@ for kind, section, key, rest in rows:
 # Every setting is on the page or knowingly left to the file.
 offered = {(section, key) for _, section, key, _ in rows}
 assert len(offered) == len(rows)
+offered = {o for o in offered if o[0] != 'colors'}
 read = set(re.findall(r'GetPrivateProfile(?:Int|String)A\(\s*"(\w+)"\s*,\s*"(\w+)"', config))
 assert read - offered == {('los', 'profile'), ('panel', 'font_face'), ('debug', 'sync_log')}, read - offered
 print(f'options page: {len(guards)} native fingerprints, {len(pages)} pages and {len(rows)} rows match')

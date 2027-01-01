@@ -205,14 +205,14 @@ static int od_aim_point(u32 target, u32 team, float out[3], u32 *unit_target)
     return 1;
 }
 
-/* Each order's look, from WARNO's OrderDisplay.ndf (TOrderDisplayDrawInfo per EOrderType). Colours are the nearest
+/* Each order's look, from WARNO's OrderDisplay.ndf (TOrderDisplayDrawInfo per EOrderType). Default colours are the nearest
  * game_palette.h entries to WARNO's: light blue (128,187,255) cyan, quick move's dark blue (0,119,255) the palette's
  * steel blue, reverse dark violet, not from
  * the palette (the user's request, 2026-12-30; WARNO's very light blue was hard to tell from a move's cyan), hunt's orange (255,153,51) orange, attack
  * red (240,0,0) red, unload green (150,209,79) green, load light green (204,255,153) the HUD's pale green, evacuate
  * gold (255,204,0) gold. WARNO's purple for an order it has no entry for is not in the palette: gray. */
 typedef struct {
-    u32 rgb;
+    u32 color;          /* CO_* (colors.h) */
     u8 line;            /* a line from where the order starts (WARNO: ColorLineStart/End given) */
     u8 arrow;           /* 1 an arrowhead at its end, 2 reversed (ReverseArrow), OD_REVERSE_HEADS of them */
     u8 route;           /* the current order follows the unit's planned route (DisplayWaypoints) */
@@ -223,17 +223,17 @@ typedef struct {
     u8 radius;          /* CircleDestinationRadius in thousands */
 } od_look;
 static const od_look g_od_looks[OD_STYLES] = {
-    [OD_MOVE]       = {GP_TEXT_9 >> 8,   1,1,1,0, 50,  0,0,2},
-    [OD_QUICK_MOVE] = {GP_BLOCK_14 >> 8, 1,1,1,0, 50,  0,0,2},
-    [OD_REVERSE]    = {GP_VIOLET >> 8,   1,2,1,0, 50,  0,0,2},
-    [OD_HUNT]       = {GP_TEXT_3 >> 8,   1,1,1,1, 50,  0,0,2},
-    [OD_ATTACK]     = {GP_TEXT_11 >> 8,  1,0,0,0, 50,180,0,2},
-    [OD_UNLOAD]     = {GP_TEXT_12 >> 8,  1,0,1,0, 50,160,0,2},   /* in place: the circle alone */
-    [OD_LOAD]       = {GP_TEXT_0 >> 8,   1,0,1,0, 50,225,1,2},
-    [OD_ALTITUDE]   = {GP_TEXT_9 >> 8,   1,0,1,0, 50,220,0,3},
-    [OD_EVACUATE]   = {GP_TEXT_20 >> 8,  0,0,0,0,  0,160,0,4},
-    [OD_SUPPLY]     = {GP_BLOCK_30 >> 8, 1,1,1,0, 50,  0,0,2},   /* WARNO's move look, in the game's supply yellow */
-    [OD_OTHER]      = {GP_TEXT_4 >> 8,   1,1,1,0, 50,  0,0,2},
+    [OD_MOVE]       = {CO_MOVE,   1,1,1,0, 50,  0,0,2},
+    [OD_QUICK_MOVE] = {CO_FAST, 1,1,1,0, 50,  0,0,2},
+    [OD_REVERSE]    = {CO_REVERSE,   1,2,1,0, 50,  0,0,2},
+    [OD_HUNT]       = {CO_HUNT,   1,1,1,1, 50,  0,0,2},
+    [OD_ATTACK]     = {CO_ATTACK,  1,0,0,0, 50,180,0,2},
+    [OD_UNLOAD]     = {CO_UNLOAD,  1,0,1,0, 50,160,0,2},   /* in place: the circle alone */
+    [OD_LOAD]       = {CO_LOAD,   1,0,1,0, 50,225,1,2},
+    [OD_ALTITUDE]   = {CO_ALTITUDE,   1,0,1,0, 50,220,0,3},
+    [OD_EVACUATE]   = {CO_EVACUATE,  0,0,0,0,  0,160,0,4},
+    [OD_SUPPLY]     = {CO_SUPPLY, 1,1,1,0, 50,  0,0,2},   /* WARNO's move look, in the game's supply yellow */
+    [OD_OTHER]      = {CO_OTHER,   1,1,1,0, 50,  0,0,2},
 };
 
 /* Token -> style, and its name for the log. WARNO draws SupplyUnit as a move and has no entry for AskForSupply or
@@ -705,7 +705,7 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
     int where = od_goal(o,&p,style,team,end,goal), in_place = where == 2;
     if (style == OD_ALTITUDE) od_altitude_say(id,&p,o,end);
     if (!where) return 0;
-    u32 colour = alpha << 24 | look->rgb, n = 0;
+    u32 colour = co_argb(alpha,look->color), n = 0;
     /* The land handler keeps the last move's route after it ends: an order in place has none of its own. */
     if (look->line && o->current && look->route && !in_place) n = od_route(id,end,goal,path);
     if (look->line && !o->current && look->route && !in_place && od_length(goal[0]-end[0],goal[1]-end[1]) > g_od_units*OD_ARROW_LENGTH_M)
@@ -726,7 +726,7 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
         od_log_once(OD_DIAG_DRAWN,"dui: orders: order line drawn\n");
         if (capped) {
             u32 a = cap_alpha*marker->circle_alpha/OD_WARNO_ALPHA;
-            od_emit_ring(f,last[0],last[1],base_z,cap_radius,(a > 255 ? 255 : a) << 24 | marker->rgb);
+            od_emit_ring(f,last[0],last[1],base_z,cap_radius,co_argb(a > 255 ? 255 : a,marker->color));
             od_log_once(OD_DIAG_MARKER,"dui: orders: a queued unload/evacuate ends the line before it\n");
         }
     }
@@ -734,7 +734,7 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
         /* An unload with somewhere to go is WARNO's UnloadAtPosition, whose circle is stronger (225). */
         u32 circle = look->circle_alpha == 160 && style == OD_UNLOAD && away ? 225 : look->circle_alpha;
         u32 a = alpha*circle/OD_WARNO_ALPHA;
-        u32 rc = (a > 255 ? 255 : a) << 24 | look->rgb;
+        u32 rc = co_argb(a > 255 ? 255 : a,look->color);
         float radius = OD_RING_M*(float)look->radius/2;
         if (look->circle_start && away) od_emit_ring(f,end[0],end[1],base_z,radius,rc);
         od_emit_ring(f,last[0],last[1],base_z,radius,rc);

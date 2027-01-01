@@ -139,7 +139,7 @@ Select your units to see where they are going. The current order follows the pla
 | Land, climb, descend | none | circle around the helicopter |
 | Evacuate (planes, queued) | none | gold circle |
 
-The violet for reverse and the circle for landing are [changes of this edition](#order-lines). The map's light still tints them a little. Switch: *BATTLEFIELD > "True colours on the ground"*; off, they are much paler. Lines stay for a second after you deselect, then fade. You never see enemy or allied orders.
+The violet for reverse and the circle for landing are [changes of this edition](#order-lines). The map's light still tints them a little. Switch: *BATTLEFIELD > "True colours on the ground"*; off, they are much paler. These are the defaults: choose your own on the *COLORS* tab. Lines stay for a second after you deselect, then fade. You never see enemy or allied orders.
 
 ## Artillery ring
 Appears when you or an ally order indirect fire at a point. The inside of the ring is where shells can land. If they land wider, the ring grows. Blue is yours, green an ally's, with four letters of their name.

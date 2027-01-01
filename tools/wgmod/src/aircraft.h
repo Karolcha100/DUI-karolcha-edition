@@ -618,7 +618,7 @@ static void air_emit_marker(od_frame *f, const air_marker *m)
     for (u32 layer = 0; layer < 2; layer++) for (u32 arm = 0; arm < 2; arm++) {
         float across = arm ? -diagonal : diagonal;
         air_emit_arm(f,m->aim,axes[0]*across+axes[2]*diagonal,axes[1]*across+axes[3]*diagonal,layer ? reach+edge : reach,
-                     layer ? half+edge : half,layer ? GP_ARGB(GP_BLOCK_6) : 0xE6000000u | GP_TEXT_11 >> 8,
+                     layer ? half+edge : half,layer ? GP_ARGB(GP_BLOCK_6) : co_argb(0xE6,CO_BOMBS),
                      layer ? AR_LIFT : AR_LIFT*2);
     }
     ar_ring_geo g;
@@ -628,7 +628,7 @@ static void air_emit_marker(od_frame *f, const air_marker *m)
     if (px < u*.8f*AR_TEXT_SCALE) px = u*.8f*AR_TEXT_SCALE;
     if (px > u*4*AR_TEXT_SCALE) px = u*4*AR_TEXT_SCALE;
     float line = LOS_OVERLAY_LABEL_HEIGHT*px, from = reach*diagonal+half+line*.3f;
-    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_4 >> 8, GP_TEXT_11 >> 8}, plate = GP_ARGB(GP_BLOCK_4), lines = 0;
+    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_4 >> 8, g_co[CO_BOMBS]}, plate = GP_ARGB(GP_BLOCK_4), lines = 0;
     char text[24];
     u8 colour[24];
     sbuf t = {text,0,sizeof text};
@@ -666,7 +666,7 @@ static float air_path_height(float x, float y, float z, float over, int *known)
 /* A dashed ribbon at the path's own height, or `over` the ground, with an arrowhead where it ends (not for a patrol,
  * which does not). Samples and dashes are counted from the far end, so they stay where they are while the aircraft flies
  * along them. */
-static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alpha)
+static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alpha, u32 color)
 {
     float total = 0, step = g_od_units*AIR_PATH_STEP_M, half = g_od_units*AIR_PATH_HALF_M;
     for (u32 i = 0; i+1 < path->n; i++) total += od_length(path->p[i+1][0]-path->p[i][0],path->p[i+1][1]-path->p[i][1]);
@@ -684,7 +684,7 @@ static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alp
         int base_ok, tip_ok;
         float base_z = air_path_height(bx,by,tip[2],over,&base_ok), tip_z = air_path_height(tip[0],tip[1],tip[2],over,&tip_ok);
         od_strip *a = &f->strip[f->h.strips++];
-        a->start = f->h.next; a->pairs = 2; a->colour = alpha << 24 | 0xFFFFFF;
+        a->start = f->h.next; a->pairs = 2; a->colour = co_argb(alpha,color);
         od_point(&f->p[f->h.next++],bx-dy/l*wide,by+dx/l*wide,base_z,base_ok && tip_ok);
         od_point(&f->p[f->h.next++],bx+dy/l*wide,by-dx/l*wide,base_z,base_ok && tip_ok);
         od_point(&f->p[f->h.next++],tip[0],tip[1],tip_z,base_ok && tip_ok);
@@ -695,7 +695,7 @@ static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alp
     if (pairs > OD_MAX_SAMPLES) { step = total/(float)(OD_MAX_SAMPLES-1); pairs = OD_MAX_SAMPLES; }
     if (!od_room(f,pairs)) return;
     od_strip *s = &f->strip[f->h.strips++];
-    s->start = f->h.next; s->pairs = 0; s->colour = alpha << 24 | 0xFFFFFF;
+    s->start = f->h.next; s->pairs = 0; s->colour = co_argb(alpha,color);
     u32 seg = path->n-1;
     float left = head;   /* how far back into segment seg-1 -> seg the next sample lies */
     for (u32 i = 0; i < pairs; i++) {
@@ -765,7 +765,7 @@ static void air_helicopter(od_frame *f, u32 id, u32 team, air_path *path)
     if (!known) return;   /* the ground below it is asked for; next refresh */
     float height = over > least ? over : least;
     if (path->n > 1) {
-        air_emit_path(f,path,height,AIR_PATH_ALPHA);
+        air_emit_path(f,path,height,AIR_PATH_ALPHA,CO_HELICOPTER);
         if (air_once(AIR_DIAG_HELICOPTER)) {
             sbuf b = SBUF(200);
             sb_s(&b,"dui: aircraft: a helicopter's path drawn, "); sb_x(&b,id); sb_s(&b,", points "); sb_u(&b,count);
@@ -792,7 +792,7 @@ static void air_helicopter(od_frame *f, u32 id, u32 team, air_path *path)
         air_path_add(path,end[0],end[1],at[2]);
         air_path_add(path,goal[0],goal[1],at[2]);
         if (path->n < 2) continue;
-        air_emit_path(f,path,height,OD_ALPHA_QUEUED);
+        air_emit_path(f,path,height,OD_ALPHA_QUEUED,CO_HELICOPTER);
         end[0] = goal[0]; end[1] = goal[1];
         legs++;
     }
@@ -837,7 +837,7 @@ static void air_update(od_frame *f, const u8 *world, const u8 *player, u32 team,
         int flying = h && air_motion_of(p->id,&motion);
         if (flying) air_path_read(h,&motion,team,&path);
         if (g_air_path && p->mine && path.n >= 2) {
-            air_emit_path(f,&path,-1,AIR_PATH_ALPHA);
+            air_emit_path(f,&path,-1,AIR_PATH_ALPHA,CO_PLANE);
             if (air_once(AIR_DIAG_PATH)) log_s("dui: aircraft: a plane's planned path drawn\n");
         }
         if (!g_air_bombs) continue;

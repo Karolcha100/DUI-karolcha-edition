@@ -502,6 +502,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 
 | File | Responsibility |
 | --- | --- |
+| `colors.h` | `[colors]`: what is drawn on the ground in which colour, and the cells the COLORS tab offers |
 | `runtime.h` | Windows imports, minimal CRT functions and logging |
 | `config.h` | INI defaults, loading and validation |
 | `loader.c` | The `version.dll` loader: old-install check, loads `dui.dll` (a separate translation unit) |

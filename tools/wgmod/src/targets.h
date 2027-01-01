@@ -13,7 +13,7 @@
 #define TG_STROKE_PX 1.25f
 #define TG_SAMPLES   7          /* per side */
 #define TG_FLYING_M  15.0f      /* higher than this over the ground: the square is level around the target itself */
-#define TG_COLOUR    0xF0FF2020u
+#define TG_ALPHA     0xF0u
 
 static struct { u32 unit, target, seen; } g_tg[TG_MAX];
 static u32 g_tg_n;
@@ -53,7 +53,7 @@ static void tg_square(od_frame *f, const float *at)
         const float *a = side < 2 ? axes : axes+2, *o = side < 2 ? axes+2 : axes;
         if (!od_room(f,TG_SAMPLES)) return;
         od_strip *s = &f->strip[f->h.strips++];
-        s->start = f->h.next; s->pairs = TG_SAMPLES; s->colour = TG_COLOUR;
+        s->start = f->h.next; s->pairs = TG_SAMPLES; s->colour = co_argb(TG_ALPHA,CO_TARGET);
         for (u32 i = 0; i < TG_SAMPLES; i++) {
             /* two sides reach over the corners, the other two stop at them: nothing is drawn twice */
             float reach = side < 2 ? half+stroke : half-stroke, t = reach*((float)i/(TG_SAMPLES-1)*2-1);

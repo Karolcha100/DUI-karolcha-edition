@@ -56,7 +56,7 @@ static int los_overlay_add_quad(void *batch, const los_overlay_point *a, const l
                                 u32 ring_colour, u32 *quads)
 {
     /* Hidden ground: a faint white wash under the white grid lines. */
-    u32 colour = ring_colour ? ring_colour : ((g_los_overlay_opacity * 48 + 50) / 100) << 24 | 0x00FFFFFFu;
+    u32 colour = ring_colour ? ring_colour : co_argb((g_los_overlay_opacity * 48 + 50) / 100,CO_GRID);
     if (g_los_record.on && g_los_record.on == GetCurrentThreadId()) return los_record_quad(a->position,b->position,c->position,d->position,colour);
     const los_overlay_point *points[4] = {a,b,c,d};
     for (u32 i = 0; i < 4; i++) {
@@ -265,7 +265,7 @@ static void los_record_key_of(los_record_key *key, const los_overlay_header *h, 
 {
     memset(key,0,sizeof *key);
     key->shooter = h->shooter_id; key->mode = mode; key->mesh = (u32)mesh; key->rings = (u32)rings;
-    key->opacity = g_los_overlay_opacity; key->grid = g_los_overlay_grid_metres; key->sequence = h->sequence;
+    key->opacity = g_los_overlay_opacity; key->grid = g_los_overlay_grid_metres; key->colors[0] = g_co[CO_GRID]; key->colors[1] = g_co[CO_EDGE]; key->sequence = h->sequence;
 }
 static void los_record_update(const los_overlay_frame *frame, u32 mode, int mesh, int rings)
 {

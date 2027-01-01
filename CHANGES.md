@@ -3,7 +3,7 @@
 Written for the author of the original DUI, so "you" and "your" mean fmdostoyevskiy.
 
 Based on `852908f` ("Update README.md"), for executable build 131544. Each new feature has its own setting, on the
-options page and in `dui.ini`. The LoS speed-up, the reverse colour and the fixes to order lines have none.
+options page and in `dui.ini`. The LoS speed-up and the fixes to order lines have none.
 
 The largest gain is in the LoS mesh, so that comes first.
 
@@ -131,6 +131,13 @@ the ground at most.
 - White is left as it was, so the grid and the flight paths look the same.
 - A model of the whole chain gives the colours seen in the screenshots to within a few units for red and violet.
 - The brightness depends on the scene, so a middle value is used. Not yet seen in a match.
+
+**Colours of your choice** (`src/colors.h`, `[colors]` in `dui.ini`, the options page's fifth tab, COLORS). 24 colours: each kind of order,
+target squares, bought units, flight paths, bombing markers, artillery rings, hidden ground and its edge, the front armor cone,
+the resupply radius and the ruler.
+- A row has a field of 39 colours to click and RESET. Changes show at once. Any other colour goes into the file as RRGGBB.
+- The defaults are the colours from before. The artillery ring's darker and lighter shades follow the one picked.
+- Detection rings and weapon rings keep their colours, which carry a meaning. Not yet tried in the game.
 
 ## Changed defaults
 

@@ -852,9 +852,12 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
      * shade; rounds that will never fire opaque black (user, 2026-12-13: the old #191919 near-black read the same as
      * the dark base, so a stopped gun was hard to see). A landed round shows the dark base again. A smoke
      * countdown: a light band on the ring in that same black (user, 2026-12-13: the gray ring did not stand out). */
-    u32 light = m->mine ? GP_PLAYER_SELF_LIGHT : GP_PLAYER_ALLY_LIGHT;
-    u32 c_base = GP_ARGB(m->lingering ? GP_BLOCK_22 : m->mine ? GP_PLAYER_SELF_DARK : GP_PLAYER_ALLY_DARK);
-    u32 c_aim = GP_ARGB(m->mine ? GP_PLAYER_SELF : GP_PLAYER_ALLY);
+    /* The player's own choice (colors.h) is the label colour's part; the other shades follow it. */
+    u32 which = m->mine ? CO_SALVO_OWN : CO_SALVO_ALLY;
+    u32 light = co_shade(which,(m->mine ? GP_PLAYER_SELF_LIGHT : GP_PLAYER_ALLY_LIGHT) >> 8,110) << 8 | 0xFF;
+    u32 dark = co_shade(which,(m->mine ? GP_PLAYER_SELF_DARK : GP_PLAYER_ALLY_DARK) >> 8,-140) << 8 | 0xCC;
+    u32 c_base = GP_ARGB(m->lingering ? GP_BLOCK_22 : dark);
+    u32 c_aim = co_argb((m->mine ? GP_PLAYER_SELF : GP_PLAYER_ALLY) & 0xFF,which);
     u32 c_light = GP_ARGB(light), c_air = c_light, c_dark = GP_ARGB(GP_BLOCK_22);
     u32 c_outline = GP_ARGB(GP_BLOCK_6);
     /* od_render draws strips last first, so the top layer goes in first. */
