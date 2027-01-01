@@ -558,7 +558,7 @@ static int orders_test_main(void)
     refresh();
     f = published();
     const od_strip *hunt = &f->strip[0];
-    CHECK(hunt->colour == (OD_ALPHA_CURRENT << 24 | 0xFFA845) && !gaps(f,&f->strip[1]));
+    CHECK(hunt->colour == (OD_ALPHA_CURRENT << 24 | 0xFFB000) && !gaps(f,&f->strip[1]));
     u32 hunt_gaps = gaps(f,hunt);
     CHECK(hunt_gaps > 1 && hunt_gaps < hunt->pairs/2 && !(f->p[hunt->start+(hunt->pairs-2)*2].state & OD_POINT_GAP));
     render();
@@ -568,7 +568,7 @@ static int orders_test_main(void)
 
     /* Fast move is the palette's steel blue, a plain move cyan: the executing group's options byte +1 is 0 for a fast
      * move (the game's FXFeedbackFastMove choice); the road policy does not tell them apart. */
-    u32 quick = OD_ALPHA_CURRENT << 24 | 0x517A8C;
+    u32 quick = OD_ALPHA_CURRENT << 24 | 0x1E2894;
     *(u32 *)(state[0]+0x10) = tokens[0x18/4];
     group0[OD_GROUP_OPTIONS+1] = 0;
     for (int road = 0; road < 3; road++) {
@@ -599,11 +599,11 @@ static int orders_test_main(void)
     *(u32 *)(group0+0x88) = tokens[0x58/4];
     refresh();
     f = published();
-    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0x7A3D9C));
+    CHECK(f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0x9A3DFF));
     CHECK(los_close(centre(f,&f->strip[2],0,0),400,.01f) && los_close(centre(f,&f->strip[2],0,1),100,.01f));   /* reversed */
     *(u32 *)(group0+0x88) = tokens[0x4C/4];
     refresh();
-    CHECK(published()->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xFFA845) && gaps(published(),&published()->strip[0]));
+    CHECK(published()->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0xFFB000) && gaps(published(),&published()->strip[0]));
     /* Not a movement: the follower keeps the plain move look rather than an attack's to its slot. */
     *(u32 *)(group0+0x88) = tokens[0x24/4];
     refresh();
@@ -630,7 +630,7 @@ static int orders_test_main(void)
     *(u32 *)(state[0]+0x10) = tokens[0x58/4];
     refresh();
     f = published();
-    CHECK(f->h.strips == 5 && f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0x7A3D9C));
+    CHECK(f->h.strips == 5 && f->strip[0].colour == (OD_ALPHA_CURRENT << 24 | 0x9A3DFF));
     for (u32 k = 0; k < 2; k++) {
         const od_strip *h = &f->strip[2-k];
         float wx = centre(f,h,0,0), wy = centre(f,h,0,1), px = centre(f,h,1,0), py = centre(f,h,1,1);
@@ -761,7 +761,7 @@ static int orders_test_main(void)
     /* A queued fast move: its group's options byte +1 is 0 already while it waits. */
     group1[OD_GROUP_OPTIONS+1] = 0;
     refresh();
-    CHECK(published()->strip[2].colour == (OD_ALPHA_QUEUED << 24 | 0x517A8C));
+    CHECK(published()->strip[2].colour == (OD_ALPHA_QUEUED << 24 | 0x1E2894));
     group1[OD_GROUP_OPTIONS+1] = 1;
     refresh();
     {

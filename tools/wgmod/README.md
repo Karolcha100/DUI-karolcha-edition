@@ -255,8 +255,8 @@ A unit moving in its stack's formation shows its stack's order (move, fast move,
 | move, follow | cyan | arrowhead |
 | supply (resupply a unit, ask for or fetch supply) | supply yellow, as the LoS supply ring | arrowhead |
 | fast move | steel blue | arrowhead |
-| reverse | dark violet, solid | two wide arrowheads (`<<`) pointing back towards the unit |
-| hunt (attack-move) | orange, hatched (45 m dashes, 30 m gaps) | arrowhead |
+| reverse | violet, solid | two wide arrowheads (`<<`) pointing back towards the unit |
+| hunt (attack-move) | amber, hatched (45 m dashes, 30 m gaps) | arrowhead |
 | attack, fire position | red, straight | circle on the target, no arrowhead |
 | unload | none in place; green if it has somewhere to go | green circle |
 | evacuate (aircraft) | none | gold circle, only when queued |

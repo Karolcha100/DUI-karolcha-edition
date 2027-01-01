@@ -2,7 +2,7 @@
 
 What everything on screen means and how to use it.
 
-- **[Part 1: new in the Karolcha edition](#part-1-new-in-the-karolcha-edition)**: [targets](#squares-around-targets) · [order lines](#order-lines) · [bought units](#bought-units) · [aircraft](#aircraft) · [bell and binoculars](#bell-and-binoculars) · [banners](#banners) · [ruler](#ruler) · [layers without Alt](#sight-and-range-layers-without-alt) · [status tiles](#status-tiles) · [start of a match](#start-of-a-match) · [options page](#options-page)
+- **[Part 1: new in the Karolcha edition](#part-1-new-in-the-karolcha-edition)**: [targets](#squares-around-targets) · [order lines](#order-lines) · [bought units](#bought-units) · [aircraft](#aircraft) · [bell and binoculars](#bell-and-binoculars) · [banners](#banners) · [ruler](#ruler) · [layers without Alt](#sight-and-range-layers-without-alt) · [status tiles](#status-tiles) · [start of a match](#start-of-a-match) · [colours](#colours) · [sounds](#sounds) · [options page](#options-page)
 - **[Part 2: everything from the original DUI](#part-2-everything-from-the-original-dui)**: [keys](#keys-and-clicks) · [line of sight](#line-of-sight) · [orders](#orders-on-the-ground) · [artillery ring](#artillery-ring) · [unit panel](#unit-panel) · [unit labels](#unit-labels) · [tabs](#unit-group-and-airport-tabs) · [right-side rail](#right-side-rail) · [event log](#event-log) · [small changes](#small-changes)
 - **[If something is wrong](#if-something-is-wrong)**
 
@@ -86,6 +86,31 @@ Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its
 ## Start of a match
 *HUD > "OPEN WHEN A MATCH STARTS"* picks what is open: the airport tab (once you have planes), the control groups or the 3D view. The first two share one place.
 
+## Colours
+The *COLORS* tab has a row for each thing the mod draws on the ground: every kind of order, target squares, bought units, flight paths, bombing markers, artillery rings, the line of sight mesh and the ruler.
+
+1. Click a colour in the row's palette. It shows on the ground at once, and the box beside the palette is the colour in use.
+2. **RESET** brings the default back. It is grey when the row already has it.
+
+Any other colour can be written in `dui.ini` under `[colors]`, as six hex digits such as `9A3DFF`. Spotting, exposure and weapon range rings keep their colours, because those carry a meaning.
+
+**True colours on the ground,** at the top of the tab, is on by default. Off, everything except white is much paler, as in the original.
+
+## Sounds
+The *SOUNDS* tab has a row for each of 39 events: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match.
+
+1. Click the sound in a row. A grid of all sounds opens: **green** are the game's, **blue** those in the folder `sounds`, and OFF is silence.
+2. Click one. It plays, is chosen and saved; the white frame marks it. **BACK** returns to the list.
+3. **PLAY** in the list plays the chosen one again.
+
+The game's own sounds can only be heard in the tab during a battle.
+
+The mod comes with three sounds, used by default: `air-alarm` for enemy aircraft, `unit-attacked` for the bell and `enemy-detected` for the binoculars. If you kept your old `dui.ini`, pick them here.
+
+**To add your own,** put `.wav` files into the folder `sounds` beside `dui.dll` and open the tab again. Convert MP3 and OGG files to WAV first. Their volume follows Windows, not the game's sound settings. If a chosen file is missing, the game's alarm plays instead.
+
+Lists of sounds, separate sounds for PACT and sounds for single zones are set [in the file](#event-log).
+
 ## Options page
 Larger text, scrolling with the wheel or the bar, and sliders for numbers. A dragged value counts when you let go. *HUD > "Size of this menu"* changes the text size.
 
@@ -130,9 +155,9 @@ Select your units to see where they are going. The current order follows the pla
 | Order | Line | End |
 |---|---|---|
 | Move | light blue | arrow |
-| Fast move | blue | arrow |
+| Fast move | dark blue | arrow |
 | Reverse | violet | two arrowheads pointing back |
-| Attack-move | orange, dashed | arrow |
+| Attack-move | amber, dashed | arrow |
 | Attack, fire position | red | circle on the target |
 | Unload | green, or none if done on the spot | green circle |
 | Load | pale green | circle at both ends |
@@ -140,7 +165,7 @@ Select your units to see where they are going. The current order follows the pla
 | Land, climb, descend | none | circle around the helicopter |
 | Evacuate (planes, queued) | none | gold circle |
 
-The violet for reverse and the circle for landing are [changes of this edition](#order-lines). The map's light still tints them a little. Switch: *COLORS > "True colours on the ground"*; off, they are much paler. These are the defaults: choose your own on the *COLORS* tab. Lines stay for a second after you deselect, then fade. You never see enemy or allied orders.
+The violet for reverse and the circle for landing are [changes of this edition](#order-lines). The map's light still tints them a little. Switch: *COLORS > "True colours on the ground"*; off, they are much paler. These are the defaults: [choose your own](#colours) on the *COLORS* tab. Lines stay for a second after you deselect, then fade. You never see enemy or allied orders.
 
 ## Artillery ring
 Appears when you or an ally order indirect fire at a point. The inside of the ring is where shells can land. If they land wider, the ring grows. Blue is yours, green an ally's, with four letters of their name.
@@ -237,9 +262,7 @@ Useful settings under *EVENTS*:
 - **Damage / suppression worth a row:** filters out light hits. Hits on one unit add up for 6 seconds.
 - **Merge repeated events:** one row instead of many.
 
-**Your own sounds.** The *SOUNDS* tab has a row for each event: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match. Click its sound to open a grid of all of them, green for the game's and blue for yours; a click there plays and chooses one. **PLAY** plays the chosen one again. The mod comes with three: `air-alarm` for enemy aircraft, `unit-attacked` for the bell and `enemy-detected` for the binoculars. Put your own `.wav` files into the folder `sounds` beside `dui.dll` (it is made when you open the tab) and open the tab again. MP3 and OGG files have to be converted to WAV. The game's own sounds can only be heard in the tab during a battle.
-
-For more, in `dui.ini` under `[event_sounds]`, set an event to `0` (silent), `1` (alarm), `native` (the game's sound) or a WAV file such as `sounds/lost.wav`. Put `|` between several files to get a random one. Add `_red` to an event's name for a different sound when you play PACT. `[objective:ALPHA]` sections set text and sound for one zone.
+**Sounds** are chosen on the *SOUNDS* tab, described in [part 1](#sounds). For more, in `dui.ini` under `[event_sounds]`, set an event to `0` (silent), `1` (alarm), `native` (the game's sound) or a WAV file such as `sounds/lost.wav`. Put `|` between several files to get a random one. Add `_red` to an event's name for a different sound when you play PACT. `[objective:ALPHA]` sections set text and sound for one zone.
 
 ## Small changes
 - **Airport:** planes show the seconds until they are ready.
@@ -255,8 +278,9 @@ For more, in `dui.ini` under `[event_sounds]`, set an event to `0` (silent), `1`
 
 | Problem | Try |
 |---|---|
-| Nothing changed in the game | All three files must be next to `WarGame3.exe`. On Linux, set the launch option from the README. The mod works only with game build 131544 |
+| Nothing changed in the game | `version.dll`, `dui.dll` and `dui.ini` must be next to `WarGame3.exe`. On Linux, set the launch option from the README. The mod works only with game build 131544 |
 | No orders, artillery rings or aircraft markers | Switch on *BATTLEFIELD > "Line of sight tool"* |
+| An alert plays the game's alarm instead of its own sound | The folder `sounds` from the package must be beside `dui.dll` |
 | No bell or binoculars | They need the event log and the rail, and one of your own units selected |
 | A feature vanished mid-match | After three faults in five seconds the mod switches it off, and leaves it off at the next start. Delete `dui.fault` in the game folder to get it back |
 | Anything else | [Report it](https://github.com/Karolcha100/DUI-karolcha-edition/issues) with `dui.log` from the game folder. Copy it before you start the game again, because each start overwrites it |

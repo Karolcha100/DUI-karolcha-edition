@@ -1,7 +1,7 @@
 /* [colors]: the colours of what the mod draws on the ground, RRGGBB in dui.ini, and the options page's COLORS tab
  * (settings_layout.h). Read on every use, so a change shows at once. How strong each thing is (its alpha) stays as designed.
- * Reverse is not the game's: a dark, dull violet (user, 2026-12-30: burnt orange was close to a hunt's orange, then pink was
- * too bright). Pure: no game, no windows.h. Requires u32; game_palette.h explains where the defaults come from. */
+ * Fast move, reverse and attack-move are the user's own (2027-01-01), picked once the ground showed true colours; before
+ * that, reverse went from burnt orange (close to a hunt's) through pink (too bright) to a dull violet. Pure: no game, no windows.h. Requires u32; game_palette.h explains where the defaults come from. */
 #ifndef WGMOD_COLORS_H
 #define WGMOD_COLORS_H
 
@@ -10,9 +10,9 @@
 /* name, key in dui.ini, default. tests/check-config.py and check-settings.py read these lines. */
 #define CO_LIST(X) \
     X(MOVE,"move",0x75FFFF) \
-    X(FAST,"fast_move",0x517A8C) \
-    X(REVERSE,"reverse",0x7A3D9C) \
-    X(HUNT,"attack_move",0xFFA845) \
+    X(FAST,"fast_move",0x1E2894) \
+    X(REVERSE,"reverse",0x9A3DFF) \
+    X(HUNT,"attack_move",0xFFB000) \
     X(ATTACK,"attack",0xFF0000) \
     X(UNLOAD,"unload",0x7FFF75) \
     X(LOAD,"load",0x9FD099) \

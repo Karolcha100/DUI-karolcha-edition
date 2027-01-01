@@ -119,7 +119,7 @@ the battlefield labels and in the selection panel.
 **Open when a match starts** (`[selection] start_airport=1`, `start_groups=0`, `start_3d=0`). Before, no tab was open and the
 3D button kept its state from match to match.
 
-**Reverse orders are dark violet** instead of burnt orange, which was close to a hunt's orange.
+**Reverse orders are violet** instead of burnt orange, which was close to a hunt's orange.
 
 The violet, and the blue and red of the bought units' arrows, are not from the game's palette.
 
@@ -130,15 +130,16 @@ the ground at most.
 - Colours are now turned into light first and drawn with the shader's other style, which covers fully.
 - White is left as it was, so the grid and the flight paths look the same.
 - A model of the whole chain gives the colours seen in the screenshots to within a few units for red and violet.
-- The brightness depends on the scene, so a middle value is used. Not yet seen in a match.
+- The brightness depends on the scene, so a middle value is used. Seen in matches, on Linux.
 
 **Colours of your choice** (`src/colors.h`, `[colors]` in `dui.ini`, the options page's fifth tab, COLORS). 24 colours: each kind of order,
 target squares, bought units, flight paths, bombing markers, artillery rings, hidden ground and its edge, the front armor cone,
 the resupply radius and the ruler.
 - A row has a field of 39 colours to click and RESET. Changes show at once. Any other colour goes into the file as RRGGBB.
-- The defaults are the colours from before. The artillery ring's darker and lighter shades follow the one picked; the ring
+- The defaults are the colours from before, except fast move (dark blue `1E2894`), reverse (violet `9A3DFF`) and attack-move (amber
+  `FFB000`), which the edition's owner picked in the game. The artillery ring's darker and lighter shades follow the one picked; the ring
   itself is a brighter blue (an ally's: green), as the label colour it had is nearly black once it is shown as it is.
-- Detection rings and weapon rings keep their colours, which carry a meaning. Not yet tried in the game.
+- Detection rings and weapon rings keep their colours, which carry a meaning. Tried in the game, on Linux.
 
 **Markers readable from afar** (`[artillery] text_size`, `text_scaling`, `[aircraft] bomb_text_size`, `bomb_text_scaling`; 120 % and 50 %). The text of salvo and bombing markers had a fixed size on the ground and was
 a few pixels high from a high camera. Now it grows as the camera goes up, at 100 % scaling enough for a least size on screen, and is drawn
@@ -146,7 +147,7 @@ a few pixels high from a high camera. Now it grows as the camera goes up, at 100
 - The render thread sizes it again in every frame, so it changes smoothly while the producer runs 30 times a second.
 - Its plate came out gray, for the reason under "True colours on the ground"; it is dark now, and denser.
 - The X's arms, the ring's band and its outline have a least width on screen. The ring's radius stays the real one.
-- Checked with a camera 300 m to 10 km away in the host tests; not yet seen in a match.
+- Checked with a camera 300 m to 10 km away in the host tests, and seen in matches on Linux.
 
 **Sounds of your choice** (`src/sound_choice.h`, the options page's sixth tab, SOUNDS). `[event_sounds]` could only be set in the file.
 - Each of the 39 events has the game's cues, the `.wav` files of the folder `sounds` beside `dui.dll`, and what `dui.ini` had before,

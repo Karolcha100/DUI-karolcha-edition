@@ -2,7 +2,7 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
-## Next version
+## v1.0-karolcha.7
 - **A SOUNDS tab on the options page.** Pick what each of 39 events plays: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match. A click on a sound opens a grid of all of them: the game's are green, yours blue. For your own sounds, put .wav files into the folder `sounds` beside `dui.dll` and open the tab; no restart needed.
 
   <img width="812" alt="The SOUNDS tab: a row for each event with its sound and a PLAY button" src="docs/screenshots/15-sounds.png" />
@@ -22,7 +22,8 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
 
   <img width="796" alt="The COLORS tab: a field of colours and a RESET button for each kind of order" src="docs/screenshots/14-colors.png" />
 
-  *The COLORS tab. The box on the left is the colour in use, the white frame marks it in the palette. RESET is lit where the colour is not the default: here fast move, reverse and attack-move.*
+  *The COLORS tab. The box on the left is the colour in use, the white frame marks it in the palette. RESET lights up where the colour is not the default; the three lit here have become the defaults since.*
+- **New default colours** for three orders: fast move is dark blue, reverse a brighter violet, attack-move amber. They also show if you keep your old `dui.ini`.
 - **Helicopters' Shift orders in the air.** The white dashes go on past the current move, through each queued order, fainter and with their own arrowheads.
 - **Colours on the ground are close to what they should be.** Violet is violet and blue is blue; before, both came out nearly white. Lines also cover the ground better. Switch: COLORS, "True colours on the ground".
 
