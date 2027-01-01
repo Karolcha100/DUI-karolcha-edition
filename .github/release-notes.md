@@ -1,7 +1,7 @@
 DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
 
 ## New in v1.0-karolcha.10
-- **Smooth line of sight.** Hidden ground is now one surface with a rounded edge instead of squares. It is worked out from where you see the vehicle, not from the five places a second the game moves it to, so the edge glides along with it. One to four processor threads do the work from a copy of the map, which is made in the first seconds of a match. Smoke counts as before. There are no grid lines on it by default; SIGHT > "Grid spacing" (`[los] grid_m`) brings them back. Squads in buildings have it too: what any firing position of their block sees. It needs about 100 MB of memory.
+- **Smooth line of sight.** Hidden ground is now one surface with a rounded edge instead of squares. It is worked out from where you see the vehicle, not from the five places a second the game moves it to, so the edge glides along with it. One to four processor threads do the work from a copy of the map, which is made at the start of a match: in two seconds on one computer, in about half a minute on a slower one. Until then you see the grid. Smoke counts as before. There are no grid lines on it by default; SIGHT > "Grid spacing" (`[los] grid_m`) brings them back. Squads in buildings have it too: what any firing position of their block sees. It needs about 100 MB of memory.
 
   <img width="760" alt="The smooth line of sight follows the mouse over fields and a river" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.10/docs/screenshots/21-smooth-los.gif" />
 
@@ -29,7 +29,7 @@ Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karol
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton), three of them online: one with a player without the mod, one with a player using the original DUI (`.6`), and one of 27 minutes with a test build of `.10`. None of them went out of sync, and the replay of the second gave the same simulation at all 144 moments compared. The final code of `.10` has been played offline. Never run on native Windows.
+**Testing so far:** a handful of matches on Linux (Proton) and one on Windows. Three of those on Linux were online: one with a player without the mod, one with a player using the original DUI (`.6`), and one of 27 minutes with a test build of `.10`. None of them went out of sync, and the replay of the second gave the same simulation at all 144 moments compared. The released `.10` has been played against bots on Windows, with every feature installed and no errors in the log. Online play on Windows is still untested.
 
 [How to use it](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/GUIDE.md)
 

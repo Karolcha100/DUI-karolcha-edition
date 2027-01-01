@@ -236,7 +236,7 @@ The shipped `dui.ini` and the code's fallbacks follow the edition owner's own se
 - In twelve bomb runs the drop came within 0.15 s of the forecast. The first impact came up to 3.6 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
 - **Not confirmed in a match yet:** the pause and one-shot settings, and the LoS speed-up measured in
-  game. Nothing was run on native Windows.
+  game. Later, `v1.0-karolcha.10` was played in one match against bots on Windows, without errors in its log.
 
 **Multiplayer sync.** Two network matches have been played, each two players against two AIs. Both ended normally, with no
 out-of-sync error and no faults in `dui.log`.

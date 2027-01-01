@@ -3,7 +3,7 @@
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
 ## v1.0-karolcha.10
-- **Smooth line of sight.** Hidden ground is now one surface with a rounded edge instead of squares. It is worked out from where you see the vehicle, not from the five places a second the game moves it to, so the edge glides along with it. One to four processor threads do the work from a copy of the map, which is made in the first seconds of a match. Smoke counts as before. There are no grid lines on it by default; SIGHT > "Grid spacing" (`[los] grid_m`) brings them back. Squads in buildings have it too: what any firing position of their block sees. It needs about 100 MB of memory.
+- **Smooth line of sight.** Hidden ground is now one surface with a rounded edge instead of squares. It is worked out from where you see the vehicle, not from the five places a second the game moves it to, so the edge glides along with it. One to four processor threads do the work from a copy of the map, which is made at the start of a match: in two seconds on one computer, in about half a minute on a slower one. Until then you see the grid. Smoke counts as before. There are no grid lines on it by default; SIGHT > "Grid spacing" (`[los] grid_m`) brings them back. Squads in buildings have it too: what any firing position of their block sees. It needs about 100 MB of memory.
 
   <img width="760" alt="The smooth line of sight follows the mouse over fields and a river" src="docs/screenshots/21-smooth-los.gif" />
 
@@ -14,6 +14,7 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
 - **Every ring around a unit follows the vehicle you see** instead of moving in steps ahead of it: spotting and stealth rings, weapon ranges, resupply radius, the front armor cone with its turning, and the names on them.
 - **The double ring around the unit whose sight is shown** does so too. Its size and how much it grows with distance can be set under SIGHT (`[los] mark_size`, `mark_scaling`).
 - **The options page shows what settings cost.** Settings that matter for the frame rate say NONE, LOW, MEDIUM or HIGH as they are set now. A bar at the top adds them up and names the largest. After a battle it also shows how long the mod's drawing on the ground took per frame. The bar is an estimate; that time is measured.
+- **First match on Windows.** A friend played `.10` against bots on Windows. Their `dui.log` shows every feature installed and no errors. All testing before that was on Linux with Proton.
 
 ## v1.0-karolcha.9
 - **An ARROWS tab on the options page.** It lists every kind of arrow with a sample, flight paths of planes and helicopters included. Click one, or "All arrows", and pick from samples: a line, dashes, dots, or dashes and dots, and none to three arrowheads. Below are its width and strength, the size of the arrowheads, and a border in a colour of your choice. Arrows now come with a thin border by default, and a reverse with three arrowheads.
