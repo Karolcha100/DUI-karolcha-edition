@@ -22,14 +22,14 @@ Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karol
 - Order lines that stay readable from a high camera, whole with many units, and on the road on long drives; landing helicopters show a circle instead of a stray line
 - Arrows for bought units that have not arrived yet
 - Distance ruler (DIST) and line of sight layers that stay on without Alt
-- Line of sight that follows a moving unit in full detail, out to 3500 m for every unit
+- Smooth line of sight that glides along with a moving unit, drawn as far as you like up to 7000 m
 - An options page in ten tabs, where every switch works at once, with a self-test
 - Your choice of arrow styles, colours and sounds, on tabs of their own
 - Names and size of status tiles, violet reverse orders, choice of the tabs open at the start
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton), two of them online, one with a player without the mod and one with a player using the original DUI. Those two were played with earlier versions of this edition (the second with `.6`). Version `.8` passed its self-test in a battle against bots, 113 steps without a problem; `.9` has been played against bots. Both stayed in sync, and the replay of the second gave the same simulation at all 144 moments compared. Never run on native Windows.
+**Testing so far:** a handful of matches on Linux (Proton), three of them online: one with a player without the mod, one with a player using the original DUI (`.6`), and one of 27 minutes with a test build of `.10`. None of them went out of sync, and the replay of the second gave the same simulation at all 144 moments compared. The final code of `.10` has been played offline. Never run on native Windows.
 
 [How to use it](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/GUIDE.md)
 
