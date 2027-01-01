@@ -655,6 +655,32 @@ static void od_altitude_say(u32 id, const od_params *p, const od_order *o, const
     sb_log(&b);
 }
 
+/* Where an order of this style takes the unit from `end`, or what it is aimed at: 0 nowhere known, 1 goal, 2 it happens
+ * in place (goal = end). Shared by the lines on the ground and the helicopters' dashes (aircraft.h). */
+static int od_goal(const od_order *o, const od_params *p, u32 style, u32 team, const float end[2], float goal[2])
+{
+    float target[3];
+    u32 unit_target;
+    /* Landing, climbing and descending happen where the helicopter is. What such an order carries as a destination or click
+     * point is no place to go to: drawn, the line ran to the edge of the map (user, 2026-12-31). */
+    if (style == OD_ALTITUDE) { goal[0] = end[0]; goal[1] = end[1]; return 2; }
+    if (p->target != 0xFFFFFFFFu && od_aim_point(p->target,team,target,&unit_target)) {
+        goal[0] = target[0]; goal[1] = target[1];
+        od_log_once(OD_DIAG_TARGET,"dui: orders: drawing an order to a visible target\n");
+        return 1;
+    }
+    if (p->has_dest) { goal[0] = p->dest[0]; goal[1] = p->dest[1]; return 1; }
+    /* Unload where it stands. An evacuate shows only as the circle ending the line before it (cap). */
+    if (style == OD_UNLOAD) { goal[0] = end[0]; goal[1] = end[1]; return 2; }
+    /* A queued movement without parameters goes to the unit's slot, else its group's click point. */
+    if (o->has_place && style != OD_ATTACK && style != OD_LOAD && style != OD_EVACUATE) {
+        goal[0] = o->place[0]; goal[1] = o->place[1];
+        od_log_once(OD_DIAG_PLACE,"dui: orders: a queued order without parameters goes to its slot or click point\n");
+        return 1;
+    }
+    return 0;
+}
+
 /* One order of unit id, from end (where the previous one leaves the unit), which it advances; alpha is the line's
  * full alpha (WARNO's 160). cap is the next order's marker style (od_end_marker) and cap_alpha its alpha: a line with
  * an arrowhead ends in that order's circle instead, and 1 is returned. marked: this order is such a circle, already
@@ -675,24 +701,10 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
                  !o->current);
     if (marked) return 0;
     const od_look *look = &g_od_looks[style];
-    float target[3], goal[2];
-    int in_place = 0;
-    u32 unit_target;
-    /* Landing, climbing and descending happen where the helicopter is. What such an order carries as a destination or click
-     * point is no place to go to: drawn, the line ran to the edge of the map (user, 2026-12-31). */
-    if (style == OD_ALTITUDE) { goal[0] = end[0]; goal[1] = end[1]; in_place = 1; od_altitude_say(id,&p,o,end); }
-    else if (p.target != 0xFFFFFFFFu && od_aim_point(p.target,team,target,&unit_target)) {
-        goal[0] = target[0]; goal[1] = target[1];
-        od_log_once(OD_DIAG_TARGET,"dui: orders: drawing an order to a visible target\n");
-    } else if (p.has_dest) { goal[0] = p.dest[0]; goal[1] = p.dest[1]; }
-    /* Unload where it stands. An evacuate shows only as the circle ending the line before it (cap). */
-    else if (style == OD_UNLOAD) { goal[0] = end[0]; goal[1] = end[1]; in_place = 1; }
-    /* A queued movement without parameters goes to the unit's slot, else its group's click point. */
-    else if (o->has_place && style != OD_ATTACK && style != OD_LOAD && style != OD_EVACUATE) {
-        goal[0] = o->place[0]; goal[1] = o->place[1];
-        od_log_once(OD_DIAG_PLACE,"dui: orders: a queued order without parameters goes to its slot or click point\n");
-    }
-    else return 0;
+    float goal[2];
+    int where = od_goal(o,&p,style,team,end,goal), in_place = where == 2;
+    if (style == OD_ALTITUDE) od_altitude_say(id,&p,o,end);
+    if (!where) return 0;
     u32 colour = alpha << 24 | look->rgb, n = 0;
     /* The land handler keeps the last move's route after it ends: an order in place has none of its own. */
     if (look->line && o->current && look->route && !in_place) n = od_route(id,end,goal,path);
@@ -821,6 +833,21 @@ static int od_group_slot(const u8 *g, u32 id, float place[3])
     return 0;
 }
 
+/* Unit id's share of a queued order (not the front one); its alpha is the caller's. 0 when the group is not found. */
+static int od_queued_order(u32 group, u32 id, od_order *o)
+{
+    const u8 *g = sim_module(1,0x88,group,OD_VT_GROUP);
+    if (!mapped_ptr(g,OD_GROUP_OPTIONS+2)) { od_log_once(OD_DIAG_QUEUE_MISSING,"dui: orders: a queued order's group was not found\n"); return 0; }
+    o->token = o->look = od_group_token(g);
+    o->params = (const u8 *)*(const u32 *)(g+0x90);
+    o->options1 = g[OD_GROUP_OPTIONS+1];
+    if (!od_group_slot(g,id,o->place)) memcpy(o->place,g+0xBC,12);
+    o->has_place = los_finite(o->place[0]) && los_finite(o->place[1]);
+    o->leg = group;      /* the order's own id: it keeps its route as those before it are done */
+    o->current = 0;
+    return 1;
+}
+
 static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
 {
     float position[3];
@@ -857,16 +884,9 @@ static void od_unit(od_frame *f, const u8 *unit, u32 id, u32 alpha, u32 team)
         orders[n].current = 1; orders[n].has_place = 0; orders[n++].alpha = alpha*OD_ALPHA_CURRENT/255;
     }
     for (u32 i = 1; i < count && i <= OD_MAX_QUEUED; i++) {
-        const u8 *g = sim_module(1,0x88,group[i],OD_VT_GROUP);
-        if (!mapped_ptr(g,OD_GROUP_OPTIONS+2)) { od_log_once(OD_DIAG_QUEUE_MISSING,"dui: orders: a queued order's group was not found\n"); continue; }
+        if (!od_queued_order(group[i],id,&orders[n])) continue;
         od_log_once(OD_DIAG_QUEUE,"dui: orders: drawing queued (Shift) orders\n");
-        orders[n].token = orders[n].look = od_group_token(g);
-        orders[n].params = (const u8 *)*(const u32 *)(g+0x90);
-        orders[n].options1 = g[OD_GROUP_OPTIONS+1];
-        if (!od_group_slot(g,id,orders[n].place)) memcpy(orders[n].place,g+0xBC,12);
-        orders[n].has_place = los_finite(orders[n].place[0]) && los_finite(orders[n].place[1]);
-        orders[n].leg = group[i];      /* the order's own id: it keeps its route as those before it are done */
-        orders[n].current = 0; orders[n++].alpha = alpha*OD_ALPHA_QUEUED/255;
+        orders[n++].alpha = alpha*OD_ALPHA_QUEUED/255;
     }
     int marked = 0;
     for (u32 i = 0; i < n; i++) {

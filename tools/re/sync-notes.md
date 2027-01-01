@@ -28,6 +28,9 @@ path finder (below).
 A solo match of 3:30 with a planned route, the bell and the binoculars in use gave the same hashes as its replay at all 21
 moments (2026-12-31).
 
+A network match on `v1.0-karolcha.6` (two players and two AIs, 24 minutes, 2026-12-31, the other player with the original DUI)
+gave the same hashes as its replay at all 144 moments. Bought units' routes, Shift routes, squares and the sight fan were in use.
+
 A network match (two players and two AIs, 2026-12-30) ran for at least 28 minutes, the other player without the mod, and
 ended normally: no out-of-sync error, no fault in `dui.log`. The first
 version of the hash had unit ids in it. Those are not the same on every client (ghosts of bought units take places in the same

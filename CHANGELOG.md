@@ -2,6 +2,9 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
+## Next version
+- **Helicopters' Shift orders in the air.** The white dashes go on past the current move, through each queued order, fainter and with their own arrowheads.
+
 ## v1.0-karolcha.6
 - **Shift orders follow the way the unit will take,** by road for a fast move, before the unit gets to them. Switch: BATTLEFIELD, "Shift orders along their route".
 - **Line of sight works with several units selected.** It shows one of them; Tab or picking a stack in the unit panel moves it to another. Before, it followed the mouse.

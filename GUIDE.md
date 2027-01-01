@@ -39,7 +39,7 @@ Switch: *BATTLEFIELD > "Bought units on their way"*.
 - `~` is an estimate, as during take-off. `--` means the present course does not lead over the target.
 - Bombs only, no missiles. Enemy bombing is never shown.
 
-**Flight paths.** White dashes show where your planes and helicopters are going, turns included.
+**Flight paths.** White dashes show where your planes and helicopters are going, turns included. A helicopter's dashes go on through its Shift orders, fainter, above the arrows on the ground.
 
 **Enemy aircraft.** When your side first sees an enemy plane, you get an alarm, a banner and a log row. The type is named once the plane is identified. After 30 seconds out of sight, the plane counts as new.
 

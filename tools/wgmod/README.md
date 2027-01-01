@@ -317,7 +317,8 @@ spot share an X. Bomb racks only: missiles have no marker. Enemy bombing is neve
 
 **Flight paths** (`[aircraft] path=1`, the default). White dashes along each of your planes' planned path, at the height
 it flies, independent of `[orders]` and of the selection, with an arrowhead at the end. `[aircraft] helicopters=1` (the
-default) does the same for your helicopters: straight to where they were sent, at their height over the ground below.
+default) does the same for your helicopters: straight to where they were sent, at their height over the ground below, then a fainter leg
+with its own arrowhead for each order queued with Shift that moves them. Landing and attack orders add no leg.
 
 **Orders always on** (`[orders] always=1`, the default). The orders of all your units stay on screen.
 `always_opacity` (percent, default 100) makes those of units that are not selected fainter.
@@ -761,7 +762,7 @@ sample stacks (one unit, one unit firing, four units firing with two carrying pa
 (the batched one by rasterising the vertex and index buffers), checks they're identical and writes the images to
 `build/panel-*.ppm`.
 
-None of the features change the simulation. One network match has been played against a player without the mod, and it stayed in sync; what else was checked
+None of the features change the simulation. Two network matches have been played, one with a player without the mod and one with the original DUI, and both stayed in sync; what else was checked
 is in `../re/sync-notes.md`. To check a match of your own, set `[debug] sync_log=1` in `dui.ini`, play it, watch its replay
 in the same session and run `python3 tests/compare-sync.py dui.log`: the numbers of both must be the same.
 Reverse-engineering notes and helper scripts are in `../re/`.

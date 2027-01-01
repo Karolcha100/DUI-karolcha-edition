@@ -19,7 +19,7 @@ Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karol
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton), one of them online against a player without the mod, which stayed in sync. A solo match and its replay gave the same simulation at every checked moment. Never run on native Windows, and the online match was played before the routes of bought units, the squares, the order line changes, the new line of sight grid and the Shift routes were added.
+**Testing so far:** a handful of matches on Linux (Proton), two of them online, one with a player without the mod and one with a player using the original DUI. Both stayed in sync, and the replay of the second gave the same simulation at all 144 moments compared. Never run on native Windows.
 
 [How to use it](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/GUIDE.md)
 

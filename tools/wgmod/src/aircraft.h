@@ -15,7 +15,7 @@
  * of the plane, at the height it will fly them, then straight legs through the rest of its waypoints.
  *
  * Helicopters ([aircraft] helicopters): the same dashes from each own helicopter through the points it flies to, held at
- * its height over the ground below the line.
+ * its height over the ground below the line, then to where its orders queued with Shift take it.
  *
  * Spotting ([events] enemy_aircraft): an enemy plane the local team comes to see is handed to the event log. Only its
  * visibility to the team is tested; nothing else of an unseen plane is read, and none is ever drawn (every client holds
@@ -93,7 +93,7 @@ static u32 g_air_seen_count, g_air_last_scan;
 static const void *g_air_world;
 
 enum { AIR_DIAG_SCAN, AIR_DIAG_PLANE, AIR_DIAG_PATH, AIR_DIAG_DRAWN, AIR_DIAG_FULL,
-       AIR_DIAG_SPOTTED, AIR_DIAG_TURRET, AIR_DIAG_HELICOPTER };
+       AIR_DIAG_SPOTTED, AIR_DIAG_TURRET, AIR_DIAG_HELICOPTER, AIR_DIAG_HELICOPTER_QUEUE };
 static volatile u32 g_air_diagnostics;
 static int air_once(u32 stage) { return first_time(&g_air_diagnostics,stage); }
 static u32 g_air_logged_drops, g_air_logged_runs;   /* the first few bomb runs are logged with what they were worked out from */
@@ -666,7 +666,7 @@ static float air_path_height(float x, float y, float z, float over, int *known)
 /* A dashed ribbon at the path's own height, or `over` the ground, with an arrowhead where it ends (not for a patrol,
  * which does not). Samples and dashes are counted from the far end, so they stay where they are while the aircraft flies
  * along them. */
-static void air_emit_path(od_frame *f, const air_path *path, float over)
+static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alpha)
 {
     float total = 0, step = g_od_units*AIR_PATH_STEP_M, half = g_od_units*AIR_PATH_HALF_M;
     for (u32 i = 0; i+1 < path->n; i++) total += od_length(path->p[i+1][0]-path->p[i][0],path->p[i+1][1]-path->p[i][1]);
@@ -684,7 +684,7 @@ static void air_emit_path(od_frame *f, const air_path *path, float over)
         int base_ok, tip_ok;
         float base_z = air_path_height(bx,by,tip[2],over,&base_ok), tip_z = air_path_height(tip[0],tip[1],tip[2],over,&tip_ok);
         od_strip *a = &f->strip[f->h.strips++];
-        a->start = f->h.next; a->pairs = 2; a->colour = AIR_PATH_ALPHA << 24 | 0xFFFFFF;
+        a->start = f->h.next; a->pairs = 2; a->colour = alpha << 24 | 0xFFFFFF;
         od_point(&f->p[f->h.next++],bx-dy/l*wide,by+dx/l*wide,base_z,base_ok && tip_ok);
         od_point(&f->p[f->h.next++],bx+dy/l*wide,by-dx/l*wide,base_z,base_ok && tip_ok);
         od_point(&f->p[f->h.next++],tip[0],tip[1],tip_z,base_ok && tip_ok);
@@ -695,7 +695,7 @@ static void air_emit_path(od_frame *f, const air_path *path, float over)
     if (pairs > OD_MAX_SAMPLES) { step = total/(float)(OD_MAX_SAMPLES-1); pairs = OD_MAX_SAMPLES; }
     if (!od_room(f,pairs)) return;
     od_strip *s = &f->strip[f->h.strips++];
-    s->start = f->h.next; s->pairs = 0; s->colour = AIR_PATH_ALPHA << 24 | 0xFFFFFF;
+    s->start = f->h.next; s->pairs = 0; s->colour = alpha << 24 | 0xFFFFFF;
     u32 seg = path->n-1;
     float left = head;   /* how far back into segment seg-1 -> seg the next sample lies */
     for (u32 i = 0; i < pairs; i++) {
@@ -722,41 +722,84 @@ static void air_emit_path(od_frame *f, const air_path *path, float over)
     }
 }
 
-/* An own helicopter's way: from where it is through the points it was sent to. */
-static void air_helicopter(od_frame *f, u32 id, air_path *path)
+/* The points a helicopter is flying through now, added to path; their number. 0 while it lands or climbs where it is:
+ * whatever is left there is not its way. For a part of that the helicopter itself does nothing and only its stack's queue
+ * has the order in front (2026-12-31 log). */
+static u32 air_helicopter_now(u32 id, const u8 *h, const u8 *front, air_path *path)
+{
+    const u8 *target = (const u8 *)*(const u32 *)(h+0x1BC), *se = sim_module(0,0xC8,id,OD_VT_STATE_ENGINE);
+    if (!mapped_ptr(target,0x28) || *(const u32 *)target != AIR_VT_HELICOPTER_PATH) return 0;
+    u32 offset;
+    const char *name;
+    if (mapped_ptr(se,0x14) && od_style(*(const u32 *)(se+0x10),&offset,&name) == OD_ALTITUDE) return 0;
+    if (mapped_ptr(front,OD_GROUP_OPTIONS+2) && od_style(od_group_token(front),&offset,&name) == OD_ALTITUDE) return 0;
+    const float *point = (const float *)*(const u32 *)(target+0x20);
+    u32 count = *(const u32 *)(target+0x24);
+    if (!count || count > AIR_MAX_ITEMS || !mapped_ptr(point,count*12)) return 0;
+    for (u32 i = 0; i < count; i++) {
+        const float *last = path->p[path->n-1];
+        if (los_finite(point[i*3]) && los_finite(point[i*3+1]) && od_length(point[i*3]-last[0],point[i*3+1]-last[1]) > 1)
+            air_path_add(path,point[i*3],point[i*3+1],last[2]);
+    }
+    return count;
+}
+
+/* An own helicopter's way: from where it is through the points it was sent to, then to where each order queued with
+ * Shift takes it, fainter and with its own arrowhead, as the arrows on the ground under them. */
+static void air_helicopter(od_frame *f, u32 id, u32 team, air_path *path)
 {
     const u8 *h = sim_module(0,0xA8,id,AIR_VT_HELICOPTER), *unit = od_object(id);
     float at[3];
     if (!mapped_ptr(h,0x1C0) || !od_unit_position(unit,id,at)) return;
-    const u8 *target = (const u8 *)*(const u32 *)(h+0x1BC), *se = sim_module(0,0xC8,id,OD_VT_STATE_ENGINE);
-    if (!mapped_ptr(target,0x28) || *(const u32 *)target != AIR_VT_HELICOPTER_PATH) return;
-    /* Landing or climbing where it is: whatever is left there is not its way. For a part of it the helicopter itself does
-     * nothing and only its stack's queue has the order in front (2026-12-31 log). */
-    u32 offset;
-    const char *name;
-    if (mapped_ptr(se,0x14) && od_style(*(const u32 *)(se+0x10),&offset,&name) == OD_ALTITUDE) return;
     const u8 *queue = od_queue(id);
-    const u32 *group = mapped_ptr(queue,0x24) && *(const u32 *)(queue+0x20) ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
-    const u8 *front = mapped_ptr(group,4) ? sim_module(1,0x88,group[0],OD_VT_GROUP) : 0;
-    if (mapped_ptr(front,OD_GROUP_OPTIONS+2) && od_style(od_group_token(front),&offset,&name) == OD_ALTITUDE) return;
-    const float *point = (const float *)*(const u32 *)(target+0x20);
-    u32 count = *(const u32 *)(target+0x24);
-    if (!count || count > AIR_MAX_ITEMS || !mapped_ptr(point,count*12)) return;
+    u32 queued = mapped_ptr(queue,0x24) ? *(const u32 *)(queue+0x20) : 0;
+    const u32 *group = queued ? (const u32 *)*(const u32 *)(queue+0x1C) : 0;
+    if (queued > 256 || !mapped_ptr(group,queued*4)) queued = 0;
+    const u8 *front = queued ? sim_module(1,0x88,group[0],OD_VT_GROUP) : 0;
     path->n = path->loops = 0;
     air_path_add(path,at[0],at[1],at[2]);
-    for (u32 i = 0; i < count; i++) {
-        const float *last = path->p[path->n-1];
-        if (los_finite(point[i*3]) && los_finite(point[i*3+1]) && od_length(point[i*3]-last[0],point[i*3+1]-last[1]) > 1)
-            air_path_add(path,point[i*3],point[i*3+1],at[2]);
-    }
+    u32 count = air_helicopter_now(id,h,front,path);
+    if (path->n < 2 && queued < 2) return;
     int known;
     float over = at[2]-ar_ground(at[0],at[1],at[2],&known), least = g_od_units*AIR_HOVER_M;
     if (!known) return;   /* the ground below it is asked for; next refresh */
-    air_emit_path(f,path,over > least ? over : least);
-    if (path->n > 1 && air_once(AIR_DIAG_HELICOPTER)) {
-        sbuf b = SBUF(200);
-        sb_s(&b,"dui: aircraft: a helicopter's path drawn, "); sb_x(&b,id); sb_s(&b,", points "); sb_u(&b,count);
-        sb_s(&b,", height over ground "); sb_f(&b,over,1); sb_s(&b,", first point's z less its own "); sb_f(&b,point[2]-at[2],1);
+    float height = over > least ? over : least;
+    if (path->n > 1) {
+        air_emit_path(f,path,height,AIR_PATH_ALPHA);
+        if (air_once(AIR_DIAG_HELICOPTER)) {
+            sbuf b = SBUF(200);
+            sb_s(&b,"dui: aircraft: a helicopter's path drawn, "); sb_x(&b,id); sb_s(&b,", points "); sb_u(&b,count);
+            sb_s(&b,", height over ground "); sb_f(&b,over,1);
+            sb_log(&b);
+        }
+    }
+    float end[2] = {path->p[path->n-1][0],path->p[path->n-1][1]};
+    u32 legs = 0;
+    for (u32 i = 1; i < queued && i <= OD_MAX_QUEUED; i++) {
+        od_order o;
+        od_params p;
+        float goal[2];
+        u32 offset;
+        const char *name;
+        if (!od_queued_order(group[i],id,&o)) continue;
+        u32 style = od_style(o.look,&offset,&name);
+        if (style == OD_EVACUATE) break;   /* it leaves the map: nothing is known of its way there, or after it */
+        /* an attack: it closes in only as far as it must, so the next order starts where this one did, as on the ground */
+        if (!g_od_looks[style].line || style == OD_ATTACK) continue;
+        od_read_params(o.params,&p);
+        if (od_goal(&o,&p,style,team,end,goal) != 1) continue;
+        path->n = 0;
+        air_path_add(path,end[0],end[1],at[2]);
+        air_path_add(path,goal[0],goal[1],at[2]);
+        if (path->n < 2) continue;
+        air_emit_path(f,path,height,OD_ALPHA_QUEUED);
+        end[0] = goal[0]; end[1] = goal[1];
+        legs++;
+    }
+    if (legs && air_once(AIR_DIAG_HELICOPTER_QUEUE)) {
+        sbuf b = SBUF(120);
+        sb_s(&b,"dui: aircraft: a helicopter's queued path drawn, "); sb_x(&b,id); sb_s(&b,", legs "); sb_u(&b,legs);
+        sb_s(&b," of queued orders "); sb_u(&b,queued-1);
         sb_log(&b);
     }
 }
@@ -779,7 +822,7 @@ static void air_update(od_frame *f, const u8 *world, const u8 *player, u32 team,
             else i++;
     }
     static air_path path;
-    if (g_air_heli_path) for (u32 i = 0; i < g_air_helicopters; i++) air_helicopter(f,g_air_helicopter[i],&path);
+    if (g_air_heli_path) for (u32 i = 0; i < g_air_helicopters; i++) air_helicopter(f,g_air_helicopter[i],team,&path);
     if (!g_air_bombs && !g_air_path) return;
     if (g_air_bombs) air_read_falling(ticks);
     float now = ar_smooth_ticks(ticks,ms);
@@ -794,7 +837,7 @@ static void air_update(od_frame *f, const u8 *world, const u8 *player, u32 team,
         int flying = h && air_motion_of(p->id,&motion);
         if (flying) air_path_read(h,&motion,team,&path);
         if (g_air_path && p->mine && path.n >= 2) {
-            air_emit_path(f,&path,-1);
+            air_emit_path(f,&path,-1,AIR_PATH_ALPHA);
             if (air_once(AIR_DIAG_PATH)) log_s("dui: aircraft: a plane's planned path drawn\n");
         }
         if (!g_air_bombs) continue;

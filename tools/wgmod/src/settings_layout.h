@@ -93,7 +93,7 @@ static const st_row g_st_rows[] = {
 
     ST_SWITCH(ST_FIELD,"AIRCRAFT","aircraft","bombs","Bombing markers","A red X where your side's planes will bomb: seconds to the drop and to impact.",ST_LIVE,g_air_bombs,&g_los_overlay),
     ST_SWITCH(ST_FIELD,0,"aircraft","path","Flight paths","White dashes along your planes' planned path.",ST_LIVE,g_air_path,&g_los_overlay),
-    ST_SWITCH(ST_FIELD,0,"aircraft","helicopters","Helicopter paths","White dashes over the ground to where your helicopters are going.",ST_LIVE,g_air_heli_path,&g_los_overlay),
+    ST_SWITCH(ST_FIELD,0,"aircraft","helicopters","Helicopter paths","White dashes over the ground to where your helicopters are going, Shift orders included.",ST_LIVE,g_air_heli_path,&g_los_overlay),
 
     ST_SWITCH(ST_EVENTS,"EVENT LOG","events","enabled","Event log","On the rail; replaces the game's alert sounds. Off: the game's notifications.",ST_RESTART,g_events_enabled,&g_rail_redraw),
     ST_LIST(ST_EVENTS,0,"events","merge_ms","Merge repeated events within","Game time. Off: every event gets its own row.",ST_THOUSANDTHS,g_events_merge_ms,&g_events_enabled,"OFF"," s",8,0,5000,10000,15000,20000,30000,45000,60000),

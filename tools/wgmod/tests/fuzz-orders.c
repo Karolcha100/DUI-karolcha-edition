@@ -75,7 +75,7 @@ static void put_alliance(void)
 
 /* Everything of the mock world a corruption may land in. */
 #ifdef FUZZ_AIRCRAFT
-static u8 z_pilot[0x1C0], z_way[0x28]; static float z_points[2][3];
+static u8 z_pilot[0x1C0], z_way[0x28], z_queue[0x30], z_later[2][0xF4]; static float z_points[2][3]; static u32 z_list[2];
 #endif
 #ifndef FUZZ_AIRCRAFT
 static u8 in_drive[0x2D0];
@@ -84,7 +84,7 @@ static u8 in_drive[0x2D0];
 static const struct region { const char *name; u8 *p; u32 n; } regions[] = {
 #ifdef FUZZ_AIRCRAFT
     R(c_optics),R(c_scanner),R(c_seers),R(c_scanner),R(c_engine),R(c_bridge),R(c_data),
-    R(z_pilot),R(z_way),R(z_points),R(z_way),
+    R(z_pilot),R(z_way),R(z_points),R(z_way),R(z_queue),R(z_later),R(z_list),R(z_queue),
     R(a_keys),R(a_units),R(a_spatial),R(a_vis),R(a_handler),R(a_link),R(a_company),R(a_manager),R(a_turret),R(a_weapon),
     R(a_mount),R(a_ammo),R(a_stock),R(a_queue),R(a_group),R(a_order),R(a_ally_team),R(a_foe_team),R(a_projectiles),
     R(a_records),R(a_path),R(a_items),R(a_nodes),R(a_alliance),R(a_rows),R(a_turrets),R(a_group_id),R(a_map),R(a_span),
@@ -141,7 +141,7 @@ static void on_signal(int sig, siginfo_t *info, void *uc_)
 }
 
 #ifdef FUZZ_AIRCRAFT
-#define DRAWN 12  /* a plane's and a helicopter's dashes and arrowheads, one X of two arms and their edges, a target's square */
+#define DRAWN 14  /* a plane's and a helicopter's dashes and arrowheads, its queued leg's, one X of two arms and their edges, a target's square */
 static void reset_world(void)
 {
     for (u32 i = 0; i < NREGIONS; i++) memset(regions[i].p,0,regions[i].n);
@@ -160,6 +160,13 @@ static void reset_world(void)
     AT(z_pilot,0,u32) = AIR_VT_HELICOPTER; AT(z_pilot,8,u32) = CHOPPER; a_span[K_AIR_HANDLER][CHOPPER] = (u32)z_pilot;
     AT(z_pilot,0x1BC,u32) = (u32)z_way; AT(z_way,0,u32) = AIR_VT_HELICOPTER_PATH; AT(z_way,0x20,u32) = (u32)z_points; AT(z_way,0x24,u32) = 2;
     z_points[0][0] = 2000; z_points[0][1] = 1000; z_points[1][0] = 2000; z_points[1][1] = 3000;
+    AT(z_queue,0,u32) = OD_VT_GROUPABLE; AT(z_queue,8,u32) = CHOPPER; AT(z_queue,0x1C,u32) = (u32)z_list; AT(z_queue,0x20,u32) = 2;
+    a_span[K_AIR_QUEUE][CHOPPER] = (u32)z_queue;
+    for (u32 i = 0; i < 2; i++) {
+        z_list[i] = 0x1000C+i; a_span[K_AIR_GROUP][12+i] = (u32)z_later[i];
+        AT(z_later[i],0,u32) = OD_VT_GROUP; AT(z_later[i],8,u32) = z_list[i]; AT(z_later[i],0x88,u32) = tokens[0x18/4];
+        AT(z_later[i],0xBC,float) = 5000; AT(z_later[i],0xC0,float) = 3000;
+    }
     g_los_snapshot = sight_snapshot; g_los_ground_range = sight_range; g_los_kind = sight_kind; g_los_altitude = sight_altitude;
     g_los_relief_enabled = &sight_relief; g_los_obstacles_enabled = &sight_blocked; g_los_overlay_minimum_range = &sight_minimum;
     static float scale = .000385f; g_los_stealth_distance_scale = &scale;

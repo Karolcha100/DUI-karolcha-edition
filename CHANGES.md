@@ -67,7 +67,8 @@ The cost is about 12 MB more static memory.
 
 **Flight paths** (`[aircraft] path=1`, `helicopters=1`). White dashes with an arrowhead.
 - Planes: along the planner's own arcs, at flight height.
-- Helicopters: straight to where they were sent, at their height over the ground.
+- Helicopters: straight to where they were sent, at their height over the ground, then a fainter leg for each order queued with
+  Shift (not yet seen in a match).
 
 **Enemy aircraft warning** (`[events] enemy_aircraft=1`). An alarm, a log row and a banner beside the rail when your side
 comes to see an enemy plane. The type is only named once the plane is identified.
@@ -155,14 +156,17 @@ The shipped `dui.ini` and the code's fallbacks follow the edition owner's own se
 - About ten matches on Linux (Proton), mostly against the computer. The player confirmed that the features work, among them
   the stacked banners, the options page, the order lines, the squares and landing helicopters. One log has the 361-point route, a square
   around a target, both kinds of unit alerts, and no faults.
-- In eight bomb runs the drop came within 0.12 s of the forecast. The first impact came up to 3.1 s earlier than forecast,
+- In twelve bomb runs the drop came within 0.15 s of the forecast. The first impact came up to 3.6 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
 - **Not confirmed in a match yet:** the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in
   game. Nothing was run on native Windows.
 
-**Multiplayer sync.** One network match has been played: two players against two AIs, at least 28 minutes, the other player
-without the mod. It ended normally, with no out-of-sync error and no faults in `dui.log`. It was played before the bought
-units' routes, the squares, the order line fixes, the sight fan and the Shift routes were added.
+**Multiplayer sync.** Two network matches have been played, each two players against two AIs. Both ended normally, with no
+out-of-sync error and no faults in `dui.log`.
+- 2026-12-30, at least 28 minutes, the other player without the mod.
+- 2026-12-31, 24 minutes on `v1.0-karolcha.6`, the other player with the original DUI. Bought units' routes, Shift routes, the
+  squares and the sight fan were in use. Positions, damage and suppression were the same in the match and its replay at all
+  144 moments, and the replay file has both players' packets for every step.
 - A later solo match of 3:30, with the bell, the binoculars and a planned route in use, gave the same hashes as its replay at
   all 21 moments.
 - The changes add no patch site. The one game function DUI did not already call is the path finder.

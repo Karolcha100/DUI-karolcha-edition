@@ -7,7 +7,7 @@ A version of [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui) with 
 ## New in this edition
 
 ### Aircraft
-A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White dashed lines show the flight paths of your planes and helicopters. When your side spots an enemy plane, you get an alarm and a banner.
+A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White dashed lines show the flight paths of your planes and helicopters, a helicopter's Shift orders included. When your side spots an enemy plane, you get an alarm and a banner.
 
 <img width="460" alt="Bomb marker: a red X on the target as the bombs land" src="docs/screenshots/01-bomb-marker.png" />
 
@@ -53,7 +53,7 @@ The side rail has a second column. Exposure, optics, weapon ranges, front armor 
 The basics are in the [guide](#guide) below, and [GUIDE.md](GUIDE.md) explains every feature: first the ones new here, then the original ones. [CHANGES.md](CHANGES.md) lists every change, with what has and has not been tested. [CHANGELOG.md](CHANGELOG.md) has what each release brought.
 
 ### Multiplayer
-You can play against people who do not have the mod. A 28-minute network match against a player without it stayed in sync to the end. That is one match so far, so please report any out-of-sync error, with your `dui.log` from before the next launch.
+You can play against people who do not have the mod. Two network matches of 28 and 24 minutes stayed in sync to the end, one with a player without the mod and one with a player using the original DUI. The replay of the second gave the same simulation at all 144 moments compared. Please report any out-of-sync error, with your `dui.log` from before the next launch.
 
 ## Guide
 

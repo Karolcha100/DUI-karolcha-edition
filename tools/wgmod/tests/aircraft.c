@@ -477,6 +477,39 @@ static int aircraft_test(void)
           AT(order,0,u32) = OD_VT_GROUP; AT(order,8,u32) = first; AT(order,0x88,u32) = tokens[0x40/4];
           a_span[K_AIR_QUEUE][CHOPPER] = (u32)waits; a_span[K_AIR_GROUP][8] = (u32)order; sim(2); CHECK(!published()->h.strips);
           AT(order,0x88,u32) = tokens[0x18/4]; sim(2); CHECK(dashes(published()));
+          /* Shift orders: a fainter leg each, end to end at the same height; a landing adds none, an attack neither */
+          static u8 later[5][0xF4], attack[0x18]; static u32 list[6] = {0x10008,0x10009,0x1000A,0x1000B,0x1000C,0x1000D};
+          static const u32 token_at[5] = {0x18,0x40,0x24,0x4C,0x84}; static const float to[5][2] = {{5000,3000},{9000,9000},{9000,9000},{5000,6000},{9000,9000}};
+          for (u32 i = 0; i < 5; i++) {
+              AT(later[i],0,u32) = OD_VT_GROUP; AT(later[i],8,u32) = list[i+1]; AT(later[i],0x88,u32) = tokens[token_at[i]/4];
+              memcpy(later[i]+0xBC,to[i],8); a_span[K_AIR_GROUP][9+i] = (u32)later[i];
+          }
+          AT(attack,0,u32) = OD_VT_ATTACK; AT(attack,4,u32) = SPOT; AT(later[2],0x90,u32) = (u32)attack;
+          AT(waits,0x1C,u32) = (u32)list; AT(waits,0x20,u32) = 6;
+          for (u32 i = 0; i < 20; i++) sim(2);
+          f = published(); const od_strip *leg[4]; u32 legs = 0;
+          for (u32 i = f->h.rings; i < f->h.strips; i++)
+              if (f->strip[i].colour == (OD_ALPHA_QUEUED << 24 | 0xFFFFFFu) && f->strip[i].pairs > 2 && legs < 4) leg[legs++] = &f->strip[i];
+          CHECK(dashes(f) && legs == 2);
+          if (legs == 2) {   /* from the far end back to where the leg starts */
+              for (u32 i = 0; i < leg[0]->pairs; i++) CHECK(los_close(centre(f,leg[0],i,1),3000,.1f) && centre(f,leg[0],i,0) > 1999 && centre(f,leg[0],i,0) < 5000);
+              for (u32 i = 0; i < leg[1]->pairs; i++) {
+                  float y = centre(f,leg[1],i,1);
+                  CHECK(los_close(centre(f,leg[1],i,0),5000,.1f) && y > 2999 && y < 6000);
+                  CHECK(los_close(centre(f,leg[1],i,2),terrain(5000,y)+AIR_HOVER_M,1));
+              }
+          }
+          /* while it lands or hovers, the queued legs start at the helicopter */
+          AT(order,0x88,u32) = tokens[0x40/4]; for (u32 i = 0; i < 20; i++) sim(2);
+          f = published(); CHECK(!dashes(f)); legs = 0;
+          for (u32 i = f->h.rings; i < f->h.strips; i++)
+              if (f->strip[i].colour == (OD_ALPHA_QUEUED << 24 | 0xFFFFFFu) && f->strip[i].pairs > 2 && !legs++) {
+                  const od_strip *q = &f->strip[i]; u32 k = q->pairs-1;
+                  CHECK(od_length(centre(f,q,k,0)-1000,centre(f,q,k,1)-1000) < AIR_PATH_STEP_M*1.5f);
+              }
+          CHECK(legs == 2);
+          AT(waits,0x20,u32) = 5000; sim(2); CHECK(dashes(published()));   /* a junk count: the current leg alone */
+          for (u32 i = 0; i < 5; i++) a_span[K_AIR_GROUP][9+i] = 0;
           a_span[K_AIR_STATE][CHOPPER] = a_span[K_AIR_QUEUE][CHOPPER] = a_span[K_AIR_GROUP][8] = 0; }
         AT(way,0x24,u32) = 5000; sim(2); CHECK(!published()->h.strips);
         AT(way,0x24,u32) = 1; points[0][0] = 1001; sim(2); CHECK(!published()->h.strips); points[0][0] = 2000;
