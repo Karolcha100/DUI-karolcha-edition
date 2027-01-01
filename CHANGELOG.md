@@ -2,7 +2,7 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
-## Next version
+## v1.0-karolcha.8
 - **The options page is sorted anew.** The tabs stand in a column on the left: START with the main switches, then PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS and LOG, each about one thing. COLORS and SOUNDS are as they were, and so are the names in `dui.ini`.
 
   <img width="800" alt="The START tab: eight main switches, and size and font" src="docs/screenshots/10-options.png" />

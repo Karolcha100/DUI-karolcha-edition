@@ -1,29 +1,23 @@
 DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
 
-## New in v1.0-karolcha.7
-- **A SOUNDS tab on the options page.** Pick what each of 39 events plays: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match. A click on a sound opens a grid of all of them: the game's are green, yours blue. For your own sounds, put .wav files into the folder `sounds` beside `dui.dll` and open the tab; no restart needed.
+## New in v1.0-karolcha.8
+- **The options page is sorted anew.** The tabs stand in a column on the left: START with the main switches, then PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS and LOG, each about one thing. COLORS and SOUNDS are as they were, and so are the names in `dui.ini`.
 
-  <img width="812" alt="The SOUNDS tab: a row for each event with its sound and a PLAY button" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.7/docs/screenshots/15-sounds.png" />
+  <img width="800" alt="The START tab: eight main switches, and size and font" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.8/docs/screenshots/10-options.png" />
 
-  *The SOUNDS tab. Blue: sounds from the folder `sounds`. Green: the game's. PLAY lets you hear the chosen one.*
-- **New default sounds** for the enemy aircraft alarm, the bell and the binoculars, so you can tell them apart by ear. They were made for this edition and come in the folder `sounds`; copy it beside `dui.dll` too. If a file is missing, the game's alarm plays instead. If you keep your old `dui.ini`, your sounds stay as they were; the new ones can be picked in the SOUNDS tab.
-- **Artillery and bombing markers can be read from afar.** Their text is larger and shrinks less as you zoom out, smoothly (BATTLEFIELD has the size of each and how much it grows with distance), stands on a dark plate instead of a gray one, and the red X and the ring's band keep a least size too.
+  *START. A click on a name opens the tab with the rest of its settings.*
+- **RESET THIS TAB** on the options page puts a tab back to what the mod comes with, after a second click. A yellow dot marks each setting that differs. ALERTS also has the sound of each alert.
 
-  <img width="1000" alt="Before: pale rings and text on light gray plates" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.7/docs/screenshots/12-markers-before.png" />
+  <img width="800" alt="The ALERTS tab: switch, banner time and sound of each alert" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.8/docs/screenshots/16-alerts.png" />
 
-  *Before: two mortar salvos and a Tornado's bombing run. The text stands on light gray plates, and the rings are pale.*
-
-  <img width="1000" alt="Now: deep blue rings and white text on dark plates" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.7/docs/screenshots/13-markers-after.png" />
-
-  *Now, the same place: dark plates, larger text, and rings and a red X in their true colours.*
-- **A COLORS tab on the options page.** Pick the colour of each kind of order, target squares, bought units, flight paths, bombing markers, artillery rings, the line of sight grid and the ruler. It shows at once, and RESET brings the default back. Any other colour can be written in `dui.ini`, under `[colors]`.
-
-  <img width="796" alt="The COLORS tab: a field of colours and a RESET button for each kind of order" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.7/docs/screenshots/14-colors.png" />
-
-  *The COLORS tab. The box on the left is the colour in use, the white frame marks it in the palette. RESET lights up where the colour is not the default; the three lit here have become the defaults since.*
-- **New default colours** for three orders: fast move is dark blue, reverse a brighter violet, attack-move amber. They also show if you keep your old `dui.ini`.
-- **Helicopters' Shift orders in the air.** The white dashes go on past the current move, through each queued order, fainter and with their own arrowheads.
-- **Colours on the ground are close to what they should be.** Violet is violet and blue is blue; before, both came out nearly white. Lines also cover the ground better. Switch: COLORS, "True colours on the ground".
+  *ALERTS. Everything about an alert is in one place, its sound included.*
+- **No more restarts for settings.** Every switch on the options page works at once, also the original features: unit panel, right-side rail, labels, tabs, event log, line of sight, orders, font. Only objective names wait for the next match.
+- **Line of sight out to 3500 m for every unit.** The picture used to end where the unit itself can spot an enemy, which for a Supercobra is well short of that, and nothing said so. Now it goes on, and a ring, "Spotting range", marks that distance. Switch: SIGHT, "Past the unit's spotting range".
+- **Fixed: while a unit moves, line of sight could be shown unfinished,** with parts of the hidden ground missing.
+- **Switches for additions that had none:** the ruler (PANELS), the bell and the binoculars (ALERTS), and line of sight with several units selected (SIGHT; off, it follows the mouse as in the original).
+- **A self-test.** SELF-TEST in the title bar of the options page tries every feature by itself during a battle against bots or a replay, in a minute and a half, and lists what did not work on the screen and in `dui.log`.
+- **Fixed: line of sight slow and coarse until the game was restarted.** One bad comparison with the game's own answers switched the fast way off for the whole session. Now it rests a few seconds and comes back.
+- **The log of the game's last run is kept** as `dui-previous.log`.
 
 Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGELOG.md).
 
@@ -34,13 +28,14 @@ Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karol
 - Order lines that stay readable from a high camera, whole with many units, and on the road on long drives; landing helicopters show a circle instead of a stray line
 - Arrows for bought units that have not arrived yet
 - Distance ruler (DIST) and line of sight layers that stay on without Alt
-- An options page with larger text, scrolling and sliders
+- Line of sight that follows a moving unit in full detail, out to 3500 m for every unit
+- An options page in ten tabs, where every switch works at once, with a self-test
 - Your choice of colours and sounds, on tabs of their own
 - Names and size of status tiles, violet reverse orders, choice of the tabs open at the start
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton), two of them online, one with a player without the mod and one with a player using the original DUI. Those two were played with earlier versions of this edition (the second with `.6`). Both stayed in sync, and the replay of the second gave the same simulation at all 144 moments compared. Never run on native Windows.
+**Testing so far:** a handful of matches on Linux (Proton), two of them online, one with a player without the mod and one with a player using the original DUI. Those two were played with earlier versions of this edition (the second with `.6`). This version passed its self-test in a battle against bots, 113 steps without a problem. Both stayed in sync, and the replay of the second gave the same simulation at all 144 moments compared. Never run on native Windows.
 
 [How to use it](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/GUIDE.md)
 
