@@ -2,10 +2,22 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
-## Next version
+## v1.0-karolcha.9
 - **An ARROWS tab on the options page.** It lists every kind of arrow with a sample, flight paths of planes and helicopters included. Click one, or "All arrows", and pick from samples: a line, dashes, dots, or dashes and dots, and none to three arrowheads. Below are its width and strength, the size of the arrowheads, and a border in a colour of your choice. Arrows now come with a thin border by default, and a reverse with three arrowheads.
+
+  <img width="800" alt="The ARROWS tab: a list of arrows, each with a sample of its style" src="docs/screenshots/18-arrows-tab.png" />
+
+  *The ARROWS tab. A click on a sample opens the choices for that arrow.*
+
+  <img width="977" alt="Arrows on the battlefield: a violet reverse with three arrowheads, a dashed amber attack-move, a dark blue fast move along the road" src="docs/screenshots/19-arrows.png" />
+
+  *The default arrows in a battle: three tanks reversing (violet), an attack-move (amber dashes), moves (light blue), a fast move by road (dark blue) and a helicopter's path (white dashes).*
 - **Line of sight with several units selected says whose it is.** A yellow double ring marks that unit, as the game's own white circles are under all of them. With one stack selected, **Tab** goes to its next unit while line of sight is kept open with a double tap of Alt. Switch: SIGHT, "Ring around that unit"; its colour is on the COLORS tab.
-- **Arrows follow the camera smoothly.** Arrowheads, circles and line widths used to change size in steps while you zoomed.
+
+  <img width="773" alt="Three tanks of one stack with white circles; a yellow double ring around the one whose line of sight is shown" src="docs/screenshots/20-los-unit.png" />
+
+  *Three tanks of one stack. The hidden ground is what the one in the yellow ring cannot see.*
+- **Arrows follow the camera smoothly.** Arrowheads, circles and line widths used to change size in steps while you zoomed. Drawing many of them is cheap: in a battle with a few hundred pieces on screen it took 0.02 ms a frame.
 
 ## v1.0-karolcha.8
 - **The options page is sorted anew.** The tabs stand in a column on the left: START with the main switches, then PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS and LOG, each about one thing. COLORS and SOUNDS are as they were, and so are the names in `dui.ini`.

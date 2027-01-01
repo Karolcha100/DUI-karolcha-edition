@@ -87,6 +87,8 @@ Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its
 *PANELS > "TABS ON THE LEFT"* picks what is open: the airport tab (once you have planes), the control groups or the 3D view. The first two share one place.
 
 ## Arrows
+<img width="800" alt="The ARROWS tab: a list of arrows, each with a sample of its style" src="docs/screenshots/18-arrows-tab.png" />
+
 The *ARROWS* tab lists every kind of arrow with a sample of it. Click one, or **SET FOR ALL**, to change it; **BACK** returns to the list.
 
 | Setting | What it does |
@@ -206,6 +208,8 @@ Hold left Alt with a unit selected. White grid means the unit cannot see that gr
 - WPN shows what a weapon can reach, not whether it can fire or penetrate.
 
 **Whose sight is it?** With several units selected, a yellow double ring is around the one shown. The white circles are the game's own, under every selected unit.
+
+<img width="773" alt="Three tanks of one stack with white circles; a yellow double ring around the one whose line of sight is shown" src="docs/screenshots/20-los-unit.png" />
 
 - Several stacks: **Tab** picks the next stack, and your next order goes to that stack alone.
 - One stack of several units: **Tab** goes to its next unit, and the whole stack stays selected. For this, keep line of sight open with a double tap of Alt, since Alt+Tab switches windows.

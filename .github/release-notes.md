@@ -1,23 +1,21 @@
 DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
 
-## New in v1.0-karolcha.8
-- **The options page is sorted anew.** The tabs stand in a column on the left: START with the main switches, then PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS and LOG, each about one thing. COLORS and SOUNDS are as they were, and so are the names in `dui.ini`.
+## New in v1.0-karolcha.9
+- **An ARROWS tab on the options page.** It lists every kind of arrow with a sample, flight paths of planes and helicopters included. Click one, or "All arrows", and pick from samples: a line, dashes, dots, or dashes and dots, and none to three arrowheads. Below are its width and strength, the size of the arrowheads, and a border in a colour of your choice. Arrows now come with a thin border by default, and a reverse with three arrowheads.
 
-  <img width="800" alt="The START tab: eight main switches, and size and font" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.8/docs/screenshots/10-options.png" />
+  <img width="800" alt="The ARROWS tab: a list of arrows, each with a sample of its style" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.9/docs/screenshots/18-arrows-tab.png" />
 
-  *START. A click on a name opens the tab with the rest of its settings.*
-- **RESET THIS TAB** on the options page puts a tab back to what the mod comes with, after a second click. A yellow dot marks each setting that differs. ALERTS also has the sound of each alert.
+  *The ARROWS tab. A click on a sample opens the choices for that arrow.*
 
-  <img width="800" alt="The ALERTS tab: switch, banner time and sound of each alert" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.8/docs/screenshots/16-alerts.png" />
+  <img width="977" alt="Arrows on the battlefield: a violet reverse with three arrowheads, a dashed amber attack-move, a dark blue fast move along the road" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.9/docs/screenshots/19-arrows.png" />
 
-  *ALERTS. Everything about an alert is in one place, its sound included.*
-- **No more restarts for settings.** Every switch on the options page works at once, also the original features: unit panel, right-side rail, labels, tabs, event log, line of sight, orders, font. Only objective names wait for the next match.
-- **Line of sight out to 3500 m for every unit.** The picture used to end where the unit itself can spot an enemy, which for a Supercobra is well short of that, and nothing said so. Now it goes on, and a ring, "Spotting range", marks that distance. Switch: SIGHT, "Past the unit's spotting range".
-- **Fixed: while a unit moves, line of sight could be shown unfinished,** with parts of the hidden ground missing.
-- **Switches for additions that had none:** the ruler (PANELS), the bell and the binoculars (ALERTS), and line of sight with several units selected (SIGHT; off, it follows the mouse as in the original).
-- **A self-test.** SELF-TEST in the title bar of the options page tries every feature by itself during a battle against bots or a replay, in a minute and a half, and lists what did not work on the screen and in `dui.log`.
-- **Fixed: line of sight slow and coarse until the game was restarted.** One bad comparison with the game's own answers switched the fast way off for the whole session. Now it rests a few seconds and comes back.
-- **The log of the game's last run is kept** as `dui-previous.log`.
+  *The default arrows in a battle: three tanks reversing (violet), an attack-move (amber dashes), moves (light blue), a fast move by road (dark blue) and a helicopter's path (white dashes).*
+- **Line of sight with several units selected says whose it is.** A yellow double ring marks that unit, as the game's own white circles are under all of them. With one stack selected, **Tab** goes to its next unit while line of sight is kept open with a double tap of Alt. Switch: SIGHT, "Ring around that unit"; its colour is on the COLORS tab.
+
+  <img width="773" alt="Three tanks of one stack with white circles; a yellow double ring around the one whose line of sight is shown" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.9/docs/screenshots/20-los-unit.png" />
+
+  *Three tanks of one stack. The hidden ground is what the one in the yellow ring cannot see.*
+- **Arrows follow the camera smoothly.** Arrowheads, circles and line widths used to change size in steps while you zoomed. Drawing many of them is cheap: in a battle with a few hundred pieces on screen it took 0.02 ms a frame.
 
 Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGELOG.md).
 
@@ -30,12 +28,12 @@ Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karol
 - Distance ruler (DIST) and line of sight layers that stay on without Alt
 - Line of sight that follows a moving unit in full detail, out to 3500 m for every unit
 - An options page in ten tabs, where every switch works at once, with a self-test
-- Your choice of colours and sounds, on tabs of their own
+- Your choice of arrow styles, colours and sounds, on tabs of their own
 - Names and size of status tiles, violet reverse orders, choice of the tabs open at the start
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton), two of them online, one with a player without the mod and one with a player using the original DUI. Those two were played with earlier versions of this edition (the second with `.6`). This version passed its self-test in a battle against bots, 113 steps without a problem. Both stayed in sync, and the replay of the second gave the same simulation at all 144 moments compared. Never run on native Windows.
+**Testing so far:** a handful of matches on Linux (Proton), two of them online, one with a player without the mod and one with a player using the original DUI. Those two were played with earlier versions of this edition (the second with `.6`). Version `.8` passed its self-test in a battle against bots, 113 steps without a problem; `.9` has been played against bots. Both stayed in sync, and the replay of the second gave the same simulation at all 144 moments compared. Never run on native Windows.
 
 [How to use it](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/GUIDE.md)
 
