@@ -69,7 +69,7 @@ static int st_lay_out(void)
 {
     int ok = st_arrange(&g_st.l,g_st.rect,g_st.seen,g_st.s*(float)g_menu_scale/100,g_st.open,g_st.sub,g_st.scroll[g_st.sub]);
     if (ok && g_st.open) g_st.scroll[g_st.sub] = g_st.l.scroll;
-    g_st_battle = *(u32 *)0x201D318 != 0;
+    g_st_battle = *(u32 *)0x201D318 != 0 && g_los_battle != 0;     /* the main menu has a world of its own behind it */
     if (ok && g_st.open && (g_st.sub == ST_SOUNDS || g_st.sub == ST_ALERTS) && g_st.picking) { st_arrange_grid(&g_st.l,g_st.picking-1,g_st.grid); g_st.grid = g_st.l.scroll; }
     return ok;
 }

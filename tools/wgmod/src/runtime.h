@@ -15,6 +15,7 @@ IMPORT HANDLE WINAPI LoadLibraryA(const char *);
 IMPORT void *WINAPI GetProcAddress(HANDLE, const char *);
 IMPORT u32 WINAPI GetSystemDirectoryA(char *, u32);
 IMPORT u32 WINAPI GetFileAttributesA(const char *);
+IMPORT BOOL WINAPI MoveFileExA(const char *, const char *, u32);
 IMPORT BOOL WINAPI VirtualProtect(void *, u32, u32, u32 *);
 IMPORT void *WINAPI VirtualAlloc(void *, u32, u32, u32);
 IMPORT BOOL WINAPI FlushInstructionCache(HANDLE, const void *, u32);

@@ -87,6 +87,8 @@ Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its
 *PANELS > "TABS ON THE LEFT"* picks what is open: the airport tab (once you have planes), the control groups or the 3D view. The first two share one place.
 
 ## Colours
+<img width="800" alt="The COLORS tab: a colour, a palette and RESET for each kind of order" src="docs/screenshots/17-colors-tab.png" />
+
 The *COLORS* tab has a row for each thing the mod draws on the ground: every kind of order, target squares, bought units, flight paths, bombing markers, artillery rings, the line of sight mesh and the ruler.
 
 1. Click a colour in the row's palette. It shows on the ground at once, and the box beside the palette is the colour in use.
@@ -136,6 +138,8 @@ Each of them has its own switch, and works or stops as soon as you click.
 The original's features have theirs on the same tabs. One that you switch off gives way to the game's own version.
 
 ## Options page
+<img width="800" alt="The ALERTS tab: switch, banner time and sound of each alert" src="docs/screenshots/16-alerts.png" />
+
 The tabs stand in a column on the left:
 
 | Tab | What for |
@@ -329,6 +333,6 @@ Useful settings under *LOG*:
 | An alert plays the game's alarm instead of its own sound | The folder `sounds` from the package must be beside `dui.dll` |
 | No bell or binoculars | They need the event log and the rail, and one of your own units selected |
 | A feature vanished mid-match | After three faults in five seconds the mod switches it off, and leaves it off at the next start. Delete `dui.fault` in the game folder to get it back |
-| Anything else | [Report it](https://github.com/Karolcha100/DUI-karolcha-edition/issues) with `dui.log` from the game folder. Copy it before you start the game again, because each start overwrites it |
+| Anything else | [Report it](https://github.com/Karolcha100/DUI-karolcha-edition/issues) with `dui.log` from the game folder. If you have started the game again since, take `dui-previous.log`: that is the run before |
 
 Everyone else can play without the mod. It shows only what your side already knows.

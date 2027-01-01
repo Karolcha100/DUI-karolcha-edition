@@ -4,13 +4,22 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
 
 ## Next version
 - **The options page is sorted anew.** The tabs stand in a column on the left: START with the main switches, then PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS and LOG, each about one thing. COLORS and SOUNDS are as they were, and so are the names in `dui.ini`.
+
+  <img width="800" alt="The START tab: eight main switches, and size and font" src="docs/screenshots/10-options.png" />
+
+  *START. A click on a name opens the tab with the rest of its settings.*
 - **RESET THIS TAB** on the options page puts a tab back to what the mod comes with, after a second click. A yellow dot marks each setting that differs. ALERTS also has the sound of each alert.
+
+  <img width="800" alt="The ALERTS tab: switch, banner time and sound of each alert" src="docs/screenshots/16-alerts.png" />
+
+  *ALERTS. Everything about an alert is in one place, its sound included.*
 - **No more restarts for settings.** Every switch on the options page works at once, also the original features: unit panel, right-side rail, labels, tabs, event log, line of sight, orders, font. Only objective names wait for the next match.
 - **Line of sight out to 3500 m for every unit.** The picture used to end where the unit itself can spot an enemy, which for a Supercobra is well short of that, and nothing said so. Now it goes on, and a ring, "Spotting range", marks that distance. Switch: SIGHT, "Past the unit's spotting range".
 - **Fixed: while a unit moves, line of sight could be shown unfinished,** with parts of the hidden ground missing.
 - **Switches for additions that had none:** the ruler (PANELS), the bell and the binoculars (ALERTS), and line of sight with several units selected (SIGHT; off, it follows the mouse as in the original).
 - **A self-test.** SELF-TEST in the title bar of the options page tries every feature by itself during a battle against bots or a replay, in a minute and a half, and lists what did not work on the screen and in `dui.log`.
 - **Fixed: line of sight slow and coarse until the game was restarted.** One bad comparison with the game's own answers switched the fast way off for the whole session. Now it rests a few seconds and comes back.
+- **The log of the game's last run is kept** as `dui-previous.log`.
 
 ## v1.0-karolcha.7
 - **A SOUNDS tab on the options page.** Pick what each of 39 events plays: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match. A click on a sound opens a grid of all of them: the game's are green, yours blue. For your own sounds, put .wav files into the folder `sounds` beside `dui.dll` and open the tab; no restart needed.

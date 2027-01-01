@@ -6,6 +6,7 @@
 /*voicepack/
 /wgmod.log
 /dui.log
+/dui-previous.log
 
 # Build output
 /tools/wgmod/build/

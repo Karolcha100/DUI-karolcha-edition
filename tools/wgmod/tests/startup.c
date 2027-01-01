@@ -59,6 +59,7 @@ void *WINAPI GetProcAddress(HANDLE h, const char *name) { (void)h; (void)name; r
 HANDLE WINAPI LoadLibraryA(const char *name) { (void)name; return (HANDLE)1; }
 u32 WINAPI GetSystemDirectoryA(char *path, u32 cap) { (void)path; (void)cap; return 0; }
 u32 WINAPI GetFileAttributesA(const char *path) { (void)path; return 0x20; }
+BOOL WINAPI MoveFileExA(const char *from, const char *to, u32 flags) { (void)from; (void)to; (void)flags; return 1; }
 u32 WINAPI GetModuleFileNameW(HANDLE h, unsigned short *path, u32 cap) { (void)h; (void)path; (void)cap; return 0; }
 u32 WINAPI GetShortPathNameW(const unsigned short *a, unsigned short *b, u32 n) { (void)a; (void)b; (void)n; return 0; }
 int WINAPI WideCharToMultiByte(u32 cp, u32 flags, const unsigned short *s, int n, char *out, int cap, const char *def, BOOL *used)

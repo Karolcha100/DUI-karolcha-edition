@@ -102,7 +102,11 @@ static void load_config(HANDLE self)
     char path[300];
     find_folder(self);
 
+    /* The log of the last run stays as dui-previous.log: starting the game once more after a match must not lose it. */
+    char before[300];
+    before[0] = 0; scat(before, g_dir); scat(before, "dui-previous.log");
     path[0] = 0; scat(path, g_dir); scat(path, "dui.log");
+    MoveFileExA(path, before, 1 /*REPLACE_EXISTING*/);
     g_log = CreateFileA(path, 0x40000000 /*GENERIC_WRITE*/, 1 /*SHARE_READ*/, 0, 2 /*CREATE_ALWAYS*/, 0x80, 0);
 
     path[0] = 0; scat(path, g_dir); scat(path, "dui.ini");

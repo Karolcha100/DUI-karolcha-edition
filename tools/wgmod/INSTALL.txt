@@ -31,11 +31,12 @@ FONT (optional)
 
 UNINSTALL
   Delete version.dll, dui.dll, dui.ini and the folder sounds (and the Proton launch option).
-  dui.log and dui.fault can go too.
+  dui.log, dui-previous.log and dui.fault can go too.
 
 PROBLEMS
   If part of the mod stays off after a crash, delete dui.fault to turn it back
   on. When reporting a problem, include dui.log: its first lines name the version.
+  If you started the game again since, include dui-previous.log.
 
 Wargame: Red Dragon is the intellectual property of Eugen Systems. This is an
 unofficial fan-made mod, not endorsed or supported by Eugen Systems. See

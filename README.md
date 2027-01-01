@@ -46,7 +46,7 @@ The side rail has a second column. Exposure, optics, weapon ranges, front armor 
 - Choose which tabs are open when a match starts
 - The line of sight mesh takes much less CPU time: up to 19x less per frame in a benchmark outside the game
 
-<img width="800" alt="The options page with sliders and a scroll bar" src="docs/screenshots/10-options.png" />
+<img width="800" alt="The options page: a column of tabs, and START with the switches of whole features" src="docs/screenshots/10-options.png" />
 
 <img width="463" alt="The name of a status tile: LOW MISSILES" src="docs/screenshots/11-tile-name.png" />
 

@@ -43,3 +43,4 @@ EXPORTS
     FindNextFileA@8
     FindClose@4
     CreateDirectoryA@8
+    MoveFileExA@12
