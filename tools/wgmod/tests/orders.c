@@ -35,7 +35,7 @@ static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expe
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 1; }
-static u32 g_los_threads = 1, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_smooth, g_los_overlay = 1, g_los_several = 1, g_los_full_range = 1, g_los_mark_unit = 1;
+static u32 g_los_threads = 1, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_smooth, g_los_overlay = 1, g_los_several = 1, g_los_end_ring, g_los_mark_unit = 1; enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH }; static u32 g_los_mode = LOS_GRID, g_los_range_m;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
@@ -408,24 +408,25 @@ static void frame_checks(void)
         u32 was = tick, saved = g_los_authorized_id; float keep[3]; memcpy(keep,spatial[0]+0x30,12);
         g_los_authorized_id = OWN; memset(&g_mk,0,sizeof g_mk); g_mk.id = 0xFFFFFFFFu;
         float *sim = (float *)(spatial[0]+0x30), at[3], ground; int grounded;
-        static u8 model[2][0x310] __attribute__((aligned(16)));
+        static mk_copy seen; static u8 model[2][0x310] __attribute__((aligned(16)));
         for (u32 k = 0; k < 6; k++) { sim[0] = 1000+100*(float)k; sim[1] = 500; sim[2] = 20; los_mark_track(tick); if (k < 5) tick += 100; }
-        CHECK(g_mk.n == 6 && g_mk.place[0].at[0] == 1500 && los_mark_place(tick,at,&ground,&grounded));
-        CHECK(los_close(at[0],1390,2) && at[1] == 500);               /* 110 ms behind, between two places */
+        CHECK(g_mk.n == 6 && g_mk.place[0].at[0] == 1500 && los_mark_place(&seen,tick,at,&ground,&grounded));
+        CHECK(los_close(at[0],1395,2) && at[1] == 500);               /* 105 ms behind, between two places */
         float last = at[0];
-        for (u32 k = 0; k < 11; k++) { tick += 10; CHECK(los_mark_place(tick,at,&ground,&grounded) && at[0] >= last && at[0]-last < 11); last = at[0]; }
+        for (u32 k = 0; k < 11; k++) { tick += 10; CHECK(los_mark_place(&seen,tick,at,&ground,&grounded) && at[0] >= last && at[0]-last < 11); last = at[0]; }
+        { float by[3]; los_mark_shift(OWN,sim,by); CHECK(!by[0] && !by[1]); }
         CHECK(at[0] == 1500);                                          /* at rest: where it stands */
         /* two models: one somewhere else, one on the way through the unit's places */
-        *(float *)(model[0]+0x2AC) = 1450; *(float *)(model[0]+0x2B0) = 700;
+        *(float *)(model[0]+0x290) = 1450; *(float *)(model[0]+0x294) = 700;
         *(u32 *)(model[1]+0x280) = 2; *(float *)(model[1]+0x40) = 1400; *(float *)(model[1]+0x44) = 500; *(float *)(model[1]+0xA0) = 1500; *(float *)(model[1]+0xA4) = 500;
-        *(float *)(model[1]+0x2AC) = 1423; *(float *)(model[1]+0x2B0) = 500; *(float *)(model[1]+0x2B4) = 21;
+        *(float *)(model[1]+0x290) = 1423; *(float *)(model[1]+0x294) = 500; *(float *)(model[1]+0x298) = 21;
         g_mk.seen = tick; los_mark_hear(model[0]); CHECK(g_mk_of_id != OWN);
         los_mark_hear(model[1]); CHECK(g_mk_of_id == OWN && g_mk_of == model[1]);
-        CHECK(los_mark_place(tick,at,&ground,&grounded) && at[0] == 1423 && at[2] == 21);
+        CHECK(los_mark_place(&seen,tick,at,&ground,&grounded) && at[0] == 1423 && at[2] == 21);
         los_mark_hear(model[0]); CHECK(g_mk_of == model[1]);
-        tick += 50; *(float *)(model[1]+0x2AC) = 1e6f; g_mk.seen = tick; los_mark_hear(model[1]); CHECK(g_mk_of_id != OWN);       /* somebody else's by now */
-        tick += 200; CHECK(los_mark_place(tick,at,&ground,&grounded) && at[0] == 1500);
-        g_los_authorized_id = OWN+1; CHECK(!los_mark_place(tick,at,&ground,&grounded));
+        tick += 50; *(float *)(model[1]+0x290) = 1e6f; g_mk.seen = tick; los_mark_hear(model[1]); CHECK(g_mk_of_id != OWN);       /* somebody else's by now */
+        tick += 200; CHECK(los_mark_place(&seen,tick,at,&ground,&grounded) && at[0] == 1500);
+        g_los_authorized_id = OWN+1; CHECK(!los_mark_place(&seen,tick,at,&ground,&grounded));
         /* its size: from afar it keeps mark_scaling of its size on screen */
         g_los_mark_size = 100; g_los_mark_scaling = 0; float near = los_mark_radius(.01f,1), far = los_mark_radius(10,1); CHECK(near == 19 && far == 19);
         g_los_mark_scaling = 100; CHECK(los_mark_radius(10,1) == 260); g_los_mark_scaling = 50; CHECK(los_mark_radius(10,1) == 139.5f);

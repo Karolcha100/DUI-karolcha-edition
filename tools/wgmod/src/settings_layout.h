@@ -14,7 +14,7 @@
 #ifndef WGMOD_SETTINGS_LAYOUT_H
 #define WGMOD_SETTINGS_LAYOUT_H
 
-enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR, ST_SOUND, ST_ARROW, ST_CELLS };
+enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR, ST_SOUND, ST_ARROW, ST_CELLS, ST_MODES };
 enum { ST_LIVE, ST_HOOKED };
 enum { ST_START, ST_PANELS, ST_LABELS, ST_SIGHT, ST_ORDERS, ST_STRIKES, ST_ALERTS, ST_LOG, ST_ARROWS, ST_COLORS, ST_SOUNDS, ST_SUBS };
 static const char *const g_st_subs[ST_SUBS] = {"START","PANELS","LABELS","SIGHT","ORDERS","STRIKES","ALERTS","LOG","ARROWS","COLORS","SOUNDS"};
@@ -59,6 +59,12 @@ static const char *const g_st_objective_names[] = {"BY SIDE","BLUE","RED"}, *con
     {sub,group,section,key,label,hint,kind,ST_LIVE,&var,needs,zero,unit,0,0,0,0,0,{__VA_ARGS__},count}
 #define ST_PICK(sub,group,section,key,label,hint,var,names,ini,last) \
     {sub,group,section,key,label,hint,ST_CHOICE,ST_HOOKED,&var,0,0,0,names,ini,0,last,1,{0},0}
+
+/* One of a few, each a cell to click; which rows follow may depend on it (st_hidden). */
+#define ST_MODE(sub,group,section,key,label,hint,var,names,ini,last) \
+    {sub,group,section,key,label,hint,ST_MODES,ST_LIVE,&var,&g_los_overlay,0,0,names,ini,0,last,1,{0},0}
+#define ST_MODES_MOST 4
+static const char *const g_los_mode_names[] = {"EXACT","GRID","SMOOTH"};
 
 /* ARROWS: a row for each kind of arrow with a sample of it, as SOUNDS has one for each event. A click opens that arrow (g_ln_open):
  * its style and its arrowheads, each from a line of cells to click, then width and so on. Those rows edit g_ln_edit, a copy of
@@ -108,20 +114,20 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_LABELS,0,"labels","morale_ring","Morale-coloured edge","Off: the game's panic square comes back.",ST_LIVE,g_label_morale_ring,&g_label_redesign),
 
     ST_SWITCH(ST_SIGHT,0,"los","enabled","Line of sight tool","Hold left Alt. Orders and artillery markers need it too.",ST_HOOKED,g_los_overlay,0),
-    ST_SWITCH(ST_SIGHT,0,"los","alt_double_tap","Double-tap left Alt keeps it open","Double-tap again to close it.",ST_LIVE,g_los_alt_double_tap,&g_los_overlay),
-    ST_SWITCH(ST_SIGHT,0,"los","several","With several units selected","Shows what one of them sees; Tab goes to the next stack. Off: follows the mouse.",ST_LIVE,g_los_several,&g_los_overlay),
-    ST_SWITCH(ST_SIGHT,0,"los","mark_unit","Ring around that unit","With several selected, a double ring under the one it is from. Tab goes to the next.",ST_LIVE,g_los_mark_unit,&g_los_several),
-    ST_STEPS(ST_SIGHT,0,"los","mark_size","Size of the ring","Of the double ring, near and far.",ST_PERCENT,g_los_mark_size,&g_los_mark_unit,0,0,50,300,10),
-    ST_STEPS(ST_SIGHT,0,"los","mark_scaling","Ring grows with distance","100%: stays as large when you zoom out. 0%: shrinks with the ground.",ST_PERCENT,g_los_mark_scaling,&g_los_mark_unit,"0%",0,0,100,10),
-    ST_SWITCH(ST_SIGHT,0,"los","full_range","Past the unit's spotting range","The picture goes on to 3500 m, and a ring marks how far the unit itself spots. Off: it ends there.",ST_LIVE,g_los_full_range,&g_los_overlay),
-    ST_SWITCH(ST_SIGHT,0,"rail","wide","Layers always on the rail","A second column: a layer clicked on stays on for the selected unit without Alt.",ST_LIVE,g_rail_wide,&g_rail_redraw),
-    ST_STEPS(ST_SIGHT,"LOOK","los","opacity","Shading strength","Hidden ground only; rings and outlines stay as they are.",ST_PERCENT,g_los_overlay_opacity,&g_los_overlay,0,0,10,100,10),
-    ST_LIST(ST_SIGHT,0,"los","grid_m","Grid spacing","The grid over hidden ground.",ST_METRES,g_los_overlay_grid_metres,&g_los_overlay,"OFF",0,8,0,25,50,100,200,250,500,1000),
-    ST_SWITCH(ST_SIGHT,"SPEED","los","smooth","Smooth line of sight","One surface whose edge glides with the unit, worked out on a thread of its own. Off: the grid as before.",ST_LIVE,g_los_smooth,&g_los_overlay),
-    ST_STEPS(ST_SIGHT,0,"los","threads","Threads for it","1: one does it all. 2: smoother. 3 and 4 share the work of a large circle, for processors with cores to spare.",ST_NUMBER,g_los_threads,&g_los_smooth,0,0,1,4,1),
-    ST_SWITCH(ST_SIGHT,0,"los","fast","Fast line of sight","Full detail almost at once. Off: every point is asked of the game, which takes seconds.",ST_LIVE,g_los_fast,&g_los_overlay),
+    ST_MODE(ST_SIGHT,"HIDDEN GROUND","los","mode","Mode","SMOOTH: one surface whose edge glides, on threads of its own. GRID: redrawn step by step. EXACT: every point asked of the game, which takes seconds.",g_los_mode,g_los_mode_names,g_los_mode_ini,2),
+    ST_LIST(ST_SIGHT,0,"los","range_m","Drawing range","How far hidden ground is drawn. Nobody spots past 3500 m; only SMOOTH goes on from there. A ring marks how far the unit itself spots.",ST_METRES,g_los_range_m,&g_los_overlay,"SPOTS",0,8,0,2000,2500,3000,3500,4500,5500,7000),
+    ST_SWITCH(ST_SIGHT,0,"los","end_ring","Circle where it ends","Around everything that is drawn.",ST_LIVE,g_los_end_ring,&g_los_overlay),
+    ST_STEPS(ST_SIGHT,0,"los","threads","Processor threads","1: one does it all. 2: smoother. 3 and 4 share the work of a large circle, for processors with cores to spare.",ST_NUMBER,g_los_threads,&g_los_overlay,0,0,1,4,1),
     ST_LIST(ST_SIGHT,0,"los","cells","Terrain detail","Lower values update faster, with coarser edges.",ST_NUMBER,g_los_overlay_cells,&g_los_overlay,0,0,6,64,128,192,256,384,512),
     ST_STEPS(ST_SIGHT,0,"los","budget_us","Time per frame","More makes it follow faster and may lower the frame rate.",ST_THOUSANDTHS,g_los_overlay_budget,&g_los_overlay,0," ms",1000,10000,1000),
+    ST_STEPS(ST_SIGHT,0,"los","opacity","Shading strength","Hidden ground only; rings and outlines stay as they are.",ST_PERCENT,g_los_overlay_opacity,&g_los_overlay,0,0,10,100,10),
+    ST_LIST(ST_SIGHT,0,"los","grid_m","Grid spacing","The grid over hidden ground.",ST_METRES,g_los_overlay_grid_metres,&g_los_overlay,"OFF",0,8,0,25,50,100,200,250,500,1000),
+    ST_SWITCH(ST_SIGHT,"WHEN AND WHOSE","los","alt_double_tap","Double-tap left Alt keeps it open","Double-tap again to close it.",ST_LIVE,g_los_alt_double_tap,&g_los_overlay),
+    ST_SWITCH(ST_SIGHT,0,"los","several","With several units selected","Shows what one of them sees; Tab goes to the next stack. Off: follows the mouse.",ST_LIVE,g_los_several,&g_los_overlay),
+    ST_SWITCH(ST_SIGHT,0,"rail","wide","Layers always on the rail","A second column: a layer clicked on stays on for the selected unit without Alt.",ST_LIVE,g_rail_wide,&g_rail_redraw),
+    ST_SWITCH(ST_SIGHT,"RING AROUND THE UNIT","los","mark_unit","With several selected","With several selected, a double ring under the one it is from. Tab goes to the next.",ST_LIVE,g_los_mark_unit,&g_los_several),
+    ST_STEPS(ST_SIGHT,0,"los","mark_size","Size of the ring","Of the double ring, near and far.",ST_PERCENT,g_los_mark_size,&g_los_mark_unit,0,0,50,300,10),
+    ST_STEPS(ST_SIGHT,0,"los","mark_scaling","Ring grows with distance","100%: stays as large when you zoom out. 0%: shrinks with the ground.",ST_PERCENT,g_los_mark_scaling,&g_los_mark_unit,"0%",0,0,100,10),
 
     ST_SWITCH(ST_ORDERS,0,"orders","enabled","Orders of selected units","The current order's route, then the queued ones.",ST_HOOKED,g_orders,&g_los_overlay),
     ST_SWITCH(ST_ORDERS,0,"orders","always","Orders of all your units, always","Routes and arrows stay when nothing is selected.",ST_LIVE,g_orders_always,&g_orders),
@@ -256,20 +262,20 @@ static const st_row g_st_rows[] = {
 static int st_load(u32 i, u32 v)
 {
     const u32 *var = g_st_rows[i].value;
-    int smooth = g_los_smooth != 0;
+    int smooth = g_los_mode == LOS_SMOOTH;
     if (var == &g_los_overlay_grid_metres) return !v ? 0 : v <= 25 ? 3 : v <= 50 ? 2 : 1;
-    if (var == (const u32 *)&g_los_smooth) return v ? 1 : 0;
+    if (var == &g_los_mode) return v == LOS_EXACT ? 3 : 1;
+    if (var == &g_los_range_m) return !v ? 0 : v <= 3500 || !smooth ? 1 : v <= 5500 ? 2 : 3;
     if (var == &g_los_threads) return !smooth ? 0 : v > 2 ? 2 : 1;
-    if (var == (const u32 *)&g_los_fast) return smooth ? 0 : v ? 1 : 3;
     if (var == &g_los_overlay_cells) return smooth ? 0 : v > 256 ? 2 : v > 128 ? 1 : 0;
     if (var == &g_los_overlay_budget) return smooth ? 0 : v > 4000 ? 3 : v > 2000 ? 2 : 1;
-    if (var == (const u32 *)&g_los_full_range || var == (const u32 *)&g_orders_always || var == (const u32 *)&g_orders_queued_routes) return v ? 1 : 0;
+    if (var == (const u32 *)&g_orders_always || var == (const u32 *)&g_orders_queued_routes) return v ? 1 : 0;
     return -1;
 }
 #define ST_LOAD_MOST 14       /* parts of the bar at the top */
 static const char *const g_st_loads[4] = {"NONE","LOW","MEDIUM","HIGH"};
 static int st_load_level(int sum) { return !sum ? 0 : sum <= 5 ? 1 : sum <= 9 ? 2 : 3; }
-static int st_blocker(u32 i, int now);
+static int st_blocker(u32 i, int now); static int st_hidden(u32 i);
 /* Of all that is switched on; *most: the row that costs the most, or -1. */
 static int st_load_all(int *most)
 {
@@ -277,7 +283,7 @@ static int st_load_all(int *most)
     *most = -1;
     for (u32 i = 0; i < ST_ROWS; i++) {
         int c = st_load(i,*g_st_rows[i].value);
-        if (c <= 0 || st_blocker(i,1) >= 0) continue;
+        if (c <= 0 || st_hidden(i) || st_blocker(i,1) >= 0) continue;
         sum += c;
         if (c > top) { top = c; *most = (int)i; }
     }
@@ -409,7 +415,7 @@ static u32 st_step_near(const st_row *r, u32 v)
     }
     return best;
 }
-static int st_slides(const st_row *r) { return r->kind != ST_TOGGLE && r->kind != ST_CHOICE && r->kind != ST_COLOR && r->kind != ST_SOUND && r->kind != ST_ARROW && r->kind != ST_CELLS; }
+static int st_slides(const st_row *r) { return r->kind != ST_TOGGLE && r->kind != ST_CHOICE && r->kind != ST_COLOR && r->kind != ST_SOUND && r->kind != ST_ARROW && r->kind != ST_CELLS && r->kind != ST_MODES; }
 /* A sound's play button sits where others have their slider; it is clicked, not dragged. */
 static int st_plays(int hit);
 
@@ -418,7 +424,7 @@ static u32 st_next(const st_row *r, u32 v, int dir)
 {
     if (r->kind == ST_TOGGLE) return !v;
     if (r->kind == ST_COLOR) return st_color_default(r);      /* its one button puts the default back */
-    if (r->kind == ST_SOUND || r->kind == ST_ARROW || r->kind == ST_CELLS) return v;      /* chosen in the grid */
+    if (r->kind == ST_SOUND || r->kind == ST_ARROW || r->kind == ST_CELLS || r->kind == ST_MODES) return v;      /* chosen in the grid */
     if (r->listed) {
         if (dir > 0) { for (u32 i = 0; i < r->listed; i++) if (r->list[i] > v) return r->list[i]; }
         else for (u32 i = r->listed; i-- > 0;) if (r->list[i] < v) return r->list[i];
@@ -436,12 +442,19 @@ static int st_sound_row(u32 kind)
     for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == &g_sd_choice[kind]) return (int)i;
     return 0;
 }
+/* A setting of another mode: not on the page. */
+static int st_hidden(u32 i)
+{
+    const u32 *var = g_st_rows[i].value;
+    int smooth = g_los_mode == LOS_SMOOTH;
+    return var == &g_los_overlay_cells || var == &g_los_overlay_budget ? smooth : var == &g_los_threads || var == (const u32 *)&g_los_end_ring ? !smooth : 0;
+}
 /* The k-th row of the sub-tab, or -1. */
 static int st_row_of(int sub, int k)
 {
     if (sub == ST_START) { if (k < ST_MAINS) return st_main_row(k); k -= ST_MAINS; }
     for (u32 i = 0; i < ST_ROWS; i++) {
-        if (g_st_rows[i].sub != sub) continue;
+        if (g_st_rows[i].sub != sub || st_hidden(i)) continue;
         if (sub == ST_ARROWS && (g_st_rows[i].kind == ST_ARROW) != !g_ln_open) continue;     /* the list, or the opened one */
         if (!k--) return (int)i;
         if (sub != ST_ALERTS) continue;
@@ -540,6 +553,11 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
         pl_set(l->row[i],left,y,x1,y+rh);
         if (g_st_rows[i].kind == ST_TOGGLE) pl_set(l->up[i],x1-cw,y+in,x1,y+rh-in);
         else if (g_st_rows[i].kind == ST_ARROW) pl_set(l->up[i],x1-cw-st_px(l,ST_VALUE),y+in/2,x1,y+rh-in/2);
+        else if (g_st_rows[i].kind == ST_MODES) {
+            int n = (int)g_st_rows[i].hi+1;
+            float from = x1-cw-st_px(l,ST_VALUE), each = (float)(int)((x1-from-in*(float)(n-1))/(float)n);
+            for (int c = 0; c < n; c++) pl_set(l->cell[c],from+(each+in)*(float)c,y+in,c == n-1 ? x1 : from+(each+in)*(float)c+each,y+rh-in);
+        }
         else if (g_st_rows[i].kind == ST_CELLS) {
             int first = g_st_rows[i].value == &g_ln_edit.style ? 0 : ST_LINE_CELLS;
             float from = left+st_px(l,ST_CELL_X), each = (float)(int)((x1-from-in*(ST_LINE_CELLS-1))/ST_LINE_CELLS);
@@ -643,6 +661,7 @@ static int st_hit(const st_layout *l, float x, float y)
         for (int c = 0; c < SD_MOST; c++) if (pl_in(l->cell[c],x,y)) return ST_CELL0+c;
         return ST_NONE;
     }
+    if (l->open && l->shown == ST_SIGHT) for (int c = 0; c < ST_MODES_MOST; c++) if (pl_in(l->cell[c],x,y)) return ST_CELL0+c;
     if (l->open && l->shown == ST_ARROWS && g_ln_open) {
         if (pl_in(l->back,x,y)) return ST_BACK;
         for (int c = 0; c < 2*ST_LINE_CELLS; c++) if (pl_in(l->cell[c],x,y)) return ST_CELL0+c;
@@ -691,6 +710,13 @@ static int st_apply(int hit)
     return i;
 }
 
+/* A mode's cell clicked: the row that changed, or -1. */
+static int st_mode(u32 c)
+{
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].kind == ST_MODES && c <= g_st_rows[i].hi && *g_st_rows[i].value != c) { *g_st_rows[i].value = c; return (int)i; }
+    return -1;
+}
+
 /* A slider let go at step k: the row that changed, or -1. */
 static int st_slide(u32 i, u32 k)
 {
@@ -703,7 +729,7 @@ static int st_slide(u32 i, u32 k)
 static void st_number_text(sbuf *b, const st_row *r, u32 v)
 {
     if (r->kind == ST_TOGGLE) { sb_s(b,v ? "ON" : "OFF"); return; }
-    if (r->kind == ST_CHOICE) { sb_s(b,r->names[v <= r->hi ? v : 0]); return; }
+    if (r->kind == ST_CHOICE || r->kind == ST_MODES) { sb_s(b,r->names[v <= r->hi ? v : 0]); return; }
     if (r->kind == ST_COLOR) { co_text(b,v); return; }
     if (r->kind == ST_ARROW || r->kind == ST_CELLS) { sb_u(b,v); return; }
     if (r->kind == ST_SOUND) { u32 kind = (u32)(r->value-g_sd_choice); sd_name(b,kind,g_sd_choice[kind]); return; }
@@ -721,7 +747,7 @@ static void st_ini_text(sbuf *b, u32 i)
 {
     const st_row *r = &g_st_rows[i];
     u32 v = *st_value(i);
-    if (r->kind == ST_CHOICE) sb_s(b,r->ini[v <= r->hi ? v : 0]); else if (r->kind == ST_COLOR) co_text(b,v); else if (r->kind == ST_SOUND) sb_s(b,sd_ini((u32)(r->value-g_sd_choice))); else sb_u(b,v);
+    if (r->kind == ST_CHOICE || r->kind == ST_MODES) sb_s(b,r->ini[v <= r->hi ? v : 0]); else if (r->kind == ST_COLOR) co_text(b,v); else if (r->kind == ST_SOUND) sb_s(b,sd_ini((u32)(r->value-g_sd_choice))); else sb_u(b,v);
 }
 
 /* The line at the bottom: about the row under the mouse, or about the page. */
@@ -965,7 +991,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             const float *up = l->up[i], *down = l->down[i];
             int slides = st_slides(r);
             int color = r->kind == ST_COLOR;
-            float room = (r->kind == ST_TOGGLE || r->kind == ST_SOUND || r->kind == ST_ARROW ? up[0] : r->kind == ST_CELLS ? q[0]+st_px(l,ST_CELL_X)+pad : color ? l->track[i][0] : down[0])-q[0]-pad-(slides || color ? st_px(l,ST_VALUE) : 0);
+            float room = (r->kind == ST_TOGGLE || r->kind == ST_SOUND || r->kind == ST_ARROW ? up[0] : r->kind == ST_MODES ? l->cell[0][0] : r->kind == ST_CELLS ? q[0]+st_px(l,ST_CELL_X)+pad : color ? l->track[i][0] : down[0])-q[0]-pad-(slides || color ? st_px(l,ST_VALUE) : 0);
             const pf_size *font = large ? title : text;
             if (large && pl_text_w(title,r->label) > room) font = text;
             const char *label = there && l->shown == ST_ALERTS ? "Sound" : r->label;
@@ -993,6 +1019,10 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             if (color) { st_draw_color(d,l,i,v,hover,drag == ST_TRACK0+(int)i,drag_step,off); continue; }
             if (r->kind == ST_SOUND) { st_draw_sound(d,l,i,hover); continue; }
             if (r->kind == ST_CELLS) continue;
+            if (r->kind == ST_MODES) {
+                for (u32 c = 0; c <= r->hi; c++) st_button(d,text,l->cell[c],r->names[c],t,v == c,hover == ST_CELL0+(int)c,v == c ? PL_TEXT : PL_MUTE);
+                continue;
+            }
             if (r->kind == ST_ARROW) {
                 u32 kind = st_ln_row(r);
                 if (kind < LN_COUNT) st_draw_sample_box(d,up,&g_ln[kind],kind,t,s,0,hover == ST_UP0+(int)i);

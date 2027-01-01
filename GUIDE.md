@@ -78,7 +78,12 @@ SLT, OPT, WPN, FA and MESH have their own column on the rail. Click one to keep 
 
 Switch off *SIGHT > "Layers always on the rail"* to get the slim rail back.
 
-Hidden ground is one surface with a rounded edge that glides along with the unit. *SIGHT > "Smooth line of sight"*, switched off, brings back the earlier grid, which squads in buildings use either way. With *"Fast line of sight"* switched off as well, every point is asked of the game: exact, but slow. *"Threads for it"* sets how many processor threads work on the smooth one.
+How hidden ground is drawn is up to you, under *SIGHT > "Mode"*:
+- **SMOOTH**: one surface with a rounded edge that glides along with the unit. *"Processor threads"* sets how many work on it. Squads in buildings use the grid either way.
+- **GRID**: redrawn step by step, and checked with the game once the unit rests.
+- **EXACT**: every point asked of the game, which takes seconds.
+
+*"Drawing range"* goes up to 7000 m. Nobody spots ground units past 3500 m. Further out only SMOOTH goes on, and shows what a clear line would reach. A white circle marks the end.
 
 **If the frame rate drops**, look at the bar at the top of the options page and at the *COST* beside the settings. A wider grid, or none, helps the most.
 
@@ -144,8 +149,7 @@ Each of them has its own switch, and works or stops as soon as you click.
 | Bought units' arrows | *ORDERS > "Bought units on their way"* |
 | Bomb markers, flight paths | *STRIKES* |
 | Line of sight with several units selected | *SIGHT > "With several units selected"*. Off: it follows the mouse |
-| Smooth line of sight | *SIGHT > "Smooth line of sight"* |
-| Fast line of sight | *SIGHT > "Fast line of sight"* |
+| Smooth line of sight | *SIGHT > "Mode"* |
 | True colours | *COLORS > "True colours on the ground"* |
 | Ruler | *PANELS > "Ruler (DIST)"* |
 | Layers without Alt | *SIGHT > "Layers always on the rail"* |
@@ -217,7 +221,7 @@ Hold left Alt with a unit selected. White grid means the unit cannot see that gr
 - Several stacks: **Tab** picks the next stack, and your next order goes to that stack alone.
 - One stack of several units: **Tab** goes to its next unit, and the whole stack stays selected. For this, keep line of sight open with a double tap of Alt, since Alt+Tab switches windows.
 
-**The ring "Spotting range"** shows how far the unit itself can spot an enemy with poor stealth, where that is less than 3500 m. Past it the picture still tells you which ground is hidden: another unit may spot for it, and its weapons may reach. Recon units with the best optics have no such ring. *SIGHT > "Past the unit's spotting range"*, switched off, ends the picture there.
+**The ring "Spotting range"** shows how far the unit itself can spot an enemy with poor stealth, where that is less than 3500 m. Past it the picture still tells you which ground is hidden: another unit may spot for it, and its weapons may reach. Recon units with the best optics have no such ring. *SIGHT > "Drawing range"* at SPOTS ends the picture there.
 
 High-flying helicopters look over most things, so they have only a few hidden patches, behind woods and towns.
 

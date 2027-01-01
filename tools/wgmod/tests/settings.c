@@ -43,7 +43,7 @@ typedef void *HANDLE;
 static HANDLE GetModuleHandleA(const char *n) { (void)n; return 0; }
 static void *GetProcAddress(HANDLE h, const char *n) { (void)h; (void)n; return 0; }
 static int g_panel_redraw = 1;
-static int g_los_fast = 1, g_los_true_colours = 1;
+static int g_los_true_colours = 1;
 static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100, g_menu_scale = 150, g_orders_always_opacity = 100;
 static int g_panel_batch = 1;
 #define PANEL_NO_GAME
@@ -70,7 +70,7 @@ static int g_rail_wide = 1;
 #include "../src/rail_layout.h"
 static int g_rail_redraw = 1, g_rail_timer = 1, g_los_overlay = 1, g_los_alt_double_tap = 1;
 static u32 g_los_overlay_opacity = 100, g_los_overlay_grid_metres = 100, g_los_overlay_cells = 512, g_los_overlay_budget = 3000;
-static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once, g_watch_bell = 1, g_watch_eyes = 1, g_rail_ruler = 1, g_los_several = 1, g_los_full_range = 1, g_los_smooth = 1; static u32 g_los_threads = 2, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_mark_unit = 1;
+static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once, g_watch_bell = 1, g_watch_eyes = 1, g_rail_ruler = 1, g_los_several = 1, g_los_end_ring = 1; enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH }; static u32 g_los_mode = LOS_SMOOTH, g_los_range_m = 3500; static const char *const g_los_mode_ini[] = {"exact","grid","smooth"}; static u32 g_los_threads = 2, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_mark_unit = 1;
 static u32 g_label_tile_scale = 100, g_label_tile_name_ms = 500;
 static int g_orders_queued_routes = 1, g_orders_targets = 1, g_orders_incoming = 1, g_start_airport = 1, g_start_groups, g_start_3d, g_selection = 1, g_minimap_compass = 1, g_income_decimals = 1, g_countdown = 1, g_weapon_icons, g_orders = 1, g_artillery = 1, g_orders_always, g_air_bombs = 1, g_air_path = 1, g_air_heli_path = 1, g_air_alert = 1;
 static int g_label_redesign = 1, g_label_tiles = 1, g_label_lock_tile = 1, g_label_crit_line = 1, g_label_stun_stripes = 1, g_label_morale_ring = 1;
@@ -157,17 +157,18 @@ static void steps(void)
     CHECK(st_next(grid, 0, -1) == 0 && st_next(grid, 0, 1) == 25 && st_next(grid, 100, 1) == 200 && st_next(grid, 70, -1) == 50);
     CHECK(st_next(grid, 1000, 1) == 1000 && st_next(cells, 512, 1) == 512 && st_next(cells, 16, -1) == 16);
     {   /* what it costs: the shipped settings are in the middle; less grid is less, and the slow way the most */
-        u32 grid_was = g_los_overlay_grid_metres; g_los_overlay_grid_metres = 25; int smooth_was = g_los_smooth, fast_was = g_los_fast; g_los_smooth = g_los_fast = 1;
+        u32 grid_was = g_los_overlay_grid_metres; g_los_overlay_grid_metres = 25; 
         int top, sum = st_load_all(&top);
         CHECK(st_load_level(sum) == 2 && top >= 0 && g_st_rows[top].value == &g_los_overlay_grid_metres);
         g_los_overlay_grid_metres = 0; int less = st_load_all(&top); CHECK(less < sum); g_los_overlay_grid_metres = 25;
-        g_los_smooth = 0; g_los_fast = 0; CHECK(st_load_all(&top) > sum && st_load_level(st_load_all(&top)) == 3); g_los_smooth = g_los_fast = 1;
+        g_los_mode = LOS_EXACT; CHECK(st_load_all(&top) > sum && st_load_level(st_load_all(&top)) == 3); g_los_mode = LOS_SMOOTH;
         int was = g_los_overlay; g_los_overlay = 0; CHECK(st_load_all(&top) < 3); g_los_overlay = was;
-        g_los_overlay_grid_metres = grid_was; g_los_smooth = smooth_was; g_los_fast = fast_was; g_load_us = 1400;
+        g_los_overlay_grid_metres = grid_was; g_load_us = 1400;
         for (u32 i = 0; i < ST_ROWS; i++) for (u32 k = 0; k < 2; k++) { int c = st_load(i,k ? g_st_rows[i].hi : g_st_rows[i].lo); CHECK(c >= -1 && c <= 3); }
     }
     for (u32 i = 0; i < ST_ROWS; i++) {   /* every step can be reached, and both directions end */
         const st_row *r = &g_st_rows[i];
+        if (r->kind == ST_MODES) { CHECK(st_next(r, 2, 1) == 2 && r->hi < ST_MODES_MOST && r->value == &g_los_mode); continue; }
         if (r->kind == ST_ARROW || r->kind == ST_CELLS) { CHECK(st_next(r, 2, 1) == 2 && r->sub == ST_ARROWS); continue; }
         if (r->kind == ST_TOGGLE) { CHECK(st_next(r, 0, 1) == 1 && st_next(r, 1, 1) == 0); continue; }
         if (r->kind == ST_SOUND) {
@@ -229,6 +230,7 @@ static void clicks(void)
         for (u32 i = 0; i < ST_ROWS; i++) {
             const st_row *r = &g_st_rows[i];
             if (r->sub != sub && on_tab(sub, i)) continue;
+            if (r->sub == sub && (st_hidden(i) || r->kind == ST_MODES)) { seen++; continue; }      /* modes() */
             if (r->sub == sub && sub == ST_ARROWS) { seen++; continue; }      /* arrows() */
             if (r->sub != sub) { CHECK(o.row[i][2] == 0 && o.up[i][2] == 0 && o.down[i][2] == 0); continue; }
             if (!o.row[i][2]) {      /* longer than the screen: scrolled to */
@@ -432,6 +434,7 @@ static void sliders(void)
     for (u32 i = 0; i < ST_ROWS; i++) {
         const st_row *r = &g_st_rows[i];
         if (!st_slides(r)) continue;
+        g_los_mode = LOS_SMOOTH; if (st_hidden(i)) g_los_mode = LOS_GRID;
         g_ln_open = g_st_rows[i].sub == ST_ARROWS;
         st_layout l;
         CHECK(st_arrange(&l, page, screen, 1, 1, r->sub, 0));
@@ -536,12 +539,29 @@ static void save(const char *path)
     fclose(f);
 }
 
+/* SIGHT shows a mode's own settings with it, and its cells pick the mode. */
+static void modes(void)
+{
+    const float page[4] = {500, 200, 1100, 800}, screen[4] = {0, 0, 1600, 1200};
+    u32 row = at("los","mode"), threads = at("los","threads"), cells = at("los","cells"), ring = at("los","end_ring"), budget = at("los","budget_us"), range = at("los","range_m");
+    st_layout l;
+    for (u32 m = 0; m < 3; m++) {
+        g_los_mode = (m+1)%3;
+        CHECK(st_arrange(&l, page, screen, 1, 1, ST_SIGHT, 0) && l.row[row][2] > 0 && l.cell[2][2] <= l.row[row][2] && l.cell[1][0] > l.cell[0][2] && !l.cell[3][2]);
+        int hit = click(&l, l.cell[m]);
+        CHECK(hit == ST_CELL0+(int)m && st_apply(hit) == -1 && st_mode(m) == (int)row && g_los_mode == m && st_mode(m) == -1 && st_mode(3) == -1);
+        int smooth = m == LOS_SMOOTH;
+        CHECK(on_tab(ST_SIGHT, threads) == smooth && on_tab(ST_SIGHT, ring) == smooth && on_tab(ST_SIGHT, cells) == !smooth && on_tab(ST_SIGHT, budget) == !smooth && on_tab(ST_SIGHT, range));
+        sbuf b = SBUF(24); st_ini_text(&b, row); CHECK(!strcmp(b.b, g_los_mode_ini[m]));
+    }
+}
+
 int main(void)
 {
     for (u32 k = 0; k < EQ_KINDS; k++) es_parse(&g_events_sound[k], k, eq_default_sounds[k], g_dir);
     sd_refresh();
     st_remember("BOMBARD_.ttf", -1); st_note_defaults(); ln_defaults(g_ln); st_ln_load();
-    steps(); defaults(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds();
+    steps(); defaults(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds(); modes();
     fill(0, 0, W, H, 0x5B6650);
     u32 compass = at("minimap","compass"), los = at("los","enabled"), opacity = at("los","opacity");
     g_st_want[compass] = 0; g_st_want[at("panel","font")] = 0;

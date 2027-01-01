@@ -18,16 +18,21 @@ static int g_weapon_icons = 1;   /* [weapons] instant_icons */
 static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
 static int g_los_several = 1;   /* [los] several: with several units selected one of them is shown; 0: the mouse */
 static int g_los_mark_unit = 1; /* [los] mark_unit: a double ring around the one of several units that is shown */
-static int g_los_smooth = 1; /* [los] smooth: one surface with a gliding edge, from a copy of the world */
+/* [los] mode: how hidden ground is worked out and drawn. los_mode_apply (los.h) sets the two switches the code asks. */
+enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH };
+static u32 g_los_mode = LOS_SMOOTH;
+static const char *const g_los_mode_ini[] = {"exact","grid","smooth"};
+static int g_los_smooth = 1;    /* one surface with a gliding edge, from a copy of the world (los_smooth.h) */
 static u32 g_los_threads = 2; /* [los] threads: how many work on it, 1..4 (los_smooth.h) */
 static u32 g_los_mark_size = 100, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
-static int g_los_full_range = 1; /* [los] full_range: the mesh goes on to 3500 m, past what the unit itself can spot */
+static u32 g_los_range_m = 3500; /* [los] range_m: how far hidden ground is drawn, past what the unit itself can spot; 0: that far */
+static int g_los_end_ring = 1;  /* [los] end_ring: a circle where the smooth picture ends */
 static u32 g_los_overlay_cells = 512;
 static u32 g_los_overlay_budget = 3000;
 static u32 g_los_overlay_opacity = 50;
 static u32 g_los_overlay_grid_metres = 25; /* [los] grid_m: hidden-ground grid spacing */
 static int g_los_true_colours = 1; /* [los] true_colours: colours on the ground turned into light (los_mesh.h) */
-static int g_los_fast = 1;       /* [los] fast: the sight fan (los_fan.h) */
+static int g_los_fast = 1;       /* the sight fan (los_fan.h); not in the exact mode */
 static int g_los_profile;        /* [los] profile: bounded query/render timing logs */
 static int g_sync_log;           /* [debug] sync_log: the simulation's state as numbers in dui.log (sync_log.h) */
 static int g_los_alt_double_tap = 1; /* [los] alt_double_tap: double-tapping left Alt latches the tool */
@@ -122,6 +127,10 @@ static void load_config(HANDLE self)
     g_ini[0] = 0; scat(g_ini, path);
 }
 
+/* A [los] key of before v1.0-karolcha.10 that a player's file may still have; the ones now read instead: mode, range_m. */
+static u32 config_old(const char *key, int otherwise, const char *path) { return GetPrivateProfileIntA("los",key,otherwise,path); }
+static int config_has(const char *key, const char *path) { char b[8]; b[0] = 0; GetPrivateProfileStringA("los",key,"",b,sizeof b,path); return b[0] != 0; }
+
 static void load_settings(const char *path)
 {
     events_config(path);
@@ -140,20 +149,26 @@ static void load_settings(const char *path)
     g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 1, path);
     g_los_several = (int)GetPrivateProfileIntA("los", "several", 1, path) != 0;
     g_los_mark_unit = (int)GetPrivateProfileIntA("los", "mark_unit", 1, path) != 0;
-    g_los_smooth = (int)GetPrivateProfileIntA("los", "smooth", 1, path) != 0;
+    char mode[16];
+    GetPrivateProfileStringA("los", "mode", "smooth", mode, sizeof mode, path);
+    g_los_mode = LOS_SMOOTH;
+    for (u32 i = 0; i < 3; i++) { const char *a = mode, *b = g_los_mode_ini[i]; while (*a && *a == *b) a++, b++; if (!*a && !*b) g_los_mode = i; }
+    if (!config_has("mode",path)) g_los_mode = !config_old("fast",1,path) ? LOS_EXACT : !config_old("smooth",1,path) ? LOS_GRID : LOS_SMOOTH;
     g_los_threads = GetPrivateProfileIntA("los", "threads", 2, path);
     if (g_los_threads < 1 || g_los_threads > 4) g_los_threads = 2;
     g_los_mark_size = GetPrivateProfileIntA("los", "mark_size", 100, path);
     if (g_los_mark_size < 50 || g_los_mark_size > 300) g_los_mark_size = 100;
     g_los_mark_scaling = GetPrivateProfileIntA("los", "mark_scaling", 50, path);
     if (g_los_mark_scaling > 100) g_los_mark_scaling = 50;
-    g_los_full_range = (int)GetPrivateProfileIntA("los", "full_range", 1, path) != 0;
+    g_los_range_m = GetPrivateProfileIntA("los", "range_m", 3500, path);
+    if (g_los_range_m && (g_los_range_m < 500 || g_los_range_m > 7000)) g_los_range_m = 3500;
+    if (!config_old("full_range",1,path) && !config_has("range_m",path)) g_los_range_m = 0;
+    g_los_end_ring = (int)GetPrivateProfileIntA("los", "end_ring", 1, path) != 0;
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 50, path);
     g_los_overlay_grid_metres = GetPrivateProfileIntA("los", "grid_m", 25, path);
     g_los_true_colours = (int)GetPrivateProfileIntA("los", "true_colours", 1, path) != 0;
-    g_los_fast = (int)GetPrivateProfileIntA("los", "fast", 1, path) != 0;
     g_los_profile = (int)GetPrivateProfileIntA("los", "profile", 0, path);
     g_sync_log = (int)GetPrivateProfileIntA("debug", "sync_log", 0, path) != 0;
     g_los_alt_double_tap = (int)GetPrivateProfileIntA("los", "alt_double_tap", 1, path) != 0;

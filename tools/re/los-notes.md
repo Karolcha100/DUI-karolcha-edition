@@ -167,7 +167,7 @@ Read from the code and compared with it in an emulator (`tests/check-fan.py`):
 ### A copy of the world
 
 `src/los_world.h` (2027-01-01) reads everything sight depends on, so that a circle can be worked out without the game. The
-zone map reaches far past the playable part (the first try, 2^21 heights, was too small for it), so a window of 14 km is read:
+zone map reaches far past the playable part (the first try, 2^21 heights, was too small for it), so a window of 17.6 km is read:
 
 - Ground: `BAED80` every 1024 units (13.8 m).
 - Zones: slot 4 of `[2026E74]` (`F6EB50`), thiscall(out type, XY, mask), or the triangles themselves drawn into cells of 256 units (3.4 m). `F6C020` takes the first layer
@@ -183,11 +183,11 @@ The module logs the same from a match (`LOS world copy:`, `LOS smooth:`), and wh
 
 ### Where a unit is seen
 
-The simulation's place (spatial `+30`) changes some ten times a second and is ahead of the model on screen. Each visual unit
+The simulation's place (spatial `+30`) changes five times a second and is ahead of the model on screen. Each visual unit
 (`TGfxInstancePorteur`, vtable `1984490`) has a movement interpolator at `+EC`. The task layer `[2044664]`
 (`TTaskLayerMovementInterpolator`, `99F400`) calls `982A30` for every moving one in every frame: thiscall(time, ..) ret 10.
-Interpolator: up to six places from `+40`, 60 bytes each (XYZ first, time `+50`), count `+280`, the result XYZ `+2AC`
-(`E29600` hands it to the model). `src/los_mark.h` hooks `982A30`, only reads, and knows a unit's interpolator by the places it
+Interpolator: up to six places from `+40`, 60 bytes each (XYZ first, time `+50`), count `+280`, the result like
+a place at `+290` (not `+2AC`, which a match showed to be something else). `src/los_mark.h` hooks `982A30`, only reads, and knows a unit's interpolator by the places it
 shares with the unit's last ones in the simulation. Spatial `+80` is the visual unit's id; its table was not looked for.
 
 ### Garrison origins

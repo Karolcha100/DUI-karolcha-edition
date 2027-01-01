@@ -12,7 +12,7 @@ Hidden ground is drawn as a grid now, and its edge follows the grid's squares. T
 - how much processor time the threads need, also on older computers
 - whether the results still match the game's own, as the current ones are checked to do
 
-**So far:** a first version works (`[los] smooth=1`) and is being tried out in matches. The copy covers 14 × 14 km and the whole takes about 65 MB. On very uneven ground a picture of 3500 m takes about 28 ms on one thread, and 0.4% of its points differ from whole rays. Squads in buildings still use the grid.
+**So far:** it works (`[los] mode=smooth`) and is being tried out in matches. The copy covers 17.6 × 17.6 km and is made in under two seconds; everything together takes about 100 MB. In matches 0.4% of points differed from the game. Squads in buildings still use the grid.
 
 **A choice of modes**, so that nobody has to pay for what their computer cannot give:
 

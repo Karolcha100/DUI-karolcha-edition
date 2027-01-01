@@ -35,12 +35,12 @@ layout = (src / 'settings_layout.h').read_text()
 config = (src / 'config.h').read_text() + (src / 'events.h').read_text()
 text = r'"[^"]*"'
 rows = []
-for kind, args in re.findall(r'^    ST_(SWITCH|STEPS|LIST|PICK|TINT|CUE)\((.*)\),$', layout, re.M):
+for kind, args in re.findall(r'^    ST_(SWITCH|STEPS|LIST|PICK|MODE|TINT|CUE)\((.*)\),$', layout, re.M):
     a = re.findall(rf'{text}|[^,]+', args)
     rows.append((kind, a[2].strip('"'), a[3].strip('"'), a[6:]))
 body = layout[layout.index('g_st_rows[] = {'):layout.index('#define ST_ROWS')]
 assert len(rows) + body.count('\n    ST_EDIT_') == body.count('\n    ST_')     # ARROWS: [arrows], check-config.py
-kept = {'threads': lambda v: 1 <= v <= 4, 'mark_size': lambda v: 50 <= v <= 300, 'mark_scaling': lambda v: v <= 100, 'text_size': lambda v: 50 <= v <= 300, 'bomb_text_size': lambda v: 50 <= v <= 300, 'text_scaling': lambda v: v <= 100, 'bomb_text_scaling': lambda v: v <= 100, **dict.fromkeys(('banner_aircraft_ms', 'banner_attack_ms', 'banner_contact_ms'), lambda v: v <= 60000), 'always_opacity': lambda v: 10 <= v <= 100, 'menu_scale': lambda v: 100 <= v <= 200, 'watch_pause_ms': lambda v: v <= 60000, 'tile_name_ms': lambda v: v <= 10000, 'tile_scale': lambda v: 50 <= v <= 300, 'scale': lambda v: 75 <= v <= 200, 'opacity': lambda v: 1 <= v <= 100, 'budget_us': lambda v: 1000 <= v <= 10000,
+kept = {'range_m': lambda v: v == 0 or 500 <= v <= 7000, 'threads': lambda v: 1 <= v <= 4, 'mark_size': lambda v: 50 <= v <= 300, 'mark_scaling': lambda v: v <= 100, 'text_size': lambda v: 50 <= v <= 300, 'bomb_text_size': lambda v: 50 <= v <= 300, 'text_scaling': lambda v: v <= 100, 'bomb_text_scaling': lambda v: v <= 100, **dict.fromkeys(('banner_aircraft_ms', 'banner_attack_ms', 'banner_contact_ms'), lambda v: v <= 60000), 'always_opacity': lambda v: 10 <= v <= 100, 'menu_scale': lambda v: 100 <= v <= 200, 'watch_pause_ms': lambda v: v <= 60000, 'tile_name_ms': lambda v: v <= 10000, 'tile_scale': lambda v: 50 <= v <= 300, 'scale': lambda v: 75 <= v <= 200, 'opacity': lambda v: 1 <= v <= 100, 'budget_us': lambda v: 1000 <= v <= 10000,
         'grid_m': lambda v: v == 0 or 25 <= v <= 1000, 'cells': lambda v: 16 <= v <= 512 and v % 2 == 0,
         'merge_ms': lambda v: v <= 60000, 'sound_cooldown_ms': lambda v: v <= 60000,
         'threshold_window_ms': lambda v: 1 <= v <= 60000, 'damage_threshold': lambda v: v <= 1000000,
@@ -55,6 +55,9 @@ assert {k for kind, _, k, _ in rows if kind == 'TINT'} == set(colors)
 for kind, section, key, rest in rows:
     if kind == 'PICK':
         assert (section, key) in {('panel', 'font'), ('objectives', 'names')}
+        continue
+    if kind == 'MODE':
+        assert (section, key) == ('los', 'mode')
         continue
     if kind == 'TINT':
         assert section == 'colors' and key in colors and rest[0] == 'CO_' + colors[key], key

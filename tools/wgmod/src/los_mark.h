@@ -1,13 +1,13 @@
-/* The double ring around the unit whose sight is shown, when several are selected ([los] mark_unit): since the game has its own
- * white circle under every selected unit.
+/* Where the unit whose sight is shown is seen: for the smooth line of sight's eye, and for the double ring around it when several
+ * are selected ([los] mark_unit; the game has its own white circle under every selected unit).
  *
- * It goes with the vehicle as it is seen. The simulation moves a unit some ten times a second and is ahead of the picture; the
+ * The simulation moves a unit five times a second (log of 2027-01-01) and is ahead of the picture; the
  * game draws the model on the way between two such places, worked out in every frame for every moving model (0x982A30, a movement
- * interpolator: up to six places with their times from +40 on, 0x60 bytes each, count +280, the result at +2AC). We let that
+ * interpolator: up to six places with their times from +40 on, 0x60 bytes each, count +280, the result at +290). We let that
  * function run, and read its result for the one unit: the interpolator that has the unit's own last places among its own.
  * A unit at rest has none of this going on, and stands where the simulation says. Should no interpolator match, the ring goes
  * between the simulation's places by itself, a step behind.
- * Three threads: the game's (los_mark_track), the one of 0x982A30 and the renderer. Values only between them.
+ * Three threads: the game's (los_mark_track, the eye), the one of 0x982A30 and the renderer. Values only between them.
  * Notes: tools/re/los-notes.md, "Where a unit is seen". Included by orders.h. */
 #ifndef WGMOD_LOS_MARK_H
 #define WGMOD_LOS_MARK_H
@@ -15,11 +15,13 @@
 #define MK_GAP_M     3.5f         /* from one ring to the other */
 #define MK_RADIUS_PX 26.0f        /* with all the scaling it is never smaller on screen */
 #define MK_PLACES    8
-#define MK_BEHIND    110          /* ms: our own way between the simulation's places */
+#define MK_STEP_LEAST 60          /* ms: our own way is one step of the simulation behind, within these */
+#define MK_STEP_MOST 260
 #define MK_FRESH     100          /* ms: an interpolator not heard of for longer has come to rest */
 #define MK_FAR_M     120.0f       /* further from the unit than this it is another's by now */
 #define MK_SEGMENTS  60
 #define MK_MOVE      0x982A30
+#define MK_RESULT    0x290
 
 typedef u8 (THISCALL *fn_mk_move)(void *, float, void *, void *, void *);
 static fn_mk_move orig_mk_move;
@@ -67,7 +69,7 @@ static void los_mark_hear(const u8 *m)
     memcpy(place,(const void *)g_mk.place,sizeof place);
     __sync_synchronize();
     if (turn != g_mk.turn) return;
-    const float *now = (const float *)(m+0x2AC);
+    const float *now = (const float *)(m+MK_RESULT);
     if (!ours) {
         u32 count = *(const u32 *)(m+0x280); int flat = 0, found = 0;
         for (flat = 0; flat < 2 && !found; flat++) {
@@ -103,33 +105,48 @@ static u8 THISCALL hk_mk_move(void *m, float time, void *a, void *b, void *c)
 }
 
 /* Where the ring is to be now. ground: the height under it at the unit's last place, when known. */
-static int los_mark_place(u32 now, float *at, float *ground, int *grounded)
+/* o: the caller's copy of the last places, for when they are being written just now. */
+typedef struct { mk_place place[MK_PLACES]; u32 id, n; float under; int known; } mk_copy;
+static int los_mark_place(mk_copy *o, u32 now, float *at, float *ground, int *grounded)
 {
-    static mk_place place[MK_PLACES]; static u32 id = 0xFFFFFFFFu, n; static float under; static int known;
+    const mk_place *place = o->place; u32 n;
     u32 turn = g_mk.turn;
     if (!(turn & 1)) {           /* else as in the last frame */
         mk_place copy[MK_PLACES]; u32 i = g_mk.id, k = g_mk.n; float g = g_mk.ground; int gk = g_mk.grounded;
         memcpy(copy,(const void *)g_mk.place,sizeof copy);
         __sync_synchronize();
-        if (turn == g_mk.turn) { memcpy(place,copy,sizeof place); id = i; n = k; under = g; known = gk; }
+        if (turn == g_mk.turn) { memcpy(o->place,copy,sizeof copy); o->id = i; o->n = k; o->under = g; o->known = gk; }
     }
-    if (id != g_los_authorized_id || !n || n > MK_PLACES) return 0;
-    *ground = under; *grounded = known;
+    n = o->n;
+    if (o->id != g_los_authorized_id || !n || n > MK_PLACES) return 0;
+    *ground = o->under; *grounded = o->known;
     turn = g_mk_drawn.turn;
-    if (!(turn & 1) && g_mk_drawn.id == id && now-g_mk_drawn.tick <= MK_FRESH) {
+    if (!(turn & 1) && g_mk_drawn.id == o->id && now-g_mk_drawn.tick <= MK_FRESH) {
         memcpy(at,(const void *)g_mk_drawn.at,12);
         __sync_synchronize();
         if (turn == g_mk_drawn.turn) return 1;
     }
-    u32 when = now-MK_BEHIND, k = 0;
+    u32 step = n > 1 ? place[0].tick-place[1].tick : 0, when = now-(step < MK_STEP_LEAST ? MK_STEP_LEAST : step > MK_STEP_MOST ? MK_STEP_MOST : step)-5, k = 0;
     while (k+1 < n && (int)(place[k].tick-when) > 0) k++;
     memcpy(at,place[k].at,12);
     if (k && (int)(when-place[k].tick) > 0) {            /* between place k and the one after it */
         u32 whole = place[k-1].tick-place[k].tick;
-        float share = whole > 250 ? 1 : (float)(when-place[k].tick)/(float)whole;       /* it stood in between */
-        if (whole <= 250) for (u32 i = 0; i < 3; i++) at[i] += (place[k-1].at[i]-at[i])*share;
+        float share = whole > 2*MK_STEP_MOST ? 1 : (float)(when-place[k].tick)/(float)whole;       /* it stood in between */
+        if (whole <= 2*MK_STEP_MOST) for (u32 i = 0; i < 3; i++) at[i] += (place[k-1].at[i]-at[i])*share;
     }
     return 1;
+}
+
+/* The game's thread: from where the simulation has this unit to where it is seen. */
+static void los_mark_shift(u32 id, const float *sim, float *by)
+{
+    static mk_copy copy;
+    float at[3], ground; int grounded;
+    by[0] = by[1] = by[2] = 0;
+    if (g_mk.id != id || !los_mark_place(&copy,GetTickCount(),at,&ground,&grounded)) return;
+    float far = los_units_per_metre()*MK_FAR_M;
+    for (u32 i = 0; i < 3; i++) if (!los_close(at[i],sim[i],far)) return;
+    for (u32 i = 0; i < 3; i++) by[i] = at[i]-sim[i];
 }
 
 /* Half the picture's size rule of the captions: from afar it grows by mark_scaling of what would keep it as large. */

@@ -40,7 +40,7 @@ static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expe
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 0; }
-static u32 g_los_threads = 1, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_smooth, g_los_overlay, g_los_several = 1, g_los_full_range, g_los_mark_unit = 1;
+static u32 g_los_threads = 1, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_smooth, g_los_overlay, g_los_several = 1, g_los_end_ring, g_los_mark_unit = 1; enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH }; static u32 g_los_mode = LOS_GRID, g_los_range_m;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
@@ -2637,7 +2637,7 @@ static int los_test_main(void)
     /* Of several selected units, one is the observer. */
     alt = 1; update_cursor(); *(u32 *)(selection+0x30) = 2;
     update_cursor(); CHECK(g_los_authorized_id == 7 && g_los_overlay_work.header.shooter_id == 7);
-    /* [los] full_range=1: a unit with poor optics has the whole picture, with one ring where its own spotting ends; OPT brings
+    /* [los] range_m: a unit with poor optics has the whole picture, with one ring where its own spotting ends; OPT brings
      * its five back on the same picture, and without the mesh nothing changes */
     {
         *(u32 *)(selection+0x30) = 1;
@@ -2648,14 +2648,14 @@ static int los_test_main(void)
         const los_overlay_header *h = &g_los_overlay_work.header;
         tick += 16; update_cursor(); float short_radius = h->radius;
         CHECK(short_radius < 200000 && !h->detection.count);
-        g_los_full_range = 1; tick += 16; update_cursor();
-        CHECK(h->radius == g_los_reference_ground_sight && h->detection.count == 1 && los_close(h->detection.ranges[0],short_radius,1));
+        g_los_range_m = 7000; tick += 16; update_cursor();
+        CHECK(h->radius == 7000*26 && h->detection.count == 1 && los_close(h->detection.ranges[0],short_radius,1));
         CHECK(los_detection_lone(&h->detection) && los_ring_label(&h->detection,0)[0] == 'S');
         los_toggle_optics(); for (u32 i = 0; i < 200 && h->detection.count != 5; i++) { tick += 16; update_cursor(); }     /* after the sweep under way */
-        CHECK(h->radius == g_los_reference_ground_sight && h->detection.count == 5 && los_close(h->detection.ranges[0],short_radius,1) && los_ring_label(&h->detection,0)[0] == 'P');
+        CHECK(h->radius == 7000*26 && h->detection.count == 5 && los_close(h->detection.ranges[0],short_radius,1) && los_ring_label(&h->detection,0)[0] == 'P');
         los_toggle_mesh(); for (u32 i = 0; i < 200 && h->mesh; i++) { tick += 16; update_cursor(); }
         CHECK(!h->mesh && los_close(h->radius,short_radius,1) && h->detection.count == 5);
-        g_los_full_range = 0; g_los_controls = controls; *(float *)(optics+0x30) = optics_was; optics_range = range_was;
+        g_los_range_m = 0; g_los_controls = controls; *(float *)(optics+0x30) = optics_was; optics_range = range_was;
         *(u32 *)(selection+0x30) = 2; tick += 16; update_cursor();
     }
     /* [los] several=0: the mouse, as the original tool did; one unit is still followed */

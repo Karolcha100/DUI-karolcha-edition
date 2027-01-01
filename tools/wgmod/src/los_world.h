@@ -1,8 +1,8 @@
 /* A copy of what sight depends on: the ground's height, the kind of zone everywhere, and the smoke.
  *
  * With it the whole circle around an eye can be worked out without asking the game anything, so on a thread of our own
- * (los_smooth.h). Heights and zones do not change during a match and are read once, for a window of 14 km around where the
- * player works (the game's own map of zones goes on far past the playable part). Heights: in slices on the thread that may
+ * (los_smooth.h). Heights and zones do not change during a match and are read once, for a window of 17.6 km, first the
+ * middle of the game's own map of zones, which goes on far past the playable part. Heights: in slices on the thread that may
  * ask the game. Zones: the game keeps triangles; they are copied in one go and drawn into our cells on our thread. Should
  * that not agree with the game, every cell is asked for instead. Smoke is a short list, read anew for every job.
  * Notes: tools/re/los-notes.md, "A copy of the world". */
@@ -16,14 +16,15 @@ IMPORT BOOL WINAPI VirtualFree(void *, u32, u32);
 #define LOS_WORLD_STEP    1024.0f       /* 13.8 m between heights: as the 512-cell lattice, which agrees with the game */
 #define LOS_WORLD_FINE    4             /* zone cells per height step: 3.4 m */
 #define LOS_WORLD_CELL    (LOS_WORLD_STEP/LOS_WORLD_FINE)
-#define LOS_WORLD_SIDE    1024          /* heights a side: 14 km, 4 MB, and 16 MB of zones */
+#define LOS_WORLD_SIDE    1280          /* heights a side: 17.6 km, 6 MB, and 26 MB of zones */
 #define LOS_WORLD_US      1000          /* of the game's thread per callback, until the copy is whole */
 #define LOS_WORLD_KINDS   128
 #define LOS_WORLD_NONE    2e9f          /* no ground there */
 #define LOS_WORLD_SMOKES  256
 #define LOS_WORLD_ZONES   128           /* stretches per spoke */
-#define LOS_WORLD_SPOKES  2048
-#define LOS_WORLD_RUNG    272           /* heights per spoke */
+#define LOS_WORLD_SPOKES  4096          /* half of them up to LOS_WORLD_NEAR */
+#define LOS_WORLD_NEAR    (262*LOS_WORLD_STEP)   /* 3600 m: what the window must hold around an eye, too */
+#define LOS_WORLD_RUNG    512           /* heights per spoke */
 #define LOS_WORLD_WATCH   8             /* zone cells asked for again per callback: does the map really stay as it is? */
 #define LOS_WORLD_VERIFY  2000          /* cells compared before the copy is used */
 
@@ -50,7 +51,7 @@ typedef struct { float at[2], radius; u32 kind; } los_world_smoke;
 typedef struct {
     float eye[3], range, minimum, radius;
     int relief;
-    u32 kinds, smokes;
+    u32 spokes, kinds, smokes;
     los_fan_kind kind[LOS_WORLD_KINDS];
     los_world_smoke smoke[LOS_WORLD_SMOKES];
 } los_world_job;
@@ -198,8 +199,15 @@ static void los_world_step(const float *at)
     int away = g_world.away && (int)(GetTickCount()-g_world.away) > 1000;
     g_world_wants = 0;
     if (other || away) {
-        const float *around = away && !other ? g_world_wanted : at;
-        if (!around || !los_finite(around[0]) || !los_finite(around[1]) || g_world_zones == LOS_ZONES_ASKED) return;
+        /* First the middle of the map, which holds all of most; for another window around the eye that is out of this one. */
+        float middle[2] = {at ? at[0] : 0,at ? at[1] : 0};
+        const u8 *layer = los_world_layer(*g_los_zone_map,los_world_mask());
+        for (u32 i = 0; i < 2 && layer; i++) {
+            float low = ((const float *)layer)[i], high = ((const float *)layer)[i+2];
+            if (los_finite(low) && los_finite(high)) middle[i] = (low+high)*.5f;
+        }
+        const float *around = away && !other ? g_world_wanted : middle;
+        if ( !los_finite(around[0]) || !los_finite(around[1]) || g_world_zones == LOS_ZONES_ASKED) return;
         g_world.ready = 0;
         if (!__sync_bool_compare_and_swap(&g_world_lock,0,GetCurrentThreadId())) return;     /* the thread ends its round first */
         los_world_begin(*g_los_zone_map,units,around);
@@ -314,15 +322,15 @@ static float los_world_height(float x, float y)
     return (p[0]*(1-u)+p[1]*u)*(1-v)+(q[0]*(1-u)+q[1]*u)*v;
 }
 
-static void los_world_direction(u32 spoke, float *x, float *y)
+static void los_world_direction(u32 spokes, u32 spoke, float *x, float *y)
 {
-    const u32 per = LOS_WORLD_SPOKES/4, side = spoke/per;
+    const u32 per = spokes/4, side = spoke/per;
     float u = ((float)(spoke%per)+.5f)*(2.0f/(float)per)-1, l = wg_sqrt(1+u*u), a = (side & 1 ? -1 : 1)/l;
     if (side < 2) { *x = a; *y = u/l; } else { *x = u/l; *y = a; }
 }
-static u32 los_world_spoke_at(float x, float y)
+static u32 los_world_spoke_at(u32 spokes, float x, float y)
 {
-    const u32 per = LOS_WORLD_SPOKES/4;
+    const u32 per = spokes/4;
     float ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, u;
     u32 side;
     if (ax >= ay) { side = x < 0; u = ax > 0 ? y/ax : 0; } else { side = y < 0 ? 3 : 2; u = x/ay; }
@@ -334,7 +342,7 @@ static void los_world_spoke_make(const los_world_job *job, u32 index)
 {
     los_world_spoke *s = &g_world_spoke[index];
     float dx, dy, highest = -1e30f;
-    los_world_direction(index,&dx,&dy);
+    los_world_direction(job->spokes,index,&dx,&dy);
     for (u32 i = 0; i <= LOS_WORLD_RUNG; i++) {
         float at = (float)i*LOS_WORLD_STEP, z = at > job->radius+2*LOS_WORLD_STEP ? LOS_WORLD_NONE : los_world_height(job->eye[0]+dx*at,job->eye[1]+dy*at);
         if (z >= LOS_WORLD_NONE) s->profile[i] = i ? s->profile[i-1] : job->eye[2];
@@ -374,20 +382,24 @@ static void los_world_spoke_make(const los_world_job *job, u32 index)
 static u32 los_world_state(const los_world_job *job, float x, float y, float z)
 {
     float flat = x*x+y*y, rise = z-job->eye[2], squared = flat+rise*rise, near = job->minimum+LOS_ENDPOINT_TOLERANCE;
-    float reach = (job->range > job->minimum ? job->range : job->minimum)+LOS_ENDPOINT_TOLERANCE;
+    /* Past the sight's own range nobody spots, but the picture may go on ([los] range_m): what a clear line would reach, as
+     * close to the range only a clear line does. */
+    float range = job->range;
+    if (squared > range*range && job->radius > range) range = wg_sqrt(squared);
+    float reach = (range > job->minimum ? range : job->minimum)+LOS_ENDPOINT_TOLERANCE;
     if (!(squared < 1e14f)) return 0;
     if (squared <= near*near) return 1;
     if (squared > reach*reach) return 2;
     float distance = wg_sqrt(flat);
     if (!(distance > 1) || distance > job->radius*1.001f) return 0;
-    const los_world_spoke *s = &g_world_spoke[los_world_spoke_at(x,y)];
+    const los_world_spoke *s = &g_world_spoke[los_world_spoke_at(job->spokes,x,y)];
     if (job->relief) {
         u32 i = (u32)(distance/LOS_WORLD_STEP);
         if (i > LOS_WORLD_RUNG) i = LOS_WORLD_RUNG;
         if (s->horizon[i]*distance > rise) return 2;
     }
     /* los_fan_ground wants the heights after the eye's from `first` on, `spacing` apart. */
-    los_fan_ray ray = {s->zone,s->zones,s->profile,LOS_WORLD_STEP,LOS_WORLD_STEP,job->kind,job->eye[2],job->range,job->minimum,job->relief};
+    los_fan_ray ray = {s->zone,s->zones,s->profile,LOS_WORLD_STEP,LOS_WORLD_STEP,job->kind,job->eye[2],range,job->minimum,job->relief,LOS_WORLD_RUNG};
     reach = los_fan_reach(&ray,distance,z)+LOS_ENDPOINT_TOLERANCE;
     return squared <= reach*reach ? 1 : 2;
 }
@@ -416,7 +428,7 @@ static void los_world_fill(los_world_job *job, const los_ground_context *g, floa
 {
     memset(job,0,sizeof *job);
     memcpy(job->eye,g->eye,sizeof job->eye);
-    job->range = g->range; job->minimum = *g_los_overlay_minimum_range; job->radius = radius; job->relief = g->relief;
+    job->range = g->range; job->minimum = *g_los_overlay_minimum_range; job->radius = radius; job->relief = g->relief; job->spokes = radius > LOS_WORLD_NEAR ? LOS_WORLD_SPOKES : LOS_WORLD_SPOKES/2;
     job->smokes = los_world_smokes(job->smoke);
     job->kinds = g_world.kinds;
     for (u32 i = 0; i < g_world.kinds; i++) {

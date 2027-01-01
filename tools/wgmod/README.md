@@ -125,7 +125,7 @@ The rail buttons call `los_control_toggle()` in `src/los_controls.h` with these 
 | `LOS_CONTROL_OPTICS` | Spotting mode, using the selected unit's live optics. Turns stealth and weapon rings off. |
 | `LOS_CONTROL_WEAPONS` | Mounted weapon range envelopes. Turns stealth and optics modes off. |
 | `LOS_CONTROL_ARMOR` | Independently toggles the hull's front armor sector (selected units only). |
-| `LOS_CONTROL_MESH` | Independently toggles the terrain visibility mesh. Out to the sight limit (3500 m) with `[los] full_range=1`, with a ring at the spotting range while neither OPT nor SLT is on; else out to the spotting range. |
+| `LOS_CONTROL_MESH` | Independently toggles the terrain visibility mesh. Out to the sight limit (3500 m) with `[los] range_m=3500`, with a ring at the spotting range while neither OPT nor SLT is on; else out to the spotting range. |
 
 Calling an active toggle again switches it off. `los_controls_sync()` (in `src/los.h`) starts a session
 (`LOS_CONTROL_HELD` plus the saved toggles) when Alt goes down. On release it moves the toggles into
@@ -199,7 +199,7 @@ and border colour are independent. All sampled interior islands survive the comp
 between probes can still be missed. This is a Wargame implementation informed by the WARNO notes,
 with Wargame terrain/forest rules; it does not establish WARNO-equivalent calculations or speed.
 
-**Fast line of sight** (`[los] fast=1`, the default; `src/los_fan.h`). An engine query walks the whole ray to its endpoint and takes
+**Fast line of sight** (`[los] mode=grid`; `src/los_fan.h`). An engine query walks the whole ray to its endpoint and takes
 2 to 2.5 us in the game, so a full 512-cell grid took seconds. The fan asks the engine once per direction (2048 of them, 1024 for a moving unit) for the
 stretches of forest, town and smoke, keeps the ground's profile and horizon along it, and works out each point from those by
 the rules of the game's own walk. `tests/check-fan.py` runs that walk in an emulator: 2400 rays, the same stretches.
@@ -221,7 +221,7 @@ the rules of the game's own walk. `tests/check-fan.py` runs that walk in an emul
   136. The engine then goes over it with every position, as over any unit at rest, which takes long with many of them.
 - `fast=0` leaves everything to the engine.
 
-`[los]` exposes `enabled`, `fast`, `cells` (even 16..512), `opacity` (1..100), `grid_m` (0, or 25..1000),
+`[los]` exposes `enabled`, `mode`, `range_m`, `threads`, `cells` (even 16..512), `opacity` (1..100), `grid_m` (0, or 25..1000),
 `budget_us` (1000..10000), and optional `profile` (0/1). Opacity scales the white wash's
 alpha 48 and grid lines' alpha 160; strokes and detection rings retain their own colours.
 `grid_m=0` hides the grid lines while keeping the wash.
@@ -524,7 +524,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `orders.h` | Visible orders: sim-side order/route/queue capture, ground ribbons and their submission |
 | `aircraft.h` | Bomb markers, flight paths and enemy planes coming into sight |
 | `los_fan.h` / `los_eyes.h` / `los_builder.h` | Visibility from one line query per direction instead of one per point, also from many firing positions; quads made on a thread of their own |
-| `los_world.h` / `los_smooth.h` | `[los] smooth=1`: a copy of the heights, zones and smoke; from it, on one to four threads (`[los] threads`), the hidden ground as one surface whose edge glides |
+| `los_world.h` / `los_smooth.h` | `[los] mode=smooth`: a copy of the heights, zones and smoke; from it, on one to four threads (`[los] threads`), the hidden ground as one surface whose edge glides |
 | `los_mark.h` | The double ring under the unit whose sight is shown, where the game draws its model |
 | `incoming.h` / `queued.h` / `targets.h` / `ruler.h` | Bought units' way in; queued orders' routes; squares around the selected units' targets; the distance tool |
 | `tile_names.h` | The name of the status tile under the mouse |

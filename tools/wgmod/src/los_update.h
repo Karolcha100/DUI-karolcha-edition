@@ -107,6 +107,7 @@ static const u8 *los_pinned_unit(const u8 *selected)
     return unit && los_selection_identified(unit) ? unit : 0;
 }
 
+static void los_mark_shift(u32 id, const float *sim, float *by);      /* los_mark.h */
 static int g_los_eyes_again;    /* something changed in a garrison's sight: a new sweep, not the engine's slow one */
 
 static void los_update(void *cursor, const float *position)
@@ -211,17 +212,26 @@ static void los_update(void *cursor, const float *position)
     /* Keep the spotting radius, but spend no terrain slots on disabled rings. */
     if (detached || !(controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH))) detection.count = 0;
     /* What the unit can see of the ground does not end where it can spot the easiest target: another one may do that, and
-     * weapons reach further (user, 2027-01-01: a Supercobra's mesh ended at 1500 m, without a sign). A ring marks the place. */
-    if (mesh && !detached && mode == LOS_MODE_SPOTTING && g_los_full_range) {
-        float full = ground.range < g_los_reference_ground_sight ? ground.range : g_los_reference_ground_sight;
-        if (full > radius*1.02f) {
-            if (!detection.count) { detection.count = 1; detection.ranges[0] = radius; }
-            radius = full;
-        }
-    }
+     * weapons reach further (user, 2027-01-01: a Supercobra's mesh ended at 1500 m, without a sign). A ring marks the place.
+     * [los] range_m says how far the picture goes; 0: to the spotting range. The smooth one (reach) may go on past what anybody
+     * sights at all, 3500 m; the grid asks the game, which has nothing to say there. */
+    float reach = radius;
+    if (mesh && !detached && mode == LOS_MODE_SPOTTING && g_los_range_m) {
+        reach = units*(float)g_los_range_m;
+        float full = ground.range < g_los_reference_ground_sight ? ground.range : g_los_reference_ground_sight, spots = radius;
+        if (reach < full*.999f) full = reach;
+        int further = (g_los_smooth ? reach : full) > spots*1.02f;
+        if (!detection.count && further) { detection.count = 1; detection.ranges[0] = spots; }
+        if (full > spots*1.02f || (!detection.count && full < spots)) radius = full;
+    } else if (mesh && detached && g_los_range_m) reach = units*(float)g_los_range_m;
     /* The smooth picture stands in for the whole mesh; the frame is left with the rings. */
-    if (mesh && los_smooth_submit(&ground,unit.id,detection.mode,radius)) mesh = 0;
-    else los_smooth_stop();
+    float stands[3], shift[3] = {0,0,0};
+    memcpy(stands,ground.eye,sizeof stands);
+    if (mesh && !detached) los_mark_shift(unit.id,ground.snapshot,shift);     /* from the model as it is seen, not five places a second */
+    for (u32 i = 0; i < 3; i++) ground.eye[i] += shift[i];
+    int smooth = mesh && los_smooth_submit(&ground,unit.id,detection.mode,reach);
+    memcpy(ground.eye,stands,sizeof stands);
+    if (smooth) mesh = 0; else los_smooth_stop();
     /* A holding unit's rings change when it fires (each weapon's noise), when cover changes or when a ring set is
      * switched on. Treat that as movement: fast sweeps, each shown when finished, with the last one up until then.
      * Restarting the dense sweep instead blanked the overlay on every change. */

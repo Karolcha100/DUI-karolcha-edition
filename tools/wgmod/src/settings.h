@@ -337,6 +337,7 @@ static int st_input(const void *w, u8 *event)
         *value = c%ST_LINE_CELLS;
         for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == value) st_save((int)i);
     }
+    else if (action >= ST_CELL0 && g_st.sub == ST_SIGHT) { int row = st_mode((u32)(action-ST_CELL0)); if (row >= 0) { st_save(row); st_lay_out(); } }
     else if (action >= ST_CELL0 && g_st.picking) {
         u32 kind = (u32)g_st.picking-1, c = (u32)(action-ST_CELL0);
         if (c < sd_count(kind) && c != g_sd_choice[kind]) {

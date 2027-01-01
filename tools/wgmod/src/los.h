@@ -195,6 +195,8 @@ static int los_ground_height(float x, float y, float *height)
 
 /* The selected-feedback observer's update: a mouse override samples the mouse, a selection follows the feedback
  * position. */
+static void los_mode_apply(void) { g_los_smooth = g_los_mode == LOS_SMOOTH; g_los_fast = g_los_mode != LOS_EXACT; }
+
 static void los_feedback_update(void *cursor, void *position)
 {
     u8 *c = cursor, *selected = (u8 *)*(u32 *)(c+0x3C);
@@ -213,7 +215,7 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
         orig_cursor_feedback(cursor,event,order,position,flag); return;
     }
     orig_cursor_feedback(cursor,event,order,position,flag);
-    WG_GUARD(WF_LOS) { los_world_step((const float *)((u8 *)cursor+0x0C)); los_feedback_update(cursor,position); }
+    WG_GUARD(WF_LOS) { los_mode_apply(); los_world_step((const float *)((u8 *)cursor+0x0C)); los_feedback_update(cursor,position); }
     od_update(cursor);   /* guards its own steps */
     __sync_lock_release(&g_los_overlay_worker);
 }
@@ -230,7 +232,7 @@ static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *u
      * has already copied/clamped the mouse's world XYZ into cursor+0C. */
     /* Produce once for either observer, after the under-mouse list is refreshed.
      * Selected feedback can carry a unit/order position instead of mouse XYZ. */
-    WG_GUARD(WF_LOS) { los_world_step((const float *)((u8 *)cursor+0x0C)); los_update(cursor,(const float *)((u8 *)cursor+0x0C)); }
+    WG_GUARD(WF_LOS) { los_mode_apply(); los_world_step((const float *)((u8 *)cursor+0x0C)); los_update(cursor,(const float *)((u8 *)cursor+0x0C)); }
     od_update(cursor);   /* guards its own steps */
     __sync_lock_release(&g_los_overlay_worker);
     return result;

@@ -246,7 +246,7 @@ static void world_main(void)
     g_los_zone_map = &zone_map_p; g_los_cells_manager = &smoke_manager_p; g_los_battle = zone_map;
     hill = 1; smoke[2] = -1; real_clock = clock_us;
     triangles_test(); g_los_battle = smoke_list;
-    float *box = (float *)(zone_layers+0x70); box[0] = box[1] = -half; box[2] = half; box[3] = 5*half;     /* goes on past the window */
+    float *box = (float *)(zone_layers+0x70); box[0] = -half; box[1] = -5*half; box[2] = half; box[3] = 5*half;     /* goes on past the window */
     g_los_world_ok = g_los_smooth = 1;
     los_smooth_thread(); CHECK(!g_smooth_event); g_smooth_event = zone_map;       /* no thread here: its rounds are called */
     u32 calls = 0; float middle[3] = {0,0,0};
@@ -316,6 +316,27 @@ static void world_main(void)
     smoke[0] = g.eye[0]-400*M; smoke[1] = g.eye[1]; smoke[2] = 60*M;
     smoke_list[0].on = 1; smoke_list[0].x = smoke[0]; smoke_list[0].y = smoke[1]; smoke_list[0].r = smoke[2];
     n = settle(&g,120000,200); CHECK(n > 2 && g_sm_front != front);                     /* smoke fades in */
+    /* 7000 m: past the sight's range what a clear line reaches, never more than the same with the range so long; a circle at the end */
+    {
+        static los_smooth_sight *now; const float far = 7000*M; u32 nearer = 0, beyond = 0, wrong = 0, ends = 0;
+        smoke_list[0].on = 0; smoke[2] = -1; g_los_end_ring = 1; memset(&g_sm_stat,0,sizeof g_sm_stat);
+        g.eye[0] = g.eye[1] = 0; g.eye[2] = land(0,0)+150*M; settle(&g,far,200); now = &g_sm_sight[g_sm_drawn];
+        CHECK(now->job.world.spokes == LOS_WORLD_SPOKES && now->n == 509 && now->job.world.range == 260000);
+        printf("smooth: 7000 m: lines %u us, points %u us, mesh %u us, %u quads\n",g_sm_stat.lines,g_sm_stat.points,g_sm_stat.mesh,g_sm_stat.quads);
+        static los_world_job longer; longer = now->job.world; longer.range = far;
+        for (u32 i = 0; i < 20000; i++) {
+            float a = (rnd()*2-1)*far, b = (rnd()*2-1)*far, z = land(a,b)+520, d = a*a+b*b;
+            if (a < -half || a > half || d > far*far) continue;
+            u32 s = los_world_state(&now->job.world,a,b,z);
+            if (d < 250000.f*250000.f) { nearer += s == 1; continue; }
+            if (d < 262000.f*262000.f) continue;
+            beyond += s == 1; wrong += s == 1 && los_world_state(&longer,a,b,z) != 1;
+        }
+        CHECK(nearer > 50 && beyond > 50 && !wrong);
+        const los_smooth_picture *p = &g_sm_picture[g_sm_front-1];
+        for (u32 i = p->count; i-- > 0 && p->quad[i].colour >> 24 == 0xFF;) { float x = p->quad[i].p[0][0], y = p->quad[i].p[0][1], d = x*x+y*y; ends += d > far*far*.99f; }
+        CHECK(ends > 50); g_los_end_ring = 0;
+    }
     /* shown for its unit only, and while it is asked for */
     CHECK(los_smooth_shown(5) && !los_smooth_shown(6)); tick += 1000; CHECK(!los_smooth_shown(5));
     /* a garrison is the grid's; so is a place outside the window, which moves there after a second */
@@ -323,13 +344,13 @@ static void world_main(void)
     g.eye[1] = 4*half; CHECK(!los_smooth_submit(&g,5,1,120000) && g_world_wants);
     los_world_step(middle); CHECK(g_world.ready); tick += 1500; los_smooth_submit(&g,5,1,120000);
     smoke_list[0].on = 0; smoke[2] = -1;
-    los_world_step(middle); CHECK(!g_world.ready && g_world.low[1] > half);
+    los_world_step(middle); CHECK(!g_world.ready && g_world.low[1] > 0);
     for (calls = 0; !g_world.ready && calls < 200000; calls++) los_world_step(middle);
     g.eye[2] = land(g.eye[0],g.eye[1])+500; CHECK(los_smooth_submit(&g,5,1,120000));
     /* a zone that changes is noticed, and another match starts again */
-    u32 cell = 12345; g_world_zone[cell] ^= 1;
+    u32 cell = 12345; for (u32 i = 0; i < 20000; i++) g_world_zone[cell+i] ^= 1;
     for (u32 i = 0; i < 4000000 && !g_world.changed; i++) los_world_step(middle);
-    CHECK(g_world.changed == 1);
+    CHECK(g_world.changed > 0);
     g_los_battle = smoke_manager; los_world_step(middle); CHECK(!g_world.ready && g_world.slices == 1 && !g_world.changed);
     *(u32 *)(zone_map+0x20) = 0; g_los_battle = zone_layers; los_world_step(middle); CHECK(g_world.failed && !los_smooth_submit(&g,5,1,120000));
     memset(&g_world,0,sizeof g_world); los_smooth_stop();

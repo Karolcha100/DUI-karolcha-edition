@@ -1,7 +1,7 @@
 /* Smooth line of sight: the hidden ground as one surface whose edge glides, from the copy of the world (los_world.h).
  *
  * Two sorts of work, each at its own pace, on [los] threads of our own (1: one does both; more: they share the first sort):
- *  the sight, whenever the eye, the unit or the smoke has changed, which the game does some ten times a second,
+ *  the sight, whenever the eye, the unit or the smoke has changed; the eye goes with the model as it is seen (los_mark.h),
  *  and the pictures, up to about 100 a second while anything moves, each a step of the way to the newest sight.
  *  1. every direction and every lattice point around the eye, seen or hidden, from the copy (about 10 ms for 3500 m);
  *  2. how far each point lies from the edge, in lattice steps: found between neighbours that differ, +1 deep in sight, -1
@@ -14,21 +14,22 @@
 #ifndef WGMOD_LOS_SMOOTH_H
 #define WGMOD_LOS_SMOOTH_H
 IMPORT void WINAPI Sleep(u32);
-#define LOS_SM_SIDE     512             /* the lattice wraps round: a radius takes 2*255 points */
+#define LOS_SM_SIDE     1024            /* the lattice wraps round: a radius of 7000 m takes 2*511 points */
+#define LOS_SM_PERIOD   24              /* ms: sights start at most this often */
 #define LOS_SM_AT(x,y)  ((((u32)(y)) & (LOS_SM_SIDE-1))*LOS_SM_SIDE+(((u32)(x)) & (LOS_SM_SIDE-1)))
 #define LOS_SM_BLOCK    16
 #define LOS_SM_QUADS    (2560*64)
 #define LOS_SM_COARSE   3               /* steps of simpler ground when a picture does not fit */
 #define LOS_SM_EDGES    65536
 #define LOS_SM_CHECKS   4
-#define LOS_SM_LEAST    40              /* ms: the way to a new sight takes as long as the last one was ago, within these */
-#define LOS_SM_LONGEST  160
+#define LOS_SM_LEAST    24              /* ms: the way to a new sight takes as long as the last one was ago, within these */
+#define LOS_SM_LONGEST  260
 #define LOS_SM_THREADS  4
 #define LOS_SM_ROUND    10              /* ms: a round starts at most this often */
 #define LOS_SM_FRESH    400             /* ms without a new request: nothing is drawn */
 
 typedef struct { float p[4][3]; u32 colour; } los_recorded_quad;
-typedef struct { u32 opacity, metres, grid, edge; float units; } los_smooth_look;
+typedef struct { u32 opacity, metres, grid, edge, end; float units; } los_smooth_look;
 typedef struct {
     los_world_job world;
     los_smooth_look look;
@@ -44,7 +45,8 @@ static los_smooth_picture g_sm_picture[3];
 static volatile u32 g_sm_front, g_sm_reading;              /* +1; 0 none */
 /* A sight worked out: two, one drawn from while the other is filled. raw: 0 off the circle, 1 seen, 2 hidden, 3 no ground.
  * want: how far from the edge, below 0 hidden. */
-typedef struct { u32 raw; float z, want; } los_smooth_point;
+typedef struct { float z; short want; unsigned short raw; } los_smooth_point;     /* want: in LOS_SM_WHOLE-ths of a step */
+#define LOS_SM_WHOLE    16384
 typedef struct { los_smooth_point *point; los_smooth_job job; int centre[2], n; } los_smooth_sight;
 static los_smooth_sight g_sm_sight[2];
 static los_smooth_point *g_sm_at;                          /* the one drawn from */
@@ -84,15 +86,16 @@ static float los_smooth_between(const los_world_job *job, int ax, int ay, int bx
 /* The work is split by directions, then by the lattice's rows: part k of `of`. */
 static struct { los_smooth_sight *to; int edges; } g_sm_part;
 static void los_smooth_lines(u32 k, u32 of)
-{ for (u32 i = LOS_WORLD_SPOKES*k/of; i < LOS_WORLD_SPOKES*(k+1)/of; i++) los_world_spoke_make(&g_sm_part.to->job.world,i); }
+{ for (u32 n = g_sm_part.to->job.world.spokes, i = n*k/of; i < n*(k+1)/of; i++) los_world_spoke_make(&g_sm_part.to->job.world,i); }
 
 static void los_smooth_edge(const los_world_job *job, los_smooth_point *p, int x, int y, int k)
 {
     u32 a = LOS_SM_AT(x,y), b = k ? LOS_SM_AT(x,y+1) : LOS_SM_AT(x+1,y), s = p[a].raw;
     if (p[a].raw+p[b].raw != 3 || !s || s == 3) return;
     float f = los_smooth_between(job,x,y,x+!k,y+k,p[a].z,p[b].z,s);
-    if (f < p[a].want) p[a].want = f;
-    if (1-f < p[b].want) p[b].want = 1-f;
+    short near = (short)(f*LOS_SM_WHOLE), rest = (short)(LOS_SM_WHOLE-near);
+    if (near < p[a].want) p[a].want = near;
+    if (rest < p[b].want) p[b].want = rest;
 }
 
 static void los_smooth_points(u32 k, u32 of)
@@ -118,8 +121,8 @@ static void los_smooth_points(u32 k, u32 of)
         u32 i = (u32)(x-g_world.first[0]), j = (u32)(y-g_world.first[1]);
         float z = i < g_world.w && j < g_world.h ? g_world_height[j*g_world.w+i] : LOS_WORLD_NONE;
         if (z >= LOS_WORLD_NONE) { p->raw = 3; continue; }
-        p->z = z; p->want = 1;
-        p->raw = los_smooth_state(job,dx,dy,z+g_los_ground_offset[2]);
+        p->z = z; p->want = LOS_SM_WHOLE;
+        p->raw = (unsigned short)los_smooth_state(job,dx,dy,z+g_los_ground_offset[2]);
     }
 }
 
@@ -129,7 +132,7 @@ static void los_smooth_follow(const int *centre, int n, float share)
     for (int y = centre[1]-n; y <= centre[1]+n; y++) for (int x = centre[0]-n; x <= centre[0]+n; x++) {
         u32 a = LOS_SM_AT(x,y), key = (u32)(x+32768) << 16 | ((u32)(y+32768) & 0xFFFF), raw = g_sm_at[a].raw;
         if (raw != 1 && raw != 2) { g_sm_now[a].state = 0; continue; }
-        float want = raw == 2 ? -g_sm_at[a].want : g_sm_at[a].want;
+        float want = (raw == 2 ? -1.0f : 1.0f)/LOS_SM_WHOLE*(float)(g_sm_at[a].want ? g_sm_at[a].want : 1);
         if (g_sm_now[a].state != key || share >= 1) { g_sm_now[a].now = want; g_sm_now[a].state = key; }
         else g_sm_now[a].now += (want-g_sm_now[a].now)*share;
     }
@@ -138,13 +141,13 @@ static void los_smooth_follow(const int *centre, int n, float share)
 /* ---- the picture ---- */
 
 typedef struct { float p[3], v, r; } los_smooth_corner;       /* v: from the edge, below 0 hidden; r: inside the circle */
-static struct { los_smooth_picture *to; u32 colour; int full; float eye[2], radius, dip, lift; } g_sm_draw;
+static struct { los_smooth_picture *to; u32 colour, most; int full; float eye[2], radius, dip, lift; } g_sm_draw;
 static int g_sm_coarse;       /* kept from picture to picture, or the ground would flicker between two shapes */
 
 static void los_smooth_quad(const float *a, const float *b, const float *c, const float *d)
 {
     los_smooth_picture *o = g_sm_draw.to;
-    if (o->count == LOS_SM_QUADS) { g_sm_draw.full = 1; return; }
+    if (o->count >= g_sm_draw.most) { g_sm_draw.full = 1; return; }
     u32 at = o->count++;
     los_recorded_quad *q = &o->quad[at];
     float (*box)[3] = o->box[at/64];
@@ -321,6 +324,30 @@ static void los_smooth_line(u32 axis, float c, float half)
     los_smooth_line_end();
 }
 
+/* The circle where the picture ends, over the ground. */
+#define LOS_SM_ROUNDS 360
+static float los_smooth_ground(float x, float y)
+{
+    float u = x/LOS_WORLD_STEP, v = y/LOS_WORLD_STEP;
+    int i = los_world_floor(u), j = los_world_floor(v);
+    u -= (float)i; v -= (float)j;
+    u32 a = LOS_SM_AT(i,j), b = LOS_SM_AT(i+1,j), c = LOS_SM_AT(i,j+1), d = LOS_SM_AT(i+1,j+1);
+    if (!g_sm_now[a].state || !g_sm_now[b].state || !g_sm_now[c].state || !g_sm_now[d].state) return LOS_WORLD_NONE;
+    return u+v <= 1 ? g_sm_at[a].z+(g_sm_at[b].z-g_sm_at[a].z)*u+(g_sm_at[c].z-g_sm_at[a].z)*v
+                    : g_sm_at[d].z+(g_sm_at[c].z-g_sm_at[d].z)*(1-u)+(g_sm_at[b].z-g_sm_at[d].z)*(1-v);
+}
+static void los_smooth_end(float units)
+{
+    float x = 1, y = 0, was[3] = {0,0,LOS_WORLD_NONE}, r = g_sm_draw.radius-units*2;
+    for (u32 i = 0; i <= LOS_SM_ROUNDS; i++) {
+        float at[3] = {g_sm_draw.eye[0]+x*r,g_sm_draw.eye[1]+y*r,0}, next = x*.999847695f-y*.0174524064f;
+        at[2] = los_smooth_ground(at[0],at[1]);
+        if (i && at[2] < LOS_WORLD_NONE && was[2] < LOS_WORLD_NONE) los_smooth_strip(was,at,units*2,13,units*.5f);
+        memcpy(was,at,sizeof was);
+        y = y*.999847695f+x*.0174524064f; x = next;
+    }
+}
+
 /* eye: where the circle is drawn around, on its way to the job's. */
 static void los_smooth_build(const los_smooth_job *job, const float *eye, const int *centre, int n, los_smooth_picture *to)
 {
@@ -346,6 +373,9 @@ static void los_smooth_build(const los_smooth_job *job, const float *eye, const 
         g_sm_class[LOS_SM_AT(x,y)] = kind;
         if (kind == 2 && edges < LOS_SM_EDGES) g_sm_edge[edges++] = (u32)(x+32768) << 16 | ((u32)(y+32768) & 0xFFFF);
     }
+    /* The edge and the circle at the end have their place whatever else there is. */
+    u32 room = LOS_SM_QUADS > 2*edges+LOS_SM_ROUNDS ? LOS_SM_QUADS-2*edges-LOS_SM_ROUNDS : 0;
+    g_sm_draw.most = room;
     g_sm_draw.colour = (look->opacity*48+50)/100 << 24 | (look->grid & 0xFFFFFF);
     int bx = los_world_floor((float)(centre[0]-n)/LOS_SM_BLOCK)*LOS_SM_BLOCK, by = los_world_floor((float)(centre[1]-n)/LOS_SM_BLOCK)*LOS_SM_BLOCK;
     for (int y = by; y < centre[1]+n; y += LOS_SM_BLOCK) for (int x = bx; x < centre[0]+n; x += LOS_SM_BLOCK) {
@@ -358,20 +388,23 @@ static void los_smooth_build(const los_smooth_job *job, const float *eye, const 
 #define LOS_SM_EDGE_X(i) ((int)(g_sm_edge[i] >> 16)-32768)
 #define LOS_SM_EDGE_Y(i) ((int)(g_sm_edge[i] & 0xFFFF)-32768)
     for (u32 i = 0; i < edges; i++) los_smooth_cell(LOS_SM_EDGE_X(i),LOS_SM_EDGE_Y(i),0,look->units);
-    /* Too much for the buffer: simpler ground first, then lines twice as far apart. The edge has its place either way. */
-    u32 filled = to->count, room = LOS_SM_QUADS > 2*edges ? LOS_SM_QUADS-2*edges : 0;
+    /* Too much for the buffer: simpler ground first, then lines twice as far apart. */
+    if (g_sm_draw.full && g_sm_coarse < LOS_SM_COARSE) { g_sm_coarse++; los_smooth_build(job,eye,centre,n,to); return; }
+    u32 filled = to->count;
     for (float spacing = look->units*(float)look->metres; spacing > 0 && to->wider <= 16; spacing *= 2, to->wider *= 2) {
         g_sm_draw.full = 0; to->count = filled;
         g_sm_draw.colour = (look->opacity*160+50)/100 << 24 | (look->grid & 0xFFFFFF);
         for (u32 axis = 0; axis < 2; axis++)
-            for (int line = los_world_floor((g_sm_draw.eye[axis]-g_sm_draw.radius)/spacing)+1; (float)line*spacing < g_sm_draw.eye[axis]+g_sm_draw.radius && to->count <= room; line++)
+            for (int line = los_world_floor((g_sm_draw.eye[axis]-g_sm_draw.radius)/spacing)+1; (float)line*spacing < g_sm_draw.eye[axis]+g_sm_draw.radius && !g_sm_draw.full; line++)
                 los_smooth_line(axis,(float)line*spacing,look->units);
-        if (to->count <= room) break;
+        if (!g_sm_draw.full) break;
         if (g_sm_coarse < LOS_SM_COARSE) { g_sm_coarse++; los_smooth_build(job,eye,centre,n,to); return; }
         to->count = filled;
     }
+    g_sm_draw.most = LOS_SM_QUADS;
     g_sm_draw.colour = 0xFF000000u | (look->edge & 0xFFFFFF);
     for (u32 i = 0; i < edges; i++) los_smooth_cell(LOS_SM_EDGE_X(i),LOS_SM_EDGE_Y(i),1,look->units);
+    if (look->end) los_smooth_end(look->units);
 }
 
 /* ---- the threads ---- */
@@ -533,8 +566,11 @@ static u32 WINAPI los_smooth_sights(void *unused)
     for (;;) {
         WaitForSingleObject(g_sm_sight_event,0xFFFFFFFFu);
         /* Nothing to do for it with one thread; a request left over is the other's. */
+        u32 start = GetTickCount();
         for (int again = 1; again && los_smooth_threads() > 1;) { again = !g_sm_ready && los_smooth_see_locked(); if (again) Sleep(1); }
         if (g_sm_ready) SetEvent(g_smooth_event);
+        u32 took = GetTickCount()-start;
+        if (took < LOS_SM_PERIOD) Sleep(LOS_SM_PERIOD-took);
     }
     return 0;
 }
@@ -586,13 +622,13 @@ static int los_smooth_submit(const los_ground_context *g, u32 id, u32 mode, floa
 {
     if (!g_los_smooth || !g_los_world_ok || !g_smooth_event || g->garrison.count || !g->obstacles || !(radius > LOS_WORLD_STEP) || radius > LOS_WORLD_STEP*(LOS_SM_SIDE/2-2)) return 0;
     if (!g_world.ready) return 0;
-    if (!los_world_covers(g->eye,radius)) { g_world_wants = 1; memcpy(g_world_wanted,g->eye,sizeof g_world_wanted); return 0; }
+    if (!los_world_covers(g->eye,radius > LOS_WORLD_NEAR ? LOS_WORLD_NEAR : radius)) { g_world_wants = 1; memcpy(g_world_wanted,g->eye,sizeof g_world_wanted); return 0; }
     g_sm_id = id; g_sm_tick = GetTickCount();
     if (!__sync_bool_compare_and_swap(&g_smooth_lock,0,GetCurrentThreadId())) return 1;      /* next time */
     los_smooth_job *job = &g_sm_asked;
     memset(job,0,sizeof *job);
     los_world_fill(&job->world,g,radius);
-    job->look = (los_smooth_look){g_los_overlay_opacity,g_los_overlay_grid_metres,g_co[CO_GRID],g_co[CO_EDGE],los_units_per_metre()};
+    job->look = (los_smooth_look){g_los_overlay_opacity,g_los_overlay_grid_metres,g_co[CO_GRID],g_co[CO_EDGE],(u32)(g_los_end_ring != 0),los_units_per_metre()};
     job->id = id; job->mode = mode;
     static u32 seed = 7;
     for (u32 i = 0; i < LOS_SM_CHECKS; i++) {

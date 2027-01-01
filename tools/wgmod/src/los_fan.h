@@ -33,6 +33,7 @@ typedef struct {
     const los_fan_kind *kind;
     float eye_z, range, minimum;
     int relief;
+    u32 steps;                                            /* heights after the first, 0: LOS_FAN_STEPS */
 } los_fan_ray;
 
 static float los_fan_ground(const los_fan_ray *r, float at)
@@ -40,7 +41,8 @@ static float los_fan_ground(const los_fan_ray *r, float at)
     if (at < r->first) return r->profile[0]+(r->profile[1]-r->profile[0])*(at/r->first);
     float f = (at-r->first)/r->spacing;
     u32 i = (u32)f;
-    if (i >= LOS_FAN_STEPS-1) return r->profile[LOS_FAN_STEPS];
+    u32 steps = r->steps ? r->steps : LOS_FAN_STEPS;
+    if (i >= steps-1) return r->profile[steps];
     return r->profile[i+1]+(r->profile[i+2]-r->profile[i+1])*(f-(float)i);
 }
 
@@ -280,7 +282,7 @@ static u32 los_fan_classify(const los_ground_context *g, const float *point, con
         if (g_fan_horizon[spoke][i]*distance > rise) { g_fan_ground = 1; return 2; }
     }
     los_fan_ray ray = {g_fan_zone[spoke],g_fan_zones[spoke],g_fan_profile[spoke],g_fan_first[spoke],g_fan_spacing[spoke],g_fan.kind,g_fan.eye[2],
-                       g->range,minimum,g->relief};
+                       g->range,minimum,g->relief,0};
     reach = los_fan_reach(&ray,distance,z)+LOS_ENDPOINT_TOLERANCE;
     return squared <= reach*reach ? 1 : 2;
 }
