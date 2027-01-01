@@ -322,7 +322,7 @@ static void los_render_overlay(void *batch)
         frame->header.detection.mode != mode || GetTickCount() - frame->header.tick > 2000) goto done;
     u32 controls = los_layers();
     int mesh = (controls & LOS_CONTROL_MESH) && frame->header.mesh;
-    int rings = (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH)) != 0;
+    int rings = (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH)) != 0 || (mesh && los_detection_lone(&frame->header.detection));
     los_log_once(LOS_DIAG_FRAME,"dui: LOS render received active frame\n");
     /* Rebuild outside the exchange lock. The quads kept are values of our own copied frame; no game resources or
      * pointers survive the render callback. */

@@ -321,7 +321,7 @@ static void los_overlay_label_corner(const los_overlay_header *h, u32 ring, u32 
 {
     /* Different angular positions keep labels distinct when capped rings overlap. */
     los_label_offset(h->units_per_metre,h->detection.ranges[ring],30+ring*60,
-                     los_detection_label(h->detection.mode,ring),h->label_axes,corner,out);
+                     los_ring_label(&h->detection,ring),h->label_axes,corner,out);
     out[0] += h->origin[0];
     out[1] += h->origin[1];
 }

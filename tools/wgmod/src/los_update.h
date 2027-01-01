@@ -209,6 +209,15 @@ static void los_update(void *cursor, const float *position)
     u32 mesh = (controls & LOS_CONTROL_MESH) != 0;
     /* Keep the spotting radius, but spend no terrain slots on disabled rings. */
     if (detached || !(controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH))) detection.count = 0;
+    /* What the unit can see of the ground does not end where it can spot the easiest target: another one may do that, and
+     * weapons reach further (user, 2027-01-01: a Supercobra's mesh ended at 1500 m, without a sign). A ring marks the place. */
+    if (mesh && !detached && mode == LOS_MODE_SPOTTING && g_los_full_range) {
+        float full = ground.range < g_los_reference_ground_sight ? ground.range : g_los_reference_ground_sight;
+        if (full > radius*1.02f) {
+            if (!detection.count) { detection.count = 1; detection.ranges[0] = radius; }
+            radius = full;
+        }
+    }
     /* A holding unit's rings change when it fires (each weapon's noise), when cover changes or when a ring set is
      * switched on. Treat that as movement: fast sweeps, each shown when finished, with the last one up until then.
      * Restarting the dense sweep instead blanked the overlay on every change. */

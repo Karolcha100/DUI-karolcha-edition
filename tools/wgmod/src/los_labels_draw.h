@@ -58,7 +58,7 @@ static int los_overlay_draw_labels(void *batch, const los_overlay_frame *frame, 
 {
     for (u32 ring = 0; ring < frame->header.detection.count; ring++)
         if (!los_overlay_draw_label(batch,&frame->labels[ring*4],
-                los_detection_label(frame->header.detection.mode,ring),
-                los_detection_colour(frame->header.detection.mode,ring),quads)) return 0;
+                los_ring_label(&frame->header.detection,ring),
+                los_ring_colour(&frame->header.detection,ring),quads)) return 0;
     return 1;
 }

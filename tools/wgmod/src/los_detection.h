@@ -71,9 +71,18 @@ static float los_detection_radius(const los_detection_profile *profile)
     return radius;
 }
 
+/* A lone ring: no set of reference targets has fewer than five. It marks how far the unit itself can spot, on a mesh that goes
+ * on past that (los_update.h). Shown with the mesh, without OPT or SLT. */
+static int los_detection_lone(const los_detection_profile *p) { return p->count == 1; }
+
 static const char *los_detection_label(u32 mode, u32 index)
 {
     static const char *const stealth[5] = {"Poor","Medium","Good","Very Good","Exceptional"};
     static const char *const optics[6] = {"Bad","Poor","Medium","Good","Very Good","Exceptional"};
     return mode == LOS_MODE_EXPOSURE ? optics[index] : stealth[index];
 }
+
+static const char *los_ring_label(const los_detection_profile *p, u32 index)
+{ return los_detection_lone(p) ? "Spotting range" : los_detection_label(p->mode,index); }
+static u32 los_ring_colour(const los_detection_profile *p, u32 index)
+{ return los_detection_lone(p) ? co_argb(0xFF,CO_EDGE) : los_detection_colour(p->mode,index); }

@@ -103,7 +103,7 @@ static void los_render_built(void *batch)
     if (mode && live.shooter_id == LOS_CURSOR_ID) mode = LOS_MODE_SPOTTING;
     if (!live.active || live.shooter_id != g_los_authorized_id || live.detection.mode != mode || GetTickCount()-live.tick > 2000) return;
     u32 controls = los_layers(), front;
-    int mesh = (controls & LOS_CONTROL_MESH) && live.mesh, rings = (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH)) != 0;
+    int mesh = (controls & LOS_CONTROL_MESH) && live.mesh, rings = (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH)) != 0 || (mesh && los_detection_lone(&live.detection));
     los_log_once(LOS_DIAG_FRAME,"dui: LOS render received active frame\n");
     los_record_key key;
     los_record_key_of(&key,&live,mode,mesh,rings);

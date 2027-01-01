@@ -125,7 +125,7 @@ The rail buttons call `los_control_toggle()` in `src/los_controls.h` with these 
 | `LOS_CONTROL_OPTICS` | Spotting mode, using the selected unit's live optics. Turns stealth and weapon rings off. |
 | `LOS_CONTROL_WEAPONS` | Mounted weapon range envelopes. Turns stealth and optics modes off. |
 | `LOS_CONTROL_ARMOR` | Independently toggles the hull's front armor sector (selected units only). |
-| `LOS_CONTROL_MESH` | Independently toggles the terrain visibility mesh. Uses spotting range when neither OPT nor SLT is on. |
+| `LOS_CONTROL_MESH` | Independently toggles the terrain visibility mesh. Out to the sight limit (3500 m) with `[los] full_range=1`, with a ring at the spotting range while neither OPT nor SLT is on; else out to the spotting range. |
 
 Calling an active toggle again switches it off. `los_controls_sync()` (in `src/los.h`) starts a session
 (`LOS_CONTROL_HELD` plus the saved toggles) when Alt goes down. On release it moves the toggles into

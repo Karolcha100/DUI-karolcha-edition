@@ -187,6 +187,10 @@ Hold left Alt with a unit selected. White grid means the unit cannot see that gr
 - After the unit stops, the mesh takes a moment to reach full detail.
 - WPN shows what a weapon can reach, not whether it can fire or penetrate.
 
+**The ring "Spotting range"** shows how far the unit itself can spot an enemy with poor stealth, where that is less than 3500 m. Past it the picture still tells you which ground is hidden: another unit may spot for it, and its weapons may reach. Recon units with the best optics have no such ring. *SIGHT > "Past the unit's spotting range"*, switched off, ends the picture there.
+
+High-flying helicopters look over most things, so they have only a few hidden patches, behind woods and towns.
+
 Slow to follow? Raise *SIGHT > "Time per frame"*, which may cost frame rate, or lower "Terrain detail".
 
 ## Orders on the ground

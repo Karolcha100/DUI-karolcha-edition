@@ -49,6 +49,8 @@ The cost is about 12 MB more static memory.
   With both changes the player had 180 fps almost all the time, after 120 to 150 at the same settings.
 - With several units selected, Alt shows the line of sight of one of them instead of the mouse (`los_selection_unit`): the first
   that can spot ground units, kept while it stays selected.
+- The mesh ended at the unit's spotting range against Poor stealth (`los_detection_radius`), which for weak optics is far less than its
+  sight limit. With `[los] full_range=1` it goes on to that limit, 3500 m at most, and a lone ring marks the spotting range.
 - A moving sweep was cut off after 100 ms, finished or not. With the fan that left whole patches out: 8 to 37% of the hidden ground in a
   test with a helicopter 104 m up. It now has up to 400 ms; in that test it took 62 to 211.
 - Fixed: the building of a squad was never found, so its grid was that of the squad's centre. The LinkToDistrict module is the
