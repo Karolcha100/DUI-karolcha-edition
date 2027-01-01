@@ -121,9 +121,16 @@ the battlefield labels and in the selection panel.
 
 **Reverse orders are dark violet** instead of burnt orange, which was close to a hunt's orange.
 
-The violet, and the blue and red of the bought units' arrows, are not from the game's palette. In screenshots all ground
-colours come out much lighter than their values: this violet looks lilac, the blue almost white, and pure red salmon. The
-cause has not been looked into.
+The violet, and the blue and red of the bought units' arrows, are not from the game's palette.
+
+**True colours on the ground** (`src/los_mesh.h`, `[los] true_colours=1`). Everything drawn on the ground came out much lighter
+than its value: this violet looked lilac, the blue almost white, pure red salmon. The game's line shader (`LoS.cg`) puts the
+vertex colour out as linear light, and the post processing then raises the frame to 1/2.2. Its solid style also covers half of
+the ground at most.
+- Colours are now turned into light first and drawn with the shader's other style, which covers fully.
+- White is left as it was, so the grid and the flight paths look the same.
+- A model of the whole chain gives the colours seen in the screenshots to within a few units for red and violet.
+- The brightness depends on the scene, so a middle value is used. Not yet seen in a match.
 
 ## Changed defaults
 

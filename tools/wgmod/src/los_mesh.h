@@ -22,6 +22,27 @@ static u32 los_mesh_colour(u32 argb)
     return g_los_drawn_twice ? (2*a-(a*a+127)/255) << 24 | (argb & 0xFFFFFF) : argb;
 }
 
+/* The line shader (LoS.cg) adds a vertex's colour to the picture as light: the frame is linear until the end, when the post
+ * processing raises it to 1/2.2, and nothing turns our colours into light first. So every channel came out far too bright,
+ * and the darker ones the most: violet as lilac, blue as white. Its solid style also covers the ground by half at most.
+ * Now the colour is turned into light here, and the vertex picks the shader's dashed style, held in the middle of a dash:
+ * that one puts out colour and alpha as they are, blended as colour+ground*(1-alpha).
+ * LOS_LIGHT: how much light full brightness is. The exposure follows the scene and only the GPU knows it, so this is a
+ * middle value; the map's own tint stays. White is left as it was: the grid and the flight paths were tuned with it.
+ * Notes, and the check against screenshots: tools/re/los-notes.md, Colours. */
+#define LOS_LIGHT 0.3f
+#define LOS_DASH_U 4387.5f   /* fract(2*U/13000-0.5) = 0.175, where a dash covers fully */
+static int los_mesh_white(u32 argb) { return (argb >> 16 & 0xFF) >= 0xF0 && (argb >> 8 & 0xFF) >= 0xF0 && (argb & 0xFF) >= 0xF0; }
+static u32 los_mesh_light(u32 argb)
+{
+    u32 a = argb >> 24, out = a << 24;
+    for (u32 shift = 0; shift < 24; shift += 8) {
+        float c = (float)(argb >> shift & 0xFF)/255;
+        out |= (u32)(c*c*(.8f+.2f*c)*LOS_LIGHT*(float)a+.5f) << shift;      /* within 0.01 of c^2.2 */
+    }
+    return out;
+}
+
 static void los_mesh_point(los_mesh_vertex *vertex, float x, float y, float z, u32 colour)
 {
     memset(vertex, 0, sizeof *vertex);
@@ -33,6 +54,10 @@ static void los_mesh_point(los_mesh_vertex *vertex, float x, float y, float z, u
      * Keep extrusion zero to preserve positions and width/dash zero for solid style. */
     vertex->u = 13000.0f;
     vertex->v = 0.5f;
+    if (g_los_true_colours && !los_mesh_white(colour)) {
+        vertex->colour = los_mesh_light(colour);
+        vertex->u = LOS_DASH_U; vertex->width = 1;   /* the shader's style: 0 solid, 1 dashed */
+    }
 }
 
 static void los_mesh_quad_indices(const los_mesh_allocation *allocation, u32 quad)

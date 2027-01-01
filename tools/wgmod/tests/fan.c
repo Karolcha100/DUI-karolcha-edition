@@ -114,6 +114,31 @@ static u8 THISCALL fan_map_add(void *out, const u32 *type, u32 **pair)
     *pair = data+map[0]*2; map[0]++; return 1;
 }
 static u32 seed = 1;
+/* The game's line shader, from its OpenGL build (pc/shader/v34/opengl.shc): what a vertex puts out, before blending as
+ * out+ground*(1-alpha). Away from edges U and V do not change over a pixel, so both derivatives are at their least. */
+static float unit(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+static void line_shader(const los_mesh_vertex *v, float out[4])
+{
+    float x = v->u*7.69231e-5f, style = v->width, d = .0001f, c[4] = {(v->colour >> 16 & 255)/255.f,(v->colour >> 8 & 255)/255.f,(v->colour & 255)/255.f,(v->colour >> 24)/255.f};
+    float stripe = unit((unit(-1.16667f+3.33333f*(v->v+.5f*d))-unit(-1.16667f+3.33333f*(v->v-.5f*d)))/(3.33333f*d));
+    float f = 2*x-.5f; f -= (float)(int)f;
+    float dash = unit((unit(1.66667f-6.66667f*(f+.5f*d))-unit(1.66667f-6.66667f*(f-.5f*d)))/(-6.66667f*d));
+    for (u32 i = 0; i < 4; i++) out[i] = c[i]*c[3]*stripe*.5f*unit(x)*(1-style)+c[i]*dash*stripe*style;
+}
+static void true_colours_test(void)
+{
+    los_mesh_vertex v; float out[4];
+    g_los_true_colours = 1;
+    los_mesh_point(&v,1,2,3,0xC07A3D9C); line_shader(&v,out);      /* violet: its own light, and all of its alpha */
+    CHECK(los_close(out[3],0xC0/255.f,.01f));
+    static const u32 rgb[3] = {0x7A,0x3D,0x9C};
+    for (u32 i = 0; i < 3; i++) { float want = __builtin_powf(rgb[i]/255.f,2.2f)*LOS_LIGHT*0xC0/255.f; CHECK(los_close(out[i],want,.006f)); }
+    los_mesh_point(&v,0,0,0,0xFFFF0000); line_shader(&v,out); CHECK(los_close(out[0],LOS_LIGHT,.01f) && !out[1] && !out[2] && los_close(out[3],1,.01f));
+    /* white, and everything with the switch off: as before */
+    los_mesh_point(&v,0,0,0,0xA0FFFFFF); CHECK(v.colour == 0xA0FFFFFF && v.u == 13000 && !v.width);
+    g_los_true_colours = 0; los_mesh_point(&v,0,0,0,0xC07A3D9C); CHECK(v.colour == 0xC07A3D9C && v.u == 13000 && !v.width);
+    line_shader(&v,out); CHECK(los_close(out[3],.5f*0xC0*0xC0/65025.f,.01f));
+}
 static float rnd(void) { seed = seed*1664525u+1013904223u; return (float)(seed >> 8)/16777216.0f; }
 static u8 fan_manager[0x200]; static void *fan_manager_p = fan_manager;
 static void *fan_vt[3], *fan_map[1] = {fan_vt}, *fan_map_p = fan_map;
@@ -386,6 +411,7 @@ static int sweep_main(void)
     tick += 500; CHECK(los_first_task(&two,batch)); tick += 5; CHECK(los_first_task(&two,batch));   /* the first one gone */
     /* a colour drawn once in place of two layers of it */
     g_los_drawn_twice = 1; CHECK(los_mesh_colour(0x80123456) == 0xC0123456 && los_mesh_colour(0xFF000000) == 0xFF000000 && !los_mesh_colour(0)); g_los_drawn_twice = 0;
+    true_colours_test();
     /* rules that do not fit: the comparison notices and hands over to the engine */
     cheap = 2; g_los_heights_of.step = 0; memset(&g_fan_checked,0,sizeof g_fan_checked);
     fan_vt[2] = (void *)blind_line;

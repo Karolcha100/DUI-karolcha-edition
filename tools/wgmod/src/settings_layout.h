@@ -83,6 +83,7 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_FIELD,0,"los","fast","Fast line of sight","Full detail almost at once. Off: every point is asked of the game, which takes seconds.",ST_LIVE,g_los_fast,&g_los_overlay),
     ST_LIST(ST_FIELD,0,"los","cells","Terrain detail","Lower values update faster, with coarser edges.",ST_NUMBER,g_los_overlay_cells,&g_los_overlay,0,0,6,64,128,192,256,384,512),
     ST_STEPS(ST_FIELD,0,"los","budget_us","Time per frame","More makes it follow faster and may lower the frame rate.",ST_THOUSANDTHS,g_los_overlay_budget,&g_los_overlay,0," ms",1000,10000,1000),
+    ST_SWITCH(ST_FIELD,0,"los","true_colours","True colours on the ground","Lines, rings and markers in the colours they were given. Off: paler, as before.",ST_LIVE,g_los_true_colours,&g_los_overlay),
     ST_SWITCH(ST_FIELD,"ORDERS AND ARTILLERY","orders","enabled","Orders of selected units","The current order's route, then the queued ones.",ST_RESTART,g_orders,&g_los_overlay),
     ST_SWITCH(ST_FIELD,0,"orders","always","Orders of all your units, always","Routes and arrows stay when nothing is selected.",ST_LIVE,g_orders_always,&g_orders),
     ST_STEPS(ST_FIELD,0,"orders","always_opacity","Strength when not selected","Lower values make the orders of units that are not selected fainter.",ST_PERCENT,g_orders_always_opacity,&g_orders_always,0,0,20,100,10),
