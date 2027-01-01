@@ -13,7 +13,6 @@
 #define LOS_BATCH_QUADS   64      /* quads per engine allocation */
 #define LOS_RECORD_CHUNKS 3072
 #define LOS_RECORD_QUADS  (LOS_RECORD_CHUNKS*LOS_BATCH_QUADS)
-typedef struct { float p[4][3]; u32 colour; } los_recorded_quad;
 static los_recorded_quad g_los_recorded_store[2][LOS_RECORD_QUADS], *g_los_recorded = g_los_recorded_store[0];   /* two: los_builder.h */
 
 /* What a recording was made of. Compared as a whole, so it is always cleared first. */

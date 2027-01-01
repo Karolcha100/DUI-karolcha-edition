@@ -44,3 +44,5 @@ EXPORTS
     FindClose@4
     CreateDirectoryA@8
     MoveFileExA@12
+    VirtualFree@12
+    Sleep@4

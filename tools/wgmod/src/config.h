@@ -18,6 +18,7 @@ static int g_weapon_icons = 1;   /* [weapons] instant_icons */
 static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
 static int g_los_several = 1;   /* [los] several: with several units selected one of them is shown; 0: the mouse */
 static int g_los_mark_unit = 1; /* [los] mark_unit: a double ring around the one of several units that is shown */
+static int g_los_smooth = 1; /* [los] smooth: one surface with a gliding edge, from a copy of the world */
 static int g_los_full_range = 1; /* [los] full_range: the mesh goes on to 3500 m, past what the unit itself can spot */
 static u32 g_los_overlay_cells = 512;
 static u32 g_los_overlay_budget = 3000;
@@ -137,6 +138,7 @@ static void load_settings(const char *path)
     g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 1, path);
     g_los_several = (int)GetPrivateProfileIntA("los", "several", 1, path) != 0;
     g_los_mark_unit = (int)GetPrivateProfileIntA("los", "mark_unit", 1, path) != 0;
+    g_los_smooth = (int)GetPrivateProfileIntA("los", "smooth", 1, path) != 0;
     g_los_full_range = (int)GetPrivateProfileIntA("los", "full_range", 1, path) != 0;
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);

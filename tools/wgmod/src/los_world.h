@@ -1,20 +1,22 @@
-/* A copy of what sight depends on: the ground's height, the kind of zone everywhere on the map, and the smoke.
+/* A copy of what sight depends on: the ground's height, the kind of zone everywhere, and the smoke.
  *
- * With it the whole circle around an eye can be worked out without asking the game anything, so on a thread of our own. The
- * map's part does not change during a match. It is read once, in slices on the thread that may ask the game (los_world_step);
- * smoke is a short list and is read anew for every job. Notes: tools/re/los-notes.md, "A copy of the world".
- *
- * Nothing is drawn from it yet. It measures itself: what the copy costs, what a circle costs on the thread, and how often a
- * point differs from the game's own answer. All three go to dui.log. */
+ * With it the whole circle around an eye can be worked out without asking the game anything, so on a thread of our own
+ * (los_smooth.h). Heights and zones do not change during a match and are read once, for a window of 14 km around where the
+ * player works (the game's own map of zones goes on far past the playable part). Heights: in slices on the thread that may
+ * ask the game. Zones: the game keeps triangles; they are copied in one go and drawn into our cells on our thread. Should
+ * that not agree with the game, every cell is asked for instead. Smoke is a short list, read anew for every job.
+ * Notes: tools/re/los-notes.md, "A copy of the world". */
 #ifndef WGMOD_LOS_WORLD_H
 #define WGMOD_LOS_WORLD_H
 IMPORT HANDLE WINAPI CreateThread(void *, u32, u32 (WINAPI *)(void *), void *, u32, u32 *);
 IMPORT HANDLE WINAPI CreateEventA(void *, BOOL, BOOL, const char *);
 IMPORT BOOL WINAPI SetEvent(HANDLE);
 IMPORT u32 WINAPI WaitForSingleObject(HANDLE, u32);
+IMPORT BOOL WINAPI VirtualFree(void *, u32, u32);
 #define LOS_WORLD_STEP    1024.0f       /* 13.8 m between heights: as the 512-cell lattice, which agrees with the game */
 #define LOS_WORLD_FINE    4             /* zone cells per height step: 3.4 m */
-#define LOS_WORLD_MOST    (1u << 21)    /* heights: a map of 20 km; its zones then take 32 MB */
+#define LOS_WORLD_CELL    (LOS_WORLD_STEP/LOS_WORLD_FINE)
+#define LOS_WORLD_SIDE    1024          /* heights a side: 14 km, 4 MB, and 16 MB of zones */
 #define LOS_WORLD_US      1000          /* of the game's thread per callback, until the copy is whole */
 #define LOS_WORLD_KINDS   128
 #define LOS_WORLD_NONE    2e9f          /* no ground there */
@@ -23,18 +25,26 @@ IMPORT u32 WINAPI WaitForSingleObject(HANDLE, u32);
 #define LOS_WORLD_SPOKES  2048
 #define LOS_WORLD_RUNG    272           /* heights per spoke */
 #define LOS_WORLD_WATCH   8             /* zone cells asked for again per callback: does the map really stay as it is? */
+#define LOS_WORLD_VERIFY  2000          /* cells compared before the copy is used */
 
 typedef u32 *(THISCALL *fn_los_zone_at)(void *, u32 *, const float *, u32);     /* slot 4: the type at a point */
+typedef u8 (__attribute__((cdecl)) *fn_los_zone_rank)(u32);      /* of the zones over a point the highest rank counts */
+static fn_los_zone_rank g_los_zone_rank = (fn_los_zone_rank)0xF6CA10;
 static int g_los_world_ok;              /* install_los */
+enum { LOS_ZONES_NONE, LOS_ZONES_ASKED, LOS_ZONES_DONE, LOS_ZONES_BY_POINT };
 static struct {
     const void *battle, *map; float units;
     int ready, failed;
-    float low[2]; u32 w, h, fw, fh;     /* heights, and zone cells: the corner at low */
-    float *height; u8 *zone;
-    u32 heights, zones, slices, longest, seed, watched, changed;     /* capacity: heights; progress: slices on */
-    u32 at, us_heights, us_zones, started, holes;
+    int first[2];                       /* the window's corner, in steps of the world */
+    float low[2], box[4];               /* the same in units; the game's own bounds */
+    u32 w, h, fw, fh;
+    u32 slices, longest, seed, watched, changed, at, cell, us_heights, us_zones, started, holes, away;
     u32 kinds, type[LOS_WORLD_KINDS];
+    u32 triangles, corners; u8 *raw;    /* corner indices, types, corners' XY, as copied */
 } g_world;
+static float *g_world_height; static u8 *g_world_zone;
+static volatile u32 g_world_zones;      /* LOS_ZONES_*: ASKED is the thread's to work on */
+static volatile u32 g_world_lock;       /* the thread reads the copy, or the game's thread starts it again */
 
 typedef struct { float at[2], radius; u32 kind; } los_world_smoke;
 typedef struct {
@@ -48,12 +58,7 @@ typedef struct {
     u32 zones; los_fan_zone zone[LOS_WORLD_ZONES];
     float profile[LOS_WORLD_RUNG+1], horizon[LOS_WORLD_RUNG+1];
 } los_world_spoke;
-static los_world_job g_world_job;
-static los_world_spoke g_world_spoke[LOS_WORLD_SPOKES];
-static volatile u32 g_world_busy;       /* 1: the thread has the job, the spokes and the copy */
-static int g_world_done;                /* the spokes belong to the job */
-static u32 g_world_spokes_us, g_world_points_us, g_world_points, g_world_visible;
-static struct { u32 asked, seen, hidden, jobs, spokes_us, points_us, most; } g_world_checked;
+static los_world_spoke *g_world_spoke;
 
 static u32 los_world_kind(u32 type)
 {
@@ -63,15 +68,14 @@ static u32 los_world_kind(u32 type)
     return g_world.kinds++;
 }
 
-/* The zone layer the game takes for a mask (0xF6C020), for its bounds. */
+/* The zone layer the game takes for a mask (0xF6C020). */
 static const u8 *los_world_layer(const u8 *map, u32 mask)
 {
+    if (!mapped_ptr(map,0x24)) return 0;
     const u8 *layers = (const u8 *)*(const u32 *)(map+0x1C);
     u32 n = *(const u32 *)(map+0x20);
     if (!n || n > 64 || !mapped_ptr(layers,n*0x6C)) return 0;
-    for (u32 i = 0; i < n; i++) {
-        if (!(~*(const u32 *)(layers+i*0x6C) & mask)) return layers+i*0x6C+4;
-    }
+    for (u32 i = 0; i < n; i++) if (!(~*(const u32 *)(layers+i*0x6C) & mask)) return layers+i*0x6C+4;
     return layers+(n-1)*0x6C+4;
 }
 
@@ -84,97 +88,146 @@ static void los_world_give_up(const char *why)
     g_world.failed = 1;
 }
 
-/* A new match, or another map or scale: the copy starts again. */
-static void los_world_begin(const u8 *map, float units)
+static int los_world_floor(float v) { int i = (int)v; return i-((float)i > v); }
+
+/* Copies the layer's triangles; 0 when they do not look as expected. */
+static int los_world_take(const u8 *layer)
 {
-    float *height = g_world.height; u8 *zone = g_world.zone; u32 held = g_world.heights;
+    u32 n = *(const u32 *)(layer+0x1C), types = *(const u32 *)(layer+0x2C), corners = *(const u32 *)(layer+0x3C);
+    const u8 *index = (const u8 *)*(const u32 *)(layer+0x18), *type = (const u8 *)*(const u32 *)(layer+0x28), *corner = (const u8 *)*(const u32 *)(layer+0x38);
+    if (!n || n > 3000000 || types < n || !corners || corners > 3000000) return 0;
+    if (!mapped_ptr(index,n*12) || !mapped_ptr(type,n*4) || !mapped_ptr(corner,corners*8)) return 0;
+    u8 *raw = VirtualAlloc(0,n*16+corners*8,0x3000,4);
+    if (!raw) return 0;
+    memcpy(raw,index,n*12); memcpy(raw+n*12,type,n*4); memcpy(raw+n*16,corner,corners*8);
+    g_world.raw = raw; g_world.triangles = n; g_world.corners = corners;
+    return 1;
+}
+
+/* A new match, another map or scale, or a place outside the window: the copy starts again. The lock is held. */
+static void los_world_begin(const u8 *map, float units, const float *around)
+{
+    if (g_world.raw) VirtualFree(g_world.raw,0,0x8000);
     memset(&g_world,0,sizeof g_world);
-    g_world.height = height; g_world.zone = zone; g_world.heights = held;
+    g_world_zones = LOS_ZONES_NONE;
     g_world.battle = g_los_battle; g_world.map = map; g_world.units = units;
-    g_world_done = 0;
-    const u8 *layer = mapped_ptr(map,0x24) ? los_world_layer(map,los_world_mask()) : 0;
+    if (!g_world_height) g_world_height = VirtualAlloc(0,LOS_WORLD_SIDE*LOS_WORLD_SIDE*(u32)sizeof(float),0x3000,4);
+    if (!g_world_zone) g_world_zone = VirtualAlloc(0,LOS_WORLD_SIDE*LOS_WORLD_SIDE*LOS_WORLD_FINE*LOS_WORLD_FINE,0x3000,4);
+    if (!g_world_spoke) g_world_spoke = VirtualAlloc(0,LOS_WORLD_SPOKES*(u32)sizeof(los_world_spoke),0x3000,4);
+    if (!g_world_height || !g_world_zone || !g_world_spoke) { los_world_give_up("no memory"); return; }
+    const u8 *layer = los_world_layer(map,los_world_mask());
     if (!layer) { los_world_give_up("no zone layer"); return; }
-    const float *box = (const float *)layer;
-    for (u32 i = 0; i < 4; i++) if (!los_finite(box[i])) { los_world_give_up("bounds"); return; }
-    if (!(box[2]-box[0] > LOS_WORLD_STEP && box[3]-box[1] > LOS_WORLD_STEP && box[2]-box[0] < 1e7f && box[3]-box[1] < 1e7f)) { los_world_give_up("bounds"); return; }
-    g_world.low[0] = box[0]; g_world.low[1] = box[1];
-    g_world.w = (u32)((box[2]-box[0])/LOS_WORLD_STEP)+2; g_world.h = (u32)((box[3]-box[1])/LOS_WORLD_STEP)+2;
-    g_world.fw = (g_world.w-1)*LOS_WORLD_FINE; g_world.fh = (g_world.h-1)*LOS_WORLD_FINE;
-    u32 need = g_world.w*g_world.h;
-    if (need > LOS_WORLD_MOST) { los_world_give_up("the map is too large"); return; }
-    if (need > held) {
-        /* A larger map than before: the smaller pieces stay reserved, which happens a few times at most. */
-        g_world.height = VirtualAlloc(0,need*sizeof(float),0x3000,4);
-        g_world.zone = VirtualAlloc(0,need*LOS_WORLD_FINE*LOS_WORLD_FINE,0x3000,4);
-        g_world.heights = g_world.height && g_world.zone ? need : 0;
-        if (!g_world.heights) { los_world_give_up("no memory"); return; }
+    memcpy(g_world.box,layer,sizeof g_world.box);
+    u32 side[2];
+    for (u32 i = 0; i < 2; i++) {
+        float low = g_world.box[i], high = g_world.box[i+2];
+        if (!los_finite(low) || !los_finite(high) || !(high-low > 4*LOS_WORLD_STEP) || !(low > -1e8f && high < 1e8f)) { los_world_give_up("bounds"); return; }
+        int from = los_world_floor(low/LOS_WORLD_STEP), to = los_world_floor(high/LOS_WORLD_STEP)+2, at = los_world_floor(around[i]/LOS_WORLD_STEP)-LOS_WORLD_SIDE/2;
+        side[i] = to-from > LOS_WORLD_SIDE ? LOS_WORLD_SIDE : (u32)(to-from);
+        if (at > to-(int)side[i]) at = to-(int)side[i];
+        if (at < from) at = from;
+        g_world.first[i] = at; g_world.low[i] = (float)at*LOS_WORLD_STEP;
     }
+    g_world.w = side[0]; g_world.h = side[1];
+    g_world.fw = (g_world.w-1)*LOS_WORLD_FINE; g_world.fh = (g_world.h-1)*LOS_WORLD_FINE;
     los_world_kind(0); los_world_kind(1);      /* kinds 0 and 1 are the open (los_fan_runs) */
     g_world.started = GetTickCount(); g_world.seed = 1;
+    if (los_world_take(layer)) { __sync_synchronize(); g_world_zones = LOS_ZONES_ASKED; }
+    else { g_world_zones = LOS_ZONES_BY_POINT; log_s("dui: LOS world copy: the game's zone triangles look different; asking for every cell\n"); }
+}
+
+/* Whether a circle lies in the window, as far as the game's map goes. */
+static int los_world_covers(const float *at, float radius)
+{
+    u32 side[2] = {g_world.w,g_world.h};
+    for (u32 i = 0; i < 2; i++) {
+        float low = g_world.low[i], high = low+(float)(side[i]-1)*LOS_WORLD_STEP;
+        if ((at[i]-radius < low && low > g_world.box[i]) || (at[i]+radius > high && high < g_world.box[i+2])) return 0;
+    }
+    return 1;
 }
 
 static u32 los_world_ask(u32 cell)
 {
-    float at[2] = {g_world.low[0]+((float)(cell%g_world.fw)+.5f)*(LOS_WORLD_STEP/LOS_WORLD_FINE),
-                   g_world.low[1]+((float)(cell/g_world.fw)+.5f)*(LOS_WORLD_STEP/LOS_WORLD_FINE)};
+    float at[2] = {g_world.low[0]+((float)(cell%g_world.fw)+.5f)*LOS_WORLD_CELL,g_world.low[1]+((float)(cell/g_world.fw)+.5f)*LOS_WORLD_CELL};
     u32 type = 1;
     void *map = *g_los_zone_map;
     ((fn_los_zone_at)(*(void ***)map)[4])(map,&type,at,los_world_mask());
     return type;
 }
 
-static void los_world_finished(void)
+/* One cell at random asked of the game again; 0 when it differed (and is put right). */
+static int los_world_watch(void)
 {
-    sbuf b = SBUF(512);
-    u32 points = g_world.w*g_world.h, cells = g_world.fw*g_world.fh;
+    g_world.seed = g_world.seed*1664525u+1013904223u;
+    u32 cell = (u32)((unsigned long long)g_world.seed*(g_world.fw*g_world.fh) >> 32), kind = los_world_kind(los_world_ask(cell));
+    if (kind == g_world_zone[cell] || kind == LOS_WORLD_KINDS) return 1;
+    g_world_zone[cell] = (u8)kind;
+    return 0;
+}
+
+static void los_world_finished(u32 wrong)
+{
+    sbuf b = SBUF(640);
     g_world.ready = 1;
-    sb_s(&b,"dui: LOS world copy: map "); sb_f(&b,(float)g_world.w*LOS_WORLD_STEP/g_world.units,0); sb_s(&b," x "); sb_f(&b,(float)g_world.h*LOS_WORLD_STEP/g_world.units,0);
-    sb_s(&b," m; heights "); sb_u(&b,points); sb_s(&b," ("); sb_u(&b,g_world.holes); sb_s(&b," without ground) in ms "); sb_u(&b,g_world.us_heights/1000);
-    sb_s(&b,"; zone cells "); sb_u(&b,cells); sb_s(&b," in ms "); sb_u(&b,g_world.us_zones/1000);
-    sb_s(&b,"; kinds "); sb_u(&b,g_world.kinds); sb_s(&b,", KB "); sb_u(&b,(points*(u32)sizeof(float)+cells)/1024);
+    sb_s(&b,"dui: LOS world copy: the game's zones span "); sb_f(&b,(g_world.box[2]-g_world.box[0])/g_world.units,0); sb_s(&b," x "); sb_f(&b,(g_world.box[3]-g_world.box[1])/g_world.units,0);
+    sb_s(&b," m, copied "); sb_f(&b,(float)(g_world.w-1)*LOS_WORLD_STEP/g_world.units,0); sb_s(&b," x "); sb_f(&b,(float)(g_world.h-1)*LOS_WORLD_STEP/g_world.units,0);
+    sb_s(&b," m; heights "); sb_u(&b,g_world.w*g_world.h); sb_s(&b," ("); sb_u(&b,g_world.holes); sb_s(&b," without ground) in ms "); sb_u(&b,g_world.us_heights/1000);
+    sb_s(&b,"; zones of "); sb_u(&b,g_world.triangles); sb_s(&b," triangles"); if (g_world_zones == LOS_ZONES_BY_POINT) sb_s(&b,", asked one by one,"); sb_s(&b," in ms "); sb_u(&b,g_world.us_zones/1000);
+    sb_s(&b,", "); sb_u(&b,wrong); sb_s(&b," of "); sb_u(&b,LOS_WORLD_VERIFY); sb_s(&b," cells differ; kinds "); sb_u(&b,g_world.kinds);
     sb_s(&b,"; took s "); sb_f(&b,(float)(GetTickCount()-g_world.started)/1000,1); sb_s(&b," in "); sb_u(&b,g_world.slices);
     sb_s(&b," slices, the longest us "); sb_u(&b,g_world.longest);
     sb_log(&b);
 }
 
-/* On the thread that may ask the game, every callback. */
-static void los_world_step(void)
+static int los_smooth_thread(void);     /* los_smooth.h: starts it, 0 when it cannot be */
+static HANDLE g_smooth_event;
+static float g_world_wanted[3]; static int g_world_wants;   /* an eye the window does not hold */
+
+/* On the thread that may ask the game, every callback. at: where the player is at work. */
+static void los_world_step(const float *at)
 {
-    if (!g_los_world_ok || !g_los_battle || !*g_los_zone_map || !*g_los_terrain_manager || !*g_los_types_manager) return;
-    if (__sync_fetch_and_add(&g_world_busy,0)) return;
+    if (!g_los_smooth || !g_los_world_ok || !g_los_battle || !*g_los_zone_map || !*g_los_terrain_manager || !*g_los_types_manager) return;
     float units = los_units_per_metre();
-    if (!(units > 0)) return;
-    if (g_world.battle != g_los_battle || g_world.map != *g_los_zone_map || g_world.units != units) los_world_begin(*g_los_zone_map,units);
+    if (!(units > 0) || !los_smooth_thread()) return;
+    int other = g_world.battle != g_los_battle || g_world.map != *g_los_zone_map || g_world.units != units;
+    /* Another window only after a second of wanting it: a glance with the mouse does not start the copy again. */
+    if (!g_world_wants || !g_world.ready) g_world.away = 0;
+    else if (!g_world.away) g_world.away = GetTickCount() | 1;
+    int away = g_world.away && (int)(GetTickCount()-g_world.away) > 1000;
+    g_world_wants = 0;
+    if (other || away) {
+        const float *around = away && !other ? g_world_wanted : at;
+        if (!around || !los_finite(around[0]) || !los_finite(around[1]) || g_world_zones == LOS_ZONES_ASKED) return;
+        g_world.ready = 0;
+        if (!__sync_bool_compare_and_swap(&g_world_lock,0,GetCurrentThreadId())) return;     /* the thread ends its round first */
+        los_world_begin(*g_los_zone_map,units,around);
+        __sync_lock_release(&g_world_lock);
+        if (g_world_zones == LOS_ZONES_ASKED) SetEvent(g_smooth_event);
+    }
     if (g_world.failed) return;
     if (g_world.ready) {
-        for (u32 i = 0; i < LOS_WORLD_WATCH; i++) {
-            g_world.seed = g_world.seed*1664525u+1013904223u;
-            u32 cell = (u32)((unsigned long long)g_world.seed*(g_world.fw*g_world.fh) >> 32), kind = los_world_kind(los_world_ask(cell));
-            g_world.watched++;
-            if (kind != g_world.zone[cell] && kind < LOS_WORLD_KINDS) { g_world.zone[cell] = (u8)kind; g_world.changed++; }
-        }
+        for (u32 i = 0; i < LOS_WORLD_WATCH; i++) { g_world.watched++; if (!los_world_watch()) g_world.changed++; }
         return;
     }
     long long start, now;
-    QueryPerformanceCounter(&start); now = start;
+    QueryPerformanceCounter(&start);
     u32 points = g_world.w*g_world.h, cells = g_world.fw*g_world.fh, spent = 0;
     int heights = g_world.at < points;
-    while (spent < LOS_WORLD_US && (heights ? g_world.at < points : g_world.at-points < cells)) {
+    if (!heights && g_world_zones == LOS_ZONES_ASKED) return;      /* the thread is still at it */
+    while (spent < LOS_WORLD_US && (heights ? g_world.at < points : g_world_zones == LOS_ZONES_BY_POINT && g_world.cell < cells)) {
         for (u32 i = 0; i < 64; i++) {
             if (heights) {
                 if (g_world.at == points) break;
-                float *z = &g_world.height[g_world.at];
-                if (!los_ground_height(g_world.low[0]+(float)(g_world.at%g_world.w)*LOS_WORLD_STEP,g_world.low[1]+(float)(g_world.at/g_world.w)*LOS_WORLD_STEP,z)) {
-                    *z = LOS_WORLD_NONE; g_world.holes++;
-                }
+                u32 x = g_world.at%g_world.w, y = g_world.at/g_world.w;
+                float *z = &g_world_height[g_world.at++];
+                if (!los_ground_height((float)(g_world.first[0]+(int)x)*LOS_WORLD_STEP,(float)(g_world.first[1]+(int)y)*LOS_WORLD_STEP,z)) { *z = LOS_WORLD_NONE; g_world.holes++; }
             } else {
-                u32 cell = g_world.at-points;
-                if (cell == cells) break;
-                u32 kind = los_world_kind(los_world_ask(cell));
+                if (g_world.cell == cells) break;
+                u32 kind = los_world_kind(los_world_ask(g_world.cell));
                 if (kind == LOS_WORLD_KINDS) { los_world_give_up("too many kinds of zone"); return; }
-                g_world.zone[cell] = (u8)kind;
+                g_world_zone[g_world.cell++] = (u8)kind;
             }
-            g_world.at++;
         }
         QueryPerformanceCounter(&now);
         spent = los_elapsed_us(start,now);
@@ -182,17 +235,79 @@ static void los_world_step(void)
     if (heights) g_world.us_heights += spent; else g_world.us_zones += spent;
     g_world.slices++;
     if (spent > g_world.longest) g_world.longest = spent;
-    if (g_world.at == points+cells) los_world_finished();
+    if (g_world.at < points || (g_world_zones == LOS_ZONES_BY_POINT && g_world.cell < cells) || g_world_zones == LOS_ZONES_ASKED) return;
+    u32 wrong = 0;
+    for (u32 i = 0; i < LOS_WORLD_VERIFY; i++) wrong += !los_world_watch();
+    if (g_world_zones == LOS_ZONES_DONE && wrong > LOS_WORLD_VERIFY/50) {
+        sbuf b = SBUF(160);
+        sb_s(&b,"dui: LOS world copy: "); sb_u(&b,wrong); sb_s(&b," of "); sb_u(&b,LOS_WORLD_VERIFY); sb_s(&b," cells differ from the game; asking for every cell"); sb_log(&b);
+        g_world.cell = g_world.us_zones = 0; g_world_zones = LOS_ZONES_BY_POINT;
+        return;
+    }
+    los_world_finished(wrong);
 }
 
-/* ---- The thread's part: nothing below asks the game anything, until los_world_submit. ---- */
+/* ---- The thread's part: nothing below asks the game anything, until los_world_fill. ---- */
+
+/* The copied triangles into cells, as the game decides for a point (0xF6E940): in the triangles' order, each replaces what is
+ * there unless that ranks higher. Only triangles turned the game's way count (0xF6DAF0). */
+static void los_world_draw_zones(void)
+{
+    long long start, end;
+    QueryPerformanceCounter(&start);
+    const u32 *index = (const u32 *)g_world.raw, *type = index+g_world.triangles*3;
+    const float *corner = (const float *)(type+g_world.triangles);
+    u32 mask = los_world_mask(), last = 0, kind = LOS_WORLD_KINDS;
+    u8 rank[LOS_WORLD_KINDS];
+    rank[0] = g_los_zone_rank(0); rank[1] = g_los_zone_rank(1);
+    memset(g_world_zone,1,g_world.fw*g_world.fh);
+    for (u32 t = 0; t < g_world.triangles; t++) {
+        const u32 *v = index+t*3;
+        if (!(type[t] & mask) || v[0] >= g_world.corners || v[1] >= g_world.corners || v[2] >= g_world.corners) continue;
+        if (kind == LOS_WORLD_KINDS || type[t] != last) {
+            last = type[t]; kind = los_world_kind(last);
+            if (kind == LOS_WORLD_KINDS) continue;
+            rank[kind] = g_los_zone_rank(last);
+        }
+        float x[3], y[3], x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+        for (u32 i = 0; i < 3; i++) {        /* in cells, whose middles are the whole numbers */
+            x[i] = (corner[v[i]*2]-g_world.low[0])/LOS_WORLD_CELL-.5f; y[i] = (corner[v[i]*2+1]-g_world.low[1])/LOS_WORLD_CELL-.5f;
+            if (x[i] < x0) x0 = x[i];
+            if (x[i] > x1) x1 = x[i];
+            if (y[i] < y0) y0 = y[i];
+            if (y[i] > y1) y1 = y[i];
+        }
+        if (!(x1 >= 0 && y1 >= 0 && x0 < (float)g_world.fw && y0 < (float)g_world.fh)) continue;
+        int i0 = x0 > 0 ? (int)x0 : 0, j0 = y0 > 0 ? (int)y0 : 0;
+        int i1 = x1 < (float)(g_world.fw-1) ? (int)x1 : (int)g_world.fw-1, j1 = y1 < (float)(g_world.fh-1) ? (int)y1 : (int)g_world.fh-1;
+        for (int j = j0; j <= j1; j++) {
+            /* where the row is inside all three sides */
+            float from = (float)i0, to = (float)i1;
+            int none = 0;
+            for (u32 i = 0; i < 3; i++) {
+                u32 n = (i+1)%3;
+                float ex = x[n]-x[i], ey = y[n]-y[i], rest = ex*((float)j-y[i]);      /* inside: (px-x)*ey > rest */
+                if (ey == 0) { if (!(0 > rest)) none = 1; continue; }
+                float at = x[i]+rest/ey;
+                if (ey > 0) { if (at > from) from = at; } else if (at < to) to = at;
+            }
+            if (none || from > to) continue;
+            u8 *row = g_world_zone+(u32)j*g_world.fw;
+            int i = (int)from; if ((float)i < from) i++;
+            for (; (float)i <= to; i++) if (rank[kind] >= rank[row[i]]) row[i] = (u8)kind;
+        }
+    }
+    VirtualFree(g_world.raw,0,0x8000); g_world.raw = 0;
+    QueryPerformanceCounter(&end);
+    g_world.us_zones = los_elapsed_us(start,end);
+}
 
 static float los_world_height(float x, float y)
 {
     float u = (x-g_world.low[0])/LOS_WORLD_STEP, v = (y-g_world.low[1])/LOS_WORLD_STEP;
     if (!(u >= 0 && v >= 0 && u < (float)(g_world.w-1) && v < (float)(g_world.h-1))) return LOS_WORLD_NONE;
     u32 i = (u32)u, j = (u32)v;
-    const float *p = &g_world.height[j*g_world.w+i], *q = p+g_world.w;
+    const float *p = &g_world_height[j*g_world.w+i], *q = p+g_world.w;
     u -= (float)i; v -= (float)j;
     if (p[0] >= LOS_WORLD_NONE || p[1] >= LOS_WORLD_NONE || q[0] >= LOS_WORLD_NONE || q[1] >= LOS_WORLD_NONE) return LOS_WORLD_NONE;
     return (p[0]*(1-u)+p[1]*u)*(1-v)+(q[0]*(1-u)+q[1]*u)*v;
@@ -240,11 +355,11 @@ static void los_world_spoke_make(const los_world_job *job, u32 index)
         if (along+half <= 0 || along-half >= job->radius) continue;
         cloud[clouds].from = along-half; cloud[clouds].to = along+half; cloud[clouds++].kind = c->kind;
     }
-    const float cell = LOS_WORLD_STEP/LOS_WORLD_FINE;
+    const float cell = LOS_WORLD_CELL;
     u32 n = 0, kind = 0, steps = (u32)(job->radius/cell)+1;
     float u = (job->eye[0]-g_world.low[0])/cell+dx*.5f, v = (job->eye[1]-g_world.low[1])/cell+dy*.5f;
     for (u32 i = 0; i < steps; i++, u += dx, v += dy) {
-        u32 now = u >= 0 && v >= 0 && u < (float)g_world.fw && v < (float)g_world.fh ? g_world.zone[(u32)v*g_world.fw+(u32)u] : 0;
+        u32 now = u >= 0 && v >= 0 && u < (float)g_world.fw && v < (float)g_world.fh ? g_world_zone[(u32)v*g_world.fw+(u32)u] : 0;
         if (clouds) { float at = ((float)i+.5f)*cell; for (u32 k = 0; k < clouds; k++) if (at > cloud[k].from && at < cloud[k].to) now = cloud[k].kind; }
         if (now == kind) continue;
         if (i && n < LOS_WORLD_ZONES-1) { s->zone[n].end = (float)i*cell; s->zone[n++].kind = kind; }
@@ -276,40 +391,6 @@ static u32 los_world_state(const los_world_job *job, float x, float y, float z)
     return squared <= reach*reach ? 1 : 2;
 }
 
-/* A whole circle, as a drawn one would need it: every spoke, then every point of the lattice. */
-static void los_world_work(void)
-{
-    const los_world_job *job = &g_world_job;
-    long long start, middle, end;
-    QueryPerformanceCounter(&start);
-    for (u32 i = 0; i < LOS_WORLD_SPOKES; i++) los_world_spoke_make(job,i);
-    QueryPerformanceCounter(&middle);
-    u32 points = 0, visible = 0;
-    int half = (int)(job->radius/LOS_WORLD_STEP);
-    for (int j = -half; j <= half; j++) for (int i = -half; i <= half; i++) {
-        float x = (float)i*LOS_WORLD_STEP, y = (float)j*LOS_WORLD_STEP;
-        if (x*x+y*y > job->radius*job->radius) continue;
-        float z = los_world_height(job->eye[0]+x,job->eye[1]+y);
-        if (z >= LOS_WORLD_NONE) continue;
-        points++; visible += los_world_state(job,x,y,z+g_los_ground_offset[2]) == 1;
-    }
-    QueryPerformanceCounter(&end);
-    g_world_spokes_us = los_elapsed_us(start,middle); g_world_points_us = los_elapsed_us(middle,end);
-    g_world_points = points; g_world_visible = visible;
-}
-
-static HANDLE g_world_event;
-static u32 WINAPI los_world_main(void *unused)
-{
-    (void)unused;
-    for (;;) {
-        WaitForSingleObject(g_world_event,0xFFFFFFFFu);
-        WG_GUARD(WF_LOS) { los_world_work(); }
-        __sync_lock_release(&g_world_busy);
-    }
-    return 0;
-}
-
 /* The smoke the game knows of (0xDEBCD0 goes through the same list): {in use, x, y, radius} and a type each. */
 static u32 los_world_smokes(los_world_smoke *out)
 {
@@ -329,18 +410,10 @@ static u32 los_world_smokes(los_world_smoke *out)
     return found;
 }
 
-/* The game's thread: the same eye as the fan's that was just begun. */
-static void los_world_submit(const los_ground_context *g, float radius)
+/* The game's thread: everything a circle needs to know, as values. */
+static void los_world_fill(los_world_job *job, const los_ground_context *g, float radius)
 {
-    if (!g_los_world_ok || !g_world.ready || g->garrison.count || !g->obstacles || radius <= 0 || radius > LOS_WORLD_STEP*(LOS_WORLD_RUNG-2)) return;
-    if (__sync_fetch_and_add(&g_world_busy,0)) return;
-    if (!g_world_event) {
-        g_world_event = CreateEventA(0,0,0,0);
-        HANDLE thread = g_world_event ? CreateThread(0,0,los_world_main,0,0,0) : 0;
-        if (!thread) { los_world_give_up("no thread"); g_los_world_ok = 0; return; }
-        CloseHandle(thread);
-    }
-    los_world_job *job = &g_world_job;
+    memset(job,0,sizeof *job);
     memcpy(job->eye,g->eye,sizeof job->eye);
     job->range = g->range; job->minimum = *g_los_overlay_minimum_range; job->radius = radius; job->relief = g->relief;
     job->smokes = los_world_smokes(job->smoke);
@@ -351,39 +424,5 @@ static void los_world_submit(const los_ground_context *g, float radius)
         k->type = g_world.type[i]; k->height = *(const float *)(d+0x48); k->hard = d[0x56] != 0;
         k->costs = g_los_type_blocks(d,g->kind) != 0; k->cost = g_los_forest_cost(d,g->kind,0,g->forest);
     }
-    g_world_done = 1;
-    g_world_busy = 1; __sync_synchronize();
-    SetEvent(g_world_event);
-}
-
-/* The game has just answered for this point (los_fan_compare): what does the copy say? */
-static void los_world_compare(const los_ground_context *g, const float *point, const float *offset, u32 real)
-{
-    if (!g_los_world_ok || !g_world_done || __sync_fetch_and_add(&g_world_busy,0)) return;
-    const los_world_job *job = &g_world_job;
-    for (u32 i = 0; i < 3; i++) if (job->eye[i] != g->eye[i]) return;
-    static float timed[3];
-    if (memcmp(timed,job->eye,sizeof timed)) {       /* this job's times, once */
-        memcpy(timed,job->eye,sizeof timed);
-        u32 all = g_world_spokes_us+g_world_points_us;
-        g_world_checked.jobs++; g_world_checked.spokes_us += g_world_spokes_us; g_world_checked.points_us += g_world_points_us;
-        if (all > g_world_checked.most) g_world_checked.most = all;
-    }
-    u32 state = los_world_state(job,point[0]+offset[0]-job->eye[0],point[1]+offset[1]-job->eye[1],point[2]+offset[2]);
-    if (!state) return;
-    g_world_checked.asked++;
-    if (state != real) { if (state == 1) g_world_checked.seen++; else g_world_checked.hidden++; }
-    if (g_world_checked.asked < 2000) return;
-    static u32 said;
-    if (said++ < 60) {
-        sbuf b = SBUF(400); u32 jobs = g_world_checked.jobs ? g_world_checked.jobs : 1;
-        sb_s(&b,"dui: LOS world: of "); sb_u(&b,g_world_checked.asked); sb_s(&b," points checked with the game "); sb_u(&b,g_world_checked.seen);
-        sb_s(&b," were wrongly visible, "); sb_u(&b,g_world_checked.hidden); sb_s(&b," wrongly hidden; "); sb_u(&b,g_world_checked.jobs);
-        sb_s(&b," circles on the thread, us each: lines "); sb_u(&b,g_world_checked.spokes_us/jobs); sb_s(&b,", points "); sb_u(&b,g_world_checked.points_us/jobs);
-        sb_s(&b,", the longest "); sb_u(&b,g_world_checked.most); sb_s(&b,"; last: points "); sb_u(&b,g_world_points); sb_s(&b,", visible "); sb_u(&b,g_world_visible);
-        sb_s(&b,", smokes "); sb_u(&b,job->smokes); sb_s(&b,"; zone cells changed "); sb_u(&b,g_world.changed); sb_s(&b," of "); sb_u(&b,g_world.watched);
-        sb_log(&b);
-    }
-    memset(&g_world_checked,0,sizeof g_world_checked);
 }
 #endif

@@ -166,19 +166,20 @@ Read from the code and compared with it in an emulator (`tests/check-fan.py`):
 
 ### A copy of the world
 
-`src/los_world.h` (2027-01-01) reads everything sight depends on, so that a circle can be worked out without the game:
+`src/los_world.h` (2027-01-01) reads everything sight depends on, so that a circle can be worked out without the game. The
+zone map reaches far past the playable part (the first try, 2^21 heights, was too small for it), so a window of 14 km is read:
 
 - Ground: `BAED80` every 1024 units (13.8 m).
-- Zones: slot 4 of `[2026E74]` (`F6EB50`), thiscall(out type, XY, mask), every 256 units (3.4 m). `F6C020` takes the first layer
+- Zones: slot 4 of `[2026E74]` (`F6EB50`), thiscall(out type, XY, mask), or the triangles themselves drawn into cells of 256 units (3.4 m). `F6C020` takes the first layer
   whose mask holds ours, or the last. Layers: `[map+1C]`, count `+20`, 6C bytes each: mask, then the layer. Layer: min XY,
   max XY, triangles `+18` (three vertex indices), types `+28`, vertices `+38` (XY), cells `+40` x `+44`, cells per unit `+50/+54`,
   cell pointers `+60` (triangle list `+18`, count `+1C`). Of the triangles over a point the type of the highest rank
-  (`F6CA10`) wins; outside the bounds the type is 1. Slot 6 is a distance query to triangles, not many points at once.
+  (`F6CA10`) wins, the later one among equals, and only those turned clockwise hold a point (`F6DAF0`); elsewhere the type is 1. Slot 6 is a distance query to triangles, not many points at once.
 - Smoke: `DEBCD0` goes through one flat list. Manager `[20266C0]`: list `+14`, count `+18`, 16 bytes each {in use, x, y,
   radius}, types `+128` (u32 each).
 
 Outside the game a circle of 3500 m takes about 10 ms on one thread and differs from whole rays at 0.4 percent of points.
-The module logs the same from a match (`LOS world copy:`, `LOS world:`), and whether zone cells ever change during one.
+The module logs the same from a match (`LOS world copy:`, `LOS smooth:`), and whether zone cells ever change during one.
 
 ### Garrison origins
 

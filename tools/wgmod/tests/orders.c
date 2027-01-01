@@ -35,7 +35,7 @@ static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expe
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 1; }
-static int g_los_overlay = 1, g_los_several = 1, g_los_full_range = 1, g_los_mark_unit = 1;
+static int g_los_smooth, g_los_overlay = 1, g_los_several = 1, g_los_full_range = 1, g_los_mark_unit = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
@@ -49,6 +49,8 @@ static HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), voi
 static HANDLE WINAPI CreateEventA(void *a, BOOL b, BOOL c, const char *d) { (void)a; (void)b; (void)c; (void)d; return with_thread ? &with_thread : 0; }
 static BOOL WINAPI SetEvent(HANDLE h);
 static u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms);
+static BOOL WINAPI VirtualFree(void *p, u32 n, u32 k) { (void)p; (void)n; (void)k; return 1; }
+static void WINAPI Sleep(u32 ms) { (void)ms; }
 static void *VirtualAlloc(void *p, u32 n, u32 a, u32 b) { (void)p; (void)n; (void)a; (void)b; return 0; }
 static BOOL WINAPI CloseHandle(HANDLE h) { (void)h; return 1; }
 #ifndef FAN_THREADS

@@ -147,38 +147,117 @@ static void true_colours_test(void)
 }
 static float rnd(void) { seed = seed*1664525u+1013904223u; return (float)(seed >> 8)/16777216.0f; }
 static long long clock_us(void);
-extern void free(void *);
 static u8 fan_manager[0x200]; static void *fan_manager_p = fan_manager;
 static void *fan_vt[3], *fan_map[1] = {fan_vt}, *fan_map_p = fan_map;
 
-/* The copy of the world (src/los_world.h): read in slices, then whole circles from it against whole rays. */
+/* The copy of the world and the smooth picture from it (src/los_world.h, src/los_smooth.h). */
 static u32 *THISCALL fan_zone_at(void *self, u32 *out, const float *at, u32 mask) { (void)self; CHECK(mask == 77); *out = zone_type(at[0],at[1]); return out; }
+static u8 __attribute__((cdecl)) fan_rank(u32 type) { return (u8)(type == 1 ? 0 : type == 9 ? 2 : type & 3); }
 static u8 zone_map[0x40] __attribute__((aligned(16))), zone_layers[2*0x6C], smoke_manager[0x200] __attribute__((aligned(16)));
 static struct { u32 on; float x, y, r; } smoke_list[3]; static u32 smoke_types[3] = {5,5,5};
 static void *zone_map_p = zone_map, *smoke_manager_p = smoke_manager;
 static void *world_vt[5];
+/* The game's zone triangles drawn into cells, against its rule for a point. */
+static void triangles_test(void)
+{
+    enum { N = 400 };
+    static u32 index[N][3], type[N]; static float corner[N*3][2]; static const u32 types[5] = {2,3,4,9,13};
+    for (u32 i = 0; i < N; i++) {
+        float x = (rnd()-.5f)*9e4f, y = (rnd()-.5f)*9e4f;
+        for (u32 k = 0; k < 3; k++) { index[i][k] = i*3+k; corner[i*3+k][0] = x+(rnd()-.5f)*2e4f; corner[i*3+k][1] = y+(rnd()-.5f)*2e4f; }
+        type[i] = types[(u32)(rnd()*4.99f)];
+    }
+    u8 *l = zone_layers+0x70;
+    *(u32 *)(l+0x18) = (u32)index; *(u32 *)(l+0x1C) = N; *(u32 *)(l+0x28) = (u32)type; *(u32 *)(l+0x2C) = N; *(u32 *)(l+0x38) = (u32)corner; *(u32 *)(l+0x3C) = N*3;
+    float *box = (float *)l; box[0] = box[1] = -40000; box[2] = box[3] = 40000;
+    los_world_begin(zone_map,M,(float[2]){0,0});
+    CHECK(!g_world.failed && g_world_zones == LOS_ZONES_ASKED && g_world.w < 100);
+    los_world_draw_zones(); g_world_zones = LOS_ZONES_DONE;
+    u32 wrong = 0, set = 0;
+    for (u32 c = 0; c < g_world.fw*g_world.fh; c++) {
+        float px = g_world.low[0]+((float)(c%g_world.fw)+.5f)*LOS_WORLD_CELL, py = g_world.low[1]+((float)(c/g_world.fw)+.5f)*LOS_WORLD_CELL;
+        u32 best = 1;
+        for (u32 i = 0; i < N; i++) {
+            if (!(type[i] & 77) || type[i] == best || fan_rank(type[i]) < fan_rank(best)) continue;
+            int in = 1;
+            for (u32 k = 0; k < 3 && in; k++) {
+                const float *v = corner[i*3+k], *n = corner[i*3+(k+1)%3];
+                in = (px-v[0])*(n[1]-v[1])-(n[0]-v[0])*(py-v[1]) > 0;
+            }
+            if (in) best = type[i];
+        }
+        set += best != 1; wrong += g_world.type[g_world_zone[c]] != best;
+    }
+    printf("world: triangles into cells: %u of %u cells differ from the game's rule (%u in a zone)\n",wrong,g_world.fw*g_world.fh,set);
+    CHECK(set > 5000 && wrong*2000 < g_world.fw*g_world.fh);
+    memset(l+0x10,0,0x30);
+}
+static long long clock_us(void);
+/* Which points of a picture are under its fill. */
+#define SHOT 1024
+static u8 shot[SHOT][SHOT];
+static void shoot(const los_smooth_picture *p, const float *eye, float radius)
+{
+    memset(shot,0,sizeof shot);
+    for (u32 q = 0; q < p->count; q++) {
+        static const u8 order[2][3] = {{0,3,1},{0,2,3}};
+        u8 ink = p->quad[q].colour >> 24 == 0xFF ? 3 : p->quad[q].colour >> 24 == (g_los_overlay_opacity*48+50)/100 ? 1 : 2;
+        for (u32 t = 0; t < 2; t++) {
+            float x[3], y[3], x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+            for (u32 i = 0; i < 3; i++) {
+                x[i] = ((p->quad[q].p[order[t][i]][0]-eye[0])/radius+1)*SHOT/2-.5f; y[i] = ((p->quad[q].p[order[t][i]][1]-eye[1])/radius+1)*SHOT/2-.5f;
+                if (x[i] < x0) x0 = x[i]; if (x[i] > x1) x1 = x[i]; if (y[i] < y0) y0 = y[i]; if (y[i] > y1) y1 = y[i];
+            }
+            for (int j = y0 < 0 ? 0 : (int)y0; j <= (int)y1 && j < SHOT; j++) for (int i = x0 < 0 ? 0 : (int)x0; i <= (int)x1 && i < SHOT; i++) {
+                u32 in = 0;
+                for (u32 k = 0; k < 3; k++) { u32 n = (k+1)%3; float e = (x[n]-x[k])*((float)j-y[k])-(y[n]-y[k])*((float)i-x[k]); in += e >= 0 ? 1 : 4; }
+                if ((in == 3 || in == 12) && shot[j][i] < ink) shot[j][i] = ink;
+            }
+        }
+    }
+}
+static void save_shot(const char *name)
+{
+    FILE *f = fopen(name,"wb"); if (!f) return;
+    fwrite("P5\n1024 1024\n255\n",1,17,f);
+    for (u32 j = 0; j < SHOT; j++) for (u32 i = 0; i < SHOT; i++) { u8 v = (u8)(shot[j][i] == 3 ? 255 : shot[j][i] == 2 ? 190 : shot[j][i] ? 120 : 30); fwrite(&v,1,1,f); }
+    fclose(f);
+}
+/* A request and rounds until it is settled; how many. */
+static u32 settle(const los_ground_context *g, float radius, u32 most)
+{
+    CHECK(los_smooth_submit(g,5,1,radius));
+    u32 n = 0;
+    while (n < most && los_smooth_round()) { n++; tick += 12; }
+    return n;
+}
 static void world_main(void)
 {
     void **was_map = g_los_zone_map, **was_cells = g_los_cells_manager, *was_battle = g_los_battle;
     const float half = 300000;
     world_vt[2] = (void *)fan_line; world_vt[4] = (void *)fan_zone_at;
-    *(void **)zone_map = world_vt;
+    *(void **)zone_map = world_vt; g_los_zone_rank = fan_rank;
     *(u32 *)(zone_map+0x1C) = (u32)zone_layers; *(u32 *)(zone_map+0x20) = 2;
     *(u32 *)zone_layers = 2;                                         /* not ours; the second has our mask */
     *(u32 *)(zone_layers+0x6C) = 255;
-    float *box = (float *)(zone_layers+0x70); box[0] = box[1] = -half; box[2] = box[3] = half;
     *(u32 *)(smoke_manager+0x14) = (u32)smoke_list; *(u32 *)(smoke_manager+0x18) = 3; *(u32 *)(smoke_manager+0x128) = (u32)smoke_types;
     g_los_zone_map = &zone_map_p; g_los_cells_manager = &smoke_manager_p; g_los_battle = zone_map;
-    hill = 1; smoke[2] = -1; real_clock = clock_us; g_los_world_ok = 1;
-    u32 calls = 0;
-    while (!g_world.ready && !g_world.failed && calls < 200000) { los_world_step(); calls++; }
-    CHECK(g_world.ready && g_world.w == 587 && g_world.fw == 586*4);
-    printf("world: copied in %u slices, heights %u ms, zones %u ms with these mocks\n",g_world.slices,g_world.us_heights/1000,g_world.us_zones/1000);
+    hill = 1; smoke[2] = -1; real_clock = clock_us;
+    triangles_test(); g_los_battle = smoke_list;
+    float *box = (float *)(zone_layers+0x70); box[0] = box[1] = -half; box[2] = half; box[3] = 5*half;     /* goes on past the window */
+    g_los_world_ok = g_los_smooth = 1;
+    los_smooth_thread(); CHECK(!g_smooth_event); g_smooth_event = zone_map;       /* no thread here: its rounds are called */
+    u32 calls = 0; float middle[3] = {0,0,0};
+    while (!g_world.ready && !g_world.failed && calls < 200000) { los_world_step(middle); calls++; }
+    CHECK(g_world.ready && g_world.w == 587 && g_world.h == LOS_WORLD_SIDE && g_world_zones == LOS_ZONES_BY_POINT);
+    printf("world: copied in %u slices, heights %u ms, zones one by one %u ms with these mocks\n",g_world.slices,g_world.us_heights/1000,g_world.us_zones/1000);
     CHECK(!g_world.holes && g_world.slices > 10);
-    float sum = 0, worst = 0, us[2] = {0,0};
-    for (u32 w = 0; w < 12; w++) {
-        static los_ground_context g; memset(&g,0,sizeof g);
-        g.eye[0] = (rnd()-.5f)*2e5f; g.eye[1] = (rnd()-.5f)*2e5f; g.eye[2] = land(g.eye[0],g.eye[1])+(w%6 == 5 ? 100*M : 7*M);
+    static los_ground_context g;
+    float sum = 0, worst = 0, off = 0; u32 us[3] = {0,0,0}, most = 0;
+    g_los_overlay_grid_metres = 25; g_los_overlay_opacity = 50;
+    for (u32 w = 0; w < 9; w++) {
+        memset(&g,0,sizeof g);
+        g.eye[0] = (rnd()-.5f)*6e4f; g.eye[1] = (rnd()-.5f)*6e4f; g.eye[2] = land(g.eye[0],g.eye[1])+(w%6 == 5 ? 100*M : 7*M);
         g.range = 260000; g.kind = 2; g.relief = 1; g.obstacles = 1;
         smoke[2] = -1; memset(smoke_list,0,sizeof smoke_list);
         if (w%3 == 2) {
@@ -186,37 +265,74 @@ static void world_main(void)
             smoke_list[1].on = 0xFFFFFF01; smoke_list[1].x = smoke[0]; smoke_list[1].y = smoke[1]; smoke_list[1].r = smoke[2];
         }
         float radius = w%2 ? 260000 : 120000;
-        g_world_event = zone_map;                                     /* no thread here */
-        los_world_submit(&g,radius);
-        CHECK(g_world_busy && g_world_done && g_world_job.smokes == (w%3 == 2));
-        los_world_work(); __sync_lock_release(&g_world_busy);       /* the thread's part, here */
-        u32 wrong = 0, asked = 0, seen = 0, smoked = 0;
+        g_sm_fresh = 1; memset(&g_sm_stat,0,sizeof g_sm_stat);
+        u32 n = settle(&g,radius,50);
+        CHECK(n == 0 && g_sm_front && g_sm_job.world.smokes == (w%3 == 2));          /* a new eye is right at once */
+        const los_smooth_picture *p = &g_sm_picture[g_sm_front-1];
+        CHECK(p->count > 500 && p->count < LOS_SM_QUADS && p->id == 5);
+        if (p->count > most) most = p->count;
+        if (w%2) { us[0] += g_sm_stat.lines/4; us[1] += g_sm_stat.points/4; us[2] += g_sm_stat.mesh/4; }
+        u32 wrong = 0, asked = 0, drawn = 0;
+        shoot(p,g.eye,radius);
+        if (w == 1) save_shot("build/smooth.pgm");
         for (u32 i = 0; i < 5000; i++) {
-            float a = (rnd()*2-1)*radius, b = (rnd()*2-1)*radius, p[3] = {g.eye[0]+a,g.eye[1]+b,0};
-            if (a*a+b*b > radius*radius || p[0] < -half || p[0] > half || p[1] < -half || p[1] > half) continue;
-            p[2] = land(p[0],p[1]);
-            u32 state = los_world_state(&g_world_job,a,b,p[2]+g_los_ground_offset[2]), real = los_ground_classify(&g,p,g_los_ground_offset);
+            float a = (rnd()*2-1)*radius, b = (rnd()*2-1)*radius, q[3] = {g.eye[0]+a,g.eye[1]+b,0};
+            if (a*a+b*b > radius*radius*.99f) continue;
+            q[2] = land(q[0],q[1]);
+            u32 state = los_world_state(&g_sm_job.world,a,b,q[2]+g_los_ground_offset[2]), real = los_ground_classify(&g,q,g_los_ground_offset);
             if (!state) continue;
-            asked++; wrong += state != real; seen += state == 1 && real != 1;
-            if (smoke[2] > 0) { los_world_job clear = g_world_job; smoked += clear.smokes; }
+            asked++; wrong += state != real;
+            drawn += (shot[(u32)((b/radius+1)*SHOT/2)][(u32)((a/radius+1)*SHOT/2)] ? 2u : 1u) != real;
         }
         float share = 100.0f*(float)wrong/(float)asked;
-        sum += share/12; if (share > worst) worst = share;
-        us[w%2] += (float)(g_world_spokes_us+g_world_points_us)/6;
-        if (w < 3) printf("  copy %u: %.1f%% differ (%u wrongly visible of %u)%s; lines %u us, %u points %u us\n",w,share,seen,wrong,smoked ? ", with smoke" : "",g_world_spokes_us,g_world_points,g_world_points_us);
-        CHECK(asked > 1000);
+        sum += share/9; off += 100.0f*(float)drawn/(float)asked/9; if (share > worst) worst = share;
+        CHECK(asked > 3000);
     }
-    printf("world: %.2f%% of points differ from whole rays on average, %.1f%% at worst; a circle takes %.1f ms (1600 m), %.1f ms (3500 m)\n",sum,worst,us[0]/1000,us[1]/1000);
-    CHECK(sum < 5 && worst < 12);
+    printf("world: %.2f%% of points differ from whole rays on average, %.1f%% at worst; in the drawn picture, its 4 m edge included, %.1f%%\n",sum,worst,off);
+    printf("smooth: 3500 m: lines %u us, points %u us, mesh %u us, at most %u quads with a 25 m grid\n",us[0],us[1],us[2],most);
+    CHECK(sum < 5 && worst < 12 && off < 8);
+    /* 15 m/s: how much of the picture changes from one round to the next, against what a grid at 20 pictures a second jumps */
+    memset(&g_sm_stat,0,sizeof g_sm_stat); tick = 500000;
+    settle(&g,120000,200);
+    static float before[LOS_SM_SIDE*LOS_SM_SIDE]; static u32 was[LOS_SM_SIDE*LOS_SM_SIDE]; float step = 0; u32 rounds = 0, jumps = 0;
+    for (u32 r = 0; r < 60; r++) {
+        for (u32 i = 0; i < LOS_SM_SIDE*LOS_SM_SIDE; i++) before[i] = g_sm_point[i].now, was[i] = g_sm_point[i].state;
+        g.eye[0] += .18f*M; tick += 12;
+        CHECK(los_smooth_submit(&g,5,1,120000)); los_smooth_round(); rounds++;
+        for (u32 i = 0; i < LOS_SM_SIDE*LOS_SM_SIDE; i++) if (was[i] && g_sm_point[i].state == was[i]) {
+            float d = before[i]-g_sm_point[i].now; if (d < 0) d = -d;
+            if (d > step) step = d; jumps += d > .6f;
+        }
+    }
+    printf("smooth: on the move no point goes further than %.2f of the way from seen to hidden (2) in a round\n",step);
+    CHECK(rounds == 60 && !jumps);
+    memset(&g_sm_stat,0,sizeof g_sm_stat);
+    for (u32 r = 0; r < 20; r++) { g.eye[0] += .18f*M; tick += 12; if (r == 1) memset(&g_sm_stat,0,sizeof g_sm_stat); CHECK(los_smooth_submit(&g,5,1,260000)); los_smooth_round(); }
+    printf("smooth: on the move, 3500 m: a picture takes lines %u us, points %u us, mesh %u us, the longest %u us\n",g_sm_stat.lines/19,g_sm_stat.points/19,g_sm_stat.mesh/19,g_sm_stat.most);
+    u32 n = settle(&g,120000,200); CHECK(n < 60 && !los_smooth_round());              /* it comes to rest, and then sleeps */
+    u32 front = g_sm_front; CHECK(settle(&g,120000,50) == 0 && g_sm_front == front);   /* the same again draws nothing new */
+    smoke[0] = g.eye[0]-400*M; smoke[1] = g.eye[1]; smoke[2] = 60*M;
+    smoke_list[0].on = 1; smoke_list[0].x = smoke[0]; smoke_list[0].y = smoke[1]; smoke_list[0].r = smoke[2];
+    n = settle(&g,120000,200); CHECK(n > 2 && g_sm_front != front);                     /* smoke fades in */
+    /* shown for its unit only, and while it is asked for */
+    CHECK(los_smooth_shown(5) && !los_smooth_shown(6)); tick += 1000; CHECK(!los_smooth_shown(5));
+    /* a garrison is the grid's; so is a place outside the window, which moves there after a second */
+    g.garrison.count = 2; CHECK(!los_smooth_submit(&g,5,1,120000)); g.garrison.count = 0;
+    g.eye[1] = 4*half; CHECK(!los_smooth_submit(&g,5,1,120000) && g_world_wants);
+    los_world_step(middle); CHECK(g_world.ready); tick += 1500; los_smooth_submit(&g,5,1,120000);
+    smoke_list[0].on = 0; smoke[2] = -1;
+    los_world_step(middle); CHECK(!g_world.ready && g_world.low[1] > half);
+    for (calls = 0; !g_world.ready && calls < 200000; calls++) los_world_step(middle);
+    g.eye[2] = land(g.eye[0],g.eye[1])+500; CHECK(los_smooth_submit(&g,5,1,120000));
     /* a zone that changes is noticed, and another match starts again */
-    u32 cell = 12345; g_world.zone[cell] ^= 1;
-    for (u32 i = 0; i < 2000000 && !g_world.changed; i++) los_world_step();
+    u32 cell = 12345; g_world_zone[cell] ^= 1;
+    for (u32 i = 0; i < 4000000 && !g_world.changed; i++) los_world_step(middle);
     CHECK(g_world.changed == 1);
-    g_los_battle = smoke_manager; los_world_step(); CHECK(!g_world.ready && g_world.slices == 1 && !g_world.changed);
-    *(u32 *)(zone_map+0x20) = 0; g_los_battle = zone_layers; los_world_step(); CHECK(g_world.failed);
-    los_world_submit(&(los_ground_context){.obstacles = 1},1000); CHECK(!g_world_busy);
-    free(g_world.height); free(g_world.zone); memset(&g_world,0,sizeof g_world);
-    g_los_world_ok = 0; smoke[2] = -1; real_clock = 0;
+    g_los_battle = smoke_manager; los_world_step(middle); CHECK(!g_world.ready && g_world.slices == 1 && !g_world.changed);
+    *(u32 *)(zone_map+0x20) = 0; g_los_battle = zone_layers; los_world_step(middle); CHECK(g_world.failed && !los_smooth_submit(&g,5,1,120000));
+    memset(&g_world,0,sizeof g_world); los_smooth_stop();
+    g_los_world_ok = g_los_smooth = 0; smoke[2] = -1; real_clock = 0; g_smooth_event = 0;
+    g_los_overlay_grid_metres = 100; g_los_overlay_opacity = 100;
     g_los_zone_map = was_map; g_los_cells_manager = was_cells; g_los_battle = was_battle;
 }
 
@@ -457,6 +573,35 @@ static float picture(float up, float speed, u32 *took)
     return 100.0f*(float)missed/(float)hidden;
 }
 
+/* The whole way: a unit picked, its picture from the copy, drawn in a frame; the grid again when it is switched off. */
+static void smooth_way(void)
+{
+    void **was_map = g_los_zone_map, **was_cells = g_los_cells_manager, *was_battle = g_los_battle;
+    u32 was_controls = g_los_controls;
+    float *box = (float *)(zone_layers+0x70), at[3] = {0,0,0}; memcpy(at,shooter_spatial+0x30,12);
+    *(u32 *)(zone_map+0x20) = 2; box[0] = at[0]-290000; box[1] = at[1]-290000; box[2] = at[0]+290000; box[3] = at[1]+290000;
+    memset(smoke_list,0,sizeof smoke_list); smoke[2] = -1;
+    g_los_zone_map = &zone_map_p; g_los_cells_manager = &smoke_manager_p; g_los_battle = zone_map;
+    g_los_world_ok = g_los_smooth = 1; g_smooth_event = zone_map;
+    for (u32 i = 0; i < 200000 && !g_world.ready; i++) los_world_step(at);
+    CHECK(g_world.ready);
+    tick += 5; los_update(cursor,0); CHECK(los_smooth_shown(g_los_authorized_id));
+    while (los_smooth_round()) tick += 12;
+    for (u32 i = 0; i < 5; i++) { tick += 5; los_update(cursor,0); }
+    const los_overlay_header *h = &g_los_overlay_work.header;
+    CHECK(!h->mesh && h->complete && h->active && !g_fan.on && g_sm_front);
+    draw_frame(); u32 smooth = drawn_quads; CHECK(smooth >= g_sm_picture[g_sm_front-1].count/2 && !g_sm_reading);
+    /* another unit's picture is never drawn for this one */
+    g_sm_picture[g_sm_front-1].id++; draw_frame(); CHECK(drawn_quads < 5000);      /* the rings stay */ g_sm_picture[g_sm_front-1].id--;
+    /* MESH off takes it away at once */
+    g_los_smooth = 0; for (u32 i = 0; i < 200 && !(h->mesh && h->complete); i++) { tick += 5; los_update(cursor,0); }
+    CHECK(h->mesh && h->complete && !los_smooth_shown(g_los_authorized_id));
+    for (u32 i = 0; i < 1000; i++) { struct timespec ms = {0,1000000}; nanosleep(&ms,0); draw_frame(); if (drawn_quads > 1000) break; }
+    CHECK(drawn_quads > 1000);
+    printf("smooth: through the whole way: %u quads in a frame\n",smooth);
+    g_los_world_ok = 0; g_smooth_event = 0; g_los_controls = was_controls;
+    g_los_zone_map = was_map; g_los_cells_manager = was_cells; g_los_battle = was_battle;
+}
 static int sweep_main(void)
 {
     cheap = 1; hill = 1; smoke[2] = -1; real_clock = clock_us; tick = 100000;
@@ -555,6 +700,7 @@ static int sweep_main(void)
     g_los_builder = 0; g_los_record.valid = 0; g_los_overlay_cache_sequence = 0;
     draw_frame();
     CHECK(threaded_quads == drawn_quads && threaded == drawn_sum);
+    g_los_builder = 1; smooth_way();
     /* two tasks a frame over one batch: the second is skipped and colours make up for it from the next frame on; over two
      * batches both draw */
     int one = 1, two = 2; u32 other[1];

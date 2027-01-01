@@ -100,7 +100,7 @@ static int __attribute__((naked, noinline, returns_twice, stdcall)) guard_enter(
 }
 
 /* Lock words (0 = free, else the owner's GetCurrentThreadId) the handler frees for a block that faults inside them. */
-#define WG_MAX_LOCKS 4
+#define WG_MAX_LOCKS 8
 static volatile u32 *g_guard_lock[WG_MAX_LOCKS];
 static u32 g_guard_lock_count;
 static void guard_register_lock(volatile u32 *word)

@@ -78,7 +78,7 @@ SLT, OPT, WPN, FA and MESH have their own column on the rail. Click one to keep 
 
 Switch off *SIGHT > "Layers always on the rail"* to get the slim rail back.
 
-The hidden-ground mesh shows its full detail almost at once, also while the unit moves, and takes much less CPU time than in the original. *SIGHT > "Fast line of sight"* switches back to the slow, exact way.
+Hidden ground is one surface with a rounded edge that glides along with the unit. *SIGHT > "Smooth line of sight"*, switched off, brings back the earlier grid, which squads in buildings use either way. With *"Fast line of sight"* switched off as well, every point is asked of the game: exact, but slow.
 
 ## Status tiles
 Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its name. *LABELS > "Tile names after"* sets how long, or switches it off. *LABELS > "Tile size"* scales the tiles apart from the label.
@@ -142,6 +142,7 @@ Each of them has its own switch, and works or stops as soon as you click.
 | Bought units' arrows | *ORDERS > "Bought units on their way"* |
 | Bomb markers, flight paths | *STRIKES* |
 | Line of sight with several units selected | *SIGHT > "With several units selected"*. Off: it follows the mouse |
+| Smooth line of sight | *SIGHT > "Smooth line of sight"* |
 | Fast line of sight | *SIGHT > "Fast line of sight"* |
 | True colours | *COLORS > "True colours on the ground"* |
 | Ruler | *PANELS > "Ruler (DIST)"* |

@@ -115,6 +115,8 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         }
         guard_register_lock(&g_events_lock);
         guard_register_lock(&g_los_overlay_render_busy);
+        guard_register_lock(&g_smooth_lock);
+        guard_register_lock(&g_world_lock);
         marker_apply(g_fault_self_stamp);
         install_game_features();
         live_end();

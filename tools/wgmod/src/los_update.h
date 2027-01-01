@@ -87,6 +87,7 @@ static void los_overlay_follow_view(los_overlay_frame *frame)
 /* No overlay: takes it down and forgets the unit, so the next one counts as new. */
 static void los_update_stop(void)
 {
+    los_smooth_stop();
     los_overlay_clear();
     g_los_motion_id = 0xFFFFFFFFu;
 }
@@ -218,6 +219,9 @@ static void los_update(void *cursor, const float *position)
             radius = full;
         }
     }
+    /* The smooth picture stands in for the whole mesh; the frame is left with the rings. */
+    if (mesh && los_smooth_submit(&ground,unit.id,detection.mode,radius)) mesh = 0;
+    else los_smooth_stop();
     /* A holding unit's rings change when it fires (each weapon's noise), when cover changes or when a ring set is
      * switched on. Treat that as movement: fast sweeps, each shown when finished, with the last one up until then.
      * Restarting the dense sweep instead blanked the overlay on every change. */
@@ -338,6 +342,7 @@ static void los_update(void *cursor, const float *position)
     int had_preview = frame->header.next >= coarse_end;
     if (eyes && g_fan.on) los_eyes_context(&ground);
     u32 slots = g_fan.on ? 65536 : 512-extra_slots;       /* the fan's points are cheap: only the time counts */
+    if (!total) frame->header.sampled = frame->header.complete = 1;
     for (u32 i = 0; i < slots && !frame->header.complete; i++) {
         /* Get the initial lattice on screen first, then share slots equally
          * between boundary searches and patch probes. Coarse edges are useful
