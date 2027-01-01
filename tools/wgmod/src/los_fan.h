@@ -113,6 +113,7 @@ static float los_fan_reach(const los_fan_ray *r, float distance, float z)
 #ifndef LOS_FAN_RULES_ONLY
 #define LOS_FAN_PATCH    8         /* a moving sweep's patches are split at least down to this many cells: it can afford to */
 #define LOS_FAN_DRAPE    40.0f     /* half a metre: how far a moving sweep's hidden patches may lie off the ground */
+#define LOS_FAN_MOVING_MS 400u    /* a moving sweep is shown unfinished after this long */
 #define LOS_FAN_PERIOD_MS 50      /* moving sweeps start at most this often: each is a mesh to copy and draw */
 #define LOS_FAN_WATCH    12        /* spokes asked for again per callback while the unit rests: smoke comes and goes */
 #define LOS_FAN_CHECK    64        /* every so many lattice points are asked of the engine too */
@@ -134,7 +135,7 @@ static los_fan_zone g_fan_zone[LOS_FAN_SPOKES][LOS_FAN_ZONES];
 static float g_fan_first[LOS_FAN_SPOKES], g_fan_spacing[LOS_FAN_SPOKES];
 static float g_fan_profile[LOS_FAN_SPOKES][LOS_FAN_STEPS+1], g_fan_horizon[LOS_FAN_SPOKES][LOS_FAN_STEPS+1];
 /* seen: the fan said visible and the engine hidden; ground: of the other ones, those the fan put behind the ground. */
-static struct { u32 asked, seen, hidden, ground, spokes, us, sweeps, ms; } g_fan_checked;
+static struct { u32 asked, seen, hidden, ground, spokes, us, sweeps, ms, cut; } g_fan_checked;
 static int g_fan_ground;           /* the last answer was "behind the ground" */
 static struct { u32 from, ms; } g_fan_rest;     /* ms 0: not resting, and the last thousand was good */
 
@@ -296,15 +297,17 @@ static void los_fan_compare(const los_ground_context *g, const float *point, con
     if (real != state) { if (state == 1) g_fan_checked.seen++; else { g_fan_checked.hidden++; g_fan_checked.ground += (u32)ground; } }
     if (g_fan_checked.asked < LOS_FAN_TRUST) return;
     u32 wrong = g_fan_checked.seen+g_fan_checked.hidden;
-    static u32 said;
+    static u32 said, rounds;
+    rounds++;
     int bad = wrong*100 > g_fan_checked.asked*LOS_FAN_WRONG;
-    if (said < 40 || bad) {
+    if (said < 40 || bad || g_fan_checked.cut || rounds%32 == 0) {        /* later ones now and then */
         said++;
         sbuf b = SBUF(480);
         sb_s(&b,"dui: LOS fan: of "); sb_u(&b,g_fan_checked.asked); sb_s(&b," points checked with the game "); sb_u(&b,g_fan_checked.seen);
         sb_s(&b," were wrongly visible, "); sb_u(&b,g_fan_checked.hidden); sb_s(&b," wrongly hidden; "); sb_u(&b,g_fan_checked.spokes);
         sb_s(&b," spokes, us "); sb_u(&b,g_fan_checked.us); sb_s(&b,"; "); sb_u(&b,g_fan_checked.sweeps);
         sb_s(&b," moving sweeps, ms each "); sb_u(&b,g_fan_checked.sweeps ? g_fan_checked.ms/g_fan_checked.sweeps : 0);
+        if (g_fan_checked.cut) { sb_s(&b,", cut short "); sb_u(&b,g_fan_checked.cut); }
         if (bad) {
             /* Enough to find the place again: where the eye was, over what, and what the fan thought was in the way. */
             float height = 0, metre = los_units_per_metre();

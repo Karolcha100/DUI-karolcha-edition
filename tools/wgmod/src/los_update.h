@@ -373,11 +373,14 @@ static void los_update(void *cursor, const float *position)
         g_los_profile_query.edges = frame->header.edge_count;
         g_los_profile_query.overflow = frame->header.edge_overflow;
     }
-    /* Spend at most 100ms refining a moving snapshot once its preview exists.
+    /* Spend at most 100ms refining a moving snapshot once its preview exists; with the fan, which leaves whole patches of
+     * hidden ground out when it is cut short (2027-01-01, a helicopter's 97 ms), as long as it can take.
      * Slow engine calls can delay that preview, but cannot cause endless
      * refinement of a sight point the helicopter has already left behind. */
-    if (moving && frame->header.next >= coarse_end && tick-frame->header.started_tick >= 100)
+    if (moving && frame->header.next >= coarse_end && tick-frame->header.started_tick >= (g_fan.on ? LOS_FAN_MOVING_MS : 100u) && !frame->header.complete) {
         frame->header.complete = 1;
+        if (g_fan.on) g_fan_checked.cut++;
+    }
     if (frame->header.next >= ring_points && !(g_los_diagnostics & (1u << LOS_DIAG_RING))) {
         u32 surfaces = 0;
         for (u32 i = 0; i < ring_points; i++) surfaces += frame->ring[i].state == 1;

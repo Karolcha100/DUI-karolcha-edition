@@ -4,6 +4,7 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
 
 ## Next version
 - **No more restarts for settings.** Every switch on the options page works at once, also the original features: unit panel, right-side rail, labels, tabs, event log, line of sight, orders, font. Only objective names wait for the next match.
+- **Fixed: scattered patches instead of the whole line of sight while a unit moves,** mostly with helicopters. A picture that took longer than a tenth of a second was shown unfinished.
 - **Switches for additions that had none:** the ruler (HUD), the bell and the binoculars (EVENTS), and line of sight with several units selected (BATTLEFIELD; off, it follows the mouse as in the original).
 - **A self-test.** SELF-TEST in the title bar of the options page tries every feature by itself during a battle against bots or a replay, in a minute and a half, and lists what did not work on the screen and in `dui.log`.
 - **Fixed: line of sight slow and coarse until the game was restarted.** One bad comparison with the game's own answers switched the fast way off for the whole session. Now it rests a few seconds and comes back.

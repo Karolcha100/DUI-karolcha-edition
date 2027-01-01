@@ -49,6 +49,8 @@ The cost is about 12 MB more static memory.
   With both changes the player had 180 fps almost all the time, after 120 to 150 at the same settings.
 - With several units selected, Alt shows the line of sight of one of them instead of the mouse (`los_selection_unit`): the first
   that can spot ground units, kept while it stays selected.
+- A moving sweep was cut off after 100 ms, finished or not. With the fan that left whole patches out: 8 to 37% of the hidden ground in a
+  test with a helicopter 104 m up. It now has up to 400 ms; in that test it took 62 to 211.
 - Fixed: the building of a squad was never found, so its grid was that of the squad's centre. The LinkToDistrict module is the
   stack's, not the unit's: `B3A18A` turns the id into the stack's with `DAFE20` first (`src/los_garrison.h`, `unit_stack`).
 - Infantry in a building (`src/los_eyes.h`) goes over the grid position by position with one fan, instead of asking the engine

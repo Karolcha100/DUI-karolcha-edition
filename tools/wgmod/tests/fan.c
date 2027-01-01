@@ -348,6 +348,43 @@ static void garrison(void)
     memcpy(shooter_spatial+0x30,keep,12);
     for (u32 i = 0; i < 40; i++) callbacks_to_finish(15);
 }
+/* What a moving unit's finished sweeps leave out: of the lattice's points in the disk, those hidden from the same eye that lie in
+ * a patch drawn as seen. Percent; *ms: a sweep's length on average. */
+static float picture(float up, float speed, u32 *took)
+{
+    const los_overlay_header *h = &g_los_overlay_work.header;
+    u32 n = h->cells, hidden = 0, missed = 0, extra = 0, total = 0, ms = 0, rounds = 4;
+    for (u32 r = 0; r < rounds; r++) {
+        do {
+            tick += 5;
+            *(float *)(shooter_spatial+0x30) += speed*M*.005f;
+            *(float *)(shooter_spatial+0x38) = land(*(float *)(shooter_spatial+0x30),*(float *)(shooter_spatial+0x34))+up*M;
+            los_update(cursor,0);
+        } while (!h->complete);
+        ms += tick-h->started_tick;
+        los_ground_context g; los_ground_prepare(&g,shooter,0,LOS_MODE_SPOTTING); memcpy(g.eye,h->eye,12);
+        n = h->cells;
+        for (u32 y = 1; y < n; y += 3) for (u32 x = 1; x < n; x += 3) {
+            u32 s = 32, best = 0;
+            for (; s; s /= 2) {
+                u32 a = x/s*s, b = y/s*s;
+                if (a+s > n || b+s > n) continue;
+                const los_overlay_point *p[4] = {&g_los_overlay_work.points[b*(n+1)+a],&g_los_overlay_work.points[b*(n+1)+a+s],&g_los_overlay_work.points[(b+s)*(n+1)+a],&g_los_overlay_work.points[(b+s)*(n+1)+a+s]};
+                if (!p[0]->state || !p[1]->state || !p[2]->state || !p[3]->state) break;
+                best = p[(x-a > s/2)+2*(y-b > s/2)]->state;
+            }
+            float q[3], cx, cy; los_overlay_lattice(&g_los_overlay_work,x,y,&cx,&cy);
+            q[0] = h->origin[0]+cx; q[1] = h->origin[1]+cy; q[2] = land(q[0],q[1]);
+            if (cx*cx+cy*cy > h->radius*h->radius*.95f) continue;
+            u32 real = los_fan_classify(&g,q,g_los_ground_offset);
+            total++; hidden += real == 2; missed += real == 2 && best != 2; extra += real == 1 && best == 2;
+        }
+    }
+    CHECK(hidden > 1000 && extra*200 < total);
+    *took = ms/rounds;
+    return 100.0f*(float)missed/(float)hidden;
+}
+
 static int sweep_main(void)
 {
     cheap = 1; hill = 1; smoke[2] = -1; real_clock = clock_us; tick = 100000;
@@ -396,6 +433,22 @@ static int sweep_main(void)
         CHECK(!g_fan.on);
     }
     garrison();
+    /* a helicopter 104 m up, where the game is slow: its sweeps take longer than 100 ms and are still whole */
+    {
+        float keep[3]; memcpy(keep,shooter_spatial+0x30,12);
+        int was = cheap; cheap = 0; hill = .25f; tab_at[0] = keep[0]; tab_at[1] = keep[1];
+        for (int j = 0; j < TAB; j++) for (int i = 0; i < TAB; i++) {
+            float px = keep[0]+(float)(i-TAB/2)*8*M, py = keep[1]+(float)(j-TAB/2)*8*M; tab_land[j][i] = land(px,py); tab_type[j][i] = (u8)zone_type(px,py); }
+        cheap = 3; g_los_heights_of.step = 0;
+        u32 slow, quick;
+        g_los_overlay_budget = 900; float missing = picture(104,50,&slow);
+        g_los_overlay_budget = 3000; float least = picture(104,50,&quick);
+        printf("fan: a helicopter in flight: %.1f%% of the hidden ground left out at %u ms a sweep, %.1f%% at %u ms\n",missing,slow,least,quick);
+        CHECK(slow > 100 && missing < 6 && least < 6);
+        g_los_overlay_budget = 1000; cheap = was; hill = 1; g_los_heights_of.step = 0;
+        memcpy(shooter_spatial+0x30,keep,12);
+        for (u32 i = 0; i < 40; i++) callbacks_to_finish(15);
+    }
     /* what a finished sweep costs the renderer to turn into quads */
     batch[0] = (u32)mesh_vtable; mesh_vtable[0] = (u32)quiet_allocate; mesh_vtable[2] = (u32)quiet_commit;
     double spent = 0; u32 drawn = 0;
