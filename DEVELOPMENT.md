@@ -38,7 +38,7 @@ replace native Windows playtesting.
 ## Releasing
 
 Pushing a tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds the DLLs on
-Ubuntu 24.04 with clang 20 and publishes a GitHub release named after the tag, with `dui.zip` (the DLLs, `dui.ini`,
+Ubuntu 24.04 with clang 20 and publishes a GitHub release named after the tag, with `dui.zip` (the DLLs, `dui.ini`, the folder `sounds`,
 `INSTALL.txt` and the licences) and `dui.map`, which maps the addresses in that build's crash reports. The release description comes from
 [`.github/release-notes.md`](.github/release-notes.md), so update it when the README's install steps change. The workflow does not run the tests, so run them before tagging.
 

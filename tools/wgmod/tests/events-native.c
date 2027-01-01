@@ -23,6 +23,7 @@ static char log_output[8192];
 static void log_s(const char *s) { assert(strlen(log_output)+strlen(s) < sizeof log_output); strcat(log_output,s); }
 static char g_dir[260] = "C:\\Games\\Wargame\\";
 static u32 GetSystemDirectoryA(char *, u32);
+static u32 GetFileAttributesA(const char *);
 static void *LoadLibraryA(const char *);
 static void *GetProcAddress(void *, const char *);
 static u8 *g_tramp_mem;
@@ -127,6 +128,8 @@ static u8 assets[ES_WAV][4], audio[4];
 static u32 sound_pairs[(ES_WAV-1)*2];
 static int wav_calls, wav_fail, library_fail, proc_fail, system_dir_fail, library_calls, proc_calls;
 static char last_wav[ES_PATH];
+static int wav_missing;
+static u32 GetFileAttributesA(const char *path) { assert(strstr(path,".wav")); return wav_missing ? 0xFFFFFFFFu : 0x20; }
 static u32 GetSystemDirectoryA(char *out, u32 cap)
 {
     if (system_dir_fail) return cap;
@@ -738,13 +741,17 @@ static void sound_checks(void)
     events_audio(); assert(audio_calls == before+2 && last_cue == ES_DESTROYED && wav_calls == 4);
     wall_tick += 1500; wav_fail = 1;
     events_message(EQ_BEACON,"missing WAV",0); events_audio();
-    assert(wav_calls == 5 && audio_calls == before+2);
+    assert(wav_calls == 5 && audio_calls == before+3 && last_cue == ES_ALARM); /* the alarm instead */
     assert(strstr(log_output,"could not play event sound: beacon_placed -> C:\\Games\\Wargame\\sounds/beacon.wav"));
     u32 logged = strlen(log_output);
     wall_tick += 1500;
     events_message(EQ_BEACON,"still missing",0); events_audio();
     assert(wav_calls == 6 && strlen(log_output) == logged); /* report once, no default beep */
-    wav_fail = 0;
+    wav_fail = 0; wav_missing = 1;
+    wall_tick += 1500;
+    events_message(EQ_BEACON,"no such file",0); events_audio();
+    assert(wav_calls == 6 && audio_calls == before+5 && last_cue == ES_ALARM);
+    wav_missing = 0;
     wall_tick += 1500;
     events_message(EQ_BEACON,"recovered",0); events_audio(); assert(wav_calls == 7);
     /* Optional audio API failures cannot break stock cues or repeatedly reload a DLL. */

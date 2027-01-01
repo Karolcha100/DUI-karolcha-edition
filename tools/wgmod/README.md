@@ -426,7 +426,7 @@ without executing game callbacks. Like the native-boundary regressions, it needs
 32-bit libc and an environment that permits 32-bit executables. These checks do
 not replace native Windows gameplay and teardown validation.
 
-`sh package.sh` builds `build/dui.zip`, containing `version.dll`, `dui.dll`, the source `dui.ini` unchanged,
+`sh package.sh` builds `build/dui.zip`, containing `version.dll`, `dui.dll`, the source `dui.ini` unchanged, the folder `sounds`,
 `INSTALL.txt` and the licences. `VERSION=tag` sets the version named in `dui.log`.
 The source INI enables the overlay by default; set `[los] enabled=0` to disable it.
 
@@ -474,19 +474,19 @@ the game's 32-bit pointer fields. Mocks do not establish native Windows ABI or g
 
 1. Close the game. If an earlier version of the mod (`wgmod`) is installed, delete `wgmod.ini` from the game folder,
    copying any settings you changed into `dui.ini`. `wgmod.log` and `wgmod.fault` can be deleted too.
-2. Copy `build/version.dll`, `build/dui.dll` and `dui.ini` next to `WarGame3.exe` in the Windows game folder.
+2. Copy `build/version.dll`, `build/dui.dll`, `dui.ini` and the folder `sounds` next to `WarGame3.exe` in the Windows game folder.
 3. Launch normally. `dui.log` appears next to the exe. No launch options are required.
 
-Alternatively, extract `dui.zip` (from a release, or `build/`) and copy the two DLLs and `dui.ini` beside `WarGame3.exe`; its INI enables
+Alternatively, extract `dui.zip` (from a release, or `build/`) and copy the two DLLs, `dui.ini` and the folder `sounds` beside `WarGame3.exe`; its INI enables
 the overlay. Select one ground unit/helicopter and hold left Alt. No Fire Pos. command or special launch option is needed.
-To uninstall, remove `version.dll`, `dui.dll` and `dui.ini`.
+To uninstall, remove `version.dll`, `dui.dll`, `dui.ini` and the folder `sounds`.
 
 While `wgmod.ini` is still in the game folder, the new `version.dll` shows an error at startup and closes the game,
 so settings left from the earlier version are not silently ignored.
 
 ## Install (Steam + Proton)
 
-1. Remove any earlier version as in step 1 above. Copy `build/version.dll`, `build/dui.dll` and `dui.ini` next to
+1. Remove any earlier version as in step 1 above. Copy `build/version.dll`, `build/dui.dll`, `dui.ini` and the folder `sounds` next to
    `WarGame3.exe` in the Steam install.
 2. Steam → Wargame: Red Dragon → Properties → Launch Options: `WINEDLLOVERRIDES="version=n,b" %command%`
 3. Start the game. `dui.log` appears next to the exe and records what was hooked.
@@ -1093,13 +1093,14 @@ continues to own notifications and scheduling, and death/time HQ speech stays su
 Custom files resolve relative to the folder containing `dui.dll`; fully qualified drive paths
 and UNC paths also work. Spaces and optional surrounding quotes are supported. Use short PCM WAV
 files for compatibility, with each resolved path at most 255 characters in the Windows ANSI character
-set. MP3/OGG files are not supported. Custom files are external assets: copy them beside the DLL or
-into a subfolder yourself; the build/package scripts do not collect them. Playback uses Windows
+set. MP3/OGG files are not supported. Copy your own files beside the DLL or
+into a subfolder yourself. The package has those in this directory's `sounds`, which the shipped `dui.ini` uses for
+`enemy_aircraft_spotted`, `watched_unit_attacked` and `watched_unit_contact`. Playback uses Windows
 [`PlaySound`](https://learn.microsoft.com/en-us/previous-versions/dd743680(v=vs.85)) asynchronously,
 so custom cues use Windows application volume independently of the game's sound-effects setting.
 A new custom cue replaces a custom cue still playing. Invalid values or paths that are too long
-are silent and reported in `dui.log` at startup. Missing/unplayable files or unavailable stock
-descriptors are skipped and reported once per event category, without substituting a system beep;
+are silent and reported in `dui.log` at startup. A missing or unplayable file is replaced by the
+game's alarm, and an unavailable stock descriptor is skipped; both are reported once per event category, and there is no system beep;
 later occurrences can retry playback. Names and the `.wav` suffix are case-insensitive.
 
 Until deployment ends only beacons sound: other events are still logged, but their cues are dropped, so

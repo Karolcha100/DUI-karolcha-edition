@@ -11,6 +11,12 @@ build = Path('build')
 files = {'version.dll': build / 'version.dll', 'dui.dll': build / 'dui.dll', 'dui.ini': Path('dui.ini'),
          'INSTALL.txt': Path('INSTALL.txt'), 'LICENSE.txt': Path('../../LICENSE'),
          'NotoSans-OFL.txt': Path('NotoSans-OFL.txt')}
+files |= {f'sounds/{p.name}': p for p in sorted(Path('sounds').glob('*.wav'))}
+# Every sound dui.ini names comes along.
+for line in files['dui.ini'].read_text().splitlines():
+    key, _, value = line.partition('=')
+    if value.startswith('sounds/') and not key.startswith(';'):
+        assert value in files, f'{value} is not in tools/wgmod/sounds'
 with ZipFile(build / 'dui.zip', 'w', ZIP_DEFLATED, compresslevel=9) as package:
     for name, path in files.items():
         package.write(path, name)

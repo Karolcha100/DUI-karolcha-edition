@@ -60,6 +60,7 @@ static char g_dir[260] = "C:\\Game\\";
 static u32 GetTickCount(void) { return 1; }
 static u32 slen(const char *s) { return (u32)strlen(s); }
 static u32 GetSystemDirectoryA(char *o, u32 n) { (void)o; (void)n; return 0; }
+static u32 GetFileAttributesA(const char *p) { (void)p; return 0x20; }
 static HANDLE LoadLibraryA(const char *n) { (void)n; return 0; }
 #include "../src/event_sound.h"
 #include "../src/sound_choice.h"
@@ -268,6 +269,7 @@ static void sounds(void)
 {
     /* as events_config leaves them: the shipped values, a list, a file of the folder */
     for (u32 k = 0; k < EQ_KINDS; k++) CHECK(es_parse(&g_events_sound[k], k, eq_default_sounds[k], g_dir));
+    CHECK(es_parse(&g_events_sound[EQ_UNDER_ATTACK], EQ_UNDER_ATTACK, "1", g_dir));
     CHECK(es_parse(&g_events_sound[EQ_CONTACT], EQ_CONTACT, "sounds/a.wav|D:\\x\\b.wav", g_dir));
     CHECK(es_parse(&g_events_sound[EQ_ENEMY_AIRCRAFT], EQ_ENEMY_AIRCRAFT, "Sounds\\siren.WAV", g_dir));
     static es_sound red; CHECK(es_parse(&red, EQ_DESTROYED, "sounds/red.wav", g_dir)); g_events_sound[EQ_DESTROYED].red = &red;

@@ -153,7 +153,10 @@ a few pixels high from a high camera. Now it grows as the camera goes up, at 100
   such as a list. They are
   chosen from a grid, the game's green and the player's blue. A choice plays at once and is saved; PLAY plays it again.
 - The folder is made, and read, when the tab is opened. The game's own cues are only heard there during a battle.
-- `_red` voices and `[objective:...]` sounds stay in the file. Not yet tried in the game.
+- `_red` voices and `[objective:...]` sounds stay in the file. Choosing own files and hearing them has been tried in the game, on Linux.
+- Three sounds come with the mod, in `tools/wgmod/sounds` and the package's folder `sounds`: `air-alarm`, `unit-attacked` (the bell) and
+  `enemy-detected` (the binoculars), made by the edition's owner. They are the defaults of those three events.
+- A file that is missing or cannot be played is now replaced by the game's alarm; before, the event was silent.
 
 ## Changed defaults
 

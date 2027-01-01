@@ -152,6 +152,7 @@ static int g_events_wav_loaded;
 static eq_mask g_events_sound_warned;
 static int es_play_wav(const char *path)
 {
+    if (GetFileAttributesA(path) == 0xFFFFFFFFu) return 0; /* an asynchronous PlaySound need not tell */
     if (!g_events_wav_loaded) {
         g_events_wav_loaded = 1;
         char library[300];

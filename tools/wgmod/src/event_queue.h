@@ -37,7 +37,7 @@ static const char *const eq_default_sounds[EQ_KINDS] = {
     "native", "0", "0", "1", "native", "native", "native", "0", "1", "0", "1",
     "0", "1", "0", "1", "0", "1", "1", "1", "0", "0", "0",
     "0", "0", "0", "0", "0", "0", "0", "native", "0", "0", "0",
-    "0", "0", "0", "1", "1", "1"
+    "0", "0", "0", "sounds/air-alarm.wav", "sounds/unit-attacked.wav", "sounds/enemy-detected.wav"
 };
 static const char *const eq_labels[EQ_KINDS] = {
     "Beacon placed", "Half of battle time elapsed", "Quarter of battle time remaining", "Unit destroyed",

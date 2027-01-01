@@ -212,10 +212,10 @@ Redfor uses a really stupid adaptation of the Russian phonetic alphabet for obje
 
 ## Installation and configuration
 1. Download `dui.zip` from the [latest release](https://github.com/Karolcha100/DUI-karolcha-edition/releases/latest).
-2. With the game closed, copy `version.dll`, `dui.dll` and `dui.ini` into the game's installation folder. In Steam: right-click the game > Manage > Browse local files.
+2. With the game closed, copy `version.dll`, `dui.dll`, `dui.ini` and the folder `sounds` into the game's installation folder. In Steam: right-click the game > Manage > Browse local files.
 3. **Linux (Steam + Proton) only:** in Steam, open the game's Properties > Launch Options and enter `WINEDLLOVERRIDES="version=n,b" %command%`. The mod does not load without it.
 
-To update, copy the new files over the old ones. Leave `dui.ini` out if you want to keep your settings; anything new then uses its default. To uninstall, delete the files.
+To update, copy the new files over the old ones. Leave `dui.ini` out if you want to keep your settings; anything new then uses its default. Sounds of your own in `sounds` stay, unless they have the same name as one of the mod's. To uninstall, delete the files.
 
 Due to legal restrictions, I am not allowed to redistribute the game's font with this mod. A placeholder (Noto) is used by default. If you want the mod's fonts to match the game's, also download the Bombardier font from [this link](https://www.dafont.com/bombardier.font) and place BOMBARD_.ttf into the game's folder.
 

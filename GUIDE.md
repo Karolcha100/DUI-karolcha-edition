@@ -237,7 +237,7 @@ Useful settings under *EVENTS*:
 - **Damage / suppression worth a row:** filters out light hits. Hits on one unit add up for 6 seconds.
 - **Merge repeated events:** one row instead of many.
 
-**Your own sounds.** The *SOUNDS* tab has a row for each event: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match. Click its sound to open a grid of all of them, green for the game's and blue for yours; a click there plays and chooses one. **PLAY** plays the chosen one again. Put your own `.wav` files into the folder `sounds` beside `dui.dll` (it is made when you open the tab) and open the tab again. MP3 and OGG files have to be converted to WAV. The game's own sounds can only be heard in the tab during a battle.
+**Your own sounds.** The *SOUNDS* tab has a row for each event: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match. Click its sound to open a grid of all of them, green for the game's and blue for yours; a click there plays and chooses one. **PLAY** plays the chosen one again. The mod comes with three: `air-alarm` for enemy aircraft, `unit-attacked` for the bell and `enemy-detected` for the binoculars. Put your own `.wav` files into the folder `sounds` beside `dui.dll` (it is made when you open the tab) and open the tab again. MP3 and OGG files have to be converted to WAV. The game's own sounds can only be heard in the tab during a battle.
 
 For more, in `dui.ini` under `[event_sounds]`, set an event to `0` (silent), `1` (alarm), `native` (the game's sound) or a WAV file such as `sounds/lost.wav`. Put `|` between several files to get a random one. Add `_red` to an event's name for a different sound when you play PACT. `[objective:ALPHA]` sections set text and sound for one zone.
 

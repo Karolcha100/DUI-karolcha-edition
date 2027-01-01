@@ -4,8 +4,25 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
 
 ## Next version
 - **A SOUNDS tab on the options page.** Pick what each of 39 events plays: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match. A click on a sound opens a grid of all of them: the game's are green, yours blue. For your own sounds, put .wav files into the folder `sounds` beside `dui.dll` and open the tab; no restart needed.
+
+  <img width="812" alt="The SOUNDS tab: a row for each event with its sound and a PLAY button" src="docs/screenshots/15-sounds.png" />
+
+  *The SOUNDS tab. Blue: sounds from the folder `sounds`. Green: the game's. PLAY lets you hear the chosen one.*
+- **New default sounds** for the enemy aircraft alarm, the bell and the binoculars, so you can tell them apart by ear. They were made for this edition and come in the folder `sounds`; copy it beside `dui.dll` too. If a file is missing, the game's alarm plays instead. If you keep your old `dui.ini`, your sounds stay as they were; the new ones can be picked in the SOUNDS tab.
 - **Artillery and bombing markers can be read from afar.** Their text is larger and shrinks less as you zoom out, smoothly (BATTLEFIELD has the size of each and how much it grows with distance), stands on a dark plate instead of a gray one, and the red X and the ring's band keep a least size too.
+
+  <img width="1000" alt="Before: pale rings and text on light gray plates" src="docs/screenshots/12-markers-before.png" />
+
+  *Before: two mortar salvos and a Tornado's bombing run. The text stands on light gray plates, and the rings are pale.*
+
+  <img width="1000" alt="Now: deep blue rings and white text on dark plates" src="docs/screenshots/13-markers-after.png" />
+
+  *Now, the same place: dark plates, larger text, and rings and a red X in their true colours.*
 - **A COLORS tab on the options page.** Pick the colour of each kind of order, target squares, bought units, flight paths, bombing markers, artillery rings, the line of sight grid and the ruler. It shows at once, and RESET brings the default back. Any other colour can be written in `dui.ini`, under `[colors]`.
+
+  <img width="796" alt="The COLORS tab: a field of colours and a RESET button for each kind of order" src="docs/screenshots/14-colors.png" />
+
+  *The COLORS tab. The box on the left is the colour in use, the white frame marks it in the palette. RESET is lit where the colour is not the default: here fast move, reverse and attack-move.*
 - **Helicopters' Shift orders in the air.** The white dashes go on past the current move, through each queued order, fainter and with their own arrowheads.
 - **Colours on the ground are close to what they should be.** Violet is violet and blue is blue; before, both came out nearly white. Lines also cover the ground better. Switch: COLORS, "True colours on the ground".
 

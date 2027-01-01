@@ -3,7 +3,8 @@ Dostoyevsky UI: a HUD mod for Wargame: Red Dragon (executable build 131544)
 INSTALL (Windows)
   1. Close the game. If you had the earlier version of the mod (wgmod), delete
      wgmod.ini from the game folder; copy settings you changed into dui.ini.
-  2. Copy version.dll, dui.dll and dui.ini next to WarGame3.exe.
+  2. Copy version.dll, dui.dll, dui.ini and the folder sounds next to
+     WarGame3.exe.
   3. Start the game as usual.
 
 INSTALL (Linux, Steam + Proton)
@@ -20,8 +21,8 @@ CHECK
 
 SETTINGS
   In the game: options menu, DOSTOYEVSKY UI tab. Some changes apply after a
-  restart; the page marks them. Event sounds are set in dui.ini, with the game
-  closed. Every setting is explained there.
+  restart; the page marks them. Every setting is explained in dui.ini; close
+  the game before editing it. Your own .wav files go into the folder sounds.
 
 FONT (optional)
   The mod uses a built-in font unless BOMBARD_.ttf, the Bombardier font, is next
@@ -29,7 +30,7 @@ FONT (optional)
   harmless.
 
 UNINSTALL
-  Delete version.dll, dui.dll and dui.ini (and the Proton launch option).
+  Delete version.dll, dui.dll, dui.ini and the folder sounds (and the Proton launch option).
   dui.log and dui.fault can go too.
 
 PROBLEMS

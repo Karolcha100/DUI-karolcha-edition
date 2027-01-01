@@ -711,7 +711,7 @@ static int events_stock_sound(u32 cue)
     }
     return 0;
 }
-static void events_play_sound(u32 kind, const es_sound *sound)
+static int events_play_sound(u32 kind, const es_sound *sound)
 {
     const char *file = sound->cue == ES_WAV ? es_pick(sound) : 0;
     int played = file ? es_play_wav(file) : events_stock_sound(sound->cue);
@@ -721,6 +721,12 @@ static void events_play_sound(u32 kind, const es_sound *sound)
         if (file) { log_s(" -> "); log_s(file); }
         log_s("\n");
     }
+    return played;
+}
+/* In battle: a file that cannot be played (the shipped sounds were not copied) must not silence a warning. */
+static void events_cue(u32 kind, const es_sound *sound)
+{
+    if (!events_play_sound(kind,sound) && sound->cue == ES_WAV) events_stock_sound(ES_ALARM);
 }
 /* The game's own camp lookup, the one it picks a side's objective names by (zone_names.h): 1 = PACT. */
 #define EVENTS_CAMP 0xB7B160u
@@ -761,8 +767,8 @@ static void events_audio(void)
     if (play) { g_events_sound_tick = now; g_events_sounded = 1; }
     events_unlock();
     /* A sound file cuts off the one before it: those that must be heard come last. */
-    if (play) events_play_sound(kind,sounds[kind]);
-    for (u32 i = 0; i < EQ_KINDS; i++) if (forced & EQ_BIT(i)) events_play_sound(i,sounds[i]);
+    if (play) events_cue(kind,sounds[kind]);
+    for (u32 i = 0; i < EQ_KINDS; i++) if (forced & EQ_BIT(i)) events_cue(i,sounds[i]);
 }
 
 /* The lead that wins under the running match's rules, as a fraction; 0 when the score ratio does not decide it. */
