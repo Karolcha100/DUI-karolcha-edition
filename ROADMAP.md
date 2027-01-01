@@ -12,6 +12,8 @@ Hidden ground is drawn as a grid now, and its edge follows the grid's squares. T
 - how much processor time the threads need, also on older computers
 - whether the results still match the game's own, as the current ones are checked to do
 
+**So far:** the copy exists and takes about 11 MB for a map of 10 × 10 km. Outside the game, a full circle of 3500 m takes about 10 ms on one thread, and 0.4% of its points differ from whole rays. Next come the same measurements in a real match, then the drawing.
+
 **A choice of modes**, so that nobody has to pay for what their computer cannot give:
 
 | Mode | What it does |

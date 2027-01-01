@@ -146,8 +146,79 @@ static void true_colours_test(void)
     line_shader(&v,out); CHECK(los_close(out[3],.5f*0xC0*0xC0/65025.f,.01f));
 }
 static float rnd(void) { seed = seed*1664525u+1013904223u; return (float)(seed >> 8)/16777216.0f; }
+static long long clock_us(void);
+extern void free(void *);
 static u8 fan_manager[0x200]; static void *fan_manager_p = fan_manager;
 static void *fan_vt[3], *fan_map[1] = {fan_vt}, *fan_map_p = fan_map;
+
+/* The copy of the world (src/los_world.h): read in slices, then whole circles from it against whole rays. */
+static u32 *THISCALL fan_zone_at(void *self, u32 *out, const float *at, u32 mask) { (void)self; CHECK(mask == 77); *out = zone_type(at[0],at[1]); return out; }
+static u8 zone_map[0x40] __attribute__((aligned(16))), zone_layers[2*0x6C], smoke_manager[0x200] __attribute__((aligned(16)));
+static struct { u32 on; float x, y, r; } smoke_list[3]; static u32 smoke_types[3] = {5,5,5};
+static void *zone_map_p = zone_map, *smoke_manager_p = smoke_manager;
+static void *world_vt[5];
+static void world_main(void)
+{
+    void **was_map = g_los_zone_map, **was_cells = g_los_cells_manager, *was_battle = g_los_battle;
+    const float half = 300000;
+    world_vt[2] = (void *)fan_line; world_vt[4] = (void *)fan_zone_at;
+    *(void **)zone_map = world_vt;
+    *(u32 *)(zone_map+0x1C) = (u32)zone_layers; *(u32 *)(zone_map+0x20) = 2;
+    *(u32 *)zone_layers = 2;                                         /* not ours; the second has our mask */
+    *(u32 *)(zone_layers+0x6C) = 255;
+    float *box = (float *)(zone_layers+0x70); box[0] = box[1] = -half; box[2] = box[3] = half;
+    *(u32 *)(smoke_manager+0x14) = (u32)smoke_list; *(u32 *)(smoke_manager+0x18) = 3; *(u32 *)(smoke_manager+0x128) = (u32)smoke_types;
+    g_los_zone_map = &zone_map_p; g_los_cells_manager = &smoke_manager_p; g_los_battle = zone_map;
+    hill = 1; smoke[2] = -1; real_clock = clock_us; g_los_world_ok = 1;
+    u32 calls = 0;
+    while (!g_world.ready && !g_world.failed && calls < 200000) { los_world_step(); calls++; }
+    CHECK(g_world.ready && g_world.w == 587 && g_world.fw == 586*4);
+    printf("world: copied in %u slices, heights %u ms, zones %u ms with these mocks\n",g_world.slices,g_world.us_heights/1000,g_world.us_zones/1000);
+    CHECK(!g_world.holes && g_world.slices > 10);
+    float sum = 0, worst = 0, us[2] = {0,0};
+    for (u32 w = 0; w < 12; w++) {
+        static los_ground_context g; memset(&g,0,sizeof g);
+        g.eye[0] = (rnd()-.5f)*2e5f; g.eye[1] = (rnd()-.5f)*2e5f; g.eye[2] = land(g.eye[0],g.eye[1])+(w%6 == 5 ? 100*M : 7*M);
+        g.range = 260000; g.kind = 2; g.relief = 1; g.obstacles = 1;
+        smoke[2] = -1; memset(smoke_list,0,sizeof smoke_list);
+        if (w%3 == 2) {
+            smoke[0] = g.eye[0]+600*M; smoke[1] = g.eye[1]+100*M; smoke[2] = 90*M;
+            smoke_list[1].on = 0xFFFFFF01; smoke_list[1].x = smoke[0]; smoke_list[1].y = smoke[1]; smoke_list[1].r = smoke[2];
+        }
+        float radius = w%2 ? 260000 : 120000;
+        g_world_event = zone_map;                                     /* no thread here */
+        los_world_submit(&g,radius);
+        CHECK(g_world_busy && g_world_done && g_world_job.smokes == (w%3 == 2));
+        los_world_work(); __sync_lock_release(&g_world_busy);       /* the thread's part, here */
+        u32 wrong = 0, asked = 0, seen = 0, smoked = 0;
+        for (u32 i = 0; i < 5000; i++) {
+            float a = (rnd()*2-1)*radius, b = (rnd()*2-1)*radius, p[3] = {g.eye[0]+a,g.eye[1]+b,0};
+            if (a*a+b*b > radius*radius || p[0] < -half || p[0] > half || p[1] < -half || p[1] > half) continue;
+            p[2] = land(p[0],p[1]);
+            u32 state = los_world_state(&g_world_job,a,b,p[2]+g_los_ground_offset[2]), real = los_ground_classify(&g,p,g_los_ground_offset);
+            if (!state) continue;
+            asked++; wrong += state != real; seen += state == 1 && real != 1;
+            if (smoke[2] > 0) { los_world_job clear = g_world_job; smoked += clear.smokes; }
+        }
+        float share = 100.0f*(float)wrong/(float)asked;
+        sum += share/12; if (share > worst) worst = share;
+        us[w%2] += (float)(g_world_spokes_us+g_world_points_us)/6;
+        if (w < 3) printf("  copy %u: %.1f%% differ (%u wrongly visible of %u)%s; lines %u us, %u points %u us\n",w,share,seen,wrong,smoked ? ", with smoke" : "",g_world_spokes_us,g_world_points,g_world_points_us);
+        CHECK(asked > 1000);
+    }
+    printf("world: %.2f%% of points differ from whole rays on average, %.1f%% at worst; a circle takes %.1f ms (1600 m), %.1f ms (3500 m)\n",sum,worst,us[0]/1000,us[1]/1000);
+    CHECK(sum < 5 && worst < 12);
+    /* a zone that changes is noticed, and another match starts again */
+    u32 cell = 12345; g_world.zone[cell] ^= 1;
+    for (u32 i = 0; i < 2000000 && !g_world.changed; i++) los_world_step();
+    CHECK(g_world.changed == 1);
+    g_los_battle = smoke_manager; los_world_step(); CHECK(!g_world.ready && g_world.slices == 1 && !g_world.changed);
+    *(u32 *)(zone_map+0x20) = 0; g_los_battle = zone_layers; los_world_step(); CHECK(g_world.failed);
+    los_world_submit(&(los_ground_context){.obstacles = 1},1000); CHECK(!g_world_busy);
+    free(g_world.height); free(g_world.zone); memset(&g_world,0,sizeof g_world);
+    g_los_world_ok = 0; smoke[2] = -1; real_clock = 0;
+    g_los_zone_map = was_map; g_los_cells_manager = was_cells; g_los_battle = was_battle;
+}
 
 static int sweep_main(void);
 static int fan_main(void)
@@ -225,6 +296,7 @@ static int fan_main(void)
     ditch = 0; g_los_heights_of.step = 0;
     printf("fan: from a river bed %.1f%% differ on average, %.1f%% at worst\n",bed,bed_worst);
     CHECK(bed < 5 && bed_worst < 12);
+    world_main();
     return failed != 0 || sweep_main();
 }
 /* A real builder thread behind the Windows calls. */

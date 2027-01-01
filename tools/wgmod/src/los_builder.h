@@ -4,10 +4,6 @@
  * or twenty hitches a second. It only needs copies: the published sweep and the settings. So the render thread asks for a
  * recording, keeps drawing the last one, and switches when the next is ready. Two buffers: one is drawn while the other is
  * filled. Nothing here calls the game. Without the thread (tests, or it cannot be made) los_render_overlay does as before. */
-IMPORT HANDLE WINAPI CreateThread(void *, u32, u32 (WINAPI *)(void *), void *, u32, u32 *);
-IMPORT HANDLE WINAPI CreateEventA(void *, BOOL, BOOL, const char *);
-IMPORT BOOL WINAPI SetEvent(HANDLE);
-IMPORT u32 WINAPI WaitForSingleObject(HANDLE, u32);
 
 typedef struct {
     los_record_key key;

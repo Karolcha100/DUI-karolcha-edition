@@ -155,6 +155,10 @@ static u32 los_fan_kind_of(const los_ground_context *g, u32 type)
     return g_fan.kinds++;
 }
 
+/* los_world.h: the same from a copy of the world, measured beside it. */
+static void los_world_submit(const los_ground_context *g, float radius);
+static void los_world_compare(const los_ground_context *g, const float *point, const float *offset, u32 real);
+
 /* step: the lattice's, whose heights the profiles use. */
 static void los_fan_begin(const los_ground_context *g, float radius, float step, u32 side)
 {
@@ -165,6 +169,7 @@ static void los_fan_begin(const los_ground_context *g, float radius, float step,
     memset(g_fan_spoke,0,sizeof g_fan_spoke);
     los_fan_kind_of(g,0); los_fan_kind_of(g,1);
     g_fan.on = g_fan.made = radius > 0 && step > 0;
+    if (g_fan.on) los_world_submit(g,radius);
 }
 
 /* The spoke nearest to a direction. */
@@ -293,6 +298,7 @@ static void los_fan_compare(const los_ground_context *g, const float *point, con
     int ground = g_fan_ground;
     u32 real = los_ground_classify(g,point,offset);
     if (real != 1 && real != 2) return;
+    los_world_compare(g,point,offset,real);
     g_fan_checked.asked++;
     if (real != state) { if (state == 1) g_fan_checked.seen++; else { g_fan_checked.hidden++; g_fan_checked.ground += (u32)ground; } }
     if (g_fan_checked.asked < LOS_FAN_TRUST) return;

@@ -61,6 +61,7 @@ static const float *g_los_overlay_minimum_range = (const float *)0x202625C;
 #include "los_fan.h"
 /* Stock FakeTargetInGeoDB #114265 RelativeScanningPosition (engine units). */
 static const float g_los_ground_offset[3] = {0,0,520};
+#include "los_world.h"
 
 static u32 los_overlay_point_count(const los_overlay_frame *frame)
 { return (frame->header.cells + 1) * (frame->header.cells + 1); }

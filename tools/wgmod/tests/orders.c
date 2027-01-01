@@ -49,6 +49,7 @@ static HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), voi
 static HANDLE WINAPI CreateEventA(void *a, BOOL b, BOOL c, const char *d) { (void)a; (void)b; (void)c; (void)d; return with_thread ? &with_thread : 0; }
 static BOOL WINAPI SetEvent(HANDLE h);
 static u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms);
+static void *VirtualAlloc(void *p, u32 n, u32 a, u32 b) { (void)p; (void)n; (void)a; (void)b; return 0; }
 static BOOL WINAPI CloseHandle(HANDLE h) { (void)h; return 1; }
 #ifndef FAN_THREADS
 static HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), void *c, u32 d, u32 *e) { (void)a; (void)b; (void)run; (void)c; (void)d; (void)e; return 0; }

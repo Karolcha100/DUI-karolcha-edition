@@ -60,6 +60,8 @@ static HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), voi
 static BOOL WINAPI SetEvent(HANDLE h) { (void)h; return 1; }
 static u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms) { (void)h; (void)ms; return 0; }
 #endif
+extern void *calloc(__SIZE_TYPE__, __SIZE_TYPE__);
+static void *VirtualAlloc(void *p, u32 n, u32 a, u32 b) { (void)p; (void)a; (void)b; return calloc(1,n); }
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"
 #include "../src/los.h"

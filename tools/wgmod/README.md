@@ -524,6 +524,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `orders.h` | Visible orders: sim-side order/route/queue capture, ground ribbons and their submission |
 | `aircraft.h` | Bomb markers, flight paths and enemy planes coming into sight |
 | `los_fan.h` / `los_eyes.h` / `los_builder.h` | Visibility from one line query per direction instead of one per point, also from many firing positions; quads made on a thread of their own |
+| `los_world.h` | A copy of the heights, zones and smoke, and sight worked out from it on a thread. Groundwork for the smooth mode: only measured and logged, nothing is drawn from it |
 | `incoming.h` / `queued.h` / `targets.h` / `ruler.h` | Bought units' way in; queued orders' routes; squares around the selected units' targets; the distance tool |
 | `tile_names.h` | The name of the status tile under the mouse |
 | `unit_watch.h` / `contacts.h` | The units whose bell or binoculars are on; what a watched unit sees |

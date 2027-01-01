@@ -212,7 +212,7 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
         orig_cursor_feedback(cursor,event,order,position,flag); return;
     }
     orig_cursor_feedback(cursor,event,order,position,flag);
-    WG_GUARD(WF_LOS) { los_feedback_update(cursor,position); }
+    WG_GUARD(WF_LOS) { los_world_step(); los_feedback_update(cursor,position); }
     od_update(cursor);   /* guards its own steps */
     __sync_lock_release(&g_los_overlay_worker);
 }
@@ -229,7 +229,7 @@ static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *u
      * has already copied/clamped the mouse's world XYZ into cursor+0C. */
     /* Produce once for either observer, after the under-mouse list is refreshed.
      * Selected feedback can carry a unit/order position instead of mouse XYZ. */
-    WG_GUARD(WF_LOS) { los_update(cursor,(const float *)((u8 *)cursor+0x0C)); }
+    WG_GUARD(WF_LOS) { los_world_step(); los_update(cursor,(const float *)((u8 *)cursor+0x0C)); }
     od_update(cursor);   /* guards its own steps */
     __sync_lock_release(&g_los_overlay_worker);
     return result;
@@ -329,6 +329,12 @@ static void install_los(void)
     };
     g_los_fan_ok = images_match(fan,sizeof fan/sizeof fan[0]);
     if (!g_los_fan_ok) log_s("dui: LOS: the fast way is off (obstacle walk fingerprint mismatch)\n");
+    /* The copy of the world: the zone map's query for a point with its layers, and the list of smokes. */
+    static const wg_fingerprint copy[] = {
+        {0xF6EB50,0x10,0x69FB6A4Eu}, {0xF6C020,0x4A,0x0E9C9510u}, {0xF6E940,0x20A,0x70BCE571u}, {0xF6CA10,0x40,0x878A8C51u}, {0x19DEC10,0x4,0x86FC032Au}, {0xDEBCB0,0x16,0xA2598391u}, {0xDEBCD0,0x3AD,0xE0E277B6u}
+    };
+    g_los_world_ok = g_los_fan_ok && images_match(copy,sizeof copy/sizeof copy[0]);
+    if (!g_los_world_ok) log_s("dui: LOS: no copy of the world (zone map or smoke list fingerprint mismatch)\n");
         log_s("dui: LOS enabled; hold left Alt or double-tap it to latch (rail SLT/OPT/WPN/FA/MESH); cursor or selected unit\n");
         log_s("dui: LOS reads left Alt from the game's key table (no Windows key polling)\n");
         log_s("dui: LOS contour renderer; white grid = hidden, white line = visibility boundary\n");
