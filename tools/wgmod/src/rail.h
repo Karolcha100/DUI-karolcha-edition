@@ -473,7 +473,7 @@ static void rh_draw_after(void *ctx)
 /* The rail replaces the game's right HUD while it is up. Switched off, or a frame in which it faulted: the game's
  * own draw, and the click paths go back to the native widgets. The native draws run outside the guards: a crash in
  * them is not the rail's. */
-static void THISCALL rh_draw_main(void *root, void *ctx)
+static void rh_draw_hud(void *root, void *ctx)
 {
     g_rh_replacing = g_rh_frame.done = 0; g_rh_frame.edit = 0;
     if (g_rail_redraw) { WG_GUARD(WF_RAIL) { rh_draw_before(root,ctx); } }
@@ -493,6 +493,13 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
         if (g_rh_frame.move) RH_SET_RECT(g_rh_frame.edit,g_rh_frame.to);
         ((fn_panel_draw)(*(void ***)g_rh_frame.edit)[2])(g_rh_frame.edit,ctx);
     }
+}
+
+static void (*g_rh_also)(void *, void *);      /* selftest.h, over everything; root 0: the HUD goes */
+static void THISCALL rh_draw_main(void *root, void *ctx)
+{
+    rh_draw_hud(root,ctx);
+    if (g_rh_also) g_rh_also(root,ctx);
 }
 
 static void rh_action(int action)
@@ -655,6 +662,7 @@ static void THISCALL rh_input_flare(void *w, void *input, u8 *event)
 }
 static void *THISCALL rh_destroy_main(void *root, int flags)
 {
+    if (g_rh_also) g_rh_also(0,0);
     WG_GUARD(WF_RAIL) { if (root == g_rh_root) rh_reset(); }
     return rh_main_dtor(root,flags);
 }

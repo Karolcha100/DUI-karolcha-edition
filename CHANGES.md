@@ -169,6 +169,11 @@ feature's flag on every call and forward to the game, for the fault guards; the 
 - New switches: `[rail] ruler`, `[events] bell`, `binoculars`, and `[los] several` (0: with several units selected the tool follows the
   mouse, as yours does). Not yet tried in the game.
 
+**Self-test** (`src/selftest.h`, the button in the options page's title bar). During a battle it selects own units, opens the LoS layers and the
+ruler, flips every toggle and plays three alerts. It checks what can be told from the mod's side: faults, whether the rail, panel,
+tabs and labels are drawn or gone, whether a LoS picture arrives, and each step's longest frame. It calls the same selection
+function as your unit tabs and sends no orders. Not yet tried in the game.
+
 ## Changed defaults
 
 The shipped `dui.ini` and the code's fallbacks follow the edition owner's own settings: `[los] opacity=50`, `grid_m=25`,

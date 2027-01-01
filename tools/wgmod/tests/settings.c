@@ -181,6 +181,7 @@ static void clicks(void)
         CHECK(!memcmp(l.tab, o.tab, sizeof l.tab));      /* the tab stays under the mouse */
         CHECK(l.tab[3] <= page[1] && click(&l, l.tab) == ST_TAB && click(&o, o.tab) == ST_TAB);
         CHECK(!st_over(&l, 960, 500) && st_over(&o, 960, 500));
+        CHECK(click(&o, o.test) == ST_TEST && click(&l, o.test) == ST_NONE && o.test[3] <= o.sub[0][1] && o.test[2] <= o.body[2] && st_apply(ST_TEST) == -1);
         for (int k = 0; k < ST_SUBS; k++) {
             CHECK(click(&o, o.sub[k]) == ST_SUB0+k && click(&l, o.sub[k]) == ST_NONE && st_apply(ST_SUB0+k) == -1);
             CHECK(o.sub[k][0] >= o.body[0] && o.sub[k][2] <= o.body[2] && (!k || o.sub[k][0] >= o.sub[k-1][2]));

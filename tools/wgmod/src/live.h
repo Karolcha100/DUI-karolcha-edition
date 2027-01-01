@@ -7,6 +7,7 @@
 #ifndef WGMOD_LIVE_H
 #define WGMOD_LIVE_H
 
+static void ts_hud(void *root, void *ctx); static void ts_find_hook(void);     /* selftest.h */
 static u8 g_live_ok[ST_ROWS];       /* this row's hooks are in and have not faulted */
 static int g_live_events, g_live_bell;       /* the same for the event log and the bell behind it */
 
@@ -50,6 +51,7 @@ static void live_end(void)
     }
     g_live_events = g_events_active; g_live_bell = g_uw[UW_BELL].ready;
     if (off) sb_log(&b);
+    g_rh_also = ts_hud; g_od_round_also = ts_find_hook;
     live_apply();
 }
 

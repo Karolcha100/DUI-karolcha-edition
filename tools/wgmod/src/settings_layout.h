@@ -40,6 +40,7 @@ typedef struct {
 #define ST_CUE(sub,group,section,key,label,hint,which,needs) \
     {sub,group,section,key,label,hint,ST_SOUND,ST_LIVE,&g_sd_choice[which],needs,0,0,0,0,0,0,1,{0},0}
 
+static int g_st_test;       /* the self-test waits for the page to close */
 static int g_st_battle;     /* settings.h: a battle is on, so the game's own cues can be heard */
 
 /* Two settings that are text in dui.ini, as numbers (st_remember). */
@@ -213,12 +214,13 @@ static const st_row g_st_rows[] = {
 #define ST_CONTROL_MAX 250
 #define ST_VALUE  56     /* a number's value, left of them */
 #define ST_PLAY   44     /* a sound's button to hear it */
+#define ST_TEST_W 230
 #define ST_RESET  52     /* a colour's reset button */
 #define ST_BAR_W  12     /* the scroll bar, in the right margin */
 #define ST_LEAST_ROWS 5  /* the page is never so large that fewer show */
 
 enum { ST_NONE, ST_TAB, ST_SUB0, ST_DOWN0 = ST_SUB0+ST_SUBS, ST_UP0 = ST_DOWN0+(int)ST_ROWS, ST_TRACK0 = ST_UP0+(int)ST_ROWS,
-       ST_SCROLL = ST_TRACK0+(int)ST_ROWS, ST_BACK, ST_CELL0, ST_HITS = ST_CELL0+SD_MOST };
+       ST_SCROLL = ST_TRACK0+(int)ST_ROWS, ST_BACK, ST_TEST, ST_CELL0, ST_HITS = ST_CELL0+SD_MOST };
 typedef struct {
     float s, tab[4], body[4], sub[ST_SUBS][4];
     /* A toggle has only `up`: the whole control. track: a number's slider. All 0 on the other sub-tabs and scrolled away. */
@@ -226,6 +228,7 @@ typedef struct {
     float bar[4], thumb[4];             /* the scroll bar; 0 when everything fits */
     int open, shown;                    /* shown: the sub-tab */
     int pick;                           /* the event whose sounds are shown in place of the rows, or -1 */
+    float test[4];                      /* the self-test's button, in the title bar */
     float back[4], cell[SD_MOST][4];
     int scroll, scrolls;                /* rows scrolled away at the top, and how many can be */
 } st_layout;
@@ -355,6 +358,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
     if (page[3]-y0 > h) h = snap(page[3]-y0);
     if (y0+h > screen[3]) h = snap(screen[3]-y0);
     pl_set(l->body,x0,y0,x0+w,y0+h);
+    pl_set(l->test,x0+w-st_px(l,ST_PAD)-st_px(l,ST_TEST_W),y0+st_px(l,6),x0+w-st_px(l,ST_PAD),y0+st_px(l,ST_HEAD-6));
     float y = y0+st_px(l,ST_HEAD), pad = st_px(l,ST_PAD), rh = st_px(l,ST_ROW), in = st_px(l,4), bw = st_px(l,26);
     float each = st_px(l,ST_SUB_W), fits = (float)(int)((w-2*pad-(ST_SUBS-1)*in)/ST_SUBS);
     if (each > fits) each = fits;
@@ -460,6 +464,7 @@ static int st_hit(const st_layout *l, float x, float y)
 {
     if (pl_in(l->tab,x,y)) return ST_TAB;
     if (l->open) for (int i = 0; i < ST_SUBS; i++) if (pl_in(l->sub[i],x,y)) return ST_SUB0+i;
+    if (l->open && pl_in(l->test,x,y)) return ST_TEST;
     if (l->open && pl_in(l->bar,x,y)) return ST_SCROLL;
     if (l->open && l->pick >= 0) {
         if (pl_in(l->back,x,y)) return ST_BACK;
@@ -659,6 +664,8 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         pd_rect(d,b[0],b[1],b[2],b[1]+st_px(l,ST_HEAD),PL_BTN);
         pd_frame(d,b[0],b[1],b[2],b[3],t,PL_EDGE);
         pd_text(d,title,b[0]+pad,pl_base(title,b[1],b[1]+st_px(l,ST_HEAD)),"DOSTOYEVSKY UI",PL_TEXT);
+        st_button(d,small,l->test,!g_st_battle ? "SELF-TEST: ONLY DURING A BATTLE" : g_st_test ? "CLOSE THE MENU TO START IT" : "SELF-TEST",t,g_st_test,
+                  g_st_battle && hover == ST_TEST,g_st_battle ? PL_TEXT : PL_OFF);
         for (int i = 0; i < ST_SUBS; i++)
             st_button(d,text,l->sub[i],g_st_subs[i],t,l->shown == i,hover == ST_SUB0+i,l->shown == i ? PL_TEXT : PL_MUTE);
         for (u32 i = 0; i < ST_ROWS; i++) {
@@ -711,8 +718,10 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         }
         float fy = b[3]-st_px(l,ST_FOOT);
         pd_rect(d,b[0]+pad,fy,b[2]-pad,fy+t,PL_LINE);
-        sbuf hint = SBUF(160);
-        if (l->shown == ST_SOUNDS && row < 0 && !unsaved)
+        sbuf hint = SBUF(240);
+        if (hover == ST_TEST && !unsaved)
+            sb_s(&hint,"Tries every feature by itself, in a minute and a half. Play against bots or watch a replay, have a few units on the map, click here and close the menu.");
+        else if (l->shown == ST_SOUNDS && row < 0 && !unsaved)
             sb_s(&hint,l->pick >= 0 && !g_st_battle ? "Green: the game's, heard here only during a battle. Blue: your own, .wav files from the folder \"" SD_FOLDER "\"." :
                  "Green: the game's. Blue: your own: put .wav files into the folder \"" SD_FOLDER "\" beside dui.dll and open this tab again.");
         else st_hint(&hint,row,unsaved);

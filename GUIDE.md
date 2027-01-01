@@ -298,6 +298,8 @@ Useful settings under *EVENTS*:
 
 # If something is wrong
 
+**Let the mod check itself.** In a battle against bots, or while watching a replay, have a few units of yours on the map. Press Escape, open the options and the **DOSTOYEVSKY UI** tab, click **SELF-TEST** in its title bar, and close the menu. For a minute and a half it selects units, opens the line of sight tool and switches every feature off and on. Keep your hands off the keyboard, and move the mouse when it asks. The result is shown at the top of the screen, with details in `dui.log`. Your settings are put back afterwards; opening the options stops it. It gives no orders.
+
 | Problem | Try |
 |---|---|
 | Nothing changed in the game | `version.dll`, `dui.dll` and `dui.ini` must be next to `WarGame3.exe`. On Linux, set the launch option from the README. The mod works only with game build 131544 |

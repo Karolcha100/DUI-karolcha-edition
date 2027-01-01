@@ -15,7 +15,6 @@
 
 #include "sound_choice.h"
 #include "settings_layout.h"
-#include "live.h"
 
 #define ST_LISTENER_VT  0x01A05770      /* options menu, its buttons' listener: slot 0 (button, id), ret 8 */
 #define ST_LISTENER     0x01238C80
@@ -125,12 +124,14 @@ static void st_log_page(u32 page, const float *r, const float *seen, const float
     sb_log(&b);
 }
 
+static int st_test_armed(void);       /* selftest.h */
 /* Before the native draw: notices another page, or the menu opened again. */
 static void st_follow(const void *w)
 {
     u32 now = GetTickCount();
     if (w != g_st.page || now-g_st.tick > 1000) { st_close(); g_st.page = w; g_st.unsaved = 0; }
     g_st.tick = now; g_st.drawn = 0;
+    g_st_test = st_test_armed();
 }
 
 static void st_draw_page(u8 *w, void *ctx)
@@ -197,6 +198,9 @@ static void st_hear(u32 kind)
     const es_sound *s = &g_events_sound[kind];
     if (s->cue == ES_WAV || (s->cue && g_st_battle)) events_play_sound(kind,s);
 }
+
+#include "live.h"
+#include "selftest.h"
 
 static void st_save(int row)
 {
@@ -275,6 +279,7 @@ static int st_input(const void *w, u8 *event)
         g_st.grid = (int)g_sd_choice[g_st.picking-1]/ST_ACROSS-2;       /* the chosen one in sight */
         g_st.row = -1; st_lay_out();
     }
+    else if (action == ST_TEST) { ts_arm(); g_st_test = g_ts.state == TS_ARMED; }
     else if (action == ST_BACK) { g_st.picking = 0; st_lay_out(); }
     else if (action >= ST_CELL0 && g_st.picking) {
         u32 kind = (u32)g_st.picking-1, c = (u32)(action-ST_CELL0);
@@ -291,6 +296,8 @@ static int st_input(const void *w, u8 *event)
     }
     return ours;
 }
+
+static int st_test_armed(void) { return g_ts.state == TS_ARMED; }
 
 static void THISCALL st_page_input(void *w, void *input, u8 *event)
 {

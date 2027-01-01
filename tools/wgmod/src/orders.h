@@ -1038,6 +1038,7 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
 /* IA thread, inside the LoS cursor hooks: rebuild the order lines of the tracked units. Orders and artillery are
  * guarded apart (a faulting one is skipped, or switched off, without the other), and publishing is not guarded:
  * it only copies our own buffers under the exchange flag. */
+static void (*g_od_round_also)(void);      /* selftest.h: with the round's player known */
 static void (*g_od_also)(void);   /* selection_sim.h's share of this thread; guards itself */
 static void od_update(void *cursor)
 {
@@ -1056,6 +1057,7 @@ static void od_update(void *cursor)
     g_od_round.player = 0;
     WG_GUARD(OD_OWNER) { od_round_begin(); }
     if (!g_od_round.player) { od_match_over(); od_publish(tick); return; }
+    if (g_od_round_also) g_od_round_also();
     if (g_orders) { WG_GUARD(WF_ORDERS) { od_orders(cursor,f,tick); } }
     else g_od_tracked = 0;
     f->h.orders = f->h.strips;

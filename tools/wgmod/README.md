@@ -541,6 +541,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
 | `labels.h` | Unit-label hooks and status rendering |
 | `zone_names.h` | Objective names from a chosen camp's list |
+| `selftest.h` | The self-test: its steps, what it checks, the lines on the screen |
 | `live.h` | Features switched on and off while the game runs |
 | `settings.h` / `settings_layout.h` | The mod's page in the options menu: native integration and saving; its rows, drawing and hit geometry |
 

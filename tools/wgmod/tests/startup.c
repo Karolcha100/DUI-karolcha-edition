@@ -700,6 +700,59 @@ static void live_checks(void)
     puts("live switches: all installed, each on and off alone, faults stay off, game code untouched");
 }
 
+/* The self-test, over the real hooks' variables: every switch goes off and on, and all is as it was however it ends. */
+static int ts_rounds(const void *root, int most)
+{
+    u32 from = 0, n = 0, handed = 0;
+    for (int i = 0; i < most && g_ts.state != TS_SHOW && g_ts.state != TS_IDLE; i++) { test_ms += 100; handed += (u32)ts_frame(root,&from,&n); }
+    return (int)handed;
+}
+static void self_test_checks(void)
+{
+    static u8 root[0x40]; static u32 kept[ST_ROWS], ran[ST_ROWS];
+    test_ms += 100000;
+    memset(&g_ts,0,sizeof g_ts); memset(&g_ts_found,0,sizeof g_ts_found); g_st.open = 0;
+    for (u32 i = 0; i < ST_ROWS; i++) { g_live_ok[i] = g_st_rows[i].when == ST_HOOKED && g_st_rows[i].kind == ST_TOGGLE; if (g_st_rows[i].kind == ST_TOGGLE) *st_value(i) = i%3 != 0; }
+    live_apply();
+    for (u32 i = 0; i < ST_ROWS; i++) { kept[i] = *st_value(i); ran[i] = *g_st_rows[i].value; }
+    u32 controls = g_los_controls;
+    g_st_battle = 0; ts_arm(); assert(g_ts.state == TS_IDLE);
+    g_st_battle = 1; ts_arm(); assert(g_ts.state == TS_ARMED); ts_arm(); assert(g_ts.state == TS_IDLE);
+    /* waits for the menu to close and for the units, then goes without them */
+    ts_arm(); g_st.open = 1; g_st.page = root; g_st.tick = test_ms; ts_rounds(root,3); assert(g_ts.state == TS_ARMED);
+    g_st.open = 0; ts_rounds(root,15); assert(g_ts.state == TS_FIND);
+    while (g_ts.state == TS_FIND) ts_rounds(root,1);
+    assert(g_ts.state == TS_RUN && !g_ts.units && g_ts.at == -1);
+    ts_rounds(root,30); assert(g_ts.at > 0);
+    /* somewhere in the middle a setting differs; a fault in a step is that step's */
+    while (g_ts.step[g_ts.at].what != TS_OFF) ts_rounds(root,1);
+    u32 row = g_ts.step[g_ts.at].arg; assert(*st_value(row) != kept[row]);
+    g_fault_ours++; while (g_ts.step[g_ts.at].what == TS_OFF) ts_rounds(root,1);
+    assert(g_ts.problems == 1 && strstr(g_ts.said[0],g_st_rows[row].label) && *st_value(row) == kept[row]);
+    assert(!ts_rounds(root,3000) && g_ts.state == TS_SHOW && g_ts.problems == 1);
+    for (u32 i = 0; i < ST_ROWS; i++) assert(*st_value(i) == kept[i] && *g_st_rows[i].value == ran[i]);
+    assert(g_los_controls == controls && !g_rule_on);
+    /* a feature that cannot run is found; the menu in the middle puts everything back */
+    u32 labels = 0; while (g_st_rows[labels].value != (u32 *)&g_label_redesign) labels++;
+    g_live_ok[labels] = 0; g_st_want[labels] = 1; live_apply();
+    ts_arm(); ts_rounds(root,3000); assert(g_ts.state == TS_SHOW && g_ts.problems == 1 && strstr(g_ts.said[0],g_st_rows[labels].label));
+    g_live_ok[labels] = 1; live_apply();
+    for (u32 i = 0; i < ST_ROWS; i++) kept[i] = *st_value(i);
+    ts_arm(); while (g_ts.state != TS_RUN || g_ts.at < 0 || g_ts.step[g_ts.at].what != TS_OFF) ts_rounds(root,1);
+    g_st.open = 1; g_st.tick = test_ms+100; ts_rounds(root,1); assert(g_ts.state == TS_IDLE);
+    for (u32 i = 0; i < ST_ROWS; i++) assert(*st_value(i) == kept[i]);
+    g_st.open = 0;
+    /* and so does the end of the battle. With units: one helicopter and a group, each handed over, in the plan */
+    ts_arm(); while (g_ts.state != TS_RUN || g_ts.at < 0 || g_ts.step[g_ts.at].what != TS_OFF) ts_rounds(root,1);
+    ts_hud(0,0); assert(g_ts.state == TS_IDLE); for (u32 i = 0; i < ST_ROWS; i++) assert(*st_value(i) == kept[i]);
+    g_ts.units = 3; ts_plan(); assert(g_ts.n < TS_STEPS && g_ts.step[0].what == TS_ALL && g_ts.step[1].what == TS_UNIT);
+    u32 total = 0; for (int i = 0; i < g_ts.n; i++) total += g_ts.step[i].ms;
+    u32 from, n; assert(ts_enter(&g_ts.step[0],&from,&n) && !from && n == 3 && ts_enter(&g_ts.step[3],&from,&n) && from == 1 && n == 1);
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].kind == ST_TOGGLE) *st_value(i) = 1;
+    live_apply(); g_st_battle = 0; memset(&g_ts,0,sizeof g_ts);
+    printf("self-test: %u seconds with units; every switch off and on, all back after the end, the menu and the battle's end\n",total/1000);
+}
+
 static void income_unchanged(void)
 {
     for (u32 i = 0; i < 3; i++)
@@ -1733,7 +1786,7 @@ int main(void)
     assert(mmap((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
-    panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); live_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
+    panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); live_checks(); self_test_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
     panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); sync_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
