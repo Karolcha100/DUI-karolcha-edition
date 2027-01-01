@@ -144,7 +144,7 @@ static void st_draw_page(u8 *w, void *ctx)
     if (!drawer || !(s > 0 && s <= 8) || !st_visible(w,s,seen,g_st.at)) return;
     memcpy(g_st.rect,r,16); memcpy(g_st.seen,seen,16); g_st.s = s;
     if (!st_lay_out()) return;
-    g_load_us = g_los_load_us;
+    g_load_us = g_los_load_us; st_preset_now();
     st_log_page(page,r,seen,g_st.at,s);
     pf_load_once();
     pdraw d = {drawer,ctx,g_st.l.s,0,0};
@@ -337,7 +337,13 @@ static int st_input(const void *w, u8 *event)
         *value = c%ST_LINE_CELLS;
         for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == value) st_save((int)i);
     }
-    else if (action >= ST_CELL0 && g_st.sub == ST_SIGHT) { int row = st_mode((u32)(action-ST_CELL0)); if (row >= 0) { st_save(row); st_lay_out(); } }
+    else if (action >= ST_CELL0 && g_st.sub == ST_START) {
+        u32 p = (u32)(action-ST_CELL0);
+        if (p < ST_PRESETS) for (u32 k = 0; k < ST_PRESET_PARTS; k++) for (u32 i = 0; i < ST_ROWS; i++)
+            if (g_st_rows[i].value == g_st_presets[k].value && *st_value(i) != g_st_presets[k].set[p]) { *st_value(i) = g_st_presets[k].set[p]; st_save((int)i); }
+        st_lay_out();
+    }
+    else if (action >= ST_CELL0 && g_st.sub == ST_SIGHT) { int row = st_mode(ST_SIGHT,(u32)(action-ST_CELL0)); if (row >= 0) { st_save(row); st_lay_out(); } }
     else if (action >= ST_CELL0 && g_st.picking) {
         u32 kind = (u32)g_st.picking-1, c = (u32)(action-ST_CELL0);
         if (c < sd_count(kind) && c != g_sd_choice[kind]) {

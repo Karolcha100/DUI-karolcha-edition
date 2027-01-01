@@ -1461,8 +1461,18 @@ static void options_page_checks(void)
         st_click(w,g_st.l.down[font]); assert(!strcmp(saved[1],"font") && !saved[2][0]);
         st_click(w,g_st.l.up[font]); assert(!strcmp(saved[2],"BOMBARD_.ttf"));
         for (int n = 0; n < 9; n++) st_turn(w,g_st.l.body,120);
+        /* a ready-made one sets and saves all its parts, and is shown as chosen; the first puts them back */
+        {
+            u32 keep[ST_PRESET_PARTS]; for (u32 k = 0; k < ST_PRESET_PARTS; k++) keep[k] = *g_st_presets[k].value;
+            saved[1][0] = 0; st_click(w,g_st.l.cell[2]); st_frame(w);
+            assert(g_st_preset == 2 && !g_los_fine && g_los_pictures == 30 && g_los_range_m == 2500 && !g_orders_always && saved[1][0]);
+            st_click(w,g_st.l.cell[0]); st_frame(w); assert(g_st_preset == 0 && g_los_fine && g_los_pictures == 100 && g_orders_always);
+            saved[1][0] = 0; st_click(w,g_st.l.cell[0]); assert(!saved[1][0]);      /* nothing to change */
+            for (u32 k = 0; k < ST_PRESET_PARTS; k++) *g_st_presets[k].value = keep[k];
+            st_frame(w);
+        }
         /* a main switch's name on START opens its tab */
-        u32 panel_row = (u32)st_row_of(ST_START,0); float name[4] = {g_st.l.row[panel_row][0],g_st.l.row[panel_row][1],g_st.l.row[panel_row][0]+20,g_st.l.row[panel_row][3]};
+        u32 panel_row = (u32)st_row_of(ST_START,1); float name[4] = {g_st.l.row[panel_row][0],g_st.l.row[panel_row][1],g_st.l.row[panel_row][0]+20,g_st.l.row[panel_row][3]};
         st_click(w,name); assert(g_st.sub == ST_PANELS); st_frame(w); assert(g_st.l.shown == ST_PANELS && g_st.l.row[detail][2] > 0);
         /* RESET THIS TAB: two clicks on it, and nothing in between; only this tab's settings, each into dui.ini */
         for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].kind != ST_SOUND) g_st_default[i] = *st_value(i);

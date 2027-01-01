@@ -17,7 +17,7 @@
 #define WGMOD_LOS_SMOOTH_H
 IMPORT void WINAPI Sleep(u32);
 #define LOS_SM_SIDE     1024            /* the lattice wraps round: a radius of 7000 m takes 2*511 points */
-#define LOS_SM_PERIOD   24              /* ms: sights start at most this often */
+#define LOS_SM_PERIOD   (24+(LOS_SM_ROUND-10)*2)   /* ms: sights start at most this often, 24 at the full rate */
 #define LOS_SM_AT(x,y)  ((((u32)(y)) & (LOS_SM_SIDE-1))*LOS_SM_SIDE+(((u32)(x)) & (LOS_SM_SIDE-1)))
 #define LOS_SM_BLOCK    16
 #define LOS_SM_QUADS    (2560*64)
@@ -27,7 +27,7 @@ IMPORT void WINAPI Sleep(u32);
 #define LOS_SM_LEAST    24              /* ms: the way to a new sight takes as long as the last one was ago, within these */
 #define LOS_SM_LONGEST  260
 #define LOS_SM_THREADS  4
-#define LOS_SM_ROUND    10              /* ms: a round starts at most this often */
+#define LOS_SM_ROUND    (1000/(g_los_pictures < 15 ? 15u : g_los_pictures))              /* ms: a round starts at most this often */
 #define LOS_SM_FRESH    400             /* ms without a new request: nothing is drawn */
 
 typedef struct { float p[4][3]; u32 colour; } los_recorded_quad;
@@ -35,7 +35,7 @@ typedef struct { u32 opacity, metres, grid, edge, end; float units; } los_smooth
 typedef struct {
     los_world_job world;
     los_smooth_look look;
-    u32 id, mode;
+    u32 id, mode, fine;
     u32 eyes; float eye[LOS_EYES_MOST][3], apart;                 /* of a squad in a building, 0 for others; how far they lie from world.eye */
     struct { float at[3]; u32 real; } check[LOS_SM_CHECKS];      /* last: not part of what makes two requests differ */
 } los_smooth_job;
@@ -92,7 +92,8 @@ static float los_smooth_between(const los_world_job *job, int ax, int ay, int bx
 }
 
 /* The work is split by directions, then by the lattice's rows: part k of `of`. */
-static struct { los_smooth_sight *to; int edges; } g_sm_part;
+enum { LOS_SM_ALL, LOS_SM_SECOND, LOS_SM_BETWEEN, LOS_SM_SEARCH };      /* stages of the points */
+static struct { los_smooth_sight *to; int stage; } g_sm_part;
 static void los_smooth_lines(u32 k, u32 of)
 { for (u32 n = g_sm_part.to->job.world.spokes, i = n*k/of; i < n*(k+1)/of; i++) los_world_spoke_make(g_sm_see,i); }
 
@@ -106,13 +107,24 @@ static void los_smooth_edge(const los_world_job *job, los_smooth_point *p, int x
     if (rest < p[b].want) p[b].want = rest;
 }
 
+/* The quick way ([los] fine=0): a point between others of every second row and column that agree is as they are; 0 when they do
+ * not, or one of them is not there. What is smaller than two steps, 28 m, can go unseen. */
+static u32 los_smooth_agreed(const los_smooth_point *p, const int *centre, int n, int x, int y)
+{
+    int x0 = x & ~1, x1 = x0+((x & 1) << 1), y0 = y & ~1, y1 = y0+((y & 1) << 1);
+    if (x0 < centre[0]-n || y0 < centre[1]-n || x1 > centre[0]+n || y1 > centre[1]+n) return 0;
+    u32 a = p[LOS_SM_AT(x0,y0)].raw;
+    return (a == 1 || a == 2) && p[LOS_SM_AT(x1,y0)].raw == a && p[LOS_SM_AT(x0,y1)].raw == a && p[LOS_SM_AT(x1,y1)].raw == a ? a : 0;
+}
+
 static void los_smooth_points(u32 k, u32 of)
 {
     los_smooth_sight *to = g_sm_part.to;
     const los_world_job *job = &to->job.world; const int *centre = to->centre; int n = to->n;
     los_smooth_point *point = to->point;
     int first = centre[1]-n+(2*n+1)*(int)k/(int)of, last = centre[1]-n+(2*n+1)*(int)(k+1)/(int)of-1;
-    if (g_sm_part.edges) {      /* within its own rows; those between two parts come after */
+    int stage = g_sm_part.stage;
+    if (stage == LOS_SM_SEARCH) {      /* within its own rows; those between two parts come after */
         for (int y = first; y <= last; y++) for (int x = centre[0]-n; x <= centre[0]+n; x++) {
             if (x < centre[0]+n) los_smooth_edge(job,point,x,y,0);
             if (y < last) los_smooth_edge(job,point,x,y,1);
@@ -123,6 +135,8 @@ static void los_smooth_points(u32 k, u32 of)
     guard *= guard;
     for (int y = first; y <= last; y++) for (int x = centre[0]-n; x <= centre[0]+n; x++) {
         los_smooth_point *p = &point[LOS_SM_AT(x,y)];
+        int second = !((x | y) & 1);
+        if (stage == LOS_SM_SECOND ? !second : stage == LOS_SM_BETWEEN && second) continue;
         float dx = (float)x*LOS_WORLD_STEP-job->eye[0], dy = (float)y*LOS_WORLD_STEP-job->eye[1];
         p->raw = 0;
         if (dx*dx+dy*dy > guard) continue;
@@ -130,7 +144,8 @@ static void los_smooth_points(u32 k, u32 of)
         float z = i < g_world.w && j < g_world.h ? g_world_height[j*g_world.w+i] : LOS_WORLD_NONE;
         if (z >= LOS_WORLD_NONE) { p->raw = 3; continue; }
         p->z = z; p->want = LOS_SM_WHOLE;
-        p->raw = (unsigned short)los_smooth_state(job,dx,dy,z+g_los_ground_offset[2]);
+        u32 agreed = stage == LOS_SM_BETWEEN ? los_smooth_agreed(point,centre,n,x,y) : 0;
+        p->raw = (unsigned short)(agreed ? agreed : los_smooth_state(job,dx,dy,z+g_los_ground_offset[2]));
     }
 }
 
@@ -516,8 +531,9 @@ static int los_smooth_see(void)
             QueryPerformanceCounter(&start);
             los_smooth_share(los_smooth_lines,parts);
             QueryPerformanceCounter(&middle);
-            g_sm_part.edges = 0; los_smooth_share(los_smooth_points,parts);
-            g_sm_part.edges = 1; los_smooth_share(los_smooth_points,parts);
+            g_sm_part.stage = next.fine ? LOS_SM_ALL : LOS_SM_SECOND; los_smooth_share(los_smooth_points,parts);
+            if (!next.fine) { g_sm_part.stage = LOS_SM_BETWEEN; los_smooth_share(los_smooth_points,parts); }
+            g_sm_part.stage = LOS_SM_SEARCH; los_smooth_share(los_smooth_points,parts);
             for (u32 k = 1; k < parts; k++) {
                 int y = to->centre[1]-to->n+(2*to->n+1)*(int)k/(int)parts-1;
                 for (int x = to->centre[0]-to->n; x <= to->centre[0]+to->n; x++) los_smooth_edge(job,to->point,x,y,1);
@@ -679,7 +695,8 @@ static int los_smooth_submit(const los_ground_context *g, u32 id, u32 mode, floa
     memset(job,0,sizeof *job);
     los_world_fill(&job->world,g,radius);
     job->look = (los_smooth_look){g_los_overlay_opacity,g_los_overlay_grid_metres,g_co[CO_GRID],g_co[CO_EDGE],(u32)(g_los_end_ring != 0),los_units_per_metre()};
-    job->id = id; job->mode = mode;
+    job->id = id; job->mode = mode; job->fine = g_los_fine != 0;
+    if (!job->fine) job->world.spokes /= 2;
     if (g->garrison.count) {                 /* picked anew only for another building, or when a position is lost */
         static los_garrison of; static float eye[LOS_EYES_MOST][3], apart, from[2]; static u32 n;
         if (!n || !los_garrison_equal(&of,&g->garrison) || from[0] != g->eye[0] || from[1] != g->eye[1]) { of = g->garrison; from[0] = g->eye[0]; from[1] = g->eye[1]; n = los_eyes_pick(&of,g->eye,eye,&apart); }

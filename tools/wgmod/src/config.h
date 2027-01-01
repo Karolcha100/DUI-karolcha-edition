@@ -23,6 +23,8 @@ enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH };
 static u32 g_los_mode = LOS_SMOOTH;
 static const char *const g_los_mode_ini[] = {"exact","grid","smooth"};
 static int g_los_smooth = 1;    /* one surface with a gliding edge, from a copy of the world (los_smooth.h) */
+static int g_los_fine = 1;      /* [los] fine: the smooth sight at every point and in all directions; 0: some 40% less work (los_smooth.h) */
+static u32 g_los_pictures = 100; /* [los] pictures: of the smooth sight a second, at most */
 static u32 g_los_threads = 2; /* [los] threads: how many work on it, 1..4 (los_smooth.h) */
 static u32 g_los_mark_size = 70, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
 static u32 g_los_range_m = 3500; /* [los] range_m: how far hidden ground is drawn, past what the unit itself can spot; 0: that far */
@@ -155,6 +157,9 @@ static void load_settings(const char *path)
     g_los_mode = LOS_SMOOTH;
     for (u32 i = 0; i < 3; i++) { const char *a = mode, *b = g_los_mode_ini[i]; while (*a && *a == *b) a++, b++; if (!*a && !*b) g_los_mode = i; }
     if (!config_has("mode",path)) g_los_mode = !config_old("fast",1,path) ? LOS_EXACT : !config_old("smooth",1,path) ? LOS_GRID : LOS_SMOOTH;
+    g_los_fine = (int)GetPrivateProfileIntA("los", "fine", 1, path) != 0;
+    g_los_pictures = GetPrivateProfileIntA("los", "pictures", 100, path);
+    if (g_los_pictures < 15 || g_los_pictures > 100) g_los_pictures = 100;
     g_los_threads = GetPrivateProfileIntA("los", "threads", 2, path);
     if (g_los_threads < 1 || g_los_threads > 4) g_los_threads = 2;
     g_los_mark_size = GetPrivateProfileIntA("los", "mark_size", 70, path);

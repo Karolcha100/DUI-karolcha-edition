@@ -70,7 +70,7 @@ static int g_rail_wide = 1;
 #include "../src/rail_layout.h"
 static int g_rail_redraw = 1, g_rail_timer = 1, g_los_overlay = 1, g_los_alt_double_tap = 1;
 static u32 g_los_overlay_opacity = 100, g_los_overlay_grid_metres = 100, g_los_overlay_cells = 512, g_los_overlay_budget = 3000;
-static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once, g_watch_bell = 1, g_watch_eyes = 1, g_rail_ruler = 1, g_los_several = 1, g_los_end_ring = 1; enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH }; static u32 g_los_mode = LOS_SMOOTH, g_los_range_m = 3500; static const char *const g_los_mode_ini[] = {"exact","grid","smooth"}; static u32 g_los_spots_width = 100, g_los_threads = 2, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_mark_unit = 1;
+static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once, g_watch_bell = 1, g_watch_eyes = 1, g_rail_ruler = 1, g_los_several = 1, g_los_end_ring = 1; enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH }; static int g_los_fine = 1; static u32 g_los_pictures = 100, g_los_mode = LOS_SMOOTH, g_los_range_m = 3500; static const char *const g_los_mode_ini[] = {"exact","grid","smooth"}; static u32 g_los_spots_width = 100, g_los_threads = 2, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_mark_unit = 1;
 static u32 g_label_tile_scale = 100, g_label_tile_name_ms = 500;
 static int g_orders_queued_routes = 1, g_orders_targets = 1, g_orders_incoming = 1, g_start_airport = 1, g_start_groups, g_start_3d, g_selection = 1, g_minimap_compass = 1, g_income_decimals = 1, g_countdown = 1, g_weapon_icons, g_orders = 1, g_artillery = 1, g_orders_always, g_air_bombs = 1, g_air_path = 1, g_air_heli_path = 1, g_air_alert = 1;
 static int g_label_redesign = 1, g_label_tiles = 1, g_label_lock_tile = 1, g_label_crit_line = 1, g_label_stun_stripes = 1, g_label_morale_ring = 1;
@@ -168,7 +168,7 @@ static void steps(void)
     }
     for (u32 i = 0; i < ST_ROWS; i++) {   /* every step can be reached, and both directions end */
         const st_row *r = &g_st_rows[i];
-        if (r->kind == ST_MODES) { CHECK(st_next(r, 2, 1) == 2 && r->hi < ST_MODES_MOST && r->value == &g_los_mode); continue; }
+        if (r->kind == ST_MODES) { CHECK(st_next(r, 2, 1) == 2 && r->hi < ST_MODES_MOST && (r->value == &g_los_mode || r->value == &g_st_preset)); continue; }
         if (r->kind == ST_ARROW || r->kind == ST_CELLS) { CHECK(st_next(r, 2, 1) == 2 && r->sub == ST_ARROWS); continue; }
         if (r->kind == ST_TOGGLE) { CHECK(st_next(r, 0, 1) == 1 && st_next(r, 1, 1) == 0); continue; }
         if (r->kind == ST_SOUND) {
@@ -259,7 +259,7 @@ static void clicks(void)
     /* START has the main switches first; their names lead to their tabs, their buttons work there as on those */
     CHECK(st_arrange(&o, page, screen, 1, 1, ST_START, 0));
     for (int k = 0; k < ST_MAINS; k++) {
-        u32 i = (u32)st_row_of(ST_START, k);
+        u32 i = (u32)st_row_of(ST_START, k+1);
         CHECK(st_is_main(i) && g_st_rows[i].kind == ST_TOGGLE && g_st_rows[i].sub != ST_START);
         if (o.row[i][2] > 0) CHECK(st_hit(&o, o.row[i][0]+3, o.row[i][1]+3) == ST_SUB0+g_st_rows[i].sub && click(&o, o.up[i]) == ST_UP0+(int)i);
     }
@@ -539,6 +539,27 @@ static void save(const char *path)
     fclose(f);
 }
 
+/* START's ready-made settings: every part is a row with that step, the first is what ships, and each one costs less. */
+static void presets(void)
+{
+    const float page[4] = {500, 200, 1100, 800}, screen[4] = {0, 0, 1600, 1200};
+    u32 keep[ST_PRESET_PARTS]; int cost[ST_PRESETS], top; st_layout l;
+    for (u32 k = 0; k < ST_PRESET_PARTS; k++) keep[k] = *g_st_presets[k].value;
+    for (u32 p = ST_PRESETS; p-- > 0;) {
+        for (u32 k = 0; k < ST_PRESET_PARTS; k++) {
+            u32 i = 0; while (i < ST_ROWS && g_st_rows[i].value != g_st_presets[k].value) i++;
+            CHECK(i < ST_ROWS && g_st_rows[i].when == ST_LIVE);
+            if (i < ST_ROWS && st_slides(&g_st_rows[i])) CHECK(st_step(&g_st_rows[i], st_step_near(&g_st_rows[i], g_st_presets[k].set[p])) == g_st_presets[k].set[p]);
+            *g_st_presets[k].value = g_st_presets[k].set[p];
+        }
+        st_preset_now(); CHECK(g_st_preset == p); cost[p] = st_load_all(&top);
+        CHECK(st_arrange(&l, page, screen, 1, 1, ST_START, 0) && l.cell[p][2] > 0 && click(&l, l.cell[p]) == ST_CELL0+(int)p);
+    }
+    CHECK(cost[0] > cost[1] && cost[1] > cost[2] && st_load_level(cost[0]) == 2 && st_load_level(cost[2]) == 1);
+    g_los_pictures = 45; st_preset_now(); CHECK(g_st_preset == ST_PRESETS);
+    for (u32 k = 0; k < ST_PRESET_PARTS; k++) *g_st_presets[k].value = keep[k];
+}
+
 /* SIGHT shows a mode's own settings with it, and its cells pick the mode. */
 static void modes(void)
 {
@@ -549,7 +570,7 @@ static void modes(void)
         g_los_mode = (m+1)%3;
         CHECK(st_arrange(&l, page, screen, 1, 1, ST_SIGHT, 0) && l.row[row][2] > 0 && l.cell[2][2] <= l.row[row][2] && l.cell[1][0] > l.cell[0][2] && !l.cell[3][2]);
         int hit = click(&l, l.cell[m]);
-        CHECK(hit == ST_CELL0+(int)m && st_apply(hit) == -1 && st_mode(m) == (int)row && g_los_mode == m && st_mode(m) == -1 && st_mode(3) == -1);
+        CHECK(hit == ST_CELL0+(int)m && st_apply(hit) == -1 && st_mode(ST_SIGHT,m) == (int)row && g_los_mode == m && st_mode(ST_SIGHT,m) == -1 && st_mode(ST_SIGHT,3) == -1);
         int smooth = m == LOS_SMOOTH;
         CHECK(on_tab(ST_SIGHT, threads) == smooth && on_tab(ST_SIGHT, ring) == smooth && on_tab(ST_SIGHT, cells) == !smooth && on_tab(ST_SIGHT, budget) == !smooth && on_tab(ST_SIGHT, range));
         sbuf b = SBUF(24); st_ini_text(&b, row); CHECK(!strcmp(b.b, g_los_mode_ini[m]));
@@ -561,7 +582,7 @@ int main(void)
     for (u32 k = 0; k < EQ_KINDS; k++) es_parse(&g_events_sound[k], k, eq_default_sounds[k], g_dir);
     sd_refresh();
     st_remember("BOMBARD_.ttf", -1); st_note_defaults(); ln_defaults(g_ln); st_ln_load();
-    steps(); defaults(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds(); modes();
+    steps(); defaults(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds(); modes(); presets();
     fill(0, 0, W, H, 0x5B6650);
     u32 compass = at("minimap","compass"), los = at("los","enabled"), opacity = at("los","opacity");
     g_st_want[compass] = 0; g_st_want[at("panel","font")] = 0;

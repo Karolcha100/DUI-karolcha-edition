@@ -66,6 +66,26 @@ static const char *const g_st_objective_names[] = {"BY SIDE","BLUE","RED"}, *con
 #define ST_MODES_MOST 4
 static const char *const g_los_mode_names[] = {"EXACT","GRID","SMOOTH"};
 
+/* START: settings for a stronger or a weaker computer, all at once. g_st_preset is the one that is set just now, worked out from
+ * them (st_preset_now), or 3 when they are mixed; it has no line of its own in dui.ini. The first is what the mod comes with. */
+#define ST_PRESETS 3
+static u32 g_st_preset;
+static const char *const g_st_preset_names[] = {"BEST","BALANCED","OLDER PC","-"};
+static const struct { u32 *value; u32 set[ST_PRESETS]; } g_st_presets[] = {
+    {&g_los_mode,{LOS_SMOOTH,LOS_SMOOTH,LOS_SMOOTH}}, {(u32 *)&g_los_fine,{1,0,0}}, {&g_los_pictures,{100,60,30}}, {&g_los_threads,{2,2,2}},
+    {&g_los_range_m,{3500,3500,2500}}, {&g_los_overlay_grid_metres,{0,0,0}},
+    {(u32 *)&g_orders_always,{1,1,0}}, {(u32 *)&g_orders_queued_routes,{1,1,0}},
+};
+#define ST_PRESET_PARTS (sizeof g_st_presets/sizeof g_st_presets[0])
+static void st_preset_now(void)
+{
+    for (g_st_preset = 0; g_st_preset < ST_PRESETS; g_st_preset++) {
+        u32 k = 0;
+        while (k < ST_PRESET_PARTS && *g_st_presets[k].value == g_st_presets[k].set[g_st_preset]) k++;
+        if (k == ST_PRESET_PARTS) return;
+    }
+}
+
 /* ARROWS: a row for each kind of arrow with a sample of it, as SOUNDS has one for each event. A click opens that arrow (g_ln_open):
  * its style and its arrowheads, each from a line of cells to click, then width and so on. Those rows edit g_ln_edit, a copy of
  * the opened one's look (line_style.h); a change goes from there into g_ln and dui.ini (settings.h, st_save_arrow).
@@ -85,6 +105,7 @@ _Static_assert(LN_STYLES == ST_LINE_CELLS && LN_HEADS+1 == ST_LINE_CELLS, "cells
     {ST_ARROWS,group,"arrows",key,label,hint,ST_COLOR,ST_LIVE,&var,0,0,0,0,0,0,0,1,{0},0}
 
 static const st_row g_st_rows[] = {
+    ST_MODE(ST_START,"PERFORMANCE","","","Ready-made settings","Sets mode, range, detail and pictures of the line of sight, its grid, and the orders of units not selected. Each can still be changed by itself.",g_st_preset,g_st_preset_names,g_st_preset_names,2),
     ST_STEPS(ST_START,"SIZE AND FONT","panel","menu_scale","Size of this menu","On top of the game's HUD size. The page scrolls: mouse wheel or the bar on the right.",ST_PERCENT,g_menu_scale,0,0,0,100,200,10),
     ST_STEPS(ST_START,0,"panel","scale","Panel and rail size","The unit panel and the right-side rail, on top of the game's HUD size.",ST_PERCENT,g_panel_scale,0,0,0,75,200,5),
     ST_PICK(ST_START,0,"panel","font","Font","Bombardier is the game's font. Its file is not included; without it the built-in font is used.",g_st_font,g_st_font_names,g_st_font_ini,1),
@@ -118,6 +139,8 @@ static const st_row g_st_rows[] = {
     ST_LIST(ST_SIGHT,0,"los","range_m","Drawing range","How far hidden ground is drawn. Nobody spots past 3500 m; only SMOOTH goes on from there. A ring marks how far the unit itself spots.",ST_METRES,g_los_range_m,&g_los_overlay,"SPOTS",0,8,0,2000,2500,3000,3500,4500,5500,7000),
     ST_SWITCH(ST_SIGHT,0,"los","end_ring","Circle where it ends","Around everything that is drawn.",ST_LIVE,g_los_end_ring,&g_los_overlay),
     ST_STEPS(ST_SIGHT,0,"los","threads","Processor threads","1: one does it all. 2: smoother. 3 and 4 share the work of a large circle, for processors with cores to spare.",ST_NUMBER,g_los_threads,&g_los_overlay,0,0,1,4,1),
+    ST_SWITCH(ST_SIGHT,0,"los","fine","Fine detail","Off: some 40% less work for the processor. Hidden spots smaller than 28 m can be missed.",ST_LIVE,g_los_fine,&g_los_overlay),
+    ST_LIST(ST_SIGHT,0,"los","pictures","Pictures a second","At most. Fewer leave more of the processor to the game, and the edge glides less smoothly.",ST_NUMBER,g_los_pictures,&g_los_overlay,0,0,5,15,30,45,60,100),
     ST_LIST(ST_SIGHT,0,"los","cells","Terrain detail","Lower values update faster, with coarser edges.",ST_NUMBER,g_los_overlay_cells,&g_los_overlay,0,0,6,64,128,192,256,384,512),
     ST_STEPS(ST_SIGHT,0,"los","budget_us","Time per frame","More makes it follow faster and may lower the frame rate.",ST_THOUSANDTHS,g_los_overlay_budget,&g_los_overlay,0," ms",1000,10000,1000),
     ST_STEPS(ST_SIGHT,0,"los","opacity","Shading strength","Hidden ground only; rings and outlines stay as they are.",ST_PERCENT,g_los_overlay_opacity,&g_los_overlay,0,0,10,100,10),
@@ -268,6 +291,8 @@ static int st_load(u32 i, u32 v)
     if (var == &g_los_overlay_grid_metres) return !v ? 0 : v <= 25 ? 3 : v <= 50 ? 2 : 1;
     if (var == &g_los_mode) return v == LOS_EXACT ? 3 : 1;
     if (var == &g_los_range_m) return !v ? 0 : v <= 3500 || !smooth ? 1 : v <= 5500 ? 2 : 3;
+    if (var == (const u32 *)&g_los_fine) return !smooth ? 0 : v ? 1 : 0;
+    if (var == &g_los_pictures) return !smooth ? 0 : v > 60 ? 1 : 0;
     if (var == &g_los_threads) return !smooth ? 0 : v > 2 ? 2 : 1;
     if (var == &g_los_overlay_cells) return smooth ? 0 : v > 256 ? 2 : v > 128 ? 1 : 0;
     if (var == &g_los_overlay_budget) return smooth ? 0 : v > 4000 ? 3 : v > 2000 ? 2 : 1;
@@ -276,7 +301,7 @@ static int st_load(u32 i, u32 v)
 }
 #define ST_LOAD_MOST 14       /* parts of the bar at the top */
 static const char *const g_st_loads[4] = {"NONE","LOW","MEDIUM","HIGH"};
-static int st_load_level(int sum) { return !sum ? 0 : sum <= 5 ? 1 : sum <= 9 ? 2 : 3; }
+static int st_load_level(int sum) { return !sum ? 0 : sum <= 5 ? 1 : sum <= 10 ? 2 : 3; }
 static int st_blocker(u32 i, int now); static int st_hidden(u32 i);
 /* Of all that is switched on; *most: the row that costs the most, or -1. */
 static int st_load_all(int *most)
@@ -402,6 +427,7 @@ static u32 st_default(u32 i)
 static int st_changed(u32 i)
 {
     if (g_st_rows[i].kind == ST_ARROW) { u32 k = st_ln_row(&g_st_rows[i]); return k < LN_COUNT && st_ln_changed(k); }
+    if (g_st_rows[i].value == &g_st_preset) return 0;       /* its parts are on their own tabs */
     u32 d = st_default(i); return *st_value(i) != d && !(g_st_rows[i].kind == ST_SOUND && d == ~0u); }
 
 /* A number's steps in order: how many, the k-th, and which is nearest to v. */
@@ -449,14 +475,18 @@ static int st_hidden(u32 i)
 {
     const u32 *var = g_st_rows[i].value;
     int smooth = g_los_mode == LOS_SMOOTH;
-    return var == &g_los_overlay_cells || var == &g_los_overlay_budget ? smooth : var == &g_los_threads || var == (const u32 *)&g_los_end_ring ? !smooth : 0;
+    return var == &g_los_overlay_cells || var == &g_los_overlay_budget ? smooth : var == &g_los_threads || var == &g_los_pictures || var == (const u32 *)&g_los_fine || var == (const u32 *)&g_los_end_ring ? !smooth : 0;
 }
 /* The k-th row of the sub-tab, or -1. */
 static int st_row_of(int sub, int k)
 {
-    if (sub == ST_START) { if (k < ST_MAINS) return st_main_row(k); k -= ST_MAINS; }
+    if (sub == ST_START) {        /* the ready-made settings, the main switches, and then its own rows */
+        if (!k--) for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == &g_st_preset) return (int)i;
+        if (k < ST_MAINS) return st_main_row(k);
+        k -= ST_MAINS;
+    }
     for (u32 i = 0; i < ST_ROWS; i++) {
-        if (g_st_rows[i].sub != sub || st_hidden(i)) continue;
+        if (g_st_rows[i].sub != sub || st_hidden(i) || g_st_rows[i].value == &g_st_preset) continue;
         if (sub == ST_ARROWS && (g_st_rows[i].kind == ST_ARROW) != !g_ln_open) continue;     /* the list, or the opened one */
         if (!k--) return (int)i;
         if (sub != ST_ALERTS) continue;
@@ -663,7 +693,7 @@ static int st_hit(const st_layout *l, float x, float y)
         for (int c = 0; c < SD_MOST; c++) if (pl_in(l->cell[c],x,y)) return ST_CELL0+c;
         return ST_NONE;
     }
-    if (l->open && l->shown == ST_SIGHT) for (int c = 0; c < ST_MODES_MOST; c++) if (pl_in(l->cell[c],x,y)) return ST_CELL0+c;
+    if (l->open && (l->shown == ST_SIGHT || l->shown == ST_START)) for (int c = 0; c < ST_MODES_MOST; c++) if (pl_in(l->cell[c],x,y)) return ST_CELL0+c;
     if (l->open && l->shown == ST_ARROWS && g_ln_open) {
         if (pl_in(l->back,x,y)) return ST_BACK;
         for (int c = 0; c < 2*ST_LINE_CELLS; c++) if (pl_in(l->cell[c],x,y)) return ST_CELL0+c;
@@ -713,9 +743,9 @@ static int st_apply(int hit)
 }
 
 /* A mode's cell clicked: the row that changed, or -1. */
-static int st_mode(u32 c)
+static int st_mode(int sub, u32 c)
 {
-    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].kind == ST_MODES && c <= g_st_rows[i].hi && *g_st_rows[i].value != c) { *g_st_rows[i].value = c; return (int)i; }
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].sub == sub && g_st_rows[i].kind == ST_MODES && c <= g_st_rows[i].hi && *g_st_rows[i].value != c) { *g_st_rows[i].value = c; return (int)i; }
     return -1;
 }
 

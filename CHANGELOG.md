@@ -2,6 +2,10 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
+## Next version
+- **Ready-made settings for stronger and older computers.** START > "Ready-made settings": BEST is what the mod comes with, BALANCED works the line of sight out with less detail, and OLDER PC also draws it less often and less far, and shows orders of selected units only. Each setting can still be changed by itself.
+- **Two new settings for the smooth line of sight**, both under SIGHT: "Fine detail" (`[los] fine`), which takes some 40% off the work when off, and "Pictures a second" (`[los] pictures`, 15 to 100).
+
 ## v1.0-karolcha.10
 - **Smooth line of sight.** Hidden ground is now one surface with a rounded edge instead of squares. It is worked out from where you see the vehicle, not from the five places a second the game moves it to, so the edge glides along with it. One to four processor threads do the work from a copy of the map, which is made at the start of a match: in two seconds on one computer, in about half a minute on a slower one. Until then you see the grid. Smoke counts as before. There are no grid lines on it by default; SIGHT > "Grid spacing" (`[los] grid_m`) brings them back. Squads in buildings have it too: what any firing position of their block sees. It needs about 100 MB of memory.
 

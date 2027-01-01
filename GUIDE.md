@@ -85,7 +85,7 @@ How hidden ground is drawn is up to you, under *SIGHT > "Mode"*:
 
 *"Drawing range"* goes up to 7000 m. Nobody spots ground units past 3500 m. Further out only SMOOTH goes on, and shows what a clear line would reach. A white circle marks the end.
 
-**If the frame rate drops**, look at the bar at the top of the options page and at the *COST* beside the settings. A wider grid, or none, helps the most.
+**If the frame rate drops**, or the computer is an older one, start with *START > "Ready-made settings"*: BEST, BALANCED or OLDER PC. For more, look at the bar at the top of the options page and at the *COST* beside the settings. A wider grid, or none, helps the most.
 
 ## Status tiles
 Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its name. *LABELS > "Tile names after"* sets how long, or switches it off. *LABELS > "Tile size"* scales the tiles apart from the label.
