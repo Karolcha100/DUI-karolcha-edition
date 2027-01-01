@@ -40,7 +40,7 @@ static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expe
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 0; }
-static int g_los_smooth, g_los_overlay, g_los_several = 1, g_los_full_range, g_los_mark_unit = 1;
+static u32 g_los_threads = 1, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_smooth, g_los_overlay, g_los_several = 1, g_los_full_range, g_los_mark_unit = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
@@ -51,18 +51,20 @@ static int g_orders, g_orders_incoming, g_orders_targets, g_orders_queued_routes
 #define IMPORT static
 static int with_thread;
 static HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), void *c, u32 d, u32 *e);
-static HANDLE WINAPI CreateEventA(void *a, BOOL b, BOOL c, const char *d) { (void)a; (void)b; (void)c; (void)d; return with_thread ? &with_thread : 0; }
+static HANDLE WINAPI CreateEventA(void *a, BOOL b, BOOL c, const char *d);
 static BOOL WINAPI SetEvent(HANDLE h);
 static u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms);
 static BOOL WINAPI CloseHandle(HANDLE h) { (void)h; return 1; }
 #ifndef FAN_THREADS
+static HANDLE WINAPI CreateEventA(void *a, BOOL b, BOOL c, const char *d) { (void)a; (void)b; (void)c; (void)d; return with_thread ? &with_thread : 0; }
+static void WINAPI Sleep(u32 ms) { (void)ms; }
 static HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), void *c, u32 d, u32 *e) { (void)a; (void)b; (void)run; (void)c; (void)d; (void)e; return 0; }
 static BOOL WINAPI SetEvent(HANDLE h) { (void)h; return 1; }
 static u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms) { (void)h; (void)ms; return 0; }
 #endif
 extern void *calloc(__SIZE_TYPE__, __SIZE_TYPE__); extern void free(void *);
 static BOOL WINAPI VirtualFree(void *p, u32 n, u32 k) { (void)n; (void)k; free(p); return 1; }
-static void WINAPI Sleep(u32 ms) { (void)ms; }
+static void WINAPI Sleep(u32 ms);
 static void *VirtualAlloc(void *p, u32 n, u32 a, u32 b) { (void)p; (void)a; (void)b; return calloc(1,n); }
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"

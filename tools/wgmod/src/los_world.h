@@ -182,6 +182,7 @@ static void los_world_finished(u32 wrong)
 
 static int los_smooth_thread(void);     /* los_smooth.h: starts it, 0 when it cannot be */
 static HANDLE g_smooth_event;
+static void los_smooth_wake(void);
 static float g_world_wanted[3]; static int g_world_wants;   /* an eye the window does not hold */
 
 /* On the thread that may ask the game, every callback. at: where the player is at work. */
@@ -203,7 +204,7 @@ static void los_world_step(const float *at)
         if (!__sync_bool_compare_and_swap(&g_world_lock,0,GetCurrentThreadId())) return;     /* the thread ends its round first */
         los_world_begin(*g_los_zone_map,units,around);
         __sync_lock_release(&g_world_lock);
-        if (g_world_zones == LOS_ZONES_ASKED) SetEvent(g_smooth_event);
+        if (g_world_zones == LOS_ZONES_ASKED) los_smooth_wake();
     }
     if (g_world.failed) return;
     if (g_world.ready) {

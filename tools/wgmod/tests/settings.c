@@ -70,7 +70,7 @@ static int g_rail_wide = 1;
 #include "../src/rail_layout.h"
 static int g_rail_redraw = 1, g_rail_timer = 1, g_los_overlay = 1, g_los_alt_double_tap = 1;
 static u32 g_los_overlay_opacity = 100, g_los_overlay_grid_metres = 100, g_los_overlay_cells = 512, g_los_overlay_budget = 3000;
-static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once, g_watch_bell = 1, g_watch_eyes = 1, g_rail_ruler = 1, g_los_several = 1, g_los_full_range = 1, g_los_smooth = 1, g_los_mark_unit = 1;
+static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once, g_watch_bell = 1, g_watch_eyes = 1, g_rail_ruler = 1, g_los_several = 1, g_los_full_range = 1, g_los_smooth = 1; static u32 g_los_threads = 2, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_mark_unit = 1;
 static u32 g_label_tile_scale = 100, g_label_tile_name_ms = 500;
 static int g_orders_queued_routes = 1, g_orders_targets = 1, g_orders_incoming = 1, g_start_airport = 1, g_start_groups, g_start_3d, g_selection = 1, g_minimap_compass = 1, g_income_decimals = 1, g_countdown = 1, g_weapon_icons, g_orders = 1, g_artillery = 1, g_orders_always, g_air_bombs = 1, g_air_path = 1, g_air_heli_path = 1, g_air_alert = 1;
 static int g_label_redesign = 1, g_label_tiles = 1, g_label_lock_tile = 1, g_label_crit_line = 1, g_label_stun_stripes = 1, g_label_morale_ring = 1;
@@ -156,6 +156,16 @@ static void steps(void)
     CHECK(st_next(opacity, 5, 1) == 10 && st_next(opacity, 5, -1) == 10 && st_next(opacity, 100, 1) == 100);
     CHECK(st_next(grid, 0, -1) == 0 && st_next(grid, 0, 1) == 25 && st_next(grid, 100, 1) == 200 && st_next(grid, 70, -1) == 50);
     CHECK(st_next(grid, 1000, 1) == 1000 && st_next(cells, 512, 1) == 512 && st_next(cells, 16, -1) == 16);
+    {   /* what it costs: the shipped settings are in the middle; less grid is less, and the slow way the most */
+        u32 grid_was = g_los_overlay_grid_metres; g_los_overlay_grid_metres = 25; int smooth_was = g_los_smooth, fast_was = g_los_fast; g_los_smooth = g_los_fast = 1;
+        int top, sum = st_load_all(&top);
+        CHECK(st_load_level(sum) == 2 && top >= 0 && g_st_rows[top].value == &g_los_overlay_grid_metres);
+        g_los_overlay_grid_metres = 0; int less = st_load_all(&top); CHECK(less < sum); g_los_overlay_grid_metres = 25;
+        g_los_smooth = 0; g_los_fast = 0; CHECK(st_load_all(&top) > sum && st_load_level(st_load_all(&top)) == 3); g_los_smooth = g_los_fast = 1;
+        int was = g_los_overlay; g_los_overlay = 0; CHECK(st_load_all(&top) < 3); g_los_overlay = was;
+        g_los_overlay_grid_metres = grid_was; g_los_smooth = smooth_was; g_los_fast = fast_was; g_load_us = 1400;
+        for (u32 i = 0; i < ST_ROWS; i++) for (u32 k = 0; k < 2; k++) { int c = st_load(i,k ? g_st_rows[i].hi : g_st_rows[i].lo); CHECK(c >= -1 && c <= 3); }
+    }
     for (u32 i = 0; i < ST_ROWS; i++) {   /* every step can be reached, and both directions end */
         const st_row *r = &g_st_rows[i];
         if (r->kind == ST_ARROW || r->kind == ST_CELLS) { CHECK(st_next(r, 2, 1) == 2 && r->sub == ST_ARROWS); continue; }
@@ -556,6 +566,17 @@ int main(void)
         CHECK(!g_pb_dropped);
         flush();
         save(k ? "build/settings-events.ppm" : "build/settings-hud.ppm");
+    }
+    for (int k = 0; k < 2; k++) {      /* SIGHT, with what it costs */
+        st_layout l;
+        g_los_overlay_grid_metres = 25;
+        fill(0, 0, W, H, 0x5B6650);
+        CHECK(st_arrange(&l, (float[4]){0, 0, 1200, 900}, (float[4]){25, 25, 1175, 875}, 1.35f, 1, ST_SIGHT, k*99));
+        pdraw d = {0, 0, l.s, 0, 0};
+        g_pb_n = g_pb_dropped = 0;
+        st_draw(&d, &l, ST_NONE, (int)at("los","threads"), 0, 0, 0); CHECK(!g_pb_dropped); flush();
+        save(k ? "build/settings-sight-end.ppm" : "build/settings-sight.ppm");
+        g_los_overlay_grid_metres = 100;
     }
     fill(0, 0, W, H, 0x5B6650);
     g_co[CO_REVERSE] = 0xFF35B5; g_co[CO_FAST] = 0x123456;

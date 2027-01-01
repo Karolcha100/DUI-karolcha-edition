@@ -4,6 +4,9 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
 
 ## Next version
 - **Smooth line of sight.** Hidden ground is now one surface with a rounded edge instead of squares, and the edge glides along as the unit moves rather than jumping from picture to picture. It is worked out on a thread of its own from a copy of the map, which is made in the first seconds of a match, so the game itself has less to do. Smoke counts as before. The grid lines stay, spaced by `[los] grid_m`; 0 leaves only the shading and its edge. Squads in buildings still use the earlier grid. It needs about 65 MB of memory. SIGHT > "Smooth line of sight" (`[los] smooth`) turns it off.
+- **Threads for the smooth line of sight.** One to four, two by default (SIGHT > "Threads for it", `[los] threads`). It can be changed during a match.
+- **The ring around the unit whose sight is shown follows the vehicle you see** instead of running ahead of it in jumps. Its size and how much it grows with distance can be set under SIGHT (`[los] mark_size`, `mark_scaling`).
+- **The options page shows what settings cost.** Settings that matter for the frame rate say NONE, LOW, MEDIUM or HIGH as they are set now. A bar at the top adds them up and names the largest. After a battle it also shows how long the mod's drawing on the ground took per frame. The bar is an estimate; that time is measured.
 
 ## v1.0-karolcha.9
 - **An ARROWS tab on the options page.** It lists every kind of arrow with a sample, flight paths of planes and helicopters included. Click one, or "All arrows", and pick from samples: a line, dashes, dots, or dashes and dots, and none to three arrowheads. Below are its width and strength, the size of the arrowheads, and a border in a colour of your choice. Arrows now come with a thin border by default, and a reverse with three arrowheads.

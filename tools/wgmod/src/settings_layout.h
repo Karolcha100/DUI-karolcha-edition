@@ -111,11 +111,14 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_SIGHT,0,"los","alt_double_tap","Double-tap left Alt keeps it open","Double-tap again to close it.",ST_LIVE,g_los_alt_double_tap,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,0,"los","several","With several units selected","Shows what one of them sees; Tab goes to the next stack. Off: follows the mouse.",ST_LIVE,g_los_several,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,0,"los","mark_unit","Ring around that unit","With several selected, a double ring under the one it is from. Tab goes to the next.",ST_LIVE,g_los_mark_unit,&g_los_several),
+    ST_STEPS(ST_SIGHT,0,"los","mark_size","Size of the ring","Of the double ring, near and far.",ST_PERCENT,g_los_mark_size,&g_los_mark_unit,0,0,50,300,10),
+    ST_STEPS(ST_SIGHT,0,"los","mark_scaling","Ring grows with distance","100%: stays as large when you zoom out. 0%: shrinks with the ground.",ST_PERCENT,g_los_mark_scaling,&g_los_mark_unit,"0%",0,0,100,10),
     ST_SWITCH(ST_SIGHT,0,"los","full_range","Past the unit's spotting range","The picture goes on to 3500 m, and a ring marks how far the unit itself spots. Off: it ends there.",ST_LIVE,g_los_full_range,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,0,"rail","wide","Layers always on the rail","A second column: a layer clicked on stays on for the selected unit without Alt.",ST_LIVE,g_rail_wide,&g_rail_redraw),
     ST_STEPS(ST_SIGHT,"LOOK","los","opacity","Shading strength","Hidden ground only; rings and outlines stay as they are.",ST_PERCENT,g_los_overlay_opacity,&g_los_overlay,0,0,10,100,10),
     ST_LIST(ST_SIGHT,0,"los","grid_m","Grid spacing","The grid over hidden ground.",ST_METRES,g_los_overlay_grid_metres,&g_los_overlay,"OFF",0,8,0,25,50,100,200,250,500,1000),
     ST_SWITCH(ST_SIGHT,"SPEED","los","smooth","Smooth line of sight","One surface whose edge glides with the unit, worked out on a thread of its own. Off: the grid as before.",ST_LIVE,g_los_smooth,&g_los_overlay),
+    ST_STEPS(ST_SIGHT,0,"los","threads","Threads for it","1: one does it all. 2: smoother. 3 and 4 share the work of a large circle, for processors with cores to spare.",ST_NUMBER,g_los_threads,&g_los_smooth,0,0,1,4,1),
     ST_SWITCH(ST_SIGHT,0,"los","fast","Fast line of sight","Full detail almost at once. Off: every point is asked of the game, which takes seconds.",ST_LIVE,g_los_fast,&g_los_overlay),
     ST_LIST(ST_SIGHT,0,"los","cells","Terrain detail","Lower values update faster, with coarser edges.",ST_NUMBER,g_los_overlay_cells,&g_los_overlay,0,0,6,64,128,192,256,384,512),
     ST_STEPS(ST_SIGHT,0,"los","budget_us","Time per frame","More makes it follow faster and may lower the frame rate.",ST_THOUSANDTHS,g_los_overlay_budget,&g_los_overlay,0," ms",1000,10000,1000),
@@ -247,6 +250,42 @@ static const st_row g_st_rows[] = {
 };
 #define ST_ROWS (sizeof g_st_rows/sizeof g_st_rows[0])
 
+/* What a setting costs as it is now: 0 nothing to speak of, 1 little, 2 some, 3 a lot, or -1 when it never matters. Estimates, from
+ * what matches logged: a 25 m grid is most of what the line of sight draws in a frame, and without the smooth mode the
+ * sight is worked out on the game's own thread. */
+static int st_load(u32 i, u32 v)
+{
+    const u32 *var = g_st_rows[i].value;
+    int smooth = g_los_smooth != 0;
+    if (var == &g_los_overlay_grid_metres) return !v ? 0 : v <= 25 ? 3 : v <= 50 ? 2 : 1;
+    if (var == (const u32 *)&g_los_smooth) return v ? 1 : 0;
+    if (var == &g_los_threads) return !smooth ? 0 : v > 2 ? 2 : 1;
+    if (var == (const u32 *)&g_los_fast) return smooth ? 0 : v ? 1 : 3;
+    if (var == &g_los_overlay_cells) return smooth ? 0 : v > 256 ? 2 : v > 128 ? 1 : 0;
+    if (var == &g_los_overlay_budget) return smooth ? 0 : v > 4000 ? 3 : v > 2000 ? 2 : 1;
+    if (var == (const u32 *)&g_los_full_range || var == (const u32 *)&g_orders_always || var == (const u32 *)&g_orders_queued_routes) return v ? 1 : 0;
+    return -1;
+}
+#define ST_LOAD_MOST 14       /* parts of the bar at the top */
+static const char *const g_st_loads[4] = {"NONE","LOW","MEDIUM","HIGH"};
+static int st_load_level(int sum) { return !sum ? 0 : sum <= 5 ? 1 : sum <= 9 ? 2 : 3; }
+static int st_blocker(u32 i, int now);
+/* Of all that is switched on; *most: the row that costs the most, or -1. */
+static int st_load_all(int *most)
+{
+    int sum = 0, top = 0;
+    *most = -1;
+    for (u32 i = 0; i < ST_ROWS; i++) {
+        int c = st_load(i,*g_st_rows[i].value);
+        if (c <= 0 || st_blocker(i,1) >= 0) continue;
+        sum += c;
+        if (c > top) { top = c; *most = (int)i; }
+    }
+    return sum > ST_LOAD_MOST ? ST_LOAD_MOST : sum;
+}
+/* Measured in the last battle: microseconds of each frame that the mod's drawing on the ground took (los_render_task.h). */
+static float g_load_us;      /* settings.h copies it */
+
 /* The switches of whole features. They stand out on their own tabs, and START has them all, each with the way to its tab. */
 #define ST_MAINS 8
 static const int *const g_st_main[ST_MAINS] = {&g_panel_redraw,&g_selection,&g_rail_redraw,&g_label_redesign,&g_los_overlay,&g_orders,&g_artillery,&g_events_enabled};
@@ -263,6 +302,8 @@ static int st_is_main(u32 i)
 
 #define ST_WIDTH  575
 #define ST_HEAD   36
+#define ST_LOAD   24     /* how much the settings cost, under the title */
+#define ST_TOP    (ST_HEAD+ST_LOAD)
 #define ST_SUB_H  26     /* one of the tabs in the column on the left */
 #define ST_SIDE   96     /* that column */
 #define ST_GROUP  24
@@ -434,7 +475,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
     l->pick = -1;
     float sw = screen[2]-screen[0], sh = screen[3]-screen[1];
     if (!(s > 0) || !(sw > 0) || !(sh > 0)) return 0;
-    float least = ST_TAB_H+8+ST_HEAD+ST_FOOT+ST_GROUP+ST_LEAST_ROWS*ST_ROW, side = ST_TAB_H+8+ST_HEAD+ST_FOOT+ST_SUBS*ST_SUB_H+14;
+    float least = ST_TAB_H+8+ST_TOP+ST_FOOT+ST_GROUP+ST_LEAST_ROWS*ST_ROW, side = ST_TAB_H+8+ST_TOP+ST_FOOT+ST_SUBS*ST_SUB_H+14;
     if (least < side) least = side;
     if ((least+8)*s > sh) s = sh/(least+8);
     if (ST_WIDTH*s > sw) s = sw/ST_WIDTH;
@@ -448,7 +489,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
         if (used > height) height = used;
     }
     float gap = st_px(l,4), tw = st_px(l,ST_TAB_W), th = st_px(l,ST_TAB_H);
-    float h = height+st_px(l,ST_HEAD)+st_px(l,ST_FOOT)+st_px(l,6), most = snap(sh-th-gap-1);
+    float h = height+st_px(l,ST_TOP)+st_px(l,ST_FOOT)+st_px(l,6), most = snap(sh-th-gap-1);
     if (h > most) h = most;
     float right = page[2] < screen[2] ? page[2] : screen[2], top = page[1]-gap-th;
     if (right < screen[0]+tw) right = screen[0]+tw;
@@ -469,7 +510,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
     pl_set(l->body,x0,y0,x0+w,y0+h);
     pl_set(l->test,x0+w-st_px(l,ST_PAD)-st_px(l,ST_TEST_W),y0+st_px(l,6),x0+w-st_px(l,ST_PAD),y0+st_px(l,ST_HEAD-6));
     if (shown < ST_COLORS) pl_set(l->defaults,l->test[0]-st_px(l,8)-st_px(l,ST_DEFAULTS_W),l->test[1],l->test[0]-st_px(l,8),l->test[3]);
-    float y = y0+st_px(l,ST_HEAD), pad = st_px(l,ST_PAD), rh = st_px(l,ST_ROW), in = st_px(l,4), bw = st_px(l,26);
+    float y = y0+st_px(l,ST_TOP), pad = st_px(l,ST_PAD), rh = st_px(l,ST_ROW), in = st_px(l,4), bw = st_px(l,26);
     float side_w = st_px(l,ST_SIDE), tall = st_px(l,ST_SUB_H);
     for (int i = 0; i < ST_SUBS; i++) {
         float at = y+st_px(l,4)+(float)i*tall+(i >= ST_ARROWS ? st_px(l,8) : 0);
@@ -543,7 +584,7 @@ static void st_arrange_grid(st_layout *l, int pick, int scroll)
     memset(l->row,0,sizeof l->row); memset(l->up,0,sizeof l->up); memset(l->down,0,sizeof l->down); memset(l->track,0,sizeof l->track);
     memset(l->bar,0,sizeof l->bar); memset(l->thumb,0,sizeof l->thumb);
     l->pick = pick;
-    float pad = st_px(l,ST_PAD), in = st_px(l,4), rh = st_px(l,ST_ROW), x0 = l->sub[0][2]+pad, x1 = l->body[2]-pad, y = l->body[1]+st_px(l,ST_HEAD);
+    float pad = st_px(l,ST_PAD), in = st_px(l,4), rh = st_px(l,ST_ROW), x0 = l->sub[0][2]+pad, x1 = l->body[2]-pad, y = l->body[1]+st_px(l,ST_TOP);
     pl_set(l->back,x1-st_px(l,ST_CONTROL/2),y+in*2,x1,y+rh+in);
     y += rh+2*in;
     float foot = l->body[3]-st_px(l,ST_FOOT), room = foot-y;
@@ -855,6 +896,35 @@ static void st_draw_arrow(pdraw *d, const st_layout *l, int hover)
     for (int far = 0; far < 2; far++) st_draw_sample(d,&g_ln_edit,kind,r[0]+10*l->s,r[2]-14*l->s,snap(r[1]+(r[3]-r[1])*(far ? .84f : .4f)),l->s*(far ? .6f : 1.3f));
 }
 
+static u32 st_load_ink(int level) { return level < 1 ? PL_MUTE : level == 1 ? GP_LINE_1 : level == 2 ? GP_BLOCK_30 : 0xE0503CFFu; }
+/* The line under the title: a bar for all that is switched on, what costs the most, and what a battle has shown. */
+static void st_draw_load(pdraw *d, const st_layout *l)
+{
+    const float *b = l->body;
+    float s = l->s, pad = st_px(l,ST_PAD), t = snap(s) < 1 ? 1 : snap(s), y0 = b[1]+st_px(l,ST_HEAD), y1 = b[1]+st_px(l,ST_TOP), x = b[0]+pad;
+    const pf_size *small = pf_pick(11*s);
+    int most, sum = st_load_all(&most), level = st_load_level(sum);
+    pd_text(d,small,x,pl_base(small,y0,y1),"PERFORMANCE COST",PL_MUTE);
+    x += pl_text_w(small,"PERFORMANCE COST")+pad/2;
+    float w = st_px(l,7), h = st_px(l,10), top = snap((y0+y1-h)/2);
+    for (int k = 0; k < ST_LOAD_MOST; k++) {
+        pd_rect(d,x,top,x+w,top+h,k < sum ? st_load_ink(level) : PL_BTN);
+        x += w+t;
+    }
+    x += pad/2;
+    pd_text(d,small,x,pl_base(small,y0,y1),g_st_loads[level],st_load_ink(level));
+    x += pl_text_w(small,"MEDIUM")+pad;
+    sbuf o = SBUF(120);
+    if (g_load_us > 0) { sb_s(&o,"DRAWING TAKES "); sb_f(&o,g_load_us/1000,1); sb_s(&o," MS A FRAME"); }
+    float right = b[2]-pad, room = pl_text_w(small,o.b);
+    if (o.n) pd_text(d,small,right-room,pl_base(small,y0,y1),o.b,PL_MUTE);
+    sbuf m = SBUF(80);
+    if (most >= 0 && level > 1) { sb_s(&m,"MOST: "); sb_s(&m,g_st_rows[most].label); }
+    room = right-room-pad-x;
+    if (m.n && room > st_px(l,60)) pl_text_fit(d,small,x,pl_base(small,y0,y1),m.b,room,PL_MUTE);
+    pd_rect(d,b[0]+pad,y1-t,b[2]-pad,y1,PL_LINE);
+}
+
 /* hover: st_hit's; row: the row under the mouse or -1, whose hint is shown; unsaved: dui.ini could not be written. drag: the
  * slider (or ST_SCROLL) being dragged, and to which step. */
 static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsaved, int drag, u32 drag_step)
@@ -873,8 +943,9 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         if (l->defaults[2] > 0)
             st_button(d,small,l->defaults,g_st_sure == l->shown+1 ? "SURE? CLICK AGAIN" : "RESET THIS TAB",t,changes && g_st_sure == l->shown+1,
                       changes && hover == ST_DEFAULTS,changes ? PL_TEXT : PL_OFF);
+        st_draw_load(d,l);
         float column = l->sub[0][2]+st_px(l,ST_PAD)/2;
-        pd_rect(d,column,b[1]+st_px(l,ST_HEAD),column+t,b[3]-st_px(l,ST_FOOT),PL_LINE);
+        pd_rect(d,column,b[1]+st_px(l,ST_TOP),column+t,b[3]-st_px(l,ST_FOOT),PL_LINE);
         for (int i = 0; i < ST_SUBS; i++)
             st_button(d,text,l->sub[i],g_st_subs[i],t,l->shown == i,hover == ST_SUB0+i,l->shown == i ? PL_TEXT : PL_MUTE);
         for (u32 i = 0; i < ST_ROWS; i++) {
@@ -908,6 +979,13 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
                 sb_s(&to,g_st_subs[r->sub]); sb_s(&to," >");
                 float w = pl_text_w(small,to.b);
                 if (pl_text_w(text,label)+w+pad < room) pd_text(d,small,q[0]+room-w,pl_base(small,q[1],q[3]),to.b,(int)i == row ? PL_TEXT : PL_MUTE);
+            }
+            int load = there ? -1 : st_load(i,drag == ST_TRACK0+(int)i ? st_step(r,drag_step) : v);
+            if (load >= 0) {    /* what it costs, as it is set */
+                sbuf to = SBUF(24);
+                sb_s(&to,"COST: "); sb_s(&to,g_st_loads[load]);
+                float w = pl_text_w(small,to.b);
+                if (pl_text_w(text,label)+w+pad < room) pd_text(d,small,q[0]+room-w,pl_base(small,q[1],q[3]),to.b,off ? PL_OFF : st_load_ink(load));
             }
             sbuf b2 = SBUF(24);
             st_value_text(&b2,i);

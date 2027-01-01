@@ -181,6 +181,15 @@ zone map reaches far past the playable part (the first try, 2^21 heights, was to
 Outside the game a circle of 3500 m takes about 10 ms on one thread and differs from whole rays at 0.4 percent of points.
 The module logs the same from a match (`LOS world copy:`, `LOS smooth:`), and whether zone cells ever change during one.
 
+### Where a unit is seen
+
+The simulation's place (spatial `+30`) changes some ten times a second and is ahead of the model on screen. Each visual unit
+(`TGfxInstancePorteur`, vtable `1984490`) has a movement interpolator at `+EC`. The task layer `[2044664]`
+(`TTaskLayerMovementInterpolator`, `99F400`) calls `982A30` for every moving one in every frame: thiscall(time, ..) ret 10.
+Interpolator: up to six places from `+40`, 60 bytes each (XYZ first, time `+50`), count `+280`, the result XYZ `+2AC`
+(`E29600` hands it to the model). `src/los_mark.h` hooks `982A30`, only reads, and knows a unit's interpolator by the places it
+shares with the unit's last ones in the simulation. Spatial `+80` is the visual unit's id; its table was not looked for.
+
 ### Garrison origins
 
 Fire Pos. callers B3A793/B3A8E9 first capture a snapshot, then B3A7AA/B3A900 optionally

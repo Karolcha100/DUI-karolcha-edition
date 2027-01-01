@@ -335,6 +335,13 @@ static void install_los(void)
         {0xF6EB50,0x10,0x69FB6A4Eu}, {0xF6C020,0x4A,0x0E9C9510u}, {0xF6E940,0x20A,0x70BCE571u}, {0xF6CA10,0x40,0x878A8C51u}, {0x19DEC10,0x4,0x86FC032Au}, {0xDEBCB0,0x16,0xA2598391u}, {0xDEBCD0,0x3AD,0xE0E277B6u}
     };
     g_los_world_ok = g_los_fan_ok && images_match(copy,sizeof copy/sizeof copy[0]);
+    /* Where a model is drawn (los_mark.h); without it the ring finds its own way. */
+    static const wg_fingerprint move[] = {
+        {0x982A30,0x94,0xF05A84EDu}, {0x983996,0x20,0xF7C32C5Cu}, {0xE29600,0x4C,0x9314F0EAu}, {0x99F7B7,0x5,0xFC806686u}
+    };
+    static const u8 mk_prologue[6] = {0x53,0x8B,0xDC,0x83,0xEC,0x08};
+    if (images_match(move,sizeof move/sizeof move[0])) orig_mk_move = (fn_mk_move)hook(MK_MOVE,mk_prologue,6,(void *)hk_mk_move);
+    else log_s("dui: LOS: the ring does not follow the model (movement fingerprint mismatch)\n");
     if (!g_los_world_ok) log_s("dui: LOS: no copy of the world (zone map or smoke list fingerprint mismatch)\n");
         log_s("dui: LOS enabled; hold left Alt or double-tap it to latch (rail SLT/OPT/WPN/FA/MESH); cursor or selected unit\n");
         log_s("dui: LOS reads left Alt from the game's key table (no Windows key polling)\n");

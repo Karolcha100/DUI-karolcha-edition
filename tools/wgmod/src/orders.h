@@ -1057,19 +1057,7 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
     }
 }
 
-/* With several units selected, which of them the line of sight is from: a double ring, since the game has its own white circle
- * under every selected unit. Whether it is wanted now; then the rings. */
-#define OD_SIGHT_RING_M 19.0f
-static int od_sight_marked(void)
-{ return g_los_mark_unit && g_los_overlay && g_los_selected > 1 && g_los_authorized_id != 0xFFFFFFFFu && g_los_authorized_id != LOS_CURSOR_ID && los_tool_active(); }
-static void od_mark_sight(od_frame *f)
-{
-    u32 id = g_los_authorized_id;
-    float at[3], z;
-    if (!od_unit_position(od_object(id),id,at)) return;
-    if (od_height(at[0],at[1],&z) != 1) z = at[2];
-    for (u32 k = 0; k < 2; k++) od_emit_ring(f,at[0],at[1],z,OD_SIGHT_RING_M+3.5f*(float)k,co_argb(0xF0,CO_SIGHT_UNIT),LN_PLAIN);
-}
+#include "los_mark.h"
 
 /* IA thread, inside the LoS cursor hooks: rebuild the order lines of the tracked units. Orders and artillery are
  * guarded apart (a faulting one is skipped, or switched off, without the other), and publishing is not guarded:
@@ -1081,8 +1069,10 @@ static void od_update(void *cursor)
     if (g_od_also) g_od_also();
     int aircraft = g_air_ok && (g_air_bombs || g_air_path || g_air_heli_path || g_air_alert);
     int contacts = g_ct_ok && g_uw[UW_EYES].count, mark = od_sight_marked();
-    if (!g_orders && !g_artillery && !aircraft && !contacts && !g_rule_on && !mark) return;
+    g_mk_wanted = mark;
     u32 tick = GetTickCount();
+    if (mark) { WG_GUARD(WF_RULER) { los_mark_track(tick); } }
+    if (!g_orders && !g_artillery && !aircraft && !contacts && !g_rule_on) return;
     if (tick-g_od_last < OD_PERIOD_MS) return;
     g_od_last = tick;
     od_log_once(OD_DIAG_PRODUCER,"dui: orders: producer reached\n");
@@ -1105,7 +1095,7 @@ static void od_update(void *cursor)
         WG_GUARD(WF_AIRCRAFT) { air_update(f,g_od_round.world,g_od_round.player,g_od_round.team,tick); }
     }
     f->h.air = f->h.strips; f->h.air_texts = f->h.texts;
-    WG_GUARD(WF_RULER) { rule_update(f,cursor,tick); if (mark) od_mark_sight(f); }
+    WG_GUARD(WF_RULER) { rule_update(f,cursor,tick); }
     od_publish(tick);
     if (contacts) { WG_GUARD(WF_CONTACTS) { ct_update(g_od_round.player,g_od_round.team,tick); } }
 }
@@ -1429,6 +1419,43 @@ static void od_render_cost(long long from)
     frames = most = lines = 0; sum = 0;
 }
 
+/* The two rings of los_mark.h, laid out anew in every frame. The ground's shape under them comes from the copy of the world. */
+static void od_draw_mark(void *batch)
+{
+    static float way[MK_SEGMENTS+1][2]; static int made;
+    static u32 quads;
+    if (!made) {
+        way[0][0] = 1; way[0][1] = 0; made = 1;
+        for (u32 i = 1; i <= MK_SEGMENTS; i++) { way[i][0] = way[i-1][0]*.994521895f-way[i-1][1]*.104528463f; way[i][1] = way[i-1][1]*.994521895f+way[i-1][0]*.104528463f; }
+    }
+    u32 now = GetTickCount(); float at[3], ground = 0, units = los_units_per_metre(); int grounded = 0;
+    if (!(units > 0) || !los_mark_place(now,at,&ground,&grounded)) return;
+    g_od_pull = view_eye(g_od_eye,now); od_sight_get(&g_od_sight,now);
+    int shape = g_world.ready && g_world.battle == g_los_battle;
+    float middle = shape ? los_world_height(at[0],at[1]) : LOS_WORLD_NONE, base = at[2];
+    if (middle >= LOS_WORLD_NONE) shape = 0;
+    if (shape && !los_close(base,middle,units*4)) base = middle;             /* in the air: its place on the ground */
+    else if (!shape && grounded && !los_close(base,ground,units*4)) base = ground;
+    float pixel = view_pixel(&g_od_sight.lens,at[0],at[1],base), radius = los_mark_radius(pixel,units), grow = radius/(units*MK_RADIUS_M), half = units*OD_RING_HALF_M*grow;
+    if (half < pixel*OD_MIN_STROKE_PX) half = pixel*OD_MIN_STROKE_PX;
+    u32 ink = co_argb(0xF0,CO_SIGHT_UNIT), colour[4] = {ink,ink,ink,ink};
+    quads = 0;
+    for (u32 ring = 0; ring < 2; ring++) {
+        float r = radius+(float)ring*(units*MK_GAP_M*grow > 3*half ? units*MK_GAP_M*grow : 3*half);
+        los_overlay_point p[4];
+        for (u32 i = 0; i <= MK_SEGMENTS; i++) {
+            p[0] = p[2]; p[1] = p[3];
+            for (u32 k = 0; k < 2; k++) {
+                float *q = p[2+k].position, z;
+                q[0] = at[0]+way[i][0]*(r+(k ? half : -half)); q[1] = at[1]+way[i][1]*(r+(k ? half : -half)); q[2] = base;
+                if (shape && (z = los_world_height(q[0],q[1])) < LOS_WORLD_NONE) q[2] += z-middle;
+            }
+            if (i && !od_add_quad(batch,p,colour,&quads)) return;
+        }
+    }
+    if (quads) los_overlay_flush(batch,quads);
+}
+
 /* Render thread, in the LoS render task: draw the newest published lines, queued legs under current ones. */
 static void od_render(void *batch)
 {
@@ -1489,6 +1516,7 @@ static void od_render(void *batch)
         if (quads) { WG_GUARD(OD_OWNER) { los_overlay_flush(batch,quads); } }
         od_render_cost(started);
     }
+    if (od_sight_marked()) { WG_GUARD(WF_RULER) { od_draw_mark(batch); } }
     __sync_lock_release(&g_los_overlay_render_busy);
 }
 

@@ -47,6 +47,10 @@ static int los_first_task(const void *task, const void *batch)
     return 1;
 }
 
+/* What a frame's drawing takes, evened out over some seconds, for the options page; two lines of it in dui.log now and then. */
+static float g_los_load_us;
+static void los_load_note(u32 us) { g_los_load_us = g_los_load_us > 0 ? g_los_load_us+((float)us-g_los_load_us)*.004f : (float)us+.1f; }
+
 static void THISCALL los_overlay_task_render(void *task)
 {
     /* Registration queues one execution. Match 1308B2E..1308B37: reschedule
@@ -62,13 +66,16 @@ static void THISCALL los_overlay_task_render(void *task)
     void *batch = resource ? (void *)*(u32 *)(resource+0x2C) : 0;
     if (batch && !los_first_task(task,batch)) return;
     /* Order lines show without Alt; they share the batch and the render lock. */
+    long long start = 0, end = 0;
+    QueryPerformanceCounter(&start);
     if (batch) od_render(batch);   /* guards its own steps */
-    if (!los_tool_active()) return;
+    if (!los_tool_active()) { QueryPerformanceCounter(&end); los_load_note(los_elapsed_us(start,end)); return; }
     los_log_once(LOS_DIAG_RENDER_ALT,"dui: LOS Alt detected on render thread\n");
     /* Each draw takes the render-busy flag inside (a registered lock word: a fault releases it). */
     if (batch) {
         WG_GUARD(WF_LOS) { los_render_overlay(batch); }
         WG_GUARD(WF_LOS) { los_render_extras(batch); }
+        QueryPerformanceCounter(&end); los_load_note(los_elapsed_us(start,end));
     }
     else los_log_once(LOS_DIAG_BATCH,"dui: LOS waiting: render resource has no mesh batch\n");
 }

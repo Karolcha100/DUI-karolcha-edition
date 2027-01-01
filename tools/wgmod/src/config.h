@@ -19,6 +19,8 @@ static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
 static int g_los_several = 1;   /* [los] several: with several units selected one of them is shown; 0: the mouse */
 static int g_los_mark_unit = 1; /* [los] mark_unit: a double ring around the one of several units that is shown */
 static int g_los_smooth = 1; /* [los] smooth: one surface with a gliding edge, from a copy of the world */
+static u32 g_los_threads = 2; /* [los] threads: how many work on it, 1..4 (los_smooth.h) */
+static u32 g_los_mark_size = 100, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
 static int g_los_full_range = 1; /* [los] full_range: the mesh goes on to 3500 m, past what the unit itself can spot */
 static u32 g_los_overlay_cells = 512;
 static u32 g_los_overlay_budget = 3000;
@@ -139,6 +141,12 @@ static void load_settings(const char *path)
     g_los_several = (int)GetPrivateProfileIntA("los", "several", 1, path) != 0;
     g_los_mark_unit = (int)GetPrivateProfileIntA("los", "mark_unit", 1, path) != 0;
     g_los_smooth = (int)GetPrivateProfileIntA("los", "smooth", 1, path) != 0;
+    g_los_threads = GetPrivateProfileIntA("los", "threads", 2, path);
+    if (g_los_threads < 1 || g_los_threads > 4) g_los_threads = 2;
+    g_los_mark_size = GetPrivateProfileIntA("los", "mark_size", 100, path);
+    if (g_los_mark_size < 50 || g_los_mark_size > 300) g_los_mark_size = 100;
+    g_los_mark_scaling = GetPrivateProfileIntA("los", "mark_scaling", 50, path);
+    if (g_los_mark_scaling > 100) g_los_mark_scaling = 50;
     g_los_full_range = (int)GetPrivateProfileIntA("los", "full_range", 1, path) != 0;
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);

@@ -223,6 +223,8 @@ static void save_shot(const char *name)
     for (u32 j = 0; j < SHOT; j++) for (u32 i = 0; i < SHOT; i++) { u8 v = (u8)(shot[j][i] == 3 ? 255 : shot[j][i] == 2 ? 190 : shot[j][i] ? 120 : 30); fwrite(&v,1,1,f); }
     fclose(f);
 }
+/* Both sorts of work, as with one thread. */
+static int los_smooth_round(void) { int again = los_smooth_see(); return los_smooth_draw() | again; }
 /* A request and rounds until it is settled; how many. */
 static u32 settle(const los_ground_context *g, float radius, u32 most)
 {
@@ -265,9 +267,9 @@ static void world_main(void)
             smoke_list[1].on = 0xFFFFFF01; smoke_list[1].x = smoke[0]; smoke_list[1].y = smoke[1]; smoke_list[1].r = smoke[2];
         }
         float radius = w%2 ? 260000 : 120000;
-        g_sm_fresh = 1; memset(&g_sm_stat,0,sizeof g_sm_stat);
+        g_sm_first = 1; g_sm_at = 0; memset(&g_sm_stat,0,sizeof g_sm_stat);
         u32 n = settle(&g,radius,50);
-        CHECK(n == 0 && g_sm_front && g_sm_job.world.smokes == (w%3 == 2));          /* a new eye is right at once */
+        CHECK(n == 0 && g_sm_front && g_sm_sight[g_sm_drawn].job.world.smokes == (w%3 == 2));          /* a new eye is right at once */
         const los_smooth_picture *p = &g_sm_picture[g_sm_front-1];
         CHECK(p->count > 500 && p->count < LOS_SM_QUADS && p->id == 5);
         if (p->count > most) most = p->count;
@@ -279,7 +281,7 @@ static void world_main(void)
             float a = (rnd()*2-1)*radius, b = (rnd()*2-1)*radius, q[3] = {g.eye[0]+a,g.eye[1]+b,0};
             if (a*a+b*b > radius*radius*.99f) continue;
             q[2] = land(q[0],q[1]);
-            u32 state = los_world_state(&g_sm_job.world,a,b,q[2]+g_los_ground_offset[2]), real = los_ground_classify(&g,q,g_los_ground_offset);
+            u32 state = los_world_state(&g_sm_sight[g_sm_drawn].job.world,a,b,q[2]+g_los_ground_offset[2]), real = los_ground_classify(&g,q,g_los_ground_offset);
             if (!state) continue;
             asked++; wrong += state != real;
             drawn += (shot[(u32)((b/radius+1)*SHOT/2)][(u32)((a/radius+1)*SHOT/2)] ? 2u : 1u) != real;
@@ -296,11 +298,11 @@ static void world_main(void)
     settle(&g,120000,200);
     static float before[LOS_SM_SIDE*LOS_SM_SIDE]; static u32 was[LOS_SM_SIDE*LOS_SM_SIDE]; float step = 0; u32 rounds = 0, jumps = 0;
     for (u32 r = 0; r < 60; r++) {
-        for (u32 i = 0; i < LOS_SM_SIDE*LOS_SM_SIDE; i++) before[i] = g_sm_point[i].now, was[i] = g_sm_point[i].state;
+        for (u32 i = 0; i < LOS_SM_SIDE*LOS_SM_SIDE; i++) before[i] = g_sm_now[i].now, was[i] = g_sm_now[i].state;
         g.eye[0] += .18f*M; tick += 12;
         CHECK(los_smooth_submit(&g,5,1,120000)); los_smooth_round(); rounds++;
-        for (u32 i = 0; i < LOS_SM_SIDE*LOS_SM_SIDE; i++) if (was[i] && g_sm_point[i].state == was[i]) {
-            float d = before[i]-g_sm_point[i].now; if (d < 0) d = -d;
+        for (u32 i = 0; i < LOS_SM_SIDE*LOS_SM_SIDE; i++) if (was[i] && g_sm_now[i].state == was[i]) {
+            float d = before[i]-g_sm_now[i].now; if (d < 0) d = -d;
             if (d > step) step = d; jumps += d > .6f;
         }
     }
@@ -415,15 +417,21 @@ static int fan_main(void)
     world_main();
     return failed != 0 || sweep_main();
 }
-/* A real builder thread behind the Windows calls. */
-static pthread_mutex_t event_lock = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t event_set = PTHREAD_COND_INITIALIZER; static int event_on;
-static BOOL WINAPI SetEvent(HANDLE h) { (void)h; pthread_mutex_lock(&event_lock); event_on = 1; pthread_cond_signal(&event_set); pthread_mutex_unlock(&event_lock); return 1; }
+/* Real threads and events behind the Windows calls. */
+typedef struct { pthread_mutex_t lock; pthread_cond_t set; int on; } real_event;
+static real_event events[16]; static u32 event_count;
+static HANDLE WINAPI CreateEventA(void *a, BOOL b, BOOL c, const char *d)
+{ (void)a; (void)b; (void)c; (void)d; if (!with_thread) return 0; real_event *e = &events[event_count++]; pthread_mutex_init(&e->lock,0); pthread_cond_init(&e->set,0); return e; }
+static BOOL WINAPI SetEvent(HANDLE h)
+{ real_event *e = h; if (e < events || e >= events+16) return 1; pthread_mutex_lock(&e->lock); e->on = 1; pthread_cond_signal(&e->set); pthread_mutex_unlock(&e->lock); return 1; }
 static u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms)
-{ (void)h; (void)ms; pthread_mutex_lock(&event_lock); while (!event_on) pthread_cond_wait(&event_set,&event_lock); event_on = 0; pthread_mutex_unlock(&event_lock); return 0; }
-static u32 (WINAPI *thread_main)(void *);
-static void *thread_start(void *a) { this_thread = 2; thread_main(a); return 0; }
+{ real_event *e = h; (void)ms; pthread_mutex_lock(&e->lock); while (!e->on) pthread_cond_wait(&e->set,&e->lock); e->on = 0; pthread_mutex_unlock(&e->lock); return 0; }
+static void WINAPI Sleep(u32 ms) { struct timespec t = {0,(long)ms*1000000}; if (this_thread > 1) nanosleep(&t,0); }
+typedef struct { u32 (WINAPI *run)(void *); void *with; u32 id; } real_thread;
+static real_thread threads[8]; static u32 thread_count;
+static void *thread_start(void *a) { real_thread *t = a; this_thread = t->id; t->run(t->with); return 0; }
 static HANDLE WINAPI CreateThread(void *a, u32 b, u32 (WINAPI *run)(void *), void *c, u32 d, u32 *e)
-{ static pthread_t id; (void)a; (void)b; (void)d; (void)e; thread_main = run; return with_thread && !pthread_create(&id,0,thread_start,c) ? (HANDLE)&id : 0; }
+{ pthread_t id; (void)a; (void)b; (void)d; (void)e; if (!with_thread) return 0; real_thread *t = &threads[thread_count++]; t->run = run; t->with = c; t->id = thread_count+1; return pthread_create(&id,0,thread_start,t) ? 0 : (HANDLE)t; }
 /* What one frame draws: how many quads, and a sum over every vertex. */
 static u32 drawn_quads; static unsigned long long drawn_sum;
 static struct { los_mesh_vertex v[256]; u32 i[384]; } quiet;
@@ -591,6 +599,35 @@ static void smooth_way(void)
     const los_overlay_header *h = &g_los_overlay_work.header;
     CHECK(!h->mesh && h->complete && h->active && !g_fan.on && g_sm_front);
     draw_frame(); u32 smooth = drawn_quads; CHECK(smooth >= g_sm_picture[g_sm_front-1].count/2 && !g_sm_reading);
+    /* one to four real threads come to the same picture, also when their number changes while they work */
+    {
+        static float single[LOS_SM_SIDE*LOS_SM_SIDE]; static los_ground_context g;
+        CHECK(los_ground_prepare(&g,shooter,0,LOS_MODE_SPOTTING)); g.garrison.count = 0;
+        u32 was = g_sm_sight[g_sm_drawn].job.id, mode = g_sm_sight[g_sm_drawn].job.mode; float radius = g_sm_sight[g_sm_drawn].job.world.radius, x = g.eye[0];
+        for (u32 i = 0; i < LOS_SM_SIDE*LOS_SM_SIDE; i++) single[i] = g_sm_now[i].state ? g_sm_now[i].now : 9;
+        g_smooth_tried = 0; CHECK(los_smooth_thread() && thread_count >= 4);
+        for (u32 n = 1; n <= 5; n++) {
+            g_los_threads = n < 5 ? n : 1;
+            memset(&g_sm_stat,0,sizeof g_sm_stat);
+            double from = seconds(); u32 front = g_sm_front, pictures = 0;
+            tick += 1000;
+            while (seconds()-from < .8) {              /* ten steps a second, as the game's */
+                struct timespec ms = {0,1000000}; nanosleep(&ms,0);
+                tick = 2000000+(u32)(seconds()*1000)%100000000;
+                double t = seconds()-from;
+                if (n == 5) g_los_threads = 1+(u32)(t*50)%4;
+                g.eye[0] = t > .5 ? x : x+(float)(int)(t*10)*1.5f*M;
+                los_smooth_submit(&g,was,mode,radius);
+                if (g_sm_front != front) { front = g_sm_front; pictures++; }
+            }
+            u32 wrong = 0;
+            for (u32 i = 0; i < LOS_SM_SIDE*LOS_SM_SIDE; i++) wrong += single[i] != (g_sm_now[i].state ? g_sm_now[i].now : 9);
+            if (n < 5) printf("smooth: %u threads: %u pictures in 0.8 s, sights %u of %u us, at most %u ms between two\n",n,g_sm_stat.rounds,g_sm_stat.sights,g_sm_stat.sights ? (g_sm_stat.lines+g_sm_stat.points)/g_sm_stat.sights : 0,g_sm_stat.gap);
+            if (wrong) printf("  %u points differ\n",wrong);
+            CHECK(!wrong && pictures > 5);
+        }
+        g_los_threads = 1; tick += 5; los_update(cursor,0);
+    }
     /* another unit's picture is never drawn for this one */
     g_sm_picture[g_sm_front-1].id++; draw_frame(); CHECK(drawn_quads < 5000);      /* the rings stay */ g_sm_picture[g_sm_front-1].id--;
     /* MESH off takes it away at once */
@@ -599,7 +636,7 @@ static void smooth_way(void)
     for (u32 i = 0; i < 1000; i++) { struct timespec ms = {0,1000000}; nanosleep(&ms,0); draw_frame(); if (drawn_quads > 1000) break; }
     CHECK(drawn_quads > 1000);
     printf("smooth: through the whole way: %u quads in a frame\n",smooth);
-    g_los_world_ok = 0; g_smooth_event = 0; g_los_controls = was_controls;
+    g_los_world_ok = 0; g_los_controls = was_controls;
     g_los_zone_map = was_map; g_los_cells_manager = was_cells; g_los_battle = was_battle;
 }
 static int sweep_main(void)

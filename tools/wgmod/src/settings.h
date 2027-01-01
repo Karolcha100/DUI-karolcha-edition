@@ -144,6 +144,7 @@ static void st_draw_page(u8 *w, void *ctx)
     if (!drawer || !(s > 0 && s <= 8) || !st_visible(w,s,seen,g_st.at)) return;
     memcpy(g_st.rect,r,16); memcpy(g_st.seen,seen,16); g_st.s = s;
     if (!st_lay_out()) return;
+    g_load_us = g_los_load_us;
     st_log_page(page,r,seen,g_st.at,s);
     pf_load_once();
     pdraw d = {drawer,ctx,g_st.l.s,0,0};

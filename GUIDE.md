@@ -78,7 +78,9 @@ SLT, OPT, WPN, FA and MESH have their own column on the rail. Click one to keep 
 
 Switch off *SIGHT > "Layers always on the rail"* to get the slim rail back.
 
-Hidden ground is one surface with a rounded edge that glides along with the unit. *SIGHT > "Smooth line of sight"*, switched off, brings back the earlier grid, which squads in buildings use either way. With *"Fast line of sight"* switched off as well, every point is asked of the game: exact, but slow.
+Hidden ground is one surface with a rounded edge that glides along with the unit. *SIGHT > "Smooth line of sight"*, switched off, brings back the earlier grid, which squads in buildings use either way. With *"Fast line of sight"* switched off as well, every point is asked of the game: exact, but slow. *"Threads for it"* sets how many processor threads work on the smooth one.
+
+**If the frame rate drops**, look at the bar at the top of the options page and at the *COST* beside the settings. A wider grid, or none, helps the most.
 
 ## Status tiles
 Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its name. *LABELS > "Tile names after"* sets how long, or switches it off. *LABELS > "Tile size"* scales the tiles apart from the label.
@@ -208,7 +210,7 @@ Hold left Alt with a unit selected. White grid means the unit cannot see that gr
 - After the unit stops, the mesh takes a moment to reach full detail.
 - WPN shows what a weapon can reach, not whether it can fire or penetrate.
 
-**Whose sight is it?** With several units selected, a yellow double ring is around the one shown. The white circles are the game's own, under every selected unit.
+**Whose sight is it?** With several units selected, a yellow double ring is around the one shown. Its size and how much it grows with distance are under *SIGHT*. The white circles are the game's own, under every selected unit.
 
 <img width="773" alt="Three tanks of one stack with white circles; a yellow double ring around the one whose line of sight is shown" src="docs/screenshots/20-los-unit.png" />
 
