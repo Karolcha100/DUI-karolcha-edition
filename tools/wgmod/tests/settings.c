@@ -56,6 +56,13 @@ static u32 g_panel_scale = 100;
 #include "../src/panel.h"
 #include "../src/event_queue.h"
 #include "../src/colors.h"
+static char g_dir[260] = "C:\\Game\\";
+static u32 GetTickCount(void) { return 1; }
+static u32 slen(const char *s) { return (u32)strlen(s); }
+static u32 GetSystemDirectoryA(char *o, u32 n) { (void)o; (void)n; return 0; }
+static HANDLE LoadLibraryA(const char *n) { (void)n; return 0; }
+#include "../src/event_sound.h"
+#include "../src/sound_choice.h"
 static int g_rail_wide = 1;
 #include "../src/los_controls.h"
 #include "../src/rail_layout.h"
@@ -150,6 +157,12 @@ static void steps(void)
     for (u32 i = 0; i < ST_ROWS; i++) {   /* every step can be reached, and both directions end */
         const st_row *r = &g_st_rows[i];
         if (r->kind == ST_TOGGLE) { CHECK(st_next(r, 0, 1) == 1 && st_next(r, 1, 1) == 0); continue; }
+        if (r->kind == ST_SOUND) {
+            u32 k = (u32)(r->value-g_sd_choice), n = sd_count(k);
+            CHECK(k < EQ_KINDS && !strcmp(r->key, eq_keys[k]) && n >= SD_BUILT);
+            for (u32 v = 0; v < n; v++) CHECK(st_next(r, v, 1) == (v+1)%n && st_next(r, st_next(r, v, 1), -1) == v);
+            continue;
+        }
         if (r->kind == ST_COLOR) { u32 k = (u32)(r->value-g_co); CHECK(k < CO_COUNT && !strcmp(r->key, g_co_keys[k]) && st_next(r, 1, 1) == g_co_default[k]); continue; }
         u32 v = r->listed ? r->list[0] : r->lo, n = 0, next;
         while ((next = st_next(r, v, 1)) != v) { CHECK(next > v && st_next(r, next, -1) == v); v = next; if (++n > 100) break; }
@@ -176,10 +189,14 @@ static void clicks(void)
         for (u32 i = 0; i < ST_ROWS; i++) {
             const st_row *r = &g_st_rows[i];
             if (r->sub != sub) { CHECK(o.row[i][2] == 0 && o.up[i][2] == 0 && o.down[i][2] == 0); continue; }
+            if (!o.row[i][2]) {      /* longer than the screen: scrolled to */
+                int k = 0; while (st_row_of(sub, k) != (int)i) k++;
+                CHECK(o.scrolls && st_arrange(&o, page, screen, 1, 1, sub, k)); before_row = 0;
+            }
             seen++;
             u32 *value = st_value(i), before = *value, running = *r->value;
             CHECK(click(&l, o.up[i]) == ST_NONE);        /* nothing of the page is live while it is closed */
-            CHECK(!!o.track[i][2] == (st_slides(r) || r->kind == ST_COLOR));
+            CHECK(!!o.track[i][2] == (st_slides(r) || r->kind == ST_COLOR || r->kind == ST_SOUND));
             if (r->kind == ST_COLOR) *value = before = running = 0x010203;      /* RESET has something to do */
             CHECK(o.row[i][3] <= o.body[3]-ST_FOOT && o.row[i][0] >= o.body[0] && o.up[i][2] <= o.body[2]);
             CHECK(o.row[i][1] >= (before_row ? before_row[3] : o.sub[0][3]));
@@ -240,6 +257,67 @@ static int hint_is(u32 row, int unsaved, const char *part)
 }
 static int ini_is(u32 row, const char *text) { sbuf b = SBUF(64); st_ini_text(&b, row); return !strcmp(b.b, text); }
 static int shows(u32 row, const char *text) { sbuf b = SBUF(24); st_value_text(&b, row); return !strcmp(b.b, text); }
+
+static u32 sound_row(u32 kind)
+{
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == &g_sd_choice[kind]) return i;
+    exit(1);
+}
+static void sounds(void)
+{
+    /* as events_config leaves them: the shipped values, a list, a file of the folder */
+    for (u32 k = 0; k < EQ_KINDS; k++) CHECK(es_parse(&g_events_sound[k], k, eq_default_sounds[k], g_dir));
+    CHECK(es_parse(&g_events_sound[EQ_CONTACT], EQ_CONTACT, "sounds/a.wav|D:\\x\\b.wav", g_dir));
+    CHECK(es_parse(&g_events_sound[EQ_ENEMY_AIRCRAFT], EQ_ENEMY_AIRCRAFT, "Sounds\\siren.WAV", g_dir));
+    static es_sound red; CHECK(es_parse(&red, EQ_DESTROYED, "sounds/red.wav", g_dir)); g_events_sound[EQ_DESTROYED].red = &red;
+    sd_refresh();
+    CHECK(shows(sound_row(EQ_CONTACT), "SEVERAL, FROM DUI.INI") && ini_is(sound_row(EQ_CONTACT), "sounds/a.wav|D:\\x\\b.wav"));
+    CHECK(shows(sound_row(EQ_ENEMY_AIRCRAFT), "FROM DUI.INI") && shows(sound_row(EQ_UNDER_ATTACK), "ALARM") && shows(sound_row(EQ_FOB_CAPTURED), "OFF"));
+    CHECK(shows(sound_row(EQ_BEACON), "BEACON") && shows(sound_row(EQ_OBJECTIVE_CONTESTED), "ZONE LOST") && shows(sound_row(EQ_DESTROYED), "ALARM"));
+    /* the folder is read: in order, and its file is no longer "from dui.ini" */
+    CHECK(sd_add("siren.wav") && sd_add("Bell.wav") && sd_add("my horn.WAV") && g_sd_files == 3);
+    CHECK(!sd_add("bell.WAV") && !sd_add("x.mp3") && !sd_add("?.wav") && !sd_add(".wav") && !sd_add("a|b.wav") && g_sd_files == 3);
+    sd_refresh();
+    u32 plane = sound_row(EQ_ENEMY_AIRCRAFT), eyes = sound_row(EQ_CONTACT), bell = sound_row(EQ_UNDER_ATTACK);
+    CHECK(shows(plane, "siren") && ini_is(plane, "sounds/siren.wav") && sd_count(EQ_ENEMY_AIRCRAFT) == SD_BUILT+3);
+    CHECK(shows(eyes, "SEVERAL, FROM DUI.INI") && sd_count(EQ_CONTACT) == SD_BUILT+4);
+    /* every choice of the list: what is saved is what plays, and reading it back gives the same place */
+    for (u32 k = 0; k < EQ_KINDS; k++) {
+        u32 row = sound_row(k), n = sd_count(k);
+        for (u32 c = 0; c < n; c++) {
+            g_sd_choice[k] = c; sd_take(k);
+            es_sound back;
+            CHECK(es_parse(&back, k, sd_ini(k), g_dir) && back.cue == g_events_sound[k].cue && back.files == g_events_sound[k].files);
+            CHECK(back.cue != ES_WAV || es_equal(back.path, g_events_sound[k].path));
+            CHECK(sd_find(&g_events_sound[k]) == (c < SD_BUILT+3 ? c : ~0u));
+            sbuf b = SBUF(120); st_value_text(&b, row); CHECK(b.n);
+        }
+    }
+    CHECK(g_events_sound[EQ_DESTROYED].red == &red && hint_is(sound_row(EQ_DESTROYED), 0, "another one for PACT"));
+    /* clicking through them for hours does not fill the store of paths */
+    u32 used = 0;
+    for (u32 i = 0; i < 5000; i++) { g_sd_choice[EQ_UNDER_ATTACK] = SD_BUILT+i%3; u32 before = g_es_pool_used; g_sd_choice[EQ_UNDER_ATTACK] = SD_BUILT+i%3; sd_take(EQ_UNDER_ATTACK); if (i == 3) used = before; }
+    CHECK(used && g_es_pool_used == used);
+    /* the folder changes: the chosen file keeps being chosen, a deleted one stays playable as before */
+    g_sd_choice[EQ_UNDER_ATTACK] = SD_BUILT+1; sd_take(EQ_UNDER_ATTACK);      /* my horn */
+    g_sd_files = 0; sd_add("my horn.wav"); sd_add("aaa.wav"); sd_add("zzz.wav"); sd_refresh();
+    CHECK(shows(bell, "my horn") && g_sd_choice[EQ_UNDER_ATTACK] == SD_BUILT+1);
+    g_sd_files = 0; sd_refresh(); CHECK(shows(bell, "FROM DUI.INI") && ini_is(bell, "sounds/my horn.WAV"));
+    g_sd_files = 0; sd_add("radar ping.wav"); sd_add("bell.wav"); sd_add("a very long name of a sound file that does not fit.wav"); sd_refresh();
+    for (u32 k = 0; k < EQ_KINDS; k++) { g_sd_choice[k] = k%(SD_BUILT+3); sd_take(k); }
+    g_sd_choice[EQ_ENEMY_AIRCRAFT] = SD_BUILT+2; g_sd_choice[EQ_UNDER_ATTACK] = SD_BUILT+1; g_sd_choice[EQ_CONTACT] = SD_BUILT; g_sd_choice[EQ_BEACON] = 6;
+    for (u32 i = 0; i < ST_ROWS; i++) {
+        st_layout l; float screen[4] = {0,0,1920,1080}, page[4] = {710,300,1210,780};
+        if (g_st_rows[i].kind != ST_SOUND) { CHECK(!st_plays(ST_TRACK0+(int)i)); continue; }
+        int k = 0; while (st_row_of(ST_SOUNDS, k) != (int)i) k++;
+        CHECK(st_arrange(&l, page, screen, 1, 1, ST_SOUNDS, k));
+        if (!l.row[i][2]) continue;
+        CHECK(l.down[i][2]+60 < l.up[i][0] && l.up[i][2] < l.track[i][0] && l.track[i][2] <= l.row[i][2] && l.down[i][0] > l.row[i][0]+150);
+        int hit = st_hit(&l, (l.track[i][0]+l.track[i][2])/2, (l.track[i][1]+l.track[i][3])/2);
+        CHECK(hit == ST_TRACK0+(int)i && st_plays(hit) && st_apply(hit) == -1);
+    }
+    CHECK(!st_plays(ST_SCROLL) && !st_plays(ST_NONE) && !st_plays(ST_TAB));
+}
 
 static void words(void)
 {
@@ -309,7 +387,7 @@ static void texts(void)     /* at the page's least width: two lines hold every h
             st_hint(&b, (int)i, 0);
             u32 cut = st_break(small, b.b, width);
             if (pl_text_w(small, b.b+(cut ? cut+1 : 0)) > width) { printf("%s at %.2f: ", b.b, s); CHECK(!"the hint fits two lines"); }
-            float room = width-(r->kind == ST_COLOR ? ST_VALUE : 0)*s-(ST_CONTROL+ST_PAD+20+(st_slides(r) ? ST_VALUE : 0))*s;
+            float room = width-(r->kind == ST_COLOR || r->kind == ST_SOUND ? ST_VALUE : 0)*s-(ST_CONTROL+ST_PAD+20+(st_slides(r) ? ST_VALUE : 0))*s;
             float name = pl_text_w(text, r->label)+(r->when == ST_RESTART ? pl_text_w(small, "AFTER RESTART")+8*s : 0);
             if (name > room) { printf("%s at %.2f (%.0f of %.0f): ", r->label, s, name, room); CHECK(!"the name fits"); }
         }
@@ -381,8 +459,10 @@ static void save(const char *path)
 
 int main(void)
 {
+    for (u32 k = 0; k < EQ_KINDS; k++) es_parse(&g_events_sound[k], k, eq_default_sounds[k], g_dir);
+    sd_refresh();
     st_remember("BOMBARD_.ttf", -1);
-    steps(); clicks(); colors(); sliders(); texts(); words(); bounds();
+    steps(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds();
     fill(0, 0, W, H, 0x5B6650);
     u32 compass = at("minimap","compass"), los = at("los","enabled"), opacity = at("los","opacity");
     g_st_want[compass] = 0; g_st_want[at("panel","font")] = 0;
@@ -421,6 +501,16 @@ int main(void)
         CHECK(!g_pb_dropped);
         flush();
         save(k ? "build/settings-colors-end.ppm" : "build/settings-colors.ppm");
+    }
+    {
+        static const float seen3[4] = {25, 25, 802, 627}, whole3[4] = {0, 0, 827, 652};
+        st_layout l;
+        CHECK(st_arrange(&l, whole3, seen3, 0.9f*1.4f, 1, ST_SOUNDS, 0));
+        pdraw d = {0, 0, l.s, 0, 0};
+        fill(0, 0, W, H, 0x5B6650);
+        g_pb_n = g_pb_dropped = 0;
+        st_draw(&d, &l, ST_TRACK0+(int)sound_row(EQ_CONTACT), -1, 0, 0, 0);
+        flush(); save("build/settings-sounds.ppm");
     }
     if (!fails) puts("options page: steps, clicks and bounds checked; render in build/settings.ppm");
     return fails ? 1 : 0;

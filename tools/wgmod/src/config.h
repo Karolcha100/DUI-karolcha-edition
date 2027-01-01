@@ -27,7 +27,7 @@ static int g_los_alt_double_tap = 1; /* [los] alt_double_tap: double-tapping lef
 static int g_artillery = 1;      /* [artillery] enabled: salvo markers for own and allied stacks (artillery.h) */
 /* The text of the salvo and of the bomb markers, percent: its size, and how much of what it takes to stay readable from afar it
  * grows (ar_caption_size). [artillery] text_size, text_scaling; [aircraft] bomb_text_size, bomb_text_scaling */
-static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
+static u32 g_salvo_text_size = 120, g_salvo_text_scaling = 50, g_bomb_text_size = 120, g_bomb_text_scaling = 50;
 static int g_air_bombs = 1;      /* [aircraft] bombs: where own and allied planes will bomb, and when (aircraft.h) */
 static int g_air_path = 1;       /* [aircraft] path: own planes' planned flight path */
 static int g_air_heli_path = 1;  /* [aircraft] helicopters: own helicopters' way to where they were sent */
@@ -132,14 +132,14 @@ static void load_config(HANDLE self)
     g_orders_queued_routes = (int)GetPrivateProfileIntA("orders", "queued_routes", 1, path) != 0;
     g_orders_incoming = (int)GetPrivateProfileIntA("orders", "incoming", 1, path) != 0;
     g_artillery = (int)GetPrivateProfileIntA("artillery", "enabled", 1, path) != 0;
-    g_salvo_text_size = GetPrivateProfileIntA("artillery", "text_size", 100, path);
-    if (g_salvo_text_size < 50 || g_salvo_text_size > 300) g_salvo_text_size = 100;
-    g_salvo_text_scaling = GetPrivateProfileIntA("artillery", "text_scaling", 100, path);
-    if (g_salvo_text_scaling > 100) g_salvo_text_scaling = 100;
-    g_bomb_text_size = GetPrivateProfileIntA("aircraft", "bomb_text_size", 100, path);
-    if (g_bomb_text_size < 50 || g_bomb_text_size > 300) g_bomb_text_size = 100;
-    g_bomb_text_scaling = GetPrivateProfileIntA("aircraft", "bomb_text_scaling", 100, path);
-    if (g_bomb_text_scaling > 100) g_bomb_text_scaling = 100;
+    g_salvo_text_size = GetPrivateProfileIntA("artillery", "text_size", 120, path);
+    if (g_salvo_text_size < 50 || g_salvo_text_size > 300) g_salvo_text_size = 120;
+    g_salvo_text_scaling = GetPrivateProfileIntA("artillery", "text_scaling", 50, path);
+    if (g_salvo_text_scaling > 100) g_salvo_text_scaling = 50;
+    g_bomb_text_size = GetPrivateProfileIntA("aircraft", "bomb_text_size", 120, path);
+    if (g_bomb_text_size < 50 || g_bomb_text_size > 300) g_bomb_text_size = 120;
+    g_bomb_text_scaling = GetPrivateProfileIntA("aircraft", "bomb_text_scaling", 50, path);
+    if (g_bomb_text_scaling > 100) g_bomb_text_scaling = 50;
     g_air_bombs = (int)GetPrivateProfileIntA("aircraft", "bombs", 1, path) != 0;
     g_air_path = (int)GetPrivateProfileIntA("aircraft", "path", 1, path) != 0;
     g_air_heli_path = (int)GetPrivateProfileIntA("aircraft", "helicopters", 1, path) != 0;

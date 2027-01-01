@@ -532,6 +532,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `events.h` / `event_queue.h` / `event_policy.h` | Native event collection, admission filters and bounded copied-data history |
 | `panel_glyphs.h` | Characters the panel font lacks (Chinese, Japanese, Korean, Cyrillic...), rendered through GDI from the installed fonts |
 | `damage_tick.h` | The sim-side damage tick shared by the panel's suppression and the labels' stun stripes |
+| `sound_choice.h` | The SOUNDS tab's list for each event: the game's cues, the folder's files, what `dui.ini` had |
 | `event_sound.h` / `event_objective.h` | Event cues and per-objective text/sound configuration |
 | `rail.h` / `rail_layout.h` | Native rail integration, drawing and hit geometry |
 | `selection.h` / `selection_layout.h` | Selection panel: native integration, clicks and Tab; its drawing and hit geometry |
@@ -880,8 +881,8 @@ checks the executable's fingerprints, clicks, Tab order and how the list follows
 ### Options page
 
 A **DOSTOYEVSKY UI** tab in the top right corner of the game's options pages, inside the laptop's screen, opens the mod's
-own page, from the main menu and from the Escape menu in battle. Its sub-tabs (HUD, LABELS, BATTLEFIELD, EVENTS) hold every
-setting except the event sounds, the `[objective:...]` overrides, `[los] profile` and `[panel] font_face`, which stay in
+own page, from the main menu and from the Escape menu in battle. Its sub-tabs (HUD, LABELS, BATTLEFIELD, EVENTS, COLORS, SOUNDS) hold every
+setting except `_red` sounds, the `[objective:...]` overrides, `[los] profile` and `[panel] font_face`, which stay in
 `dui.ini`.
 
 A click is written to `dui.ini` right away, whose comments and other settings stay. Sizes, line of sight details, event
@@ -990,6 +991,7 @@ Other categories are silent, including an enemy losing an objective, match start
 same game rule as corridors. The sound keys for the score and match rows
 are `match_started`, `match_ended`, `match_won`, `match_lost`, `match_draw`, `team_winning`, `team_winning_lost`,
 `enemy_winning` and `enemy_winning_lost`; match start, end and result sounds ignore the cooldown, as beacons do.
+The options page's SOUNDS tab sets these, with your own files from the folder `sounds` beside `dui.dll` (`src/sound_choice.h`).
 Each category in `[event_sounds]` accepts:
 
 | Value | Sound |

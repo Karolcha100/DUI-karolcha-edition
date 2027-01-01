@@ -6,17 +6,17 @@
  * click goes to g_st_want and dui.ini, and the row says AFTER RESTART while the two differ. A value outside a row's
  * steps (typed into dui.ini) is shown as it is; the next click moves to the nearest step on that side. Numbers also have a
  * slider over their steps; what it is dragged to counts when it is let go. A colour has a field of colours to click (colors.h),
- * which works as a slider over its cells, the colour itself beside it, and RESET.
+ * which works as a slider over its cells, the colour itself beside it, and RESET. A sound has its name between two buttons, and one to hear it (sound_choice.h).
  *
  * The page keeps a readable size ([panel] menu_scale) and scrolls by whole rows when a sub-tab does not fit.
  * Requires panel.h, rail_layout.h (rh_click), and config.h's and events.h's variables. */
 #ifndef WGMOD_SETTINGS_LAYOUT_H
 #define WGMOD_SETTINGS_LAYOUT_H
 
-enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR };
+enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR, ST_SOUND };
 enum { ST_LIVE, ST_RESTART };
-enum { ST_HUD, ST_LABELS, ST_FIELD, ST_EVENTS, ST_COLORS, ST_SUBS };
-static const char *const g_st_subs[ST_SUBS] = {"HUD","LABELS","BATTLEFIELD","EVENTS","COLORS"};
+enum { ST_HUD, ST_LABELS, ST_FIELD, ST_EVENTS, ST_COLORS, ST_SOUNDS, ST_SUBS };
+static const char *const g_st_subs[ST_SUBS] = {"HUD","LABELS","BATTLEFIELD","EVENTS","COLORS","SOUNDS"};
 
 typedef struct {
     int sub;                      /* the sub-tab it is on */
@@ -35,6 +35,9 @@ typedef struct {
 
 #define ST_TINT(sub,group,section,key,label,hint,which,needs) \
     {sub,group,section,key,label,hint,ST_COLOR,ST_LIVE,&g_co[which],needs,0,0,0,0,0,0,1,{0},0}
+
+#define ST_CUE(sub,group,section,key,label,hint,which,needs) \
+    {sub,group,section,key,label,hint,ST_SOUND,ST_LIVE,&g_sd_choice[which],needs,0,0,0,0,0,0,1,{0},0}
 
 /* Two settings that are text in dui.ini, as numbers (st_remember). */
 static u32 g_st_font, g_st_objectives;
@@ -146,6 +149,46 @@ static const st_row g_st_rows[] = {
     ST_TINT(ST_COLORS,0,"colors","los_armor","Front armor cone","The FA layer.",CO_ARMOR,&g_los_overlay),
     ST_TINT(ST_COLORS,0,"colors","los_supply","Resupply radius","Of supply units, with the WPN layer.",CO_RESUPPLY,&g_los_overlay),
     ST_TINT(ST_COLORS,0,"colors","ruler","Ruler","The line and the distance at its end.",CO_RULER,&g_los_overlay),
+
+    ST_CUE(ST_SOUNDS,"ALERTS","event_sounds","enemy_aircraft_spotted","Enemy aircraft in sight","The alarm when your side first sees an enemy plane.",EQ_ENEMY_AIRCRAFT,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","watched_unit_attacked","Bell: watched unit attacked","For the units you rang the bell on.",EQ_UNDER_ATTACK,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","watched_unit_contact","Binoculars: enemy seen","For the units you gave the binoculars.",EQ_CONTACT,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","beacon_placed","Beacon placed","By you or a teammate. Always heard.",EQ_BEACON,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,"YOUR UNITS","event_sounds","unit_destroyed","Unit destroyed","One of yours.",EQ_DESTROYED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","unit_damaged","Unit damaged","From the damage set under EVENTS.",EQ_DAMAGED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","unit_suppressed","Unit suppressed","From the suppression set under EVENTS.",EQ_SUPPRESSED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","fob_lost","FOB lost","Taken by the enemy.",EQ_FOB_LOST,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","supply_vehicle_lost","Supply vehicle lost","Taken by the enemy.",EQ_SUPPLY_LOST,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","supply_boat_lost","Supply boat lost","Taken by the enemy.",EQ_BOAT_LOST,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","fob_captured","FOB captured","From the enemy.",EQ_FOB_CAPTURED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","supply_vehicle_captured","Supply vehicle captured","From the enemy.",EQ_SUPPLY_CAPTURED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","supply_boat_captured","Supply boat captured","From the enemy.",EQ_BOAT_CAPTURED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,"ZONES","event_sounds","objective_secured","Zone secured","By your side.",EQ_OBJECTIVE_SECURED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","objective_lost","Zone lost","Your side no longer holds it.",EQ_OBJECTIVE_LOST,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","objective_secured_by_enemy","Zone taken by the enemy","The enemy holds it now.",EQ_OBJECTIVE_ENEMY,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","objective_contested","Zone contested","Command units of both sides are in it.",EQ_OBJECTIVE_CONTESTED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","objective_lost_by_enemy","Zone lost by the enemy","Left without a command unit.",EQ_OBJECTIVE_LOST_ENEMY,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","spawn_point_secured","Spawn point secured","By your side.",EQ_SPAWN_SECURED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","spawn_point_lost","Spawn point lost","By your side.",EQ_SPAWN_LOST,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","spawn_point_secured_by_enemy","Spawn point taken by the enemy","The enemy can bring units in there.",EQ_SPAWN_ENEMY,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","spawn_point_lost_by_enemy","Spawn point lost by the enemy","The enemy can no longer bring units in there.",EQ_SPAWN_LOST_ENEMY,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","air_corridor_secured","Air corridor secured","By your side.",EQ_AIR_SECURED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","air_corridor_lost","Air corridor lost","By your side.",EQ_AIR_LOST,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","naval_corridor_secured","Sea corridor secured","By your side.",EQ_NAVAL_SECURED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","naval_corridor_lost","Sea corridor lost","By your side.",EQ_NAVAL_LOST,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,"MATCH","event_sounds","match_started","Match started","When deployment ends.",EQ_MATCH_STARTED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","match_ended","Match ended","Needs the end of the match switched on under EVENTS.",EQ_MATCH_ENDED,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","match_won","Match won","On top of the one above.",EQ_MATCH_WON,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","match_lost","Match lost","On top of the one above.",EQ_MATCH_LOST,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","match_draw","Match drawn","On top of the one above.",EQ_MATCH_DRAW,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","time_half_elapsed","Half of the time gone","Of the battle time.",EQ_HALF,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","time_quarter_remaining","A quarter of the time left","Of the battle time.",EQ_QUARTER,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","team_winning","Your team is winning","Once it has stayed that way for a minute.",EQ_TEAM_WINNING,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","team_winning_lost","Your team no longer winning","Once it has stayed that way for a minute.",EQ_TEAM_WINNING_LOST,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","enemy_winning","Enemy team is winning","Once it has stayed that way for a minute.",EQ_ENEMY_WINNING,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","enemy_winning_lost","Enemy team no longer winning","Once it has stayed that way for a minute.",EQ_ENEMY_WINNING_LOST,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","player_left","Player left","Any player.",EQ_PLAYER_LEFT,&g_events_enabled),
+    ST_CUE(ST_SOUNDS,0,"event_sounds","player_surrendered","Player surrendered","Any player.",EQ_PLAYER_SURRENDERED,&g_events_enabled),
 };
 #define ST_ROWS (sizeof g_st_rows/sizeof g_st_rows[0])
 
@@ -162,6 +205,7 @@ static const st_row g_st_rows[] = {
 #define ST_CONTROL 156   /* a row's buttons and slider, at least; up to ST_CONTROL_MAX where the page is wider */
 #define ST_CONTROL_MAX 250
 #define ST_VALUE  56     /* a number's value, left of them */
+#define ST_PLAY   44     /* a sound's button to hear it */
 #define ST_RESET  52     /* a colour's reset button */
 #define ST_BAR_W  12     /* the scroll bar, in the right margin */
 #define ST_LEAST_ROWS 5  /* the page is never so large that fewer show */
@@ -221,13 +265,16 @@ static u32 st_step_near(const st_row *r, u32 v)
     }
     return best;
 }
-static int st_slides(const st_row *r) { return r->kind != ST_TOGGLE && r->kind != ST_CHOICE && r->kind != ST_COLOR; }
+static int st_slides(const st_row *r) { return r->kind != ST_TOGGLE && r->kind != ST_CHOICE && r->kind != ST_COLOR && r->kind != ST_SOUND; }
+/* A sound's play button sits where others have their slider; it is clicked, not dragged. */
+static int st_plays(int hit);
 
 /* The next step from v upwards (dir 1) or downwards (-1); v itself at the end. */
 static u32 st_next(const st_row *r, u32 v, int dir)
 {
     if (r->kind == ST_TOGGLE) return !v;
     if (r->kind == ST_COLOR) return g_co_default[r->value-g_co];      /* its one button puts the default back */
+    if (r->kind == ST_SOUND) { u32 n = sd_count((u32)(r->value-g_sd_choice)); return dir > 0 ? (v+1 < n ? v+1 : 0) : v ? (v < n ? v : n)-1 : n-1; }
     if (r->listed) {
         if (dir > 0) { for (u32 i = 0; i < r->listed; i++) if (r->list[i] > v) return r->list[i]; }
         else for (u32 i = r->listed; i-- > 0;) if (r->list[i] < v) return r->list[i];
@@ -328,6 +375,11 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
             float top = y+(float)(int)((rh-tall*CO_SHADES)/2);
             pl_set(l->up[i],reset,y+in,x1,y+rh-in);
             pl_set(l->track[i],reset-in-cell*CO_COLUMNS,top,reset-in,top+tall*CO_SHADES);
+        } else if (g_st_rows[i].kind == ST_SOUND) {
+            float play = x1-st_px(l,ST_PLAY), left = x1-cw-st_px(l,ST_VALUE);
+            pl_set(l->down[i],left,y+in,left+bw,y+rh-in);
+            pl_set(l->up[i],play-in-bw,y+in,play-in,y+rh-in);
+            pl_set(l->track[i],play,y+in,x1,y+rh-in);
         } else {
             pl_set(l->down[i],x1-cw,y+in,x1-cw+bw,y+rh-in);
             pl_set(l->up[i],x1-bw,y+in,x1,y+rh-in);
@@ -381,6 +433,8 @@ static int st_hit(const st_layout *l, float x, float y)
     }
     return ST_NONE;
 }
+static int st_plays(int hit)
+{ return hit >= ST_TRACK0 && hit < ST_SCROLL && g_st_rows[hit-ST_TRACK0].kind == ST_SOUND; }
 static int st_over(const st_layout *l, float x, float y)
 { return pl_in(l->tab,x,y) || (l->open && pl_in(l->body,x,y)); }
 
@@ -416,6 +470,7 @@ static void st_number_text(sbuf *b, const st_row *r, u32 v)
     if (r->kind == ST_TOGGLE) { sb_s(b,v ? "ON" : "OFF"); return; }
     if (r->kind == ST_CHOICE) { sb_s(b,r->names[v <= r->hi ? v : 0]); return; }
     if (r->kind == ST_COLOR) { co_text(b,v); return; }
+    if (r->kind == ST_SOUND) { sd_name(b,(u32)(r->value-g_sd_choice)); return; }
     if (!v && r->zero) { sb_s(b,r->zero); return; }
     if (r->kind == ST_THOUSANDTHS) { if (v%1000) sb_f(b,(float)v/1000,1); else sb_u(b,v/1000); sb_s(b,r->unit); return; }
     sb_u(b,v);
@@ -430,7 +485,7 @@ static void st_ini_text(sbuf *b, u32 i)
 {
     const st_row *r = &g_st_rows[i];
     u32 v = *st_value(i);
-    if (r->kind == ST_CHOICE) sb_s(b,r->ini[v <= r->hi ? v : 0]); else if (r->kind == ST_COLOR) co_text(b,v); else sb_u(b,v);
+    if (r->kind == ST_CHOICE) sb_s(b,r->ini[v <= r->hi ? v : 0]); else if (r->kind == ST_COLOR) co_text(b,v); else if (r->kind == ST_SOUND) sb_s(b,sd_ini((u32)(r->value-g_sd_choice))); else sb_u(b,v);
 }
 
 /* The line at the bottom: about the row under the mouse, or about the page. */
@@ -441,7 +496,7 @@ static void st_hint(sbuf *b, int row, int unsaved)
         for (u32 i = 0; i < ST_ROWS; i++) if (st_pending(i)) {
             sb_s(b,"Saved to dui.ini. Changes marked AFTER RESTART apply when the game is next started."); return;
         }
-        sb_s(b,"Changes are saved to dui.ini. Event sounds and objective texts are set in that file."); return;
+        sb_s(b,"Changes are saved to dui.ini. Objective texts are set in that file."); return;
     }
     const st_row *r = &g_st_rows[row];
     int off = st_blocker((u32)row,r->when == ST_LIVE);
@@ -453,6 +508,7 @@ static void st_hint(sbuf *b, int row, int unsaved)
     if (r->when == ST_RESTART && r->kind == ST_TOGGLE && g_st_want[row] && g_st_was[row] && !*r->value && st_blocker((u32)row,1) < 0) {
         sb_s(b,"Off for now because of a problem; dui.log has the details."); return;
     }
+    if (r->kind == ST_SOUND && g_events_sound[r->value-g_sd_choice].red) sb_s(b,"For NATO; dui.ini has another one for PACT. ");
     sb_s(b,r->hint);
 }
 
@@ -510,6 +566,23 @@ static void st_draw_color(pdraw *d, const st_layout *l, u32 i, u32 v, int hover,
     st_button(d,small,up,"RESET",t,0,changed && hover == ST_UP0+(int)i,changed ? PL_TEXT : PL_OFF);
 }
 
+/* A sound row: its name between the buttons, and the one to hear it. */
+static void st_draw_sound(pdraw *d, const st_layout *l, u32 i, int hover, int off)
+{
+    const float *down = l->down[i], *up = l->up[i], *play = l->track[i];
+    float t = snap(l->s) < 1 ? 1 : snap(l->s), in = st_px(l,4), room = up[0]-down[2]-2*in;
+    const pf_size *text = pf_pick(12*l->s), *small = pf_pick(11*l->s);
+    int silent = !*st_value(i);
+    st_button(d,text,down,"<",t,0,hover == ST_DOWN0+(int)i,PL_TEXT);
+    st_button(d,text,up,">",t,0,hover == ST_UP0+(int)i,PL_TEXT);
+    st_button(d,small,play,"PLAY",t,0,!silent && hover == ST_TRACK0+(int)i,silent ? PL_OFF : PL_TEXT);
+    char name[SD_NAME+8];
+    sbuf b = {name,0,sizeof name};
+    sb_clear(&b); st_value_text(&b,i);
+    float w = pl_text_w(small,name);
+    pl_text_fit(d,small,down[2]+in+(w < room ? snap((room-w)/2) : 0),pl_base(small,down[1],down[3]),name,room,off ? PL_OFF : silent ? PL_MUTE : PL_TEXT);
+}
+
 /* hover: st_hit's; row: the row under the mouse or -1, whose hint is shown; unsaved: dui.ini could not be written. drag: the
  * slider (or ST_SCROLL) being dragged, and to which step. */
 static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsaved, int drag, u32 drag_step)
@@ -549,6 +622,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             st_value_text(&b2,i);
             if (r->kind == ST_TOGGLE) { st_button(d,text,up,b2.b,t,v != 0,hover == ST_UP0+(int)i,v ? PL_TEXT : PL_MUTE); continue; }
             if (color) { st_draw_color(d,l,i,v,hover,drag == ST_TRACK0+(int)i,drag_step,off); continue; }
+            if (r->kind == ST_SOUND) { st_draw_sound(d,l,i,hover,off); continue; }
             int choice = r->kind == ST_CHOICE;
             st_button(d,text,down,choice ? "<" : "-",t,0,hover == ST_DOWN0+(int)i,PL_TEXT);
             st_button(d,text,up,choice ? ">" : "+",t,0,hover == ST_UP0+(int)i,PL_TEXT);
@@ -578,7 +652,9 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         float fy = b[3]-st_px(l,ST_FOOT);
         pd_rect(d,b[0]+pad,fy,b[2]-pad,fy+t,PL_LINE);
         sbuf hint = SBUF(160);
-        st_hint(&hint,row,unsaved);
+        if (l->shown == ST_SOUNDS && row < 0 && !unsaved)
+            sb_s(&hint,"Your own: put .wav files into the folder \"" SD_FOLDER "\" beside dui.dll and open this tab again.");
+        else st_hint(&hint,row,unsaved);
         /* one line, or two */
         float width = b[2]-b[0]-2*pad, mid = snap((fy+b[3])/2), in = st_px(l,4);
         u32 cut = st_break(small,hint.b,width), color = unsaved ? PL_BAD : PL_TEXT;

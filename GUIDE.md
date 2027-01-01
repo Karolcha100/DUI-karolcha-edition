@@ -237,7 +237,9 @@ Useful settings under *EVENTS*:
 - **Damage / suppression worth a row:** filters out light hits. Hits on one unit add up for 6 seconds.
 - **Merge repeated events:** one row instead of many.
 
-**Your own sounds.** In `dui.ini` under `[event_sounds]`, set an event to `0` (silent), `1` (alarm), `native` (the game's sound) or a WAV file such as `sounds/lost.wav`. Put `|` between several files to get a random one. Add `_red` to an event's name for a different sound when you play PACT. `[objective:ALPHA]` sections set text and sound for one zone.
+**Your own sounds.** The *SOUNDS* tab has a row for each event: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match. `<` and `>` go through the sounds and play them, **PLAY** plays the chosen one again. Put your own `.wav` files into the folder `sounds` beside `dui.dll` (it is made when you open the tab) and open the tab again. MP3 and OGG files have to be converted to WAV. The game's own sounds can only be heard in the tab during a battle.
+
+For more, in `dui.ini` under `[event_sounds]`, set an event to `0` (silent), `1` (alarm), `native` (the game's sound) or a WAV file such as `sounds/lost.wav`. Put `|` between several files to get a random one. Add `_red` to an event's name for a different sound when you play PACT. `[objective:ALPHA]` sections set text and sound for one zone.
 
 ## Small changes
 - **Airport:** planes show the seconds until they are ready.
@@ -247,7 +249,7 @@ Useful settings under *EVENTS*:
 - **Weapon icons** react at once to the weapons-off order. The weapons themselves do not switch off any sooner.
 
 ## Sizes and files
-*HUD > "Panel and rail size"* scales the unit panel and the rail. Only sounds, objective texts and a few technical values need `dui.ini` itself. Close the game before editing it.
+*HUD > "Panel and rail size"* scales the unit panel and the rail. Only sound lists, separate PACT sounds, objective texts and a few technical values need `dui.ini` itself. Close the game before editing it.
 
 # If something is wrong
 

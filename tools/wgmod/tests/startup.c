@@ -86,6 +86,13 @@ BOOL WINAPI SetEvent(HANDLE h) { (void)h; return 1; }
 u32 WINAPI WaitForSingleObject(HANDLE h, u32 ms) { (void)h; (void)ms; return 0; }
 BOOL WINAPI CloseHandle(HANDLE h) { (void)h; return 1; }
 BOOL WINAPI ReadFile(HANDLE h, void *b, u32 n, u32 *r, void *o) { (void)h; (void)b; (void)n; (void)o; *r = 0; return 0; }
+static const char *folder_files[] = {"radar.wav","folder.wav","bell.wav","b?d.wav"};
+static u32 folder_count, folder_at, folder_made;
+static void folder_next(u32 *f) { memset(f,0,320); f[0] = !strcmp(folder_files[folder_at],"folder.wav") ? 0x10 : 0x20; strcpy((char *)f+44,folder_files[folder_at++]); }
+HANDLE WINAPI FindFirstFileA(const char *p, void *f) { assert(strstr(p,"sounds\\*.wav")); folder_at = 0; if (!folder_count) return (HANDLE)-1; folder_next(f); return (HANDLE)7; }
+BOOL WINAPI FindNextFileA(HANDLE h, void *f) { assert(h == (HANDLE)7); if (folder_at >= folder_count) return 0; folder_next(f); return 1; }
+BOOL WINAPI FindClose(HANDLE h) { assert(h == (HANDLE)7); return 1; }
+BOOL WINAPI CreateDirectoryA(const char *p, void *a) { (void)a; assert(strstr(p,"sounds")); folder_made++; return 1; }
 BOOL WINAPI DeleteFileA(const char *p) { (void)p; return 1; }
 
 static const u32 sites[] = {0xC95E00,0xCA04C0};
@@ -1225,6 +1232,8 @@ static void THISCALL st_mock_input(void *w, void *in, u8 *event) { (void)w; (voi
 static void THISCALL st_mock_button(void *l, void *b, u32 id) { (void)l; (void)b; (void)id; st_native_buttons++; }
 static void THISCALL st_mock_fill(void *drawer, void *ctx, const float *r, const u8 *c, int layer)
 { (void)drawer; (void)ctx; (void)r; (void)c; assert(layer == -1); st_fills++; }
+static u32 st_wavs; static char st_wav[300];
+static int WINAPI st_mock_wav(const char *p, void *m, u32 f) { (void)m; (void)f; st_wavs++; strcpy(st_wav,p); return 1; }
 static float THISCALL st_mock_scale(void *so) { (void)so; return 1; }
 
 static void divert(u32 at, void *to)
@@ -1355,6 +1364,17 @@ static void options_page_checks(void)
         st_click(w,g_st.l.sub[ST_EVENTS]); assert(g_st.open && g_st.sub == ST_EVENTS && g_st.l.shown == ST_HUD);
         st_mouse(w,r,1,0); assert(st_native_inputs == inputs);
         st_frame(w); assert(g_st.l.shown == ST_EVENTS && !g_st.l.up[scale][2]);
+        /* SOUNDS: the folder is read on the way in, a click chooses and plays, PLAY plays again and changes nothing */
+        folder_count = 4; folder_made = 0;
+        st_click(w,g_st.l.sub[ST_SOUNDS]); st_frame(w); assert(g_st.l.shown == ST_SOUNDS && folder_made == 1 && g_sd_files == 2);
+        u32 plane = 0; while (g_st_rows[plane].value != &g_sd_choice[EQ_ENEMY_AIRCRAFT]) plane++;
+        g_sd_choice[EQ_ENEMY_AIRCRAFT] = 0; sd_take(EQ_ENEMY_AIRCRAFT);
+        g_events_wav_loaded = 1; g_events_play_wav = st_mock_wav; st_wavs = 0;
+        st_click(w,g_st.l.track[plane]); assert(!st_wavs);                                    /* OFF */
+        st_click(w,g_st.l.down[plane]); assert(st_wavs == 1 && strstr(st_wav,"sounds/radar.wav") && g_events_sound[EQ_ENEMY_AIRCRAFT].cue == ES_WAV);
+        assert(!strcmp(saved[0],"event_sounds") && !strcmp(saved[1],"enemy_aircraft_spotted") && !strcmp(saved[2],"sounds/radar.wav"));
+        saved[2][0] = 0; st_click(w,g_st.l.track[plane]); assert(st_wavs == 2 && !saved[2][0] && !g_st.drag);
+        st_click(w,g_st.l.up[plane]); assert(!strcmp(saved[2],"0") && st_wavs == 2 && !g_events_sound[EQ_ENEMY_AIRCRAFT].cue);
         st_click(w,g_st.l.sub[ST_HUD]); st_frame(w); assert(g_st.l.shown == ST_HUD);
         st_mouse(w,g_st.l.up[scale],1,0); st_mouse(w,g_st.l.down[scale],2,0); assert(g_panel_scale == 125);   /* dragged off */
         assert(st_native_inputs == inputs);

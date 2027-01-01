@@ -13,6 +13,7 @@
 #ifndef WGMOD_SETTINGS_H
 #define WGMOD_SETTINGS_H
 
+#include "sound_choice.h"
 #include "settings_layout.h"
 
 #define ST_LISTENER_VT  0x01A05770      /* options menu, its buttons' listener: slot 0 (button, id), ret 8 */
@@ -36,6 +37,11 @@ typedef void (THISCALL *st_input_fn)(void *, void *, u8 *);
 typedef void (THISCALL *st_listener_fn)(void *, void *, u32);
 
 IMPORT BOOL WINAPI WritePrivateProfileStringA(const char *, const char *, const char *, const char *);
+typedef struct { u32 attributes, times[6], size[2], reserved[2]; char name[260], alternate[14]; } st_found;     /* WIN32_FIND_DATAA */
+IMPORT HANDLE WINAPI FindFirstFileA(const char *, void *);
+IMPORT BOOL WINAPI FindNextFileA(HANDLE, void *);
+IMPORT BOOL WINAPI FindClose(HANDLE);
+IMPORT BOOL WINAPI CreateDirectoryA(const char *, void *);
 
 /* UI thread only. page: compared, never followed. */
 static struct {
@@ -155,16 +161,48 @@ static void THISCALL st_page_draw(void *w, void *ctx)
     if (!g_st.drawn) st_close();
 }
 
+/* The player's own .wav files; the folder is made when it is not there, so that it can be found. */
+static void st_read_sounds(void)
+{
+    char path[300];
+    path[0] = 0; scat(path,g_dir); scat(path,SD_FOLDER);
+    CreateDirectoryA(path,0);
+    scat(path,"\\*.wav");
+    st_found f;
+    HANDLE h = FindFirstFileA(path,&f);
+    g_sd_files = 0;
+    u32 skipped = 0;
+    if (h != (HANDLE)-1) {
+        do { f.name[sizeof f.name-1] = 0; if (!(f.attributes & 0x10 /* a folder */) && !sd_add(f.name)) skipped++; } while (FindNextFileA(h,&f));
+        FindClose(h);
+    }
+    sd_refresh();
+    static u32 said = ~0u;
+    if (said == (g_sd_files << 8 | skipped)) return;
+    said = g_sd_files << 8 | skipped;
+    sbuf b = SBUF(120);
+    sb_s(&b,"dui: options page: own sounds "); sb_u(&b,g_sd_files);
+    if (skipped) { sb_s(&b,", left out for their names "); sb_u(&b,skipped); }
+    sb_log(&b);
+}
+/* The game's own cues come from the battle HUD, so they are only asked for while there is a battle. */
+static void st_hear(u32 kind)
+{
+    const es_sound *s = &g_events_sound[kind];
+    if (s->cue == ES_WAV || (s->cue && *(u32 *)0x201D318)) events_play_sound(kind,s);
+}
+
 static void st_save(int row)
 {
     char path[300];
     const st_row *r = &g_st_rows[row];
     path[0] = 0; scat(path,g_dir); scat(path,"dui.ini");
     sbuf v = SBUF(64);
-    st_ini_text(&v,(u32)row);
-    g_st.unsaved = !WritePrivateProfileStringA(r->section,r->key,v.b,path);
+    const char *value = v.b;
+    if (r->kind == ST_SOUND) value = sd_ini((u32)(r->value-g_sd_choice)); else st_ini_text(&v,(u32)row);
+    g_st.unsaved = !WritePrivateProfileStringA(r->section,r->key,value,path);
     sbuf b = SBUF(180);
-    sb_s(&b,"dui: options page: ["); sb_s(&b,r->section); sb_s(&b,"] "); sb_s(&b,r->key); sb_s(&b,"="); sb_s(&b,v.b);
+    sb_s(&b,"dui: options page: ["); sb_s(&b,r->section); sb_s(&b,"] "); sb_s(&b,r->key); sb_s(&b,"="); sb_s(&b,value);
     if (st_pending((u32)row)) sb_s(&b," (after restart)");
     if (g_st.unsaved) sb_s(&b," (dui.ini not written)");
     sb_log(&b);
@@ -211,7 +249,7 @@ static int st_input(const void *w, u8 *event)
     g_st.drag = 0;
     if (!blocked && ours && g_st.open) st_wheel((int *)(event+0x28));
     int hit = st_hit(&g_st.l,x,y);
-    if (!blocked && left == 1 && hit >= ST_TRACK0 && hit <= ST_SCROLL) {
+    if (!blocked && left == 1 && hit >= ST_TRACK0 && hit <= ST_SCROLL && !st_plays(hit)) {
         g_st.drag = g_st.hover = hit; g_st.pressed = ST_NONE;
         st_drag(x,y,1,0);
         event[0x33] = 1; *(u32 *)(event+0x34) = 0;
@@ -224,11 +262,16 @@ static int st_input(const void *w, u8 *event)
     if (action == ST_TAB) { int open = !g_st.open; st_close(); g_st.open = open; g_st.drawn = 0; }
     else if (action >= ST_SUB0 && action < ST_DOWN0) {
         g_st.sub = action-ST_SUB0; g_st.row = -1; g_st.drawn = 0;
+        if (g_st.sub == ST_SOUNDS) st_read_sounds();
         if (first_time(&g_st_logged,8+(u32)g_st.sub)) { sbuf b = SBUF(80); sb_s(&b,"dui: options page: tab "); sb_s(&b,g_st_subs[g_st.sub]); sb_s(&b," opened"); sb_log(&b); }
     }
     else {
-        int row = st_apply(action);
-        if (row >= 0) st_save(row);
+        int row = st_apply(action), heard = st_plays(action) ? action-ST_TRACK0 : row >= 0 && g_st_rows[row].kind == ST_SOUND ? row : -1;
+        if (row >= 0) {
+            if (heard >= 0) sd_take((u32)(g_st_rows[row].value-g_sd_choice));
+            st_save(row);
+        }
+        if (heard >= 0) st_hear((u32)(g_st_rows[heard].value-g_sd_choice));
     }
     return ours;
 }
@@ -274,6 +317,7 @@ static void install_settings(void)
     if (!images_match(guards,sizeof guards/sizeof guards[0])) {
         log_s("dui: options page disabled (build/layout fingerprint mismatch)\n"); return;
     }
+    sd_refresh();
     st_close();
     for (u32 i = 0; i < ST_PAGES; i++) {
         patch_u32(g_st_pages[i].vt+8,(u32)st_page_draw);

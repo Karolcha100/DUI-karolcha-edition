@@ -140,12 +140,19 @@ the resupply radius and the ruler.
   itself is a brighter blue (an ally's: green), as the label colour it had is nearly black once it is shown as it is.
 - Detection rings and weapon rings keep their colours, which carry a meaning. Not yet tried in the game.
 
-**Markers readable from afar** (`[artillery] text_size`, `text_scaling`, `[aircraft] bomb_text_size`, `bomb_text_scaling`, all 100 %). The text of salvo and bombing markers had a fixed size on the ground and was
-a few pixels high from a high camera. Now it has a least size on screen and is drawn taller when the ground tilts away.
+**Markers readable from afar** (`[artillery] text_size`, `text_scaling`, `[aircraft] bomb_text_size`, `bomb_text_scaling`; 120 % and 50 %). The text of salvo and bombing markers had a fixed size on the ground and was
+a few pixels high from a high camera. Now it grows as the camera goes up, at 100 % scaling enough for a least size on screen, and is drawn
+  taller when the ground tilts away.
 - The render thread sizes it again in every frame, so it changes smoothly while the producer runs 30 times a second.
 - Its plate came out gray, for the reason under "True colours on the ground"; it is dark now, and denser.
 - The X's arms, the ring's band and its outline have a least width on screen. The ring's radius stays the real one.
 - Checked with a camera 300 m to 10 km away in the host tests; not yet seen in a match.
+
+**Sounds of your choice** (`src/sound_choice.h`, the options page's sixth tab, SOUNDS). `[event_sounds]` could only be set in the file.
+- Each of the 39 events has the game's cues, the `.wav` files of the folder `sounds` beside `dui.dll`, and what `dui.ini` had before,
+  such as a list. A choice plays at once and is saved; PLAY plays it again.
+- The folder is made, and read, when the tab is opened. The game's own cues are only heard there during a battle.
+- `_red` voices and `[objective:...]` sounds stay in the file. Not yet tried in the game.
 
 ## Changed defaults
 
