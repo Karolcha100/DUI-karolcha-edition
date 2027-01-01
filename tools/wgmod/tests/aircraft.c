@@ -224,6 +224,30 @@ static void readable_test(void)     /* the bomb marker at the origin is up */
     g_bomb_text_size = g_bomb_text_scaling = 100;
     g_view_eye_set = 0; tick += 40; od_update(cursor);
 }
+/* Zooming a little each frame, with the producer's layout only now and then: the drawn text changes as little as the view does,
+ * and starts at the marker's edge all the time. */
+static void smooth_test(void)
+{
+    g_bomb_text_scaling = 50;
+    for (u32 pass = 0; pass < 2; pass++, g_bomb_text_scaling = 100) {
+        float last = 0;
+        u32 frame = 0;
+        for (float metres = 400; metres < 9000; metres *= 1.004f, frame++) {
+            look_from(metres);
+            if (frame%6 == 0) { tick += 40; look_from(metres); od_update(cursor); }
+            const od_text *q = &published()->text[0];
+            los_overlay_point c[4];
+            ar_refit(q,c,tick);
+            float wide = view_screen_distance(c[0].position,c[2].position,tick)/los_overlay_label_width(q->s);
+            float gap = c[0].position[1]-q->fit.edge;
+            if (last > 0) CHECK(wide > last*.975f && wide < last*1.025f);
+            CHECK(gap > 0);
+            last = wide;
+        }
+    }
+    g_bomb_text_scaling = 100;
+}
+
 /* The ring's states must be told apart as they come out on the ground: in light, and for any colour picked. */
 static void ring_shades_test(void)
 {
@@ -406,7 +430,7 @@ static int aircraft_test(void)
         CHECK(strip_known(f,s) && los_close(centre(f,s,s->pairs/2,0),0,.5f) && los_close(centre(f,s,s->pairs/2,1),0,.5f));
     }
     render(); CHECK(submitted_colour(0xE6FF0000u));
-    readable_test(); ring_shades_test();
+    readable_test(); smooth_test(); ring_shades_test(); g_view_eye_set = 0; sim(0);
 
     /* Closer: the countdown runs with the plane. Then the bombs leave, and it follows the queue's own impact ticks. */
     AT(a_spatial[MINE],0x30,float) = -(range+40000*(half+1.5f));

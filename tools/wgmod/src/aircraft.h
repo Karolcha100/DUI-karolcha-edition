@@ -616,8 +616,8 @@ static void air_emit_marker(od_frame *f, const air_marker *m)
     if (!(reach > u*AIR_X_MIN_M)) reach = u*AIR_X_MIN_M;
     if (reach > u*AIR_X_MAX_M) reach = u*AIR_X_MAX_M;
     float pixel = view_pixel(&g_od_lens,m->aim[0],m->aim[1],m->aim[2]), size = reach;    /* size: on the ground, for the captions */
-    reach = ar_at_least(reach,pixel*AIR_X_LEAST_PX);
-    float half = ar_at_least(reach*.11f,pixel*AIR_X_LEAST_HALF_PX), edge = ar_at_least(reach*.035f,pixel), diagonal = .70710678f;
+    reach = ar_at_least_by(reach,pixel*AIR_X_LEAST_PX,1.04f);
+    float half = ar_at_least_by(reach*.11f,pixel*AIR_X_LEAST_HALF_PX,1.04f), edge = ar_at_least_by(reach*.035f,pixel,1.04f), diagonal = .70710678f;
     /* Upright on screen at any map rotation. od_render draws strips last first: the red goes in before its edge. */
     for (u32 layer = 0; layer < 2; layer++) for (u32 arm = 0; arm < 2; arm++) {
         float across = arm ? -diagonal : diagonal;
@@ -631,8 +631,10 @@ static void air_emit_marker(od_frame *f, const air_marker *m)
     float px = AR_TEXT_SCALE*size*.2f/LOS_OVERLAY_LABEL_HEIGHT;
     if (px < u*.8f*AR_TEXT_SCALE) px = u*.8f*AR_TEXT_SCALE;
     if (px > u*4*AR_TEXT_SCALE) px = u*4*AR_TEXT_SCALE;
-    g.tall = ar_caption_size(m->aim,axes,&px,g_bomb_text_size,g_bomb_text_scaling);
-    float line = LOS_OVERLAY_LABEL_HEIGHT*px*g.tall, from = reach*diagonal+half+line*.3f;
+    ar_caption c_text;
+    ar_caption_size(&g,axes,&px,g_bomb_text_size,g_bomb_text_scaling,&c_text);
+    c_text.edge = reach*diagonal+half;
+    float line = LOS_OVERLAY_LABEL_HEIGHT*px*g.tall, from = c_text.edge+line*.3f;
     u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_8 >> 8, g_co[CO_BOMBS]}, plate = AR_PLATE, lines = 0;
     char text[24];
     u8 colour[24];

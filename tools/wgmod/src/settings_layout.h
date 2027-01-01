@@ -87,7 +87,6 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_FIELD,0,"los","fast","Fast line of sight","Full detail almost at once. Off: every point is asked of the game, which takes seconds.",ST_LIVE,g_los_fast,&g_los_overlay),
     ST_LIST(ST_FIELD,0,"los","cells","Terrain detail","Lower values update faster, with coarser edges.",ST_NUMBER,g_los_overlay_cells,&g_los_overlay,0,0,6,64,128,192,256,384,512),
     ST_STEPS(ST_FIELD,0,"los","budget_us","Time per frame","More makes it follow faster and may lower the frame rate.",ST_THOUSANDTHS,g_los_overlay_budget,&g_los_overlay,0," ms",1000,10000,1000),
-    ST_SWITCH(ST_FIELD,0,"los","true_colours","True colours on the ground","Lines, rings and markers in the colours they were given. Off: paler, as before.",ST_LIVE,g_los_true_colours,&g_los_overlay),
     ST_SWITCH(ST_FIELD,"ORDERS AND ARTILLERY","orders","enabled","Orders of selected units","The current order's route, then the queued ones.",ST_RESTART,g_orders,&g_los_overlay),
     ST_SWITCH(ST_FIELD,0,"orders","always","Orders of all your units, always","Routes and arrows stay when nothing is selected.",ST_LIVE,g_orders_always,&g_orders),
     ST_STEPS(ST_FIELD,0,"orders","always_opacity","Strength when not selected","Lower values make the orders of units that are not selected fainter.",ST_PERCENT,g_orders_always_opacity,&g_orders_always,0,0,20,100,10),
@@ -122,6 +121,7 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_EVENTS,0,"events","match_end","End of the match","A row with the result.",ST_LIVE,g_events_match_end,&g_events_enabled),
     ST_SWITCH(ST_EVENTS,0,"events","score_margin","A team starts or stops winning","Once it has stayed that way for a minute of game time.",ST_LIVE,g_events_score_margin,&g_events_enabled),
 
+    ST_SWITCH(ST_COLORS,0,"los","true_colours","True colours on the ground","The colours below as they were given. Off: much paler.",ST_LIVE,g_los_true_colours,&g_los_overlay),
     ST_TINT(ST_COLORS,"ORDERS","colors","move","Move","A move, by the shortest way.",CO_MOVE,&g_orders),
     ST_TINT(ST_COLORS,0,"colors","fast_move","Fast move","A move by road.",CO_FAST,&g_orders),
     ST_TINT(ST_COLORS,0,"colors","reverse","Reverse","Driving backwards.",CO_REVERSE,&g_orders),

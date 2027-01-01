@@ -122,7 +122,12 @@ typedef struct { u32 start, pairs, colour; } od_strip;
 /* strips [0,orders) are orders', [orders,rings) artillery's, [rings,air) aircraft's and the rest the ruler's; texts
  * [0,ring_texts) artillery's, [ring_texts,air_texts) aircraft's, the rest the ruler's */
 typedef struct { u32 tick, strips, next, sequence, texts, orders, rings, ring_texts, air, air_texts; } od_header;
-typedef struct { los_overlay_point c[4]; u32 plate, rgb[3]; char s[24]; u8 colour[24]; } od_text;
+/* How a caption is sized. base: world units per layout unit (the layout is the 14 px font's) before it grows; size: percent, in
+ * base already; scaling: percent of the growth that it takes to stay readable, 0 leaves it a fixed size on the ground.
+ * edge: how far from the marker's centre the text starts, which its growth leaves alone. */
+typedef struct { float at[3], axes[4], base, edge; u32 size, scaling; } ar_caption;
+/* px, tall: what c was laid out with; fit.base 0: it stays as it is (artillery.h). */
+typedef struct { los_overlay_point c[4]; u32 plate, rgb[3]; char s[24]; u8 colour[24]; float px, tall; ar_caption fit; } od_text;
 typedef struct {
     od_header h;
     od_strip strip[OD_MAX_STRIPS];

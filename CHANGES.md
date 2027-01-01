@@ -142,6 +142,7 @@ the resupply radius and the ruler.
 
 **Markers readable from afar** (`[artillery] text_size`, `text_scaling`, `[aircraft] bomb_text_size`, `bomb_text_scaling`, all 100 %). The text of salvo and bombing markers had a fixed size on the ground and was
 a few pixels high from a high camera. Now it has a least size on screen and is drawn taller when the ground tilts away.
+- The render thread sizes it again in every frame, so it changes smoothly while the producer runs 30 times a second.
 - Its plate came out gray, for the reason under "True colours on the ground"; it is dark now, and denser.
 - The X's arms, the ring's band and its outline have a least width on screen. The ring's radius stays the real one.
 - Checked with a camera 300 m to 10 km away in the host tests; not yet seen in a match.
@@ -179,7 +180,7 @@ The shipped `dui.ini` and the code's fallbacks follow the edition owner's own se
   around a target, both kinds of unit alerts, and no faults.
 - In twelve bomb runs the drop came within 0.15 s of the forecast. The first impact came up to 3.6 s earlier than forecast,
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
-- **Not confirmed in a match yet:** the pause and one-shot settings, allies' bomb markers, and the LoS speed-up measured in
+- **Not confirmed in a match yet:** the pause and one-shot settings, and the LoS speed-up measured in
   game. Nothing was run on native Windows.
 
 **Multiplayer sync.** Two network matches have been played, each two players against two AIs. Both ended normally, with no

@@ -754,6 +754,7 @@ typedef struct {
     float x, y, z, r;
     float prog, track, outline, notch_long, notch_short, notch_half, notch_floor, lift;
     float tall;      /* captions: stretched this much down the screen (ar_caption_size); 0 as 1 */
+    const ar_caption *caption;     /* how the text goes on growing between refreshes; 0 not at all */
 } ar_ring_geo;
 
 /* Seen from afar the markers keep a size on screen (user, 2027-01-01: the captions were hard to read from a distance). */
@@ -765,33 +766,50 @@ typedef struct {
 #define AR_TEXT_STEPS       20       /* 1.15^20 = AR_LEAST_ZOOM */
 #define AR_PLATE            (0xE0000000u | GP_BLOCK_4 >> 8)    /* the captions' plate: the HUD's, but denser */
 
-/* size, or the first of its 1.15-fold steps that reaches `need`: in steps, so that a slow zoom does not lay everything out
- * anew (and ask for new ground heights) in every refresh. */
-static float ar_at_least(float size, float need)
+/* size, or the first of its steps that reaches `need`: in steps, so that a slow zoom does not lay everything out anew (and ask
+ * for new ground heights) in every refresh. */
+static float ar_at_least_by(float size, float need, float step)
 {
     float most = size*AR_LEAST_ZOOM;
     if (!(size > 0) || !(need > size)) return size;
-    while (size < need && size < most) size *= 1.15f;
+    while (size < need && size < most) size *= step;
     return size;
 }
+static float ar_at_least(float size, float need) { return ar_at_least_by(size,need,1.15f); }
 
-/* A caption at `at`: *px (world units per layout unit, the layout being the 14 px font's) grows until the text is as large as
- * AR_TEXT_PX asks for. size: percent, of the whole text. scaling: percent of the growth that takes; 0 leaves it a fixed size on
- * the ground. Returns how much taller to draw it, which makes up for the ground tilting away from the camera. */
-static float ar_caption_size(const float *at, const float *axes, float *px, u32 size, u32 scaling)
+/* As the camera stands: world units per layout unit, and in *tall how much taller the text is drawn, which makes up for the
+ * ground tilting away. Without jumps, so that zooming changes it smoothly. 0 without a recent camera. */
+static float ar_caption_fit(const ar_caption *c, u32 now, float *tall)
 {
-    *px *= (float)size/100;
-    u32 now = GetTickCount();
+    const float *at = c->at, *axes = c->axes;
     float reach = g_od_units*20, x[3] = {at[0]+axes[0]*reach,at[1]+axes[1]*reach,at[2]}, y[3] = {at[0]+axes[2]*reach,at[1]+axes[3]*reach,at[2]};
-    float across = view_screen_distance(at,x,now)/reach, down = view_screen_distance(at,y,now)/reach;
-    if (!(across > 0) || !(down > 0)) return 1;
-    float want = (float)(AR_TEXT_PX*size)/1400/across, room = 2-*px/want;     /* text twice as large as asked for lies flat, as before */
-    u32 steps = 0;
-    for (float full = *px; full < want && steps < AR_TEXT_STEPS; full *= 1.15f) steps++;     /* as ar_at_least */
-    for (steps = (steps*scaling+50)/100; steps; steps--) *px *= 1.15f;
+    float across = view_screen_distance(at,x,now)/reach, down = view_screen_distance(at,y,now)/reach, px = c->base;
+    if (!(across > 0) || !(down > 0) || !(px > 0)) return 0;
+    float want = (float)(AR_TEXT_PX*c->size)/1400/across, room = 2-px/want;     /* text twice as large as asked for lies flat */
+    /* the growth it takes, as a power of 1.15 (straight between whole ones), and the share of that power it gets */
+    float power = 0, full = px;
+    while (power < AR_TEXT_STEPS && full*1.15f <= want) { full *= 1.15f; power += 1; }
+    if (power < AR_TEXT_STEPS && want > full) power += (want/full-1)/.15f;
+    power *= (float)c->scaling/100;
+    for (; power >= 1; power -= 1) px *= 1.15f;
+    px *= 1+.15f*power;
     room = room < 0 ? 0 : room > 1 ? 1 : room;
-    float tall = (float)(int)((1+(across/down-1)*room)*4+.5f)/4;
-    return tall < 1 ? 1 : tall > AR_TALL_MAX ? AR_TALL_MAX : tall;
+    float t = 1+(across/down-1)*room;
+    *tall = t < 1 ? 1 : t > AR_TALL_MAX ? AR_TALL_MAX : t;
+    return px;
+}
+
+/* The same for the producer, *px being the base before `size`: rounded up to steps, so that the ground is not asked for new
+ * heights all the time. ar_refit takes the rest up in every frame. */
+static void ar_caption_size(ar_ring_geo *g, const float *axes, float *px, u32 size, u32 scaling, ar_caption *c)
+{
+    float tall = 1;
+    c->at[0] = g->x; c->at[1] = g->y; c->at[2] = g->z;
+    for (u32 i = 0; i < 4; i++) c->axes[i] = axes[i];
+    c->base = *px = *px*(float)size/100; c->size = size; c->scaling = scaling; c->edge = 0;
+    float fit = ar_caption_fit(c,GetTickCount(),&tall);
+    *px = ar_at_least(*px,fit);
+    g->tall = (float)(int)(tall*4+.5f)/4; g->caption = c;
 }
 
 static float ar_ground(float x, float y, float fallback, int *known)
@@ -850,8 +868,9 @@ static void ar_text(od_frame *f, const ar_ring_geo *g, float down_screen, float 
     for (; text[n] && n+1 < sizeof t->s; n++) { t->s[n] = text[n]; t->colour[n] = colour[n] < 3 ? colour[n] : 0; }
     t->s[n] = 0;
     for (u32 i = 0; i < 3; i++) t->rgb[i] = rgb[i] & 0xFFFFFF;
-    t->plate = plate;
-    float width = los_overlay_label_width(t->s), height = LOS_OVERLAY_LABEL_HEIGHT*(g->tall > 0 ? g->tall : 1);
+    t->plate = plate; t->px = px; t->tall = g->tall > 0 ? g->tall : 1;
+    if (g->caption) { t->fit = *g->caption; if (down_screen < 0) t->fit.edge = -t->fit.edge; } else t->fit.base = 0;
+    float width = los_overlay_label_width(t->s), height = LOS_OVERLAY_LABEL_HEIGHT*t->tall;
     float x = g->x+down_screen*axes[2], y = g->y+down_screen*axes[3];
     for (u32 i = 0; i < 4; i++) {
         float along = (i >= 2 ? .5f : -.5f)*width*px, down = (i & 1 ? .5f : -.5f)*height*px;
@@ -940,8 +959,10 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     float px = AR_TEXT_SCALE*r*.17f/LOS_OVERLAY_LABEL_HEIGHT;
     if (px < u*.8f*AR_TEXT_SCALE) px = u*.8f*AR_TEXT_SCALE;
     if (px > u*4*AR_TEXT_SCALE) px = u*4*AR_TEXT_SCALE;
-    g.tall = ar_caption_size(m->aim,axes,&px,g_salvo_text_size,g_salvo_text_scaling);
-    float line = LOS_OVERLAY_LABEL_HEIGHT*px*g.tall, edge = g.r+g.prog+g.outline+line*.3f;
+    ar_caption c_text;
+    ar_caption_size(&g,axes,&px,g_salvo_text_size,g_salvo_text_scaling,&c_text);
+    c_text.edge = g.r+g.prog+g.outline;
+    float line = LOS_OVERLAY_LABEL_HEIGHT*px*g.tall, edge = c_text.edge+line*.3f;
     u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_8 >> 8, light & 0xFFFFFF};
     u32 plate = AR_PLATE;
     char text[24];
@@ -1105,14 +1126,31 @@ static const pf_size *ar_caption_font(float scale, const u8 **data)
 /* Screen pixels per layout unit of a caption on its four corners (ar_text: 0/1 left, 2/3 right, odd at the
  * bottom): the geometric mean of its width's and its height's scales, which part as the ground tilts away from the
  * camera. 0 without a recent camera snapshot (view.h). */
-static float ar_caption_scale(const od_text *t, float width, u32 now)
+static float ar_caption_scale(const los_overlay_point *c, float width, u32 now)
 {
-    float across = view_screen_distance(t->c[0].position,t->c[2].position,now)+
-                   view_screen_distance(t->c[1].position,t->c[3].position,now);
-    float down = view_screen_distance(t->c[0].position,t->c[1].position,now)+
-                 view_screen_distance(t->c[2].position,t->c[3].position,now);
+    float across = view_screen_distance(c[0].position,c[2].position,now)+
+                   view_screen_distance(c[1].position,c[3].position,now);
+    float down = view_screen_distance(c[0].position,c[1].position,now)+
+                 view_screen_distance(c[2].position,c[3].position,now);
     if (!(across > 0 && down > 0)) return 0;
     return wg_sqrt(across/(2*width)*(down/(2*LOS_OVERLAY_LABEL_HEIGHT)));
+}
+
+/* The caption's corners c for this very frame. The producer lays it out some 30 times a second and in steps; here it takes the
+ * size the camera asks for now, growing from the marker's edge, over the ground as its corners have it. */
+static void ar_refit(const od_text *t, los_overlay_point *c, u32 now)
+{
+    float tall = 1, px = ar_caption_fit(&t->fit,now,&tall);
+    memcpy(c,t->c,sizeof t->c);
+    if (!(px > 0) || !(t->px > 0)) return;
+    const float *a = t->fit.axes, *p0 = t->c[0].position, *p1 = t->c[1].position, *p2 = t->c[2].position;
+    float grow = px/t->px, down = grow*tall/t->tall, wide = od_length(p2[0]-p0[0],p2[1]-p0[1]), high = od_length(p1[0]-p0[0],p1[1]-p0[1]);
+    if (!(grow > .25f && grow < 4 && down > .25f && down < 4 && wide > 0 && high > 0)) return;     /* a jump of the camera: wait for the producer */
+    for (u32 i = 0; i < 4; i++) {
+        float *p = c[i].position, x = p[0]-t->fit.at[0]-a[2]*t->fit.edge, y = p[1]-t->fit.at[1]-a[3]*t->fit.edge;
+        float u = (x*a[0]+y*a[1])*(grow-1), v = (x*a[2]+y*a[3])*(down-1);
+        p[0] += a[0]*u+a[2]*v; p[1] += a[1]*u+a[3]*v; p[2] += (p2[2]-p0[2])/wide*u+(p1[2]-p0[2])/high*v;
+    }
 }
 
 /* Render thread, from od_render: the captions (the ring itself is ordinary strips). The plate and the text's place
@@ -1121,10 +1159,13 @@ static float ar_caption_scale(const od_text *t, float width, u32 now)
 static int ar_draw_text(void *batch, const od_text *t, u32 *quads)
 {
     for (u32 i = 0; i < 4; i++) if (t->c[i].state != 1) return 1;
+    u32 now = GetTickCount();
+    los_overlay_point c[4];
+    ar_refit(t,c,now);
     float width = los_overlay_label_width(t->s);
-    if (!los_overlay_label_rect(batch,t->c,width,0,0,width,LOS_OVERLAY_LABEL_HEIGHT,t->plate,AR_LIFT*7,quads)) return 0;
+    if (!los_overlay_label_rect(batch,c,width,0,0,width,LOS_OVERLAY_LABEL_HEIGHT,t->plate,AR_LIFT*7,quads)) return 0;
     const u8 *data;
-    const pf_size *font = ar_caption_font(ar_caption_scale(t,width,GetTickCount()),&data);
+    const pf_size *font = ar_caption_font(ar_caption_scale(c,width,now),&data);
     float k = 14.0f/font->px, advance = 0;
     for (u32 i = 0; t->s[i]; i++) {
         u8 ch = (u8)t->s[i];
@@ -1137,7 +1178,7 @@ static int ar_draw_text(void *batch, const od_text *t, u32 *quads)
         u8 ch = (u8)t->s[i];
         if (ch < PF_FIRST || ch > PF_LAST) continue;
         const pf_glyph *glyph = &font->g[ch-PF_FIRST];
-        ok = los_overlay_label_glyph(batch,t->c,width,glyph,data,pen,baseline,k,
+        ok = los_overlay_label_glyph(batch,c,width,glyph,data,pen,baseline,k,
                 t->rgb[t->colour[i] < 3 ? t->colour[i] : 0],AR_LIFT*7+26,quads);
         pen += glyph->adv16/16.0f*k;
     }
