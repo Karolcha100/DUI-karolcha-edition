@@ -458,7 +458,7 @@ static void pd_draw_frame(void *panel, void *ctx)
  * draw takes over; a frame in which it faults is left empty. */
 static void THISCALL hk_panel_draw(void *panel, void *ctx)
 {
-    if (WG_FEATURE_OFF(WF_PANEL)) {
+    if (WG_FEATURE_OFF(WF_PANEL) || !g_panel_redraw) {
 #ifndef PANEL_NO_GAME
         wb_release();
 #endif

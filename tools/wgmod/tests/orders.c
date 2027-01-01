@@ -35,7 +35,7 @@ static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expe
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 1; }
-static int g_los_overlay = 1;
+static int g_los_overlay = 1, g_los_several = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;

@@ -133,12 +133,13 @@ static int pf_bake(const char *path, const char *face, u32 *bytes)
     return 0;
 }
 
+static int g_pf_baked;      /* 0: not tried, 1: there, -1: not to be had */
+static const pf_size *g_pf_own_sizes; static const u8 *g_pf_own_data;
+
 static void pf_load_once(void)
 {
-    static int done;
-    if (done) return;
-    done = 1;
-    if (!g_panel_font[0]) return;
+    if (!g_panel_font[0] || g_pf_baked) return;
+    g_pf_baked = -1;
     char path[400];
     path[0] = 0; scat(path, g_dir); scat(path, g_panel_font);
     u32 bytes = 0;
@@ -146,6 +147,7 @@ static void pf_load_once(void)
     sbuf b = SBUF(160);
     sb_s(&b, "dui: panel font ");
     if (!fail) {
+        g_pf_baked = 1; g_pf_own_sizes = g_pf_sizes; g_pf_own_data = g_pf_data;
         sb_s(&b, g_panel_font_face); sb_s(&b, " from "); sb_s(&b, g_panel_font); sb_s(&b, " (");
         sb_i(&b, (int)bytes); sb_s(&b, " bytes of glyphs)\n");
     } else {
@@ -157,6 +159,20 @@ static void pf_load_once(void)
     log_s(b.b);
 }
 
+/* The font file to use from now on, or "" for the built-in one. UI thread; a file is read once, at the next draw. */
+static void pf_choose(const char *file)
+{
+    static const pf_size *built_sizes; static const u8 *built_data;
+    if (!built_sizes) { built_sizes = g_pf_sizes; built_data = g_pf_data; }
+    u32 n = 0;
+    for (; file[n] && n < sizeof g_panel_font-1; n++) g_panel_font[n] = file[n];
+    g_panel_font[n] = 0;
+    int own = n && g_pf_baked == 1;
+    g_pf_sizes = own ? g_pf_own_sizes : built_sizes;
+    g_pf_data = own ? g_pf_own_data : built_data;
+}
+
 #else
 static void pf_load_once(void) {}
+static void pf_choose(const char *file) { (void)file; }
 #endif

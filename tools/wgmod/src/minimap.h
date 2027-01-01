@@ -51,7 +51,7 @@ static void THISCALL mm_draw_minimap(void *widget, void *ctx)
     mm_native_draw(widget,ctx);
     WG_GUARD(WF_MINIMAP) { view_follow_minimap(widget); }
     camera_follow();
-    WG_GUARD(WF_MINIMAP) { mm_draw_compass(widget,ctx); }
+    if (g_minimap_compass) { WG_GUARD(WF_MINIMAP) { mm_draw_compass(widget,ctx); } }
 }
 
 static void install_minimap(void)

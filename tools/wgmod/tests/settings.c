@@ -69,7 +69,7 @@ static int g_rail_wide = 1;
 #include "../src/rail_layout.h"
 static int g_rail_redraw = 1, g_rail_timer = 1, g_los_overlay = 1, g_los_alt_double_tap = 1;
 static u32 g_los_overlay_opacity = 100, g_los_overlay_grid_metres = 100, g_los_overlay_cells = 512, g_los_overlay_budget = 3000;
-static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once;
+static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once, g_watch_bell = 1, g_watch_eyes = 1, g_rail_ruler = 1, g_los_several = 1;
 static u32 g_label_tile_scale = 100, g_label_tile_name_ms = 500;
 static int g_orders_queued_routes = 1, g_orders_targets = 1, g_orders_incoming = 1, g_start_airport = 1, g_start_groups, g_start_3d, g_selection = 1, g_minimap_compass = 1, g_income_decimals = 1, g_countdown = 1, g_weapon_icons, g_orders = 1, g_artillery = 1, g_orders_always, g_air_bombs = 1, g_air_path = 1, g_air_heli_path = 1, g_air_alert = 1;
 static int g_label_redesign = 1, g_label_tiles = 1, g_label_lock_tile = 1, g_label_crit_line = 1, g_label_stun_stripes = 1, g_label_morale_ring = 1;
@@ -206,12 +206,9 @@ static void clicks(void)
             CHECK(st_opens(ST_UP0+(int)i) == -1);
             int hit = click(&o, r->kind == ST_TOGGLE || r->kind == ST_COLOR || st_next(r, before, 1) != before ? o.up[i] : o.down[i]);
             CHECK(st_apply(hit) == (int)i && *value != before);
-            if (r->when == ST_RESTART) CHECK(*r->value == running && st_pending(i));   /* what runs is left alone */
-            else CHECK(*r->value != running && !st_pending(i));
-            for (u32 k = 0; k < ST_ROWS; k++) if (k != i) CHECK(!st_pending(k));
+            CHECK((*r->value == running) == (r->when == ST_HOOKED));      /* live.h moves those */
             if (r->kind == ST_COLOR) before = g_co_default[r->value-g_co];
             *value = before;
-            CHECK(!st_pending(i));
         }
     }
     CHECK(seen == ST_ROWS);
@@ -356,17 +353,13 @@ static void words(void)
 {
     u32 los = at("los","enabled"), tap = at("los","alt_double_tap"), orders = at("orders","enabled"), rail = at("rail","redraw");
     u32 log = at("events","enabled"), hits = at("events","offscreen_only"), font = at("panel","font"), names = at("objectives","names");
-    CHECK(hint_is((u32)-1, 0, "Changes are saved") && hint_is((u32)-1, 1, "could not") && hint_is(tap, 0, "Double-tap again"));
-    /* switched off for the next start: what runs keeps working, what will not start says so */
-    g_st_want[los] = 0;
-    CHECK(st_blocker(tap, 1) < 0 && st_blocker(orders, 0) == (int)los && hint_is(orders, 0, "without \"Line of sight tool\""));
-    CHECK(hint_is((u32)-1, 0, "AFTER RESTART"));
-    /* and the other way round */
-    g_st_want[los] = 1; g_st_was[los] = 0; g_los_overlay = 0;
-    CHECK(st_blocker(tap, 1) == (int)los && hint_is(tap, 0, "restarted with") && st_blocker(orders, 0) < 0 && st_pending(los));
-    CHECK(hint_is(los, 0, "Hold left Alt"));
+    CHECK(hint_is((u32)-1, 0, "Changes show at once") && hint_is((u32)-1, 1, "could not") && hint_is(tap, 0, "Double-tap again"));
+    /* switched off: what needs it says so, whether it has hooks of its own or not */
+    g_st_want[los] = 0; g_los_overlay = 0;
+    CHECK(st_blocker(tap, 1) == (int)los && st_blocker(orders, 0) == (int)los && hint_is(orders, 0, "without \"Line of sight tool\""));
+    CHECK(hint_is(tap, 0, "without \"Line of sight tool\"") && hint_is(los, 0, "Hold left Alt"));
     /* on in dui.ini, switched off by a failed install or a fault guard */
-    g_st_was[los] = 1;
+    g_st_want[los] = 1;
     CHECK(hint_is(los, 0, "because of a problem") && hint_is(orders, 0, "The current order"));
     g_los_overlay = 1;
     /* two levels up */
@@ -374,9 +367,9 @@ static void words(void)
     g_st_want[font] = 0; CHECK(ini_is(font, "") && shows(font, "BUILT-IN"));
     g_st_want[font] = 1; CHECK(ini_is(font, "BOMBARD_.ttf") && shows(font, "BOMBARDIER"));
     CHECK(ini_is(names, "0")); g_st_want[names] = 1; CHECK(ini_is(names, "blue")); g_st_want[names] = 2; CHECK(ini_is(names, "red"));
-    st_remember("own.ttf", 1); CHECK(ini_is(font, "own.ttf") && ini_is(names, "red") && !st_pending(names));
+    st_remember("own.ttf", 1); CHECK(ini_is(font, "own.ttf") && ini_is(names, "red"));
     st_remember("", -1); CHECK(ini_is(font, "") && ini_is(names, "0"));
-    g_st_want[font] = 1; CHECK(ini_is(font, "own.ttf") && st_pending(font));
+    g_st_want[font] = 1; CHECK(ini_is(font, "own.ttf"));
     memcpy(g_st_font_file, "BOMBARD_.ttf", 13); st_remember("BOMBARD_.ttf", -1);
     CHECK(shows(at("events","merge_ms"), "15 s") && shows(at("events","sound_cooldown_ms"), "1.5 s") && shows(at("los","budget_us"), "3 ms"));
     u32 keep = g_events_merge_ms; g_events_merge_ms = 0; CHECK(shows(at("events","merge_ms"), "OFF")); g_events_merge_ms = keep;
@@ -421,7 +414,7 @@ static void texts(void)     /* at the page's least width: two lines hold every h
             u32 cut = st_break(small, b.b, width);
             if (pl_text_w(small, b.b+(cut ? cut+1 : 0)) > width) { printf("%s at %.2f: ", b.b, s); CHECK(!"the hint fits two lines"); }
             float room = width-(r->kind == ST_COLOR || r->kind == ST_SOUND ? ST_VALUE : 0)*s-(ST_CONTROL+ST_PAD+20+(st_slides(r) ? ST_VALUE : 0))*s;
-            float name = pl_text_w(text, r->label)+(r->when == ST_RESTART ? pl_text_w(small, "AFTER RESTART")+8*s : 0);
+            float name = pl_text_w(text, r->label);
             if (name > room) { printf("%s at %.2f (%.0f of %.0f): ", r->label, s, name, room); CHECK(!"the name fits"); }
         }
     }

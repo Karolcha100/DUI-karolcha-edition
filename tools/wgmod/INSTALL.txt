@@ -20,9 +20,9 @@ CHECK
   it as dui.ini.txt.
 
 SETTINGS
-  In the game: options menu, DOSTOYEVSKY UI tab. Some changes apply after a
-  restart; the page marks them. Every setting is explained in dui.ini; close
-  the game before editing it. Your own .wav files go into the folder sounds.
+  In the game: options menu, DOSTOYEVSKY UI tab. Changes apply at once.
+  Every setting is explained in dui.ini; close the game before editing it. Your
+  own .wav files go into the folder sounds.
 
 FONT (optional)
   The mod uses a built-in font unless BOMBARD_.ttf, the Bombardier font, is next

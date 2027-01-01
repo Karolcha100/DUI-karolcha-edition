@@ -54,8 +54,8 @@ The cost is about 12 MB more static memory.
 - Infantry in a building (`src/los_eyes.h`) goes over the grid position by position with one fan, instead of asking the engine
   from every position for every hidden point. In a test with 40 positions the whole picture took 136 callbacks of 3 ms.
 - Usually about 1% of the points compared with the engine differ, in one match 2.6%. For one vehicle on the move it was 5 to 12%
-  for a few seconds, mostly shown as visible when the engine hides them; the cause is not known yet. The comparison always runs, and ends the fan
-  when they disagree too much.
+  for a few seconds, mostly shown as visible when the engine hides them; the cause is not known yet. The comparison always runs, and rests the fan
+  for a few seconds when they disagree too much.
 
 ## New features
 
@@ -158,6 +158,16 @@ a few pixels high from a high camera. Now it grows as the camera goes up, at 100
 - Three sounds come with the mod, in `tools/wgmod/sounds` and the package's folder `sounds`: `air-alarm`, `unit-attacked` (the bell) and
   `enemy-detected` (the binoculars), made by the edition's owner. They are the defaults of those three events.
 - A file that is missing or cannot be played is now replaced by the game's alarm; before, the event was silent.
+
+**Settings without a restart** (`src/live.h`). The options page marked 18 of your settings AFTER RESTART. Your hooks already read their
+feature's flag on every call and forward to the game, for the fault guards; the switches now use that.
+- All hooks are installed at the start, whatever `dui.ini` says. `live_end` notes which are in, and then follows the file.
+- A few hooks had no such check, as they were only installed when wanted: panel, rail and minimap draws, the income text, the
+  refit bar, weapon icons, zone names, and the parts of the labels. They have one now.
+- A feature that faulted stays off until the next start. Objective names count from the next match.
+- So `dui.ini` no longer keeps a feature's hooks out of the game, only what they do.
+- New switches: `[rail] ruler`, `[events] bell`, `binoculars`, and `[los] several` (0: with several units selected the tool follows the
+  mouse, as yours does). Not yet tried in the game.
 
 ## Changed defaults
 

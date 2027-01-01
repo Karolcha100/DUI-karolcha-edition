@@ -80,7 +80,7 @@ static void predict_weapon_icons(const pair_vec *v, int off, u32 unit)
 static void __attribute__((cdecl)) hk_send_all_weapons(pair_vec *v, int off, u32 *unit_id)
 {
     SendWeaponsActive(v, off, unit_id);
-    if (unit_id) { u32 unit = *unit_id; WG_GUARD(WF_WEAPON_ICONS) { predict_weapon_icons(v, off, unit); } }
+    if (unit_id && g_weapon_icons) { u32 unit = *unit_id; WG_GUARD(WF_WEAPON_ICONS) { predict_weapon_icons(v, off, unit); } }
 }
 
 static void install_weapon_icons(void)

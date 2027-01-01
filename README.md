@@ -59,7 +59,7 @@ You can play against people who do not have the mod. Two network matches of 28 a
 
 This covers what is new in this edition. For everything on screen, see [GUIDE.md](GUIDE.md).
 
-Every setting named here is in the game: options menu (from the main menu, or Escape in battle), then the **DOSTOYEVSKY UI** tab in the top right corner. It is saved at once. Rows marked AFTER RESTART need the game started again.
+Every setting named here is in the game: options menu (from the main menu, or Escape in battle), then the **DOSTOYEVSKY UI** tab in the top right corner. It works and is saved at once, without starting the game again.
 
 The page scrolls with the mouse wheel or the bar on its right. Drag a slider or click − and + to change a number; a dragged value counts when you let go. If the text is too small or too large, change "Size of this menu" under HUD.
 

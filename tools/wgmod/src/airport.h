@@ -146,12 +146,12 @@ static void THISCALL hk_icon_draw(void *icon8, void *ctx, void *a2, void *a3)
         /* The next refit starts without a number until its first update. The bar outlives the refit (its animation
          * finishes on the UI clock): not drawn for a plane whose countdown has just ended. */
         u8 stopped = icon[ICON_BAR_STOPPED];
-        if (slot) { *slot = -1; icon[ICON_BAR_STOPPED] = 1; }
+        if (slot) { *slot = -1; if (g_countdown) icon[ICON_BAR_STOPPED] = 1; }
         orig_icon_draw(icon8, ctx, a2, a3);
-        if (slot) icon[ICON_BAR_STOPPED] = stopped;
+        if (slot && g_countdown) icon[ICON_BAR_STOPPED] = stopped;
         return;
     }
-    if (!slot || *slot < 0 || WG_FEATURE_OFF(WF_AIRPORT)) { orig_icon_draw(icon8, ctx, a2, a3); return; }
+    if (!slot || *slot < 0 || !g_countdown || WG_FEATURE_OFF(WF_AIRPORT)) { orig_icon_draw(icon8, ctx, a2, a3); return; }
 
     /* The game publishes whole seconds rounded down, but the panel never shows a refitting 0: its update
      * (0x11D0288) drops the icon out of state 3 the moment the published value reaches 0, so the published 1

@@ -201,7 +201,7 @@ static void los_feedback_update(void *cursor, void *position)
      * A mouse override uses the cursor observer, so sample the mouse. */
     int readable = mapped_ptr(selected,0x34);
     if (!readable || *(u32 *)(selected+0x30))
-        los_update(cursor,!readable || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
+        los_update(cursor,!readable || (!g_los_several && *(u32 *)(selected+0x30) > 1) || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
 }
 
 static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, void *position, int flag)

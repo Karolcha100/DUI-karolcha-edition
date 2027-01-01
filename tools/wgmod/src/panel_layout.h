@@ -931,5 +931,5 @@ static void pd_panel(pdraw *d, float cx, float bottom, const pm_model *m)
         }
 
     /* tooltip naming the chip readout under the mouse, drawn last so nothing covers it */
-    if (g_ui_mouse_ok) pl_tooltip(d, &c, m, g_ui_mouse[0], g_ui_mouse[1], m->own && g_uw[UW_BELL].ready ? g_pl_hits.watch[UW_BELL][0] : x0, x1);
+    if (g_ui_mouse_ok) pl_tooltip(d, &c, m, g_ui_mouse[0], g_ui_mouse[1], m->own && (g_uw[UW_BELL].ready || g_uw[UW_EYES].ready) ? g_pl_hits.watch[g_uw[UW_BELL].ready ? UW_BELL : UW_EYES][0] : x0, x1);
 }

@@ -103,7 +103,7 @@ static int los_eyes_step(los_overlay_frame *frame, const los_ground_context *g, 
             if (p->state != 1 && p->state != 2) continue;
             los_contour_track(frame,i);
             los_fan_compare(g,p->position,g_los_ground_offset,p->state);
-            if (!g_fan.on) return 1;    /* switched off just now */
+            if (!g_fan.on) return 1;    /* resting from just now */
         }
         if (g_eyes.index < count) return 0;
         g_eyes.phase = 2;

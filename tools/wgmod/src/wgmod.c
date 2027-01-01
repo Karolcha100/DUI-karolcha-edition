@@ -51,6 +51,7 @@ static void feature_disable(u32 feature)
     case WF_SELECTION: g_selection = 0; break;         /* the left block draws and clicks as the game made it */
     default: break;
     }
+    live_faulted();
 }
 
 /* The release tag, from build.sh. */
@@ -101,6 +102,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         DisableThreadLibraryCalls(self);
         load_config(self);
         st_remember(g_panel_font,g_zone_names);
+        live_begin();
         install_fault_log(self);
         log_hex("dui: Dostoyevsky UI " WG_VERSION ", build ",g_fault_self_stamp);
         if (!validate_game_image()) {
@@ -111,6 +113,7 @@ BOOL WINAPI DllMain(HANDLE self, u32 reason, void *reserved)
         guard_register_lock(&g_los_overlay_render_busy);
         marker_apply(g_fault_self_stamp);
         install_game_features();
+        live_end();
     }
     return 1;
 }

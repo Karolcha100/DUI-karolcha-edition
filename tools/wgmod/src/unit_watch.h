@@ -53,6 +53,9 @@ static int uw_add(u32 set, u32 id)
     return 0;
 }
 
+/* One kind's button is gone: nobody is watched with it. */
+static void uw_clear_set(u32 set) { for (u32 i = 0; i < UW_MAX; i++) if (g_uw[set].unit[i].known) uw_remove(set,g_uw[set].unit[i].id); }
+
 static void uw_clear(void)
 {
     for (u32 s = 0; s < UW_SETS; s++) {

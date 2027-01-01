@@ -40,7 +40,7 @@ static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expe
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 0; }
-static int g_los_overlay;
+static int g_los_overlay, g_los_several = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
@@ -2623,6 +2623,11 @@ static int los_test_main(void)
     /* Of several selected units, one is the observer. */
     alt = 1; update_cursor(); *(u32 *)(selection+0x30) = 2;
     update_cursor(); CHECK(g_los_authorized_id == 7 && g_los_overlay_work.header.shooter_id == 7);
+    /* [los] several=0: the mouse, as the original tool did; one unit is still followed */
+    g_los_several = 0; tick += 16; update_cursor();
+    CHECK(g_los_authorized_id == LOS_CURSOR_ID && g_los_overlay_work.header.shooter_id == LOS_CURSOR_ID);
+    *(u32 *)(selection+0x30) = 1; tick += 16; update_cursor(); CHECK(g_los_authorized_id == 7);
+    g_los_several = 1; *(u32 *)(selection+0x30) = 2; tick += 16; update_cursor(); CHECK(g_los_authorized_id == 7);
     *(u32 *)(selection+0x30) = 1;
     optics_array[8] = (u32)optics; *(u32 *)(shooter+0x20) = 8; update_cursor();
     CHECK(g_los_overlay_published.header.shooter_id == 8 && g_los_overlay_published.header.next == 0);

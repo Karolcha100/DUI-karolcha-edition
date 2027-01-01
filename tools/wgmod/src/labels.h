@@ -58,6 +58,8 @@ static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 col[LR_LINE
 static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MAX][24], u32 n, const u32 col[LR_LINE_MAX]);
 static void lr_icon(u8 *icon, void *ctx);
 static void lr_aim_forget(u8 *l);
+/* Stun stripes take the place of texts that only the crit line leaves room for. */
+static int lr_striped(void) { return g_label_stun_stripes && g_label_crit_line; }
 static void lr_scan(u8 *k);
 
 /* ---- plate and drawer ---- */
@@ -115,7 +117,7 @@ static void THISCALL lp_update(void *l)
 static void THISCALL lp_icon_draw(void *icon, void *ctx)
 {
     ((fn_panel_draw)LP_ICON_DRAW)(icon, ctx);
-    if (g_label_redesign && ctx) { WG_GUARD(WF_LABELS) { lr_icon(icon, ctx); } }
+    if (g_label_redesign && g_label_lock_tile && ctx) { WG_GUARD(WF_LABELS) { lr_icon(icon, ctx); } }
 }
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -653,7 +655,7 @@ static void lr_hatch(pdraw *d, float x0, float y0, float x1, float y1, float f, 
  * rout has no timer (it ends on a behaviour-state transition, 0xBE5200 / 0xBE6200 -> 0xC584E0(0)). */
 static int lr_stripes(const u8 *l, float stun_left, float *f, u32 *col)
 {
-    if (!g_label_stun_stripes || (!l[LR_L_STUNNED] && !l[LR_L_ROUTED])) return 0;
+    if (!lr_striped() || (!l[LR_L_STUNNED] && !l[LR_L_ROUTED])) return 0;
     *f = !l[LR_L_ROUTED] && stun_left >= 0 ? stun_left : 1;
     *col = l[LR_L_ROUTED] ? LR_ROUT_STRIPES : GP_BLOCK_21;
     return 1;
@@ -842,7 +844,7 @@ static void lr_feedback_tiles(void *f, void *ctx)
 
 static void THISCALL lr_feedback_draw(void *f, void *ctx)
 {
-    if (g_label_redesign) {
+    if (g_label_redesign && g_label_tiles) {
         g_lr_fb.ready = 0; g_lr_fb.m = 0;
         WG_GUARD(WF_LABELS) { lr_feedback_before(f); }
         if (g_lr_fb.ready) {
@@ -964,7 +966,7 @@ static void lr_icon(u8 *icon, void *ctx)
 
 static void THISCALL lr_aim_draw(void *a, void *ctx)
 {
-    if (!g_label_redesign) ((fn_panel_draw)LR_AIM_DRAW)(a, ctx);
+    if (!g_label_redesign || !g_label_lock_tile) ((fn_panel_draw)LR_AIM_DRAW)(a, ctx);
 }
 
 /* ---- crit line ---- */
@@ -990,7 +992,7 @@ static u32 lr_line_text(const u8 *l, char text[LR_LINE_MAX][24], u32 col[LR_LINE
         memcpy(text[0], lr_evac_word[evac], slen(lr_evac_word[evac]) + 1);
         return 1;
     }
-    if (l[LR_L_ROUTED] && !g_label_stun_stripes) {   /* with stripes, rout is red stripes on the plate */
+    if (l[LR_L_ROUTED] && !lr_striped()) {   /* with stripes, rout is red stripes on the plate */
         const char *w = l[LR_L_STUNNED] ? "STUNROUT" : "ROUT";
         col[nw] = GP_TEXT_6;
         memcpy(text[nw++], w, slen(w) + 1);
@@ -1046,7 +1048,7 @@ static void lr_line_draw(pdraw *d, const float *r, float u, char text[LR_LINE_MA
 /* The crit list itself draws nothing: the plate wrapper draws the line, crits or not. */
 static void THISCALL lr_crits_draw(void *list, void *ctx)
 {
-    if (!g_label_redesign) ((fn_panel_draw)LR_CRITS_DRAW)(list, ctx);
+    if (!g_label_redesign || !g_label_crit_line) ((fn_panel_draw)LR_CRITS_DRAW)(list, ctx);
 }
 
 /* ---- status slot: STUNNED / ROUT / STUNROUT / evacuation ---- */
@@ -1057,8 +1059,8 @@ static void THISCALL lr_crits_draw(void *list, void *ctx)
  * is ROUT / STUNROUT, leaving STUNNED to show only while stunned and not routed (no stale ROUT after recovery). */
 static int lr_status_hidden(u32 kind, int slot, int routed, int stunned)
 {
-    if (slot) return kind == LR_TEXT_EVAC || g_label_stun_stripes || routed || !stunned;
-    return kind == LR_TEXT_STATUS && g_label_stun_stripes;
+    if (slot) return kind == LR_TEXT_EVAC || lr_striped() || routed || !stunned;
+    return kind == LR_TEXT_STATUS && lr_striped();
 }
 
 /* Whether the redesign hides this status text; *hidden stays 0 when it does not know. */
@@ -1084,7 +1086,7 @@ static void THISCALL lr_text_draw(void *t, void *ctx)
  * show it on the plate instead. The minor-crit icon below (kind 0xD) stays vanilla's. */
 static void THISCALL lr_criticon_draw(void *c, void *ctx)
 {
-    if (g_label_redesign && *(u32 *)((u8 *)c + LR_CRITICON_KIND) == LR_CRITICON_STUN) { g_lr_n[LR_STATUS_HIDDEN]++; return; }
+    if (g_label_redesign && lr_striped() && *(u32 *)((u8 *)c + LR_CRITICON_KIND) == LR_CRITICON_STUN) { g_lr_n[LR_STATUS_HIDDEN]++; return; }
     ((fn_panel_draw)LR_CRITICON_DRAW)(c, ctx);
 }
 

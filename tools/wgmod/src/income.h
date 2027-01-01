@@ -40,6 +40,7 @@ static void income_decimal(char out[14], int value, u32 tenth)
 
 static void *income_text(void *out, void *format, const int *value, u32 tenth)
 {
+    if (!g_income_decimals) return IncomeFormatInt(out, format, value);
     u32 *obj = GameAlloc(0x44);
     if (!obj) return IncomeFormatInt(out, format, value);
     char decimal[14];
@@ -119,7 +120,7 @@ static void *THISCALL income_module_hook(void *proxy, u32 key)
 static void *__attribute__((cdecl)) income_format_shared(void *out, void *format, const int *value)
 {
     int shown = *value;
-    u32 tenth = income_split_tenth(g_income_ui, &shown);
+    u32 tenth = g_income_decimals ? income_split_tenth(g_income_ui, &shown) : 0;
     return income_text(out, format, &shown, tenth);
 }
 

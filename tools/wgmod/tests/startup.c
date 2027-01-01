@@ -587,9 +587,9 @@ static void *THISCALL zn_mock(void *dico, void *out, u32 zone, int camp, int let
 static void zone_name_checks(void)
 {
     fixture(); g_zone_names = -1;
-    patch_begin("names off"); install_zone_names(); assert(!g_patch_count && patch_commit());
-    for (int camp = 0; camp < 2; camp++) {
-        fixture(); g_zone_names = camp;
+    for (int names = -1; names < 2; names++) {
+        int camp = names < 0 ? 1 : names;        /* -1: whichever the game asks for */
+        fixture(); g_zone_names = names;
         patch_begin("names"); install_zone_names(); assert(g_patch_count == 1 && patch_commit());
         u32 target = ZN_CALL+5+*(u32 *)(ZN_CALL+1);
         assert(target == (u32)zn_name);
@@ -597,7 +597,7 @@ static void zone_name_checks(void)
         *(u8 *)0xCBBA30 = 0xE9;
         *(u32 *)(0xCBBA30+1) = (u32)zn_mock-0xCBBA30-5;
         int out;
-        assert(((zn_name_fn)target)((void *)1,&out,3,!camp,-1) == &out && zn_camp == camp);
+        assert(((zn_name_fn)target)((void *)1,&out,3,names < 0 ? camp : !camp,-1) == &out && zn_camp == camp);
     }
     fixture();
     assert(!mprotect((void *)(0xCBBA30&~4095u),4096,PROT_READ|PROT_WRITE));
@@ -605,7 +605,7 @@ static void zone_name_checks(void)
     patch_begin("names dependency"); install_zone_names(); assert(!g_patch_count && patch_commit());
     g_zone_names = -1;
     fixture();
-    puts("objective names: off by default, either camp forced, dependency rejection passes");
+    puts("objective names: the game's own choice, either camp forced, dependency rejection passes");
 }
 
 static void executable_checks(void)
@@ -650,6 +650,54 @@ static void executable_checks(void)
     assert(*(u8 *)0x7D1DC8 == 2 && *(u32 *)(0x7D1DB8+2*4) == 0x7D1CDA);
     assert(!memcmp((void *)0x7D1DC9, executable_image()+0x7D1DC9-WG_IMAGE_BASE, 0x70));
     for (u32 i = 0; i < WG_IMAGE_SIZE/4096; i++) assert(protections[i] == 0x20);
+}
+
+/* live.h: everything is installed whatever dui.ini says, follows it, and is switched afterwards without touching the
+ * game's code again. */
+static void live_checks(void)
+{
+    fixture();
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].kind == ST_TOGGLE) *g_st_rows[i].value = g_st_rows[i].when != ST_HOOKED;
+    g_rule_on = 0;
+    st_remember("",-1); live_begin();
+    install_game_features(); live_end();
+    u32 hooked = 0;
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].when == ST_HOOKED && g_st_rows[i].kind == ST_TOGGLE) {
+        hooked++; assert(g_live_ok[i] && !*g_st_rows[i].value);
+    }
+    assert(hooked == 16 && !g_events_active && !g_uw[UW_BELL].ready && !g_uw[UW_EYES].ready && !g_panel_font[0]);
+    assert(*(u32 *)(RH_MAIN_VT+8) == (u32)rh_draw_main && *(u32 *)(MM_VT+8) == (u32)mm_draw_minimap);
+    static u8 code[WG_IMAGE_SIZE]; memcpy(code,(void *)0x401000,0x1400000);
+    /* one by one: each moves only its own variable, and the event log needs the rail too */
+    for (u32 i = 0; i < ST_ROWS; i++) {
+        if (g_st_rows[i].when != ST_HOOKED || g_st_rows[i].kind != ST_TOGGLE) continue;
+        g_st_want[i] = 1; live_apply();
+        for (u32 k = 0; k < ST_ROWS; k++) if (g_st_rows[k].when == ST_HOOKED && g_st_rows[k].kind == ST_TOGGLE) assert(*g_st_rows[k].value == (k == i));
+        assert(!g_events_active);
+        g_st_want[i] = 0; live_apply(); assert(!*g_st_rows[i].value);
+    }
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].when == ST_HOOKED && g_st_rows[i].kind == ST_TOGGLE) g_st_want[i] = 1;
+    live_apply(); assert(g_events_active && g_uw[UW_BELL].ready && g_uw[UW_EYES].ready);
+    /* a button switched off: nobody is watched with it, the other one stays */
+    u32 id = 5; uw_toggle(UW_BELL,&id,1); uw_toggle(UW_EYES,&id,1);
+    g_watch_bell = 0; live_apply(); assert(!g_uw[UW_BELL].ready && !g_uw[UW_BELL].count && g_uw[UW_EYES].ready && g_uw[UW_EYES].count == 1);
+    g_watch_bell = 1; live_apply(); assert(g_uw[UW_BELL].ready);
+    /* the ruler goes with its button, the rail and the tool */
+    g_rule_on = 1; live_apply(); assert(g_rule_on); g_rail_ruler = 0; live_apply(); assert(!g_rule_on); g_rail_ruler = 1;
+    /* a fault: that feature stays off whatever is clicked, one the player had off can still be switched on */
+    u32 labels = 0, panel = 0;
+    while (g_st_rows[labels].value != (u32 *)&g_label_redesign) labels++;
+    while (g_st_rows[panel].value != (u32 *)&g_panel_redraw) panel++;
+    g_st_want[panel] = 0; live_apply();
+    g_feature_off[WF_LABELS] = 1; feature_disable(WF_LABELS);
+    g_st_want[labels] = 0; live_apply(); g_st_want[labels] = g_st_want[panel] = 1; live_apply();
+    assert(!g_label_redesign && g_panel_redraw && g_events_active);
+    g_feature_off[WF_LABELS] = 0;
+    /* objective names and the font follow their choices */
+    g_st_objectives = 2; live_apply(); assert(g_zone_names == 1); g_st_objectives = 0; live_apply(); assert(g_zone_names == -1);
+    assert(!memcmp(code,(void *)0x401000,0x1400000));
+    fixture();
+    puts("live switches: all installed, each on and off alone, faults stay off, game code untouched");
 }
 
 static void income_unchanged(void)
@@ -1137,6 +1185,8 @@ static void feature_off_checks(void)
     *(u32 *)(icon+LR_CRITICON_KIND) = LR_CRITICON_STUN;
     g_label_redesign = 1; lr_criticon_draw(icon,0); assert(!off_icon_draws);
     g_label_redesign = 0; lr_criticon_draw(icon,0); assert(off_icon_draws == 1);
+    g_label_redesign = 1; g_label_stun_stripes = 0; lr_criticon_draw(icon,0); assert(off_icon_draws == 2); g_label_stun_stripes = 1;
+    g_label_crit_line = 0; lr_criticon_draw(icon,0); assert(off_icon_draws == 3); g_label_crit_line = 1;
     /* The game's sounds, HQ speech and Space. */
     events_key_original = off_sound; events_space_original = off_space;
     g_events_active = 1;
@@ -1151,6 +1201,18 @@ static void feature_off_checks(void)
     g_feature_off[WF_RAIL] = 1; g_rh_visible = g_rh_pressed = 1;
     rh_draw_main(0,0);
     assert(off_native_draws == 1 && !off_children && !g_rh_visible && !g_rh_pressed);
+    /* The same when the player switches it off. */
+    int had_rail = g_rail_redraw;
+    g_feature_off[WF_RAIL] = 0; g_rail_redraw = 0; g_rh_visible = g_rh_pressed = 1;
+    rh_draw_main(0,0);
+    assert(off_native_draws == 2 && !off_children && !g_rh_visible && !g_rh_pressed);
+    g_rail_redraw = had_rail; g_feature_off[WF_RAIL] = 1;
+    /* The bottom panel: with it off the game draws its own, and no click of ours is left behind. */
+    fn_panel_draw saved_panel = orig_panel_draw; int had_panel = g_panel_redraw;
+    orig_panel_draw = off_main_draw; g_panel_redraw = 0; g_pl_hits.shown = 1; g_wb_ncontrol = 1;
+    hk_panel_draw(0,0);
+    assert(off_native_draws == 3 && !g_pl_hits.shown && !g_wb_ncontrol);
+    orig_panel_draw = saved_panel; g_panel_redraw = had_panel;
     /* The bottom panel still gets its input: the mouse for hover, and presses on its weapon cells. */
     u8 event[0x40] = {0};
     *(float *)(event+0x20) = 150; *(float *)(event+0x24) = 60; *(int *)(event+0x38) = 1;
@@ -1271,6 +1333,7 @@ static void st_frame(u8 *w) { static u8 ctx[0x80]; ((fn_panel_draw)(*(void ***)w
 
 static void options_page_checks(void)
 {
+    g_pf_baked = -1;      /* choosing the font on the page must not go looking for its file here */
     fixture();
     patch_begin("options page"); install_settings(); assert(g_patch_count == 2*ST_PAGES+1 && patch_commit());
     for (u32 i = 0; i < ST_PAGES; i++)
@@ -1352,10 +1415,13 @@ static void options_page_checks(void)
         st_click(w,g_st.l.down[scale]); assert(g_panel_scale == 125 && !strcmp(saved[2],"125") && !g_st.unsaved);
         save_works = 0; st_click(w,g_st.l.up[detail]); assert(g_panel_detail_always == 1 && !strcmp(saved[1],"fire_detail") && g_st.unsaved);
         save_works = 1; st_click(w,g_st.l.up[detail]); assert(!g_panel_detail_always && !g_st.unsaved);
-        /* for the next start: saved, and what runs is left alone */
+        /* a feature with hooks: saved, and off and on again at once; one that could not be installed stays off */
+        for (u32 i = 0; i < ST_ROWS; i++) g_live_ok[i] = g_st_rows[i].when == ST_HOOKED && *g_st_rows[i].value;
         for (int n = 0; n < 40 && !g_st.l.row[compass][2]; n++) st_turn(w,g_st.l.body,-40);
-        st_click(w,g_st.l.up[compass]); assert(g_minimap_compass == 1 && !strcmp(saved[1],"compass") && !strcmp(saved[2],"0") && st_pending(compass));
-        st_click(w,g_st.l.up[compass]); assert(!strcmp(saved[2],"1") && !st_pending(compass));
+        st_click(w,g_st.l.up[compass]); assert(!g_minimap_compass && !strcmp(saved[1],"compass") && !strcmp(saved[2],"0"));
+        st_click(w,g_st.l.up[compass]); assert(!strcmp(saved[2],"1") && g_minimap_compass == 1);
+        g_live_ok[compass] = 0; st_click(w,g_st.l.up[compass]); st_click(w,g_st.l.up[compass]); assert(!strcmp(saved[2],"1") && !g_minimap_compass);
+        g_live_ok[compass] = 1; live_apply(); assert(g_minimap_compass == 1);
         for (int n = 0; n < 40 && !g_st.l.row[font][2]; n++) st_turn(w,g_st.l.body,40);
         st_click(w,g_st.l.down[font]); assert(!strcmp(saved[1],"font") && !saved[2][0]);
         st_click(w,g_st.l.up[font]); assert(!strcmp(saved[2],"BOMBARD_.ttf"));
@@ -1667,7 +1733,7 @@ int main(void)
     assert(mmap((void *)WG_IMAGE_BASE,WG_IMAGE_SIZE,PROT_READ|PROT_WRITE,
                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0) == (void *)WG_IMAGE_BASE);
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
-    panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
+    panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); live_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
     panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); sync_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");

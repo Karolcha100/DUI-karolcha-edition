@@ -2,6 +2,11 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
+## Next version
+- **No more restarts for settings.** Every switch on the options page works at once, also the original features: unit panel, right-side rail, labels, tabs, event log, line of sight, orders, font. Only objective names wait for the next match.
+- **Switches for additions that had none:** the ruler (HUD), the bell and the binoculars (EVENTS), and line of sight with several units selected (BATTLEFIELD; off, it follows the mouse as in the original).
+- **Fixed: line of sight slow and coarse until the game was restarted.** One bad comparison with the game's own answers switched the fast way off for the whole session. Now it rests a few seconds and comes back.
+
 ## v1.0-karolcha.7
 - **A SOUNDS tab on the options page.** Pick what each of 39 events plays: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match. A click on a sound opens a grid of all of them: the game's are green, yours blue. For your own sounds, put .wav files into the folder `sounds` beside `dui.dll` and open the tab; no restart needed.
 

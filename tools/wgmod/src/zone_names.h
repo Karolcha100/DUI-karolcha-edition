@@ -11,7 +11,7 @@ typedef void *(THISCALL *zn_name_fn)(void *dico, void *out, u32 zone, int camp, 
 
 static void *THISCALL zn_name(void *dico, void *out, u32 zone, int camp, int letter)
 {
-    return ((zn_name_fn)0xCBBA30)(dico, out, zone, g_zone_names, letter);
+    return ((zn_name_fn)0xCBBA30)(dico, out, zone, g_zone_names < 0 ? camp : g_zone_names, letter);
 }
 
 static const wg_fingerprint g_zn_guards[] = {
@@ -21,7 +21,6 @@ static const wg_fingerprint g_zn_guards[] = {
 
 static void install_zone_names(void)
 {
-    if (g_zone_names < 0) return;
     if (!images_match(g_zn_guards,sizeof g_zn_guards/sizeof g_zn_guards[0])) {
         log_s("dui: objective names disabled (build/layout fingerprint mismatch)\n");
         return;

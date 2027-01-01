@@ -2,11 +2,11 @@
 
 What everything on screen means and how to use it.
 
-- **[Part 1: new in the Karolcha edition](#part-1-new-in-the-karolcha-edition)**: [targets](#squares-around-targets) · [order lines](#order-lines) · [bought units](#bought-units) · [aircraft](#aircraft) · [bell and binoculars](#bell-and-binoculars) · [banners](#banners) · [ruler](#ruler) · [layers without Alt](#sight-and-range-layers-without-alt) · [status tiles](#status-tiles) · [start of a match](#start-of-a-match) · [colours](#colours) · [sounds](#sounds) · [options page](#options-page)
+- **[Part 1: new in the Karolcha edition](#part-1-new-in-the-karolcha-edition)**: [targets](#squares-around-targets) · [order lines](#order-lines) · [bought units](#bought-units) · [aircraft](#aircraft) · [bell and binoculars](#bell-and-binoculars) · [banners](#banners) · [ruler](#ruler) · [layers without Alt](#sight-and-range-layers-without-alt) · [status tiles](#status-tiles) · [start of a match](#start-of-a-match) · [colours](#colours) · [sounds](#sounds) · [switching off](#switching-the-additions-off) · [options page](#options-page)
 - **[Part 2: everything from the original DUI](#part-2-everything-from-the-original-dui)**: [keys](#keys-and-clicks) · [line of sight](#line-of-sight) · [orders](#orders-on-the-ground) · [artillery ring](#artillery-ring) · [unit panel](#unit-panel) · [unit labels](#unit-labels) · [tabs](#unit-group-and-airport-tabs) · [right-side rail](#right-side-rail) · [event log](#event-log) · [small changes](#small-changes)
 - **[If something is wrong](#if-something-is-wrong)**
 
-Settings are in the options menu, from the main menu or with Escape in battle, under the **DOSTOYEVSKY UI** tab at the top right. This guide gives them as *TAB > "Row"*. Changes are saved at once; rows marked AFTER RESTART wait for the next start. Grey rows depend on something that is off, and the bottom line says what. How to install the mod is in the [README](README.md#installation-and-configuration).
+Settings are in the options menu, from the main menu or with Escape in battle, under the **DOSTOYEVSKY UI** tab at the top right. This guide gives them as *TAB > "Row"*. Changes work and are saved at once. Grey rows depend on something that is off, and the bottom line says what. How to install the mod is in the [README](README.md#installation-and-configuration).
 
 # Part 1: new in the Karolcha edition
 
@@ -111,6 +111,28 @@ The mod comes with three sounds, used by default: `air-alarm` for enemy aircraft
 
 Lists of sounds, separate sounds for PACT and sounds for single zones are set [in the file](#event-log).
 
+## Switching the additions off
+Each of them has its own switch, and works or stops as soon as you click.
+
+| Addition | Where |
+|---|---|
+| Squares around targets | *BATTLEFIELD > "Square around their targets"* |
+| Orders of units not selected | *BATTLEFIELD > "Orders of all your units, always"* |
+| Routes of Shift orders | *BATTLEFIELD > "Shift orders along their route"* |
+| Bought units' arrows | *BATTLEFIELD > "Bought units on their way"* |
+| Bomb markers, flight paths | *BATTLEFIELD > "AIRCRAFT"* |
+| Line of sight with several units selected | *BATTLEFIELD > "With several units selected"*. Off: it follows the mouse |
+| Fast line of sight | *BATTLEFIELD > "Fast line of sight"* |
+| True colours | *COLORS > "True colours on the ground"* |
+| Ruler | *HUD > "Ruler on the rail"* |
+| Layers without Alt | *HUD > "LoS layers always on the rail"* |
+| Enemy aircraft warning | *EVENTS > "Enemy aircraft in sight"* |
+| Bell, binoculars | *EVENTS > "Bell beside the unit panel"*, *"Binoculars beside the unit panel"* |
+| Banners | *EVENTS > "BANNERS BESIDE THE RAIL"*, each to OFF |
+| Names of tiles | *LABELS > "Tile names after"*, to OFF |
+
+The original's features have theirs on the same tabs. One that you switch off gives way to the game's own version.
+
 ## Options page
 Larger text, scrolling with the wheel or the bar, and sliders for numbers. A dragged value counts when you let go. *HUD > "Size of this menu"* changes the text size.
 
@@ -130,7 +152,7 @@ Larger text, scrolling with the wheel or the bar, and sliders for numbers. A dra
 | Click the player count | Players, then event log, then closed |
 
 ## Line of sight
-Hold left Alt with a unit selected. White grid means the unit cannot see that ground, clear ground means it can. With several units selected it shows one of them; pick a stack in the unit panel, or press Tab before you hold Alt, to see another. With nothing selected the tool follows the mouse at ground level, with a sight limit of 3500 m. Alt+click on open ground does the same without losing the selection, and a click on a unit goes back.
+Hold left Alt with a unit selected. White grid means the unit cannot see that ground, clear ground means it can. With several units selected it shows one of them; pick a stack in the unit panel, or press Tab before you hold Alt, to see another. *BATTLEFIELD > "With several units selected"*, switched off, makes it follow the mouse instead. With nothing selected the tool follows the mouse at ground level, with a sight limit of 3500 m. Alt+click on open ground does the same without losing the selection, and a click on a unit goes back.
 
 | Button | Shows |
 |---|---|

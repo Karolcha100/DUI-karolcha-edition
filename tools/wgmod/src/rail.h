@@ -275,7 +275,7 @@ static int rh_collect(rh_model *m)
     }
     if (sides == 2) m->own = own;
     if (m->own >= 0) g_in_side = m->own;
-    m->ruler = g_los_overlay && g_rule_ok; m->ruler_on = g_rule_on != 0;
+    m->ruler = g_los_overlay && g_rule_ok && g_rail_ruler; m->ruler_on = g_rule_on != 0;
     float margin = sides == 2 ? events_win_margin() : 0;
     if (margin) {
         int state = ep_score_state(m->score[0],m->score[1],margin);   /* team 0's standing */
@@ -476,7 +476,7 @@ static void rh_draw_after(void *ctx)
 static void THISCALL rh_draw_main(void *root, void *ctx)
 {
     g_rh_replacing = g_rh_frame.done = 0; g_rh_frame.edit = 0;
-    WG_GUARD(WF_RAIL) { rh_draw_before(root,ctx); }
+    if (g_rail_redraw) { WG_GUARD(WF_RAIL) { rh_draw_before(root,ctx); } }
     rh_main_draw(root,ctx);
     if (!g_rh_replacing) { g_rh_visible = g_rh_pressed = 0; return; }
     WG_GUARD(WF_RAIL) { rh_draw_after(ctx); }
@@ -624,7 +624,7 @@ static void THISCALL rh_input_main(void *root, void *input, u8 *event)
      * returning to the outer battlefield input layer. */
     g_ui_events++;
     rh_main_input(root,input,event);
-    WG_GUARD(WF_PANEL) { rh_input_panel(root,input,event); }
+    WG_GUARD(WF_PANEL) { rh_input_panel(root,input,event); }     /* also where the mouse is, for the tiles and tabs */
     WG_GUARD(WF_RAIL) { rh_input_ours(root,event); }
     WG_GUARD(WF_RAIL) { rh_rule_input(event); }
     /* Let native widgets, the panel and our rail act first: a press any of them

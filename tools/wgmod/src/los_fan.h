@@ -12,7 +12,7 @@
  *
  * It is close, not exact: a point uses the nearest spoke (under 7 m aside at 3500 m, 14 on the move) and the lattice's heights between lattice
  * points. A unit at rest therefore still gets the engine's own answers after it (los_update.h), and los_fan_check compares
- * the two all the time; too many differences switch the fan off. */
+ * the two all the time; after too many differences the engine answers alone for a while (los_fan_rest). */
 #ifndef WGMOD_LOS_FAN_H
 #define WGMOD_LOS_FAN_H
 #define LOS_FAN_SIDE     512                    /* spokes per side of a square around the eye: no angles needed */
@@ -116,8 +116,10 @@ static float los_fan_reach(const los_fan_ray *r, float distance, float z)
 #define LOS_FAN_PERIOD_MS 50      /* moving sweeps start at most this often: each is a mesh to copy and draw */
 #define LOS_FAN_WATCH    12        /* spokes asked for again per callback while the unit rests: smoke comes and goes */
 #define LOS_FAN_CHECK    64        /* every so many lattice points are asked of the engine too */
-#define LOS_FAN_TRUST    1000      /* that many comparisons with more than LOS_FAN_WRONG percent apart end the fan */
+#define LOS_FAN_TRUST    1000      /* that many comparisons with more than LOS_FAN_WRONG percent apart rest the fan */
 #define LOS_FAN_WRONG    20
+#define LOS_FAN_REST_MS  5000      /* so long, twice as long after each time in a row, up to */
+#define LOS_FAN_REST_MOST 80000
 
 /* The zone map ([2026E74], TTriangleTerrainZoneQueryEngine 19DEC00): slot 2 fills a vector as the walk's scratch with
  * (share of the line, type) for each stretch of a line. */
@@ -131,11 +133,14 @@ static u8 g_fan_spoke[LOS_FAN_SPOKES], g_fan_zones[LOS_FAN_SPOKES];     /* state
 static los_fan_zone g_fan_zone[LOS_FAN_SPOKES][LOS_FAN_ZONES];
 static float g_fan_first[LOS_FAN_SPOKES], g_fan_spacing[LOS_FAN_SPOKES];
 static float g_fan_profile[LOS_FAN_SPOKES][LOS_FAN_STEPS+1], g_fan_horizon[LOS_FAN_SPOKES][LOS_FAN_STEPS+1];
-static struct { u32 asked, seen, hidden, spokes, us, sweeps, ms; } g_fan_checked;   /* seen: the fan said visible and the engine hidden */
+/* seen: the fan said visible and the engine hidden; ground: of the other ones, those the fan put behind the ground. */
+static struct { u32 asked, seen, hidden, ground, spokes, us, sweeps, ms; } g_fan_checked;
+static int g_fan_ground;           /* the last answer was "behind the ground" */
+static struct { u32 from, ms; } g_fan_rest;     /* ms 0: not resting, and the last thousand was good */
 
 /* Whether a sweep of this observer can use the fan; a garrison sees from many eyes (los_eyes.h). */
 static int los_fan_available(const los_ground_context *g)
-{ return g_los_fast && g_los_fan_ok && g->obstacles && *g_los_zone_map; }
+{ return g_los_fast && g_los_fan_ok && g->obstacles && *g_los_zone_map && !(g_fan_rest.ms && GetTickCount()-g_fan_rest.from < g_fan_rest.ms); }
 
 static u32 los_fan_kind_of(const los_ground_context *g, u32 type)
 {
@@ -255,6 +260,7 @@ static void los_fan_make(const los_ground_context *g, u32 spoke)
 static u32 los_fan_classify(const los_ground_context *g, const float *point, const float *offset)
 {
     float x = point[0]+offset[0]-g_fan.eye[0], y = point[1]+offset[1]-g_fan.eye[1], z = point[2]+offset[2];
+    g_fan_ground = 0;
     float flat = x*x+y*y, rise = z-g_fan.eye[2], squared = flat+rise*rise, minimum = *g_los_overlay_minimum_range;
     float reach = g->range > minimum ? g->range : minimum, near = minimum+LOS_ENDPOINT_TOLERANCE;
     if (!(squared < 1e14f)) return 0;
@@ -270,7 +276,7 @@ static u32 los_fan_classify(const los_ground_context *g, const float *point, con
         float past = distance-g_fan_first[spoke];
         u32 i = past < 0 ? 0 : 1+(u32)(past/g_fan_spacing[spoke]);
         if (i > LOS_FAN_STEPS) i = LOS_FAN_STEPS;
-        if (g_fan_horizon[spoke][i]*distance > rise) return 2;
+        if (g_fan_horizon[spoke][i]*distance > rise) { g_fan_ground = 1; return 2; }
     }
     los_fan_ray ray = {g_fan_zone[spoke],g_fan_zones[spoke],g_fan_profile[spoke],g_fan_first[spoke],g_fan_spacing[spoke],g_fan.kind,g_fan.eye[2],
                        g->range,minimum,g->relief};
@@ -283,26 +289,38 @@ static void los_fan_compare(const los_ground_context *g, const float *point, con
 {
     float x = point[0]-g_fan.eye[0], y = point[1]-g_fan.eye[1];
     if (++g_fan.turn % LOS_FAN_CHECK || x*x+y*y > g_fan.radius*g_fan.radius) return;      /* the rim's points stand for others */
+    int ground = g_fan_ground;
     u32 real = los_ground_classify(g,point,offset);
     if (real != 1 && real != 2) return;
     g_fan_checked.asked++;
-    if (real != state) { if (state == 1) g_fan_checked.seen++; else g_fan_checked.hidden++; }
+    if (real != state) { if (state == 1) g_fan_checked.seen++; else { g_fan_checked.hidden++; g_fan_checked.ground += (u32)ground; } }
     if (g_fan_checked.asked < LOS_FAN_TRUST) return;
     u32 wrong = g_fan_checked.seen+g_fan_checked.hidden;
     static u32 said;
     int bad = wrong*100 > g_fan_checked.asked*LOS_FAN_WRONG;
     if (said < 40 || bad) {
         said++;
-        sbuf b = SBUF(200);
+        sbuf b = SBUF(480);
         sb_s(&b,"dui: LOS fan: of "); sb_u(&b,g_fan_checked.asked); sb_s(&b," points checked with the game "); sb_u(&b,g_fan_checked.seen);
         sb_s(&b," were wrongly visible, "); sb_u(&b,g_fan_checked.hidden); sb_s(&b," wrongly hidden; "); sb_u(&b,g_fan_checked.spokes);
         sb_s(&b," spokes, us "); sb_u(&b,g_fan_checked.us); sb_s(&b,"; "); sb_u(&b,g_fan_checked.sweeps);
         sb_s(&b," moving sweeps, ms each "); sb_u(&b,g_fan_checked.sweeps ? g_fan_checked.ms/g_fan_checked.sweeps : 0);
-        if (bad) sb_s(&b,"; switched off for this session");
+        if (bad) {
+            /* Enough to find the place again: where the eye was, over what, and what the fan thought was in the way. */
+            float height = 0, metre = los_units_per_metre();
+            los_ground_height(g_fan.eye[0],g_fan.eye[1],&height);
+            sb_s(&b,"; "); sb_u(&b,g_fan_checked.ground); sb_s(&b," of those behind the ground; eye at "); sb_f(&b,g_fan.eye[0]/metre,0); sb_s(&b,",");
+            sb_f(&b,g_fan.eye[1]/metre,0); sb_s(&b," m, "); sb_f(&b,(g_fan.eye[2]-height)/metre,1); sb_s(&b," over the ground, kind ");
+            sb_u(&b,g->kind); sb_s(&b,g->snapshot[11] > 0 ? " in the air" : ""); sb_s(&b,", in zone "); sb_u(&b,g_fan_zones[0] ? g_fan.kind[g_fan_zone[0][0].kind].type : 0);
+            sb_s(&b,"; the game answers alone for a while");
+        }
         sb_log(&b);
     }
     memset(&g_fan_checked,0,sizeof g_fan_checked);
-    if (bad) g_los_fan_ok = g_fan.on = 0;
+    if (!bad) { g_fan_rest.ms = 0; return; }
+    g_fan_rest.ms = !g_fan_rest.ms ? LOS_FAN_REST_MS : g_fan_rest.ms*2 > LOS_FAN_REST_MOST ? LOS_FAN_REST_MOST : g_fan_rest.ms*2;
+    g_fan_rest.from = GetTickCount();
+    g_fan.on = 0;
 }
 
 static int los_eyes_same(const los_ground_context *g);      /* los_eyes.h: the fan is one of this garrison's eyes */

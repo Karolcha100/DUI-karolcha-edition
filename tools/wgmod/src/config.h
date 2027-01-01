@@ -15,6 +15,7 @@ static int g_label_morale_ring = 1;  /* [labels] morale_ring: morale-coloured pl
 static int g_label_stun_stripes = 1; /* [labels] stun_stripes: stun timer stripes instead of STUNNED; needs crit_line */
 static int g_weapon_icons = 1;   /* [weapons] instant_icons */
 static int g_los_overlay;        /* [los] enabled: sampled ground visibility */
+static int g_los_several = 1;   /* [los] several: with several units selected one of them is shown; 0: the mouse */
 static u32 g_los_overlay_cells = 512;
 static u32 g_los_overlay_budget = 3000;
 static u32 g_los_overlay_opacity = 50;
@@ -35,6 +36,7 @@ static int g_air_alert = 1;      /* [events] enemy_aircraft: an enemy plane came
 static u32 g_watch_pause_ms = 10000; /* [events] watch_pause_ms: between two alerts of the bells, and of the binoculars */
 /* [events] banner_aircraft_ms, banner_attack_ms, banner_contact_ms: how long each kind of banner stands, 0 none (banners.h) */
 static u32 g_banner_ms[3] = {6000,6000,6000};
+static int g_watch_bell = 1, g_watch_eyes = 1;   /* [events] bell, binoculars: the two buttons beside the unit panel */
 static int g_bell_once = 1;      /* [events] bell_once: a stack's bell goes off after its first alert (unit_watch.h) */
 static int g_eyes_once = 1;      /* [events] binoculars_once: the same for the binoculars */
 static u32 g_orders_always_opacity = 100;   /* [orders] always_opacity: percent, of units that are not selected */
@@ -53,6 +55,7 @@ static int g_start_3d;          /* [selection] start_3d: a match starts with the
 static int g_start_groups;      /* [selection] start_groups: ... with the GROUPS tab open */
 static int g_start_airport = 1; /* [selection] start_airport: ... with the AIRPORT tab, once there are planes */
 static int g_rail_redraw;       /* [rail] redraw: right-side score/marker/player rail */
+static int g_rail_ruler = 1;    /* [rail] ruler: the DIST button */
 static int g_rail_timer;        /* [rail] timer: game clock at the top of the rail */
 static int g_rail_wide = 1;     /* [rail] wide: a second column of LoS layers that stay on without Alt (los_controls.h) */
 static int g_minimap_compass = 0; /* [minimap] compass: upright N/E/S/W on the minimap rim */
@@ -115,6 +118,7 @@ static void load_config(HANDLE self)
     g_label_stun_stripes = (int)GetPrivateProfileIntA("labels", "stun_stripes", 1, path) != 0;
     g_weapon_icons = (int)GetPrivateProfileIntA("weapons", "instant_icons", 1, path);
     g_los_overlay = (int)GetPrivateProfileIntA("los", "enabled", 1, path);
+    g_los_several = (int)GetPrivateProfileIntA("los", "several", 1, path) != 0;
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 50, path);
@@ -150,6 +154,8 @@ static void load_config(HANDLE self)
     g_banner_ms[1] = GetPrivateProfileIntA("events", "banner_attack_ms", 6000, path);
     g_banner_ms[2] = GetPrivateProfileIntA("events", "banner_contact_ms", 6000, path);
     for (u32 i = 0; i < 3; i++) if (g_banner_ms[i] > 60000) g_banner_ms[i] = 6000;
+    g_watch_bell = (int)GetPrivateProfileIntA("events", "bell", 1, path) != 0;
+    g_watch_eyes = (int)GetPrivateProfileIntA("events", "binoculars", 1, path) != 0;
     g_bell_once = (int)GetPrivateProfileIntA("events", "bell_once", 1, path) != 0;
     g_eyes_once = (int)GetPrivateProfileIntA("events", "binoculars_once", 1, path) != 0;
     g_panel_redraw = (int)GetPrivateProfileIntA("panel", "redraw", 1, path);
@@ -164,6 +170,7 @@ static void load_config(HANDLE self)
     g_start_groups = (int)GetPrivateProfileIntA("selection", "start_groups", 0, path) != 0;
     g_start_airport = (int)GetPrivateProfileIntA("selection", "start_airport", 1, path) != 0;
     g_rail_redraw = (int)GetPrivateProfileIntA("rail", "redraw", 1, path);
+    g_rail_ruler = (int)GetPrivateProfileIntA("rail", "ruler", 1, path) != 0;
     g_rail_timer = (int)GetPrivateProfileIntA("rail", "timer", 1, path);
     g_rail_wide = (int)GetPrivateProfileIntA("rail", "wide", 1, path) != 0;
     g_minimap_compass = (int)GetPrivateProfileIntA("minimap", "compass", 0, path);

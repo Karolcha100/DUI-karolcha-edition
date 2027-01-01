@@ -13,6 +13,7 @@ static double seconds(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&
 extern double sqrt(double); extern double sin(double);
 #define M 74.2857f                        /* engine units per metre */
 static float hill = 1;
+static float ditch, ditch_at[2];
 static int cheap;     /* a world that costs the mocks next to nothing, to time the rest */
 /* cheap == 3: the hills, forest and town as below, from tables 8 m apart around tab_at */
 #define TAB 1024
@@ -30,6 +31,11 @@ static float land(float x, float y)
     if (cheap == 2) return 20000;
     if (cheap) { float u = x/900-(float)(int)(x/900), v = y/700-(float)(int)(y/700); return (u*(1-u)*160+v*(1-v)*120)*M+20000; }
     double h = 45*sin(x/420+1)*sin(y/510)+18*sin(x/130+y/170)+5*sin(x/47)*sin(y/39+2);
+    if (ditch > 0) {      /* a river bed 9 m wide running past ditch_at, its banks higher than an eye in it */
+        float side = (x-ditch_at[0]/M)*.6f+(y-ditch_at[1]/M)*.8f;
+        if (side < 0) side = -side;
+        if (side < 4.5f) h -= ditch*(1-side/4.5f);
+    }
     return (float)(h*hill)*M+20000;
 }
 /* types: 0 open, 2 forest, 3 town (hard), 4 hedge, 5 smoke (hard) */
@@ -195,6 +201,30 @@ static int fan_main(void)
     printf("fan: %.2f%% of points differ from whole rays on average, %.1f%% at worst; %.0f ns a point once its spoke is made\n",sum/worlds,worst,cost/costed*1e9);
     printf("fan: %.2f%% with all spokes, %.2f%% with a moving unit's\n",half[0],half[1]);
     CHECK(sum/worlds < 5 && worst < 12);
+    /* an eye down in a river bed: the lattice's points, 7 to 14 m apart, step over the bed and its banks */
+    float bed = 0, bed_worst = 0; hill = 1;
+    for (u32 w = 0; w < 12; w++) {
+        los_ground_context g; memset(&g,0,sizeof g);
+        ditch_at[0] = g.eye[0] = (rnd()-.5f)*4e5f; ditch_at[1] = g.eye[1] = (rnd()-.5f)*4e5f; ditch = 12;
+        g.eye[2] = land(g.eye[0],g.eye[1])+7*M;
+        g.range = 260000; g.kind = 2; g.relief = 1; g.obstacles = 1;
+        float step = 2*260000.f/510;
+        g_los_heights_of.step = 0; los_heights_begin(step,M);
+        los_fan_begin(&g,260000,step,LOS_FAN_SIDE_MOVING);
+        u32 asked = 0, wrong = 0;
+        for (u32 i = 0; i < 3000; i++) {
+            float a = (rnd()*2-1)*260000, b = (rnd()*2-1)*260000, p[3] = {g.eye[0]+a,g.eye[1]+b,0};
+            if (a*a+b*b > 260000.f*260000.f) continue;
+            p[2] = land(p[0],p[1]);
+            u32 fan = los_fan_classify(&g,p,g_los_ground_offset);
+            if (fan) { asked++; wrong += fan != los_ground_classify(&g,p,g_los_ground_offset); }
+        }
+        float share = 100.0f*(float)wrong/(float)asked;
+        bed += share/12; if (share > bed_worst) bed_worst = share;
+    }
+    ditch = 0; g_los_heights_of.step = 0;
+    printf("fan: from a river bed %.1f%% differ on average, %.1f%% at worst\n",bed,bed_worst);
+    CHECK(bed < 5 && bed_worst < 12);
     return failed != 0 || sweep_main();
 }
 /* A real builder thread behind the Windows calls. */
@@ -415,9 +445,18 @@ static int sweep_main(void)
     /* rules that do not fit: the comparison notices and hands over to the engine */
     cheap = 2; g_los_heights_of.step = 0; memset(&g_fan_checked,0,sizeof g_fan_checked);
     fan_vt[2] = (void *)blind_line;
-    for (u32 i = 0; i < 3000 && g_los_fan_ok; i++) callbacks_to_finish(400);
-    CHECK(!g_los_fan_ok && !g_fan.on);
-    callbacks_to_finish(400); CHECK(h->complete);
+    for (u32 i = 0; i < 3000 && !g_fan_rest.ms; i++) callbacks_to_finish(400);
+    CHECK(g_fan_rest.ms == LOS_FAN_REST_MS && !g_fan.on && g_los_fan_ok);
+    callbacks_to_finish(400); CHECK(h->complete && !g_fan.on);
+    /* it tries again after a while, and rests twice as long when it is no better */
+    tick += LOS_FAN_REST_MS;
+    for (u32 i = 0; i < 3000 && g_fan_rest.ms == LOS_FAN_REST_MS; i++) callbacks_to_finish(400);
+    CHECK(g_fan_rest.ms == 2*LOS_FAN_REST_MS && !g_fan.on);
+    /* where the rules fit it is back for good, as if nothing had been */
+    *(float *)(fan_types[3]+0x48) = 9*M; fan_vt[2] = (void *)fan_line;
+    tick += 2*LOS_FAN_REST_MS; memset(&g_fan_checked,0,sizeof g_fan_checked);
+    for (u32 i = 0; i < 3000 && g_fan_rest.ms; i++) callbacks_to_finish(400);
+    CHECK(!g_fan_rest.ms && g_fan.on);
     return failed != 0;
 }
 static int fan_result;

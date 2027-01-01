@@ -8,13 +8,14 @@
  * The menu is a picture of a laptop, and the pages are drawn into a picture of their own that fills its screen: they are
  * laid out from that picture's corner, while the mouse comes in screen coordinates.
  *
- * Changes go to the live variables, or for the next start (settings_layout.h), and to dui.ini through WritePrivateProfileStringA, which leaves
+ * Changes go to the live variables, for features with hooks through live.h, and to dui.ini through WritePrivateProfileStringA, which leaves
  * the file's comments and other keys alone. Requires rail.h and patch.h. */
 #ifndef WGMOD_SETTINGS_H
 #define WGMOD_SETTINGS_H
 
 #include "sound_choice.h"
 #include "settings_layout.h"
+#include "live.h"
 
 #define ST_LISTENER_VT  0x01A05770      /* options menu, its buttons' listener: slot 0 (button, id), ret 8 */
 #define ST_LISTENER     0x01238C80
@@ -208,7 +209,6 @@ static void st_save(int row)
     g_st.unsaved = !WritePrivateProfileStringA(r->section,r->key,value,path);
     sbuf b = SBUF(180);
     sb_s(&b,"dui: options page: ["); sb_s(&b,r->section); sb_s(&b,"] "); sb_s(&b,r->key); sb_s(&b,"="); sb_s(&b,value);
-    if (st_pending((u32)row)) sb_s(&b," (after restart)");
     if (g_st.unsaved) sb_s(&b," (dui.ini not written)");
     sb_log(&b);
 }
@@ -287,7 +287,7 @@ static int st_input(const void *w, u8 *event)
     else if (st_plays(action)) st_hear((u32)(g_st_rows[action-ST_TRACK0].value-g_sd_choice));
     else {
         int row = st_apply(action);
-        if (row >= 0) st_save(row);
+        if (row >= 0) { live_apply(); st_save(row); }
     }
     return ours;
 }

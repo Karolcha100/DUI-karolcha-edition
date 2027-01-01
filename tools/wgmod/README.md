@@ -15,14 +15,14 @@ Only works with `WarGame3.exe` build 131544. On any other build it checks the co
   `[weapons] instant_icons=0` turns it off.
 - **Minimap compass**: subtle N/E/S/W labels just inside the minimap edges, aligned with the existing north arrow.
   The letters remain upright while their positions follow map and camera rotation, including snap transitions.
-  Off by default; `[minimap] compass=1` shows it after restarting. Works with either HUD.
+  Off by default; `[minimap] compass=1` shows it. Works with either HUD.
   Native Windows appearance/alignment validation is pending.
 - **Decimal points and income**: the purchase button shows one decimal place on available points and income per tick,
   for example `79.0  +3.5`. Shared command-zone income is the team's zone income divided by its player count;
   the game truncates that share, and the mod shows it exactly, rounded to a tenth (7 split between two players
   shows `+3.5`, not `+3`). Points and per-player income are whole numbers, so their digit stays zero.
   If the sim-side capture's dependencies do not match, the income shows the game's whole share with `.0`.
-  Enabled by default; `[income] decimals=0` restores integer counters after restarting.
+  Enabled by default; `[income] decimals=0` restores integer counters.
   Native Windows appearance validation is pending.
 - **Objective names**: the game names command zones by your side, ALPHA, BRAVO... for NATO and ANNA, BORIS... for
   PACT. `[objectives] names=blue` always uses the NATO list and `names=red` the PACT list, on either side. Only your
@@ -208,7 +208,8 @@ the rules of the game's own walk. `tests/check-fan.py` runs that walk in an emul
 - A unit at rest is then gone over by the engine point by point, as before, with the fan's picture up meanwhile.
 - In the made-up world of `tests/fan.c` 0.3% of points differ from whole rays (0.4% for a moving unit), and in
   matches 1.0 to 2.6% of the points compared. In the game one point in 64 is asked of the engine
-  as well and `dui.log` has the count (`LOS fan: of 1000 points ...`). Over 20% apart ends the fan for the session.
+  as well and `dui.log` has the count (`LOS fan: of 1000 points ...`). Over 20% apart rests the fan for 5 s, longer if it keeps
+  happening (80 s at most), and the line then says where the eye was and what was wrong.
 - Finished sweeps become quads on a thread of their own (`src/los_builder.h`). With a 25 m grid that takes 5 to 15 ms, which
   used to fall between two frames. Without the thread it is done while drawing, as before.
 - The game hands out two drawing tasks a frame over one batch, and both drew everything. The second is now skipped, for the
@@ -540,6 +541,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
 | `labels.h` | Unit-label hooks and status rendering |
 | `zone_names.h` | Objective names from a chosen camp's list |
+| `live.h` | Features switched on and off while the game runs |
 | `settings.h` / `settings_layout.h` | The mod's page in the options menu: native integration and saving; its rows, drawing and hit geometry |
 
 Panel lifecycle integration follows `panel.h`, so teardown can clear its click bindings;
@@ -621,8 +623,7 @@ order does neither, so its icons wait for the simulation to report back.
 
 The new panel follows the "hierarchy revision" mockup (`Unit overview panel – hierarchy revision.html`, drawn at
 1.52× the game's size): 750 px wide by default (`[panel] scale=125`, 25% larger than the original redesign),
-multiplied by the game's HUD scale. `scale=100` restores the original 600 px width; the setting accepts 75–200 percent
-and takes effect after restarting the game. The panel is centred on the game window at the bottom of the game's panel (whose own
+multiplied by the game's HUD scale. `scale=100` restores the original 600 px width; the setting accepts 75–200 percent. The panel is centred on the game window at the bottom of the game's panel (whose own
 rectangle is off centre), flat opaque olive blocks with 3 px gaps and no outer frame. Bottom up: a 150 px identity
 block (type name, ×N) and one chip per unit (index in a stack, veterancy tag filled by the XP progress, exact
 health, muted green at 95 % and up; health segments coloured by health; a morale bar split into four quarters at the 25%, 50%
@@ -886,8 +887,9 @@ setting except `_red` sounds, the `[objective:...]` overrides, `[los] profile` a
 `dui.ini`.
 
 A click is written to `dui.ini` right away, whose comments and other settings stay. Sizes, line of sight details, event
-thresholds and the like also apply at once. Whole features, the parts of the labels, the font and the objective names are
-set up when the game starts: such a row says AFTER RESTART while the file and the running game differ. A greyed row
+thresholds and the like apply at once, and so do whole features (`src/live.h`): all hooks are installed when the game
+starts, whatever `dui.ini` says, and hand over to the game while their feature is off. Objective names count from the next
+match, as the game names its zones once. A greyed row
 belongs to a feature that is off; the line at the bottom names it. That line also tells when a feature is on in the file
 but was switched off by a failed check or a fault, and when the file can't be written.
 
@@ -1123,8 +1125,7 @@ requests, and the separate Space history. Native visual notifications stay: all 
 popup categories, minimap health/suppression warnings, minimap removal trails and the effect at your
 own unit's death position. Beacon markers keep their stock look, pulse included. Normal unit
 appearance effects, unit icons, objective displays, chat, unit selection/order speech and other state
-displays remain. `[events] enabled=0` restores stock notifications and the two-state roster button
-after restart; disabling the rail also leaves stock notifications in place.
+displays remain. `[events] enabled=0` restores stock notifications and the two-state roster button; disabling the rail also leaves stock notifications in place.
 
 Implementation: `src/event_queue.h` is the allocation-free copied-data queue; `src/event_policy.h`
 holds the rolling hit totals and screen projection; `src/event_sound.h` handles sound configuration,

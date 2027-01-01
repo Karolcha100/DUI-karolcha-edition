@@ -2,8 +2,8 @@
  * (tests/settings.c) renders the code the game runs; settings.h finds the native page and saves the changes.
  *
  * Two sorts of rows. ST_LIVE: the setting is read again on every use, so a click writes the live variable and shows at
- * once. ST_RESTART: hooks are installed by it, or not, when the game starts; the running variable is left alone, the
- * click goes to g_st_want and dui.ini, and the row says AFTER RESTART while the two differ. A value outside a row's
+ * once. ST_HOOKED: a feature with hooks, which may be missing or switched off by a fault; the click goes to g_st_want and
+ * dui.ini, and live.h sets the running variable from it. A value outside a row's
  * steps (typed into dui.ini) is shown as it is; the next click moves to the nearest step on that side. Numbers also have a
  * slider over their steps; what it is dragged to counts when it is let go. A colour has a field of colours to click (colors.h),
  * which works as a slider over its cells, the colour itself beside it, and RESET. A sound has
@@ -15,7 +15,7 @@
 #define WGMOD_SETTINGS_LAYOUT_H
 
 enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR, ST_SOUND };
-enum { ST_LIVE, ST_RESTART };
+enum { ST_LIVE, ST_HOOKED };
 enum { ST_HUD, ST_LABELS, ST_FIELD, ST_EVENTS, ST_COLORS, ST_SOUNDS, ST_SUBS };
 static const char *const g_st_subs[ST_SUBS] = {"HUD","LABELS","BATTLEFIELD","EVENTS","COLORS","SOUNDS"};
 
@@ -56,50 +56,52 @@ static const char *const g_st_objective_names[] = {"BY SIDE","BLUE","RED"}, *con
 #define ST_LIST(sub,group,section,key,label,hint,kind,var,needs,zero,unit,count,...) \
     {sub,group,section,key,label,hint,kind,ST_LIVE,&var,needs,zero,unit,0,0,0,0,0,{__VA_ARGS__},count}
 #define ST_PICK(sub,group,section,key,label,hint,var,names,ini,last) \
-    {sub,group,section,key,label,hint,ST_CHOICE,ST_RESTART,&var,0,0,0,names,ini,0,last,1,{0},0}
+    {sub,group,section,key,label,hint,ST_CHOICE,ST_HOOKED,&var,0,0,0,names,ini,0,last,1,{0},0}
 
 static const st_row g_st_rows[] = {
-    ST_SWITCH(ST_HUD,"PANELS","panel","redraw","Unit panel","Weapon ammo, unit tiles and firing details. Off: the game's panel.",ST_RESTART,g_panel_redraw,0),
+    ST_SWITCH(ST_HUD,"PANELS","panel","redraw","Unit panel","Weapon ammo, unit tiles and firing details. Off: the game's panel.",ST_HOOKED,g_panel_redraw,0),
     ST_SWITCH(ST_HUD,0,"panel","fire_detail","Always show firing details","Off: only while the weapon is engaged.",ST_LIVE,g_panel_detail_always,&g_panel_redraw),
-    ST_SWITCH(ST_HUD,0,"selection","enabled","Unit, group and airport tabs","The selection panel on the left. Off: the game's own.",ST_RESTART,g_selection,0),
-    ST_SWITCH(ST_HUD,0,"rail","redraw","Right-side rail","Score, markers, players and event log. Off: the game's HUD.",ST_RESTART,g_rail_redraw,0),
+    ST_SWITCH(ST_HUD,0,"selection","enabled","Unit, group and airport tabs","The selection panel on the left. Off: the game's own.",ST_HOOKED,g_selection,0),
+    ST_SWITCH(ST_HUD,0,"rail","redraw","Right-side rail","Score, markers, players and event log. Off: the game's HUD.",ST_HOOKED,g_rail_redraw,0),
     ST_SWITCH(ST_HUD,0,"rail","timer","Game clock on the rail","Click the clock to switch between time left and elapsed.",ST_LIVE,g_rail_timer,&g_rail_redraw),
     ST_SWITCH(ST_HUD,0,"rail","wide","LoS layers always on the rail","A second column: a layer clicked on stays on for the selected unit without Alt.",ST_LIVE,g_rail_wide,&g_rail_redraw),
+    ST_SWITCH(ST_HUD,0,"rail","ruler","Ruler on the rail","The DIST button: two clicks on the map give the distance between them.",ST_LIVE,g_rail_ruler,&g_rail_redraw),
     ST_STEPS(ST_HUD,0,"panel","scale","Panel and rail size","The unit panel and the right-side rail, on top of the game's HUD size.",ST_PERCENT,g_panel_scale,0,0,0,75,200,5),
     ST_STEPS(ST_HUD,0,"panel","menu_scale","Size of this menu","On top of the game's HUD size. The page scrolls: mouse wheel or the bar on the right.",ST_PERCENT,g_menu_scale,0,0,0,100,200,10),
     ST_PICK(ST_HUD,0,"panel","font","Font","Bombardier is the game's font. Its file is not included; without it the built-in font is used.",g_st_font,g_st_font_names,g_st_font_ini,1),
     ST_SWITCH(ST_HUD,"OPEN WHEN A MATCH STARTS","selection","start_airport","AIRPORT tab","Opens as soon as you have planes. Before the GROUPS tab, if both are on.",ST_LIVE,g_start_airport,&g_selection),
     ST_SWITCH(ST_HUD,0,"selection","start_groups","GROUPS tab","Your control groups.",ST_LIVE,g_start_groups,&g_selection),
     ST_SWITCH(ST_HUD,0,"selection","start_3d","3D view","The selected unit's 3D view.",ST_LIVE,g_start_3d,&g_selection),
-    ST_SWITCH(ST_HUD,"DETAILS","minimap","compass","Compass on the minimap","N, E, S and W on the minimap's rim.",ST_RESTART,g_minimap_compass,0),
-    ST_SWITCH(ST_HUD,0,"income","decimals","Points and income to a tenth","Shared zone income shows your exact share.",ST_RESTART,g_income_decimals,0),
-    ST_SWITCH(ST_HUD,0,"airport","countdown","Seconds until a plane is ready","Off: the game's refit bar.",ST_RESTART,g_countdown,0),
-    ST_SWITCH(ST_HUD,0,"weapons","instant_icons","Weapon icons react at once","When ordering weapons off. The weapons still switch off at the usual time.",ST_RESTART,g_weapon_icons,0),
-    ST_PICK(ST_HUD,0,"objectives","names","Objective names","Blue: ALPHA, BRAVO... Red: ANNA, BORIS... By side: as the game picks them.",g_st_objectives,g_st_objective_names,g_st_objective_ini,2),
+    ST_SWITCH(ST_HUD,"DETAILS","minimap","compass","Compass on the minimap","N, E, S and W on the minimap's rim.",ST_HOOKED,g_minimap_compass,0),
+    ST_SWITCH(ST_HUD,0,"income","decimals","Points and income to a tenth","Shared zone income shows your exact share. A number changes with its next update.",ST_HOOKED,g_income_decimals,0),
+    ST_SWITCH(ST_HUD,0,"airport","countdown","Seconds until a plane is ready","Off: the game's refit bar.",ST_HOOKED,g_countdown,0),
+    ST_SWITCH(ST_HUD,0,"weapons","instant_icons","Weapon icons react at once","When ordering weapons off. The weapons still switch off at the usual time.",ST_HOOKED,g_weapon_icons,0),
+    ST_PICK(ST_HUD,0,"objectives","names","Objective names","Blue: ALPHA, BRAVO... Red: ANNA, BORIS... By side: as the game picks them. From the next match on.",g_st_objectives,g_st_objective_names,g_st_objective_ini,2),
 
-    ST_SWITCH(ST_LABELS,"UNIT LABELS","labels","redesign","Redesigned labels","Off: the game's labels, and nothing below applies.",ST_RESTART,g_label_redesign,0),
-    ST_SWITCH(ST_LABELS,0,"labels","tiles","Status tiles","Small ammo, repair, fuel and supply tiles. Off: the game's squares.",ST_RESTART,g_label_tiles,&g_label_redesign),
-    ST_SWITCH(ST_LABELS,0,"labels","lock_tile","Lock-on tile","Fills while aiming, white when locked. Off: the game's crosshair.",ST_RESTART,g_label_lock_tile,&g_label_redesign),
+    ST_SWITCH(ST_LABELS,"UNIT LABELS","labels","redesign","Redesigned labels","Off: the game's labels, and nothing below applies.",ST_HOOKED,g_label_redesign,0),
+    ST_SWITCH(ST_LABELS,0,"labels","tiles","Status tiles","Small ammo, repair, fuel and supply tiles. Off: the game's squares.",ST_HOOKED,g_label_tiles,&g_label_redesign),
+    ST_SWITCH(ST_LABELS,0,"labels","lock_tile","Lock-on tile","Fills while aiming, white when locked. Off: the game's crosshair.",ST_HOOKED,g_label_lock_tile,&g_label_redesign),
     ST_STEPS(ST_LABELS,0,"labels","tile_scale","Tile size","The status and lock-on tiles beside a label. The label itself keeps its size.",ST_PERCENT,g_label_tile_scale,&g_label_redesign,0,0,50,300,25),
     ST_LIST(ST_LABELS,0,"labels","tile_name_ms","Tile names after","Hold the mouse on a status tile to see what it means. Needs the right-side rail.",ST_THOUSANDTHS,g_label_tile_name_ms,&g_label_redesign,"OFF"," s",8,0,200,500,800,1000,1500,2000,3000),
-    ST_SWITCH(ST_LABELS,0,"labels","crit_line","Critical hits in one line","Short words with the seconds left. Off: the game's list.",ST_RESTART,g_label_crit_line,&g_label_redesign),
-    ST_SWITCH(ST_LABELS,0,"labels","stun_stripes","Stun stripes","Stripes that count down a stun. Off: the STUNNED text.",ST_RESTART,g_label_stun_stripes,&g_label_crit_line),
+    ST_SWITCH(ST_LABELS,0,"labels","crit_line","Critical hits in one line","Short words with the seconds left. Off: the game's list.",ST_HOOKED,g_label_crit_line,&g_label_redesign),
+    ST_SWITCH(ST_LABELS,0,"labels","stun_stripes","Stun stripes","Stripes that count down a stun. Off: the STUNNED text.",ST_HOOKED,g_label_stun_stripes,&g_label_crit_line),
     ST_SWITCH(ST_LABELS,0,"labels","morale_ring","Morale-coloured edge","Off: the game's panic square comes back.",ST_LIVE,g_label_morale_ring,&g_label_redesign),
 
-    ST_SWITCH(ST_FIELD,"LINE OF SIGHT","los","enabled","Line of sight tool","Hold left Alt. Orders and artillery markers need it too.",ST_RESTART,g_los_overlay,0),
+    ST_SWITCH(ST_FIELD,"LINE OF SIGHT","los","enabled","Line of sight tool","Hold left Alt. Orders and artillery markers need it too.",ST_HOOKED,g_los_overlay,0),
     ST_SWITCH(ST_FIELD,0,"los","alt_double_tap","Double-tap left Alt keeps it open","Double-tap again to close it.",ST_LIVE,g_los_alt_double_tap,&g_los_overlay),
+    ST_SWITCH(ST_FIELD,0,"los","several","With several units selected","Shows what one of them sees; Tab goes to the next stack. Off: follows the mouse.",ST_LIVE,g_los_several,&g_los_overlay),
     ST_STEPS(ST_FIELD,0,"los","opacity","Shading strength","Hidden ground only; rings and outlines stay as they are.",ST_PERCENT,g_los_overlay_opacity,&g_los_overlay,0,0,10,100,10),
     ST_LIST(ST_FIELD,0,"los","grid_m","Grid spacing","The grid over hidden ground.",ST_METRES,g_los_overlay_grid_metres,&g_los_overlay,"OFF",0,8,0,25,50,100,200,250,500,1000),
     ST_SWITCH(ST_FIELD,0,"los","fast","Fast line of sight","Full detail almost at once. Off: every point is asked of the game, which takes seconds.",ST_LIVE,g_los_fast,&g_los_overlay),
     ST_LIST(ST_FIELD,0,"los","cells","Terrain detail","Lower values update faster, with coarser edges.",ST_NUMBER,g_los_overlay_cells,&g_los_overlay,0,0,6,64,128,192,256,384,512),
     ST_STEPS(ST_FIELD,0,"los","budget_us","Time per frame","More makes it follow faster and may lower the frame rate.",ST_THOUSANDTHS,g_los_overlay_budget,&g_los_overlay,0," ms",1000,10000,1000),
-    ST_SWITCH(ST_FIELD,"ORDERS AND ARTILLERY","orders","enabled","Orders of selected units","The current order's route, then the queued ones.",ST_RESTART,g_orders,&g_los_overlay),
+    ST_SWITCH(ST_FIELD,"ORDERS AND ARTILLERY","orders","enabled","Orders of selected units","The current order's route, then the queued ones.",ST_HOOKED,g_orders,&g_los_overlay),
     ST_SWITCH(ST_FIELD,0,"orders","always","Orders of all your units, always","Routes and arrows stay when nothing is selected.",ST_LIVE,g_orders_always,&g_orders),
     ST_STEPS(ST_FIELD,0,"orders","always_opacity","Strength when not selected","Lower values make the orders of units that are not selected fainter.",ST_PERCENT,g_orders_always_opacity,&g_orders_always,0,0,20,100,10),
     ST_SWITCH(ST_FIELD,0,"orders","targets","Square around their targets","A red square around the enemies the selected units are firing at, while your side sees them.",ST_LIVE,g_orders_targets,&g_orders),
     ST_SWITCH(ST_FIELD,0,"orders","queued_routes","Shift orders along their route","The way the unit will take, by road for a fast move. Off: straight lines.",ST_LIVE,g_orders_queued_routes,&g_orders),
     ST_SWITCH(ST_FIELD,0,"orders","incoming","Bought units on their way","A dashed arrow, blue or red as your side, from where they will enter to where you sent them.",ST_LIVE,g_orders_incoming,&g_orders),
-    ST_SWITCH(ST_FIELD,0,"artillery","enabled","Artillery markers","Your own and allied salvos: aim, rounds in the air, rounds landed.",ST_RESTART,g_artillery,&g_los_overlay),
+    ST_SWITCH(ST_FIELD,0,"artillery","enabled","Artillery markers","Your own and allied salvos: aim, rounds in the air, rounds landed.",ST_HOOKED,g_artillery,&g_los_overlay),
     ST_STEPS(ST_FIELD,0,"artillery","text_size","Artillery text size","The text under the rings, near and far.",ST_PERCENT,g_salvo_text_size,&g_artillery,0,0,50,300,10),
     ST_STEPS(ST_FIELD,0,"artillery","text_scaling","Artillery text grows with distance","100%: stays readable when you zoom out. 0%: shrinks with the ground.",ST_PERCENT,g_salvo_text_scaling,&g_artillery,"0%",0,0,100,10),
 
@@ -109,7 +111,7 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_FIELD,0,"aircraft","path","Flight paths","White dashes along your planes' planned path.",ST_LIVE,g_air_path,&g_los_overlay),
     ST_SWITCH(ST_FIELD,0,"aircraft","helicopters","Helicopter paths","White dashes over the ground to where your helicopters are going, Shift orders included.",ST_LIVE,g_air_heli_path,&g_los_overlay),
 
-    ST_SWITCH(ST_EVENTS,"EVENT LOG","events","enabled","Event log","On the rail; replaces the game's alert sounds. Off: the game's notifications.",ST_RESTART,g_events_enabled,&g_rail_redraw),
+    ST_SWITCH(ST_EVENTS,"EVENT LOG","events","enabled","Event log","On the rail; replaces the game's alert sounds. Off: the game's notifications.",ST_HOOKED,g_events_enabled,&g_rail_redraw),
     ST_LIST(ST_EVENTS,0,"events","merge_ms","Merge repeated events within","Game time. Off: every event gets its own row.",ST_THOUSANDTHS,g_events_merge_ms,&g_events_enabled,"OFF"," s",8,0,5000,10000,15000,20000,30000,45000,60000),
     ST_LIST(ST_EVENTS,0,"events","sound_cooldown_ms","Pause between alert sounds","Beacons always sound.",ST_THOUSANDTHS,g_events_sound_ms,&g_events_enabled,"NONE"," s",8,0,500,1000,1500,2000,3000,5000,10000),
     ST_SWITCH(ST_EVENTS,"HITS","events","offscreen_only","Only units off screen","Damage, suppression and losses. Off: units anywhere.",ST_LIVE,g_events_offscreen,&g_events_enabled),
@@ -117,9 +119,11 @@ static const st_row g_st_rows[] = {
     ST_LIST(ST_EVENTS,0,"events","suppression_threshold","Suppression worth a row","Hits on one unit add up over the time below.",ST_NUMBER,g_events_suppression_min,&g_events_enabled,"ANY",0,8,0,50,100,200,300,400,500,1000),
     ST_LIST(ST_EVENTS,0,"events","threshold_window_ms","Hits add up over","Game time.",ST_THOUSANDTHS,g_events_hit_ms,&g_events_enabled,0," s",8,1000,2000,4000,6000,8000,10000,20000,60000),
     ST_SWITCH(ST_EVENTS,"WARNINGS","events","enemy_aircraft","Enemy aircraft in sight","An alarm, a banner beside the rail and a row.",ST_LIVE,g_air_alert,&g_events_enabled),
-    ST_LIST(ST_EVENTS,"BELL AND BINOCULARS","events","watch_pause_ms","Pause between their alerts","One bell keeps the other bells quiet this long, and so do the binoculars. Log rows still come.",ST_THOUSANDTHS,g_watch_pause_ms,&g_events_enabled,"NONE"," s",8,0,5000,10000,15000,20000,30000,45000,60000),
-    ST_SWITCH(ST_EVENTS,0,"events","bell_once","Bell off after the first attack","The bell of that stack goes out once it has rung.",ST_LIVE,g_bell_once,&g_events_enabled),
-    ST_SWITCH(ST_EVENTS,0,"events","binoculars_once","Binoculars off after the first enemy","The binoculars of that stack go out once they have reported.",ST_LIVE,g_eyes_once,&g_events_enabled),
+    ST_SWITCH(ST_EVENTS,"BELL AND BINOCULARS","events","bell","Bell beside the unit panel","Tells you when that unit is attacked. Needs the unit panel.",ST_LIVE,g_watch_bell,&g_events_enabled),
+    ST_SWITCH(ST_EVENTS,0,"events","binoculars","Binoculars beside the unit panel","Tell you when that unit sees an enemy. Need the unit panel and the line of sight tool.",ST_LIVE,g_watch_eyes,&g_events_enabled),
+    ST_LIST(ST_EVENTS,0,"events","watch_pause_ms","Pause between their alerts","One bell keeps the other bells quiet this long, and so do the binoculars. Log rows still come.",ST_THOUSANDTHS,g_watch_pause_ms,&g_events_enabled,"NONE"," s",8,0,5000,10000,15000,20000,30000,45000,60000),
+    ST_SWITCH(ST_EVENTS,0,"events","bell_once","Bell off after the first attack","The bell of that stack goes out once it has rung.",ST_LIVE,g_bell_once,&g_watch_bell),
+    ST_SWITCH(ST_EVENTS,0,"events","binoculars_once","Binoculars off after the first enemy","The binoculars of that stack go out once they have reported.",ST_LIVE,g_eyes_once,&g_watch_eyes),
     ST_LIST(ST_EVENTS,"BANNERS BESIDE THE RAIL","events","banner_aircraft_ms","Enemy aircraft shown for","Several banners stand one under the other. The sound and the log row stay when this is off.",ST_THOUSANDTHS,g_banner_ms[0],&g_events_enabled,"OFF"," s",8,0,3000,6000,10000,15000,20000,30000,60000),
     ST_LIST(ST_EVENTS,0,"events","banner_attack_ms","Attack on a watched unit shown for","The bell's banner. The sound and the log row stay when this is off.",ST_THOUSANDTHS,g_banner_ms[1],&g_events_enabled,"OFF"," s",8,0,3000,6000,10000,15000,20000,30000,60000),
     ST_LIST(ST_EVENTS,0,"events","banner_contact_ms","Contact of a watched unit shown for","The binoculars' banner. The sound and the log row stay when this is off.",ST_THOUSANDTHS,g_banner_ms[2],&g_events_enabled,"OFF"," s",8,0,3000,6000,10000,15000,20000,30000,60000),
@@ -226,8 +230,8 @@ typedef struct {
     int scroll, scrolls;                /* rows scrolled away at the top, and how many can be */
 } st_layout;
 
-/* ST_RESTART rows: what dui.ini says now, and what it said when the game started. */
-static u32 g_st_want[ST_ROWS], g_st_was[ST_ROWS];
+/* ST_HOOKED rows: what dui.ini says. */
+static u32 g_st_want[ST_ROWS];
 
 /* Once, with dui.ini just read: before an installer or a fault marker switches anything off. */
 static void st_remember(const char *font, int objectives)
@@ -238,11 +242,10 @@ static void st_remember(const char *font, int objectives)
         for (; font[n] && n < sizeof g_st_font_file-1; n++) g_st_font_file[n] = font[n];
         g_st_font_file[n] = 0;
     }
-    for (u32 i = 0; i < ST_ROWS; i++) g_st_want[i] = g_st_was[i] = *g_st_rows[i].value;
+    for (u32 i = 0; i < ST_ROWS; i++) g_st_want[i] = *g_st_rows[i].value;
 }
 
-static u32 *st_value(u32 i) { return g_st_rows[i].when == ST_RESTART ? &g_st_want[i] : g_st_rows[i].value; }
-static int st_pending(u32 i) { return g_st_rows[i].when == ST_RESTART && g_st_want[i] != g_st_was[i]; }
+static u32 *st_value(u32 i) { return g_st_rows[i].when == ST_HOOKED ? &g_st_want[i] : g_st_rows[i].value; }
 
 /* The row of the feature that keeps row i from having an effect, or -1. now: go by what runs, not by dui.ini. */
 static int st_blocker(u32 i, int now)
@@ -536,19 +539,16 @@ static void st_hint(sbuf *b, int row, int unsaved)
 {
     if (unsaved) { sb_s(b,"dui.ini could not be written: nothing is kept after the game closes."); return; }
     if (row < 0) {
-        for (u32 i = 0; i < ST_ROWS; i++) if (st_pending(i)) {
-            sb_s(b,"Saved to dui.ini. Changes marked AFTER RESTART apply when the game is next started."); return;
-        }
-        sb_s(b,"Changes are saved to dui.ini. Objective texts are set in that file."); return;
+        sb_s(b,"Changes show at once and are saved to dui.ini. Objective texts are set in that file."); return;
     }
     const st_row *r = &g_st_rows[row];
     int off = st_blocker((u32)row,r->when == ST_LIVE);
     if (off >= 0) {
-        sb_s(b,"Has no effect "); sb_s(b,*st_value((u32)off) ? "until the game is restarted with \"" : "without \"");
+        sb_s(b,"Has no effect without \"");
         sb_s(b,g_st_rows[off].label); sb_s(b,"\"."); return;
     }
-    /* on at the start and off since: an installer or a fault guard did that */
-    if (r->when == ST_RESTART && r->kind == ST_TOGGLE && g_st_want[row] && g_st_was[row] && !*r->value && st_blocker((u32)row,1) < 0) {
+    /* wanted and not running: an installer or a fault guard did that */
+    if (r->when == ST_HOOKED && r->kind == ST_TOGGLE && g_st_want[row] && !*r->value && st_blocker((u32)row,1) < 0) {
         sb_s(b,"Off for now because of a problem; dui.log has the details."); return;
     }
     if (r->kind == ST_SOUND && g_events_sound[r->value-g_sd_choice].red) sb_s(b,"For NATO; dui.ini has another one for PACT. ");
@@ -566,7 +566,6 @@ static void st_button(pdraw *d, const pf_size *f, const float *r, const char *s,
     st_text_c(d,f,r,s,hover ? PL_TEXT : rgba);   /* the wash swallows the muted colour */
 }
 
-#define ST_LATER "AFTER RESTART"
 /* Where s has to go on in a second line to fit the width: the last space the first has room for. 0: it fits. */
 static u32 st_break(const pf_size *f, char *s, float width)
 {
@@ -677,11 +676,6 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             int slides = st_slides(r);
             int color = r->kind == ST_COLOR;
             float room = (r->kind == ST_TOGGLE || r->kind == ST_SOUND ? up[0] : color ? l->track[i][0] : down[0])-q[0]-pad-(slides || color ? st_px(l,ST_VALUE) : 0);
-            if (st_pending(i)) {
-                float w = pl_text_w(small,ST_LATER);
-                pd_text(d,small,q[0]+room-w,pl_base(small,q[1],q[3]),ST_LATER,GP_BLOCK_30);
-                room -= w+pad/2;
-            }
             pl_text_fit(d,text,q[0],pl_base(text,q[1],q[3]),r->label,room,off ? PL_OFF : PL_TEXT);
             sbuf b2 = SBUF(24);
             st_value_text(&b2,i);
