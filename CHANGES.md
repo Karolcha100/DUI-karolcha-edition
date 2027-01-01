@@ -139,6 +139,12 @@ the resupply radius and the ruler.
 - The defaults are the colours from before. The artillery ring's darker and lighter shades follow the one picked.
 - Detection rings and weapon rings keep their colours, which carry a meaning. Not yet tried in the game.
 
+**Markers readable from afar** (`[artillery] caption_px=18`). The text of salvo and bombing markers had a fixed size on the ground and was
+a few pixels high from a high camera. Now it has a least size on screen and is drawn taller when the ground tilts away.
+- Its plate came out gray, for the reason under "True colours on the ground"; it is dark now, and denser.
+- The X's arms, the ring's band and its outline have a least width on screen. The ring's radius stays the real one.
+- Checked with a camera 300 m to 10 km away in the host tests; not yet seen in a match.
+
 ## Changed defaults
 
 The shipped `dui.ini` and the code's fallbacks follow the edition owner's own settings: `[los] opacity=50`, `grid_m=25`,

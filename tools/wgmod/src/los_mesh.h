@@ -31,14 +31,16 @@ static u32 los_mesh_colour(u32 argb)
  * middle value; the map's own tint stays. White is left as it was: the grid and the flight paths were tuned with it.
  * Notes, and the check against screenshots: tools/re/los-notes.md, Colours. */
 #define LOS_LIGHT 0.3f
+#define LOS_TEXT_LIGHT 0.6f  /* captions: thin strokes on a dark plate, white ones too (the solid style all but loses their soft edges) */
 #define LOS_DASH_U 4387.5f   /* fract(2*U/13000-0.5) = 0.175, where a dash covers fully */
 static int los_mesh_white(u32 argb) { return (argb >> 16 & 0xFF) >= 0xF0 && (argb >> 8 & 0xFF) >= 0xF0 && (argb & 0xFF) >= 0xF0; }
-static u32 los_mesh_light(u32 argb)
+static int g_los_text;       /* render thread: what is drawn now is a caption's glyphs (ar_draw_text) */
+static u32 los_mesh_light(u32 argb, float light)
 {
     u32 a = argb >> 24, out = a << 24;
     for (u32 shift = 0; shift < 24; shift += 8) {
         float c = (float)(argb >> shift & 0xFF)/255;
-        out |= (u32)(c*c*(.8f+.2f*c)*LOS_LIGHT*(float)a+.5f) << shift;      /* within 0.01 of c^2.2 */
+        out |= (u32)(c*c*(.8f+.2f*c)*light*(float)a+.5f) << shift;      /* within 0.01 of c^2.2 */
     }
     return out;
 }
@@ -54,8 +56,8 @@ static void los_mesh_point(los_mesh_vertex *vertex, float x, float y, float z, u
      * Keep extrusion zero to preserve positions and width/dash zero for solid style. */
     vertex->u = 13000.0f;
     vertex->v = 0.5f;
-    if (g_los_true_colours && !los_mesh_white(colour)) {
-        vertex->colour = los_mesh_light(colour);
+    if (g_los_true_colours && (g_los_text || !los_mesh_white(colour))) {
+        vertex->colour = los_mesh_light(colour,g_los_text ? LOS_TEXT_LIGHT : LOS_LIGHT);
         vertex->u = LOS_DASH_U; vertex->width = 1;   /* the shader's style: 0 solid, 1 dashed */
     }
 }

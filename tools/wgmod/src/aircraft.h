@@ -67,6 +67,8 @@
 #define AIR_HOVER_M      25.0f      /* a helicopter's line is at least this high over the ground */
 #define AIR_X_MIN_M      25.0f
 #define AIR_X_MAX_M      70.0f
+#define AIR_X_LEAST_PX   16.0f      /* an arm's reach on screen, seen from afar */
+#define AIR_X_LEAST_HALF_PX 2.2f
 #define AIR_X_SAMPLES    9
 
 /* Tells the event log about an enemy plane in sight (events.h). identified: its type may be named. first: it was not
@@ -613,7 +615,9 @@ static void air_emit_marker(od_frame *f, const air_marker *m)
     view_axes(axes);
     if (!(reach > u*AIR_X_MIN_M)) reach = u*AIR_X_MIN_M;
     if (reach > u*AIR_X_MAX_M) reach = u*AIR_X_MAX_M;
-    float half = reach*.11f, edge = reach*.035f, diagonal = .70710678f;
+    float pixel = view_pixel(&g_od_lens,m->aim[0],m->aim[1],m->aim[2]), size = reach;    /* size: on the ground, for the captions */
+    reach = ar_at_least(reach,pixel*AIR_X_LEAST_PX);
+    float half = ar_at_least(reach*.11f,pixel*AIR_X_LEAST_HALF_PX), edge = ar_at_least(reach*.035f,pixel), diagonal = .70710678f;
     /* Upright on screen at any map rotation. od_render draws strips last first: the red goes in before its edge. */
     for (u32 layer = 0; layer < 2; layer++) for (u32 arm = 0; arm < 2; arm++) {
         float across = arm ? -diagonal : diagonal;
@@ -624,11 +628,12 @@ static void air_emit_marker(od_frame *f, const air_marker *m)
     ar_ring_geo g;
     memset(&g,0,sizeof g);
     g.x = m->aim[0]; g.y = m->aim[1]; g.z = m->aim[2];
-    float px = AR_TEXT_SCALE*reach*.2f/LOS_OVERLAY_LABEL_HEIGHT;
+    float px = AR_TEXT_SCALE*size*.2f/LOS_OVERLAY_LABEL_HEIGHT;
     if (px < u*.8f*AR_TEXT_SCALE) px = u*.8f*AR_TEXT_SCALE;
     if (px > u*4*AR_TEXT_SCALE) px = u*4*AR_TEXT_SCALE;
-    float line = LOS_OVERLAY_LABEL_HEIGHT*px, from = reach*diagonal+half+line*.3f;
-    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_4 >> 8, g_co[CO_BOMBS]}, plate = GP_ARGB(GP_BLOCK_4), lines = 0;
+    g.tall = ar_caption_size(m->aim,axes,&px);
+    float line = LOS_OVERLAY_LABEL_HEIGHT*px*g.tall, from = reach*diagonal+half+line*.3f;
+    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_8 >> 8, g_co[CO_BOMBS]}, plate = AR_PLATE, lines = 0;
     char text[24];
     u8 colour[24];
     sbuf t = {text,0,sizeof text};

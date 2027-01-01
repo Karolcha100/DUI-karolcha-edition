@@ -1115,6 +1115,7 @@ static void od_render(void *batch)
 {
     if ((!g_orders && !g_artillery && !g_air_ok && !g_rule_on) || !los_render_enter()) return;
     od_frame *f = &g_od_render;
+    g_los_text = 0;     /* a fault may have left it on */
     /* A busy exchange keeps this thread's previous copy, as los_render_overlay. */
     if (__sync_bool_compare_and_swap(&g_od_exchange,0,1)) {
         if (f->h.sequence != g_od_published.h.sequence) od_copy_frame(f,&g_od_published);

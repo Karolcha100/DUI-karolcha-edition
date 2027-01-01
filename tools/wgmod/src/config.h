@@ -25,6 +25,7 @@ static int g_los_profile;        /* [los] profile: bounded query/render timing l
 static int g_sync_log;           /* [debug] sync_log: the simulation's state as numbers in dui.log (sync_log.h) */
 static int g_los_alt_double_tap = 1; /* [los] alt_double_tap: double-tapping left Alt latches the tool */
 static int g_artillery = 1;      /* [artillery] enabled: salvo markers for own and allied stacks (artillery.h) */
+static u32 g_caption_px = 18;    /* [artillery] caption_px: the least size on screen of the salvo and bomb markers' text */
 static int g_air_bombs = 1;      /* [aircraft] bombs: where own and allied planes will bomb, and when (aircraft.h) */
 static int g_air_path = 1;       /* [aircraft] path: own planes' planned flight path */
 static int g_air_heli_path = 1;  /* [aircraft] helicopters: own helicopters' way to where they were sent */
@@ -129,6 +130,8 @@ static void load_config(HANDLE self)
     g_orders_queued_routes = (int)GetPrivateProfileIntA("orders", "queued_routes", 1, path) != 0;
     g_orders_incoming = (int)GetPrivateProfileIntA("orders", "incoming", 1, path) != 0;
     g_artillery = (int)GetPrivateProfileIntA("artillery", "enabled", 1, path) != 0;
+    g_caption_px = GetPrivateProfileIntA("artillery", "caption_px", 18, path);
+    if (g_caption_px < 8 || g_caption_px > 40) g_caption_px = 18;
     g_air_bombs = (int)GetPrivateProfileIntA("aircraft", "bombs", 1, path) != 0;
     g_air_path = (int)GetPrivateProfileIntA("aircraft", "path", 1, path) != 0;
     g_air_heli_path = (int)GetPrivateProfileIntA("aircraft", "helicopters", 1, path) != 0;

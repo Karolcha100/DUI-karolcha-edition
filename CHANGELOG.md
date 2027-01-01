@@ -3,6 +3,7 @@
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
 ## Next version
+- **Artillery and bombing markers can be read from afar.** Their text never gets smaller on screen than 18 pixels (BATTLEFIELD, "Text under the markers, at least"), stands on a dark plate instead of a gray one, and the red X and the ring's band keep a least size too.
 - **A COLORS tab on the options page.** Pick the colour of each kind of order, target squares, bought units, flight paths, bombing markers, artillery rings, the line of sight grid and the ruler. It shows at once, and RESET brings the default back. Any other colour can be written in `dui.ini`, under `[colors]`.
 - **Helicopters' Shift orders in the air.** The white dashes go on past the current move, through each queued order, fainter and with their own arrowheads.
 - **Colours on the ground are close to what they should be.** Violet is violet and blue is blue; before, both came out nearly white. Lines also cover the ground better. Switch: BATTLEFIELD, "True colours on the ground".

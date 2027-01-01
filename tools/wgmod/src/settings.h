@@ -222,7 +222,10 @@ static int st_input(const void *w, u8 *event)
     g_st.row = blocked ? -1 : st_row_at(&g_st.l,x,y);
     if (!blocked && ours) { event[0x33] = 1; *(u32 *)(event+0x34) = 0; }
     if (action == ST_TAB) { int open = !g_st.open; st_close(); g_st.open = open; g_st.drawn = 0; }
-    else if (action >= ST_SUB0 && action < ST_DOWN0) { g_st.sub = action-ST_SUB0; g_st.row = -1; g_st.drawn = 0; }
+    else if (action >= ST_SUB0 && action < ST_DOWN0) {
+        g_st.sub = action-ST_SUB0; g_st.row = -1; g_st.drawn = 0;
+        if (first_time(&g_st_logged,8+(u32)g_st.sub)) { sbuf b = SBUF(80); sb_s(&b,"dui: options page: tab "); sb_s(&b,g_st_subs[g_st.sub]); sb_s(&b," opened"); sb_log(&b); }
+    }
     else {
         int row = st_apply(action);
         if (row >= 0) st_save(row);

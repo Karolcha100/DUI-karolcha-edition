@@ -160,6 +160,59 @@ static u32 squares(const od_frame *f, float *at, float *side, float *height)
     CHECK(!(n%4));
     return n/4;
 }
+/* A camera `metres` away from the origin, looking at it 40 degrees down, on a 1920x1080 screen. */
+static void look_from(float metres)
+{
+    const float s = .6428f, c = .7660f, up[3] = {0,-s,c}, on[3] = {0,-c,-s}, o[3] = {0,0,terrain(0,0)};
+    float d = metres*g_od_units, eye[3] = {0,c*d,o[2]+s*d}, m[16] = {0};
+    for (u32 i = 0; i < 3; i++) { m[i*4] = i ? 0 : 1.5f*1080/1920; m[i*4+1] = up[i]*1.5f; m[i*4+2] = on[i]*.99f; m[i*4+3] = on[i]; }
+    for (u32 j = 0; j < 4; j++) m[12+j] = -(eye[0]*m[j]+eye[1]*m[4+j]+eye[2]*m[8+j]);
+    view_set_screen(1920,1080); view_set_camera(m,tick);
+}
+/* Every caption's text: its height on screen, whether it is squeezed, and that none covers another. */
+static void captions_readable(const od_frame *f, int far)
+{
+    CHECK(f->h.texts > 1);
+    for (u32 i = 0; i < f->h.texts; i++) {
+        const od_text *t = &f->text[i];
+        float high = view_screen_distance(t->c[0].position,t->c[1].position,tick)/LOS_OVERLAY_LABEL_HEIGHT*14;
+        float wide = view_screen_distance(t->c[0].position,t->c[2].position,tick)/los_overlay_label_width(t->s)*14;
+        CHECK(wide > g_caption_px*.97f && high > g_caption_px*.85f && (!far || high < wide*1.25f));
+        if (far) CHECK(wide < g_caption_px*1.35f);
+        if (i) CHECK((t->c[0].position[1]-f->text[i-1].c[1].position[1])*(t->c[1].position[1]-t->c[0].position[1]) > -1);
+    }
+}
+static void readable_test(void)     /* the bomb marker at the origin is up */
+{
+    static const float from[] = {300,1000,3000,6000,10000};
+    float before = 0;
+    for (u32 i = 0; i < sizeof from/sizeof from[0]; i++) {
+        look_from(from[i]); tick += 40; od_update(cursor);
+        const od_frame *f = published();
+        CHECK(red_strips(f) == 2);
+        captions_readable(f,i > 1);
+        for (u32 k = f->h.rings; k < f->h.strips; k++) {
+            if (f->strip[k].colour != 0xE6FF0000u) continue;
+            const od_strip *q = &f->strip[k];
+            float a[3],b[3]; for (u32 e = 0; e < 3; e++) { a[e] = centre(f,q,0,e); b[e] = centre(f,q,q->pairs-1,e); }
+            float long_px = view_screen_distance(a,b,tick)/2;
+            CHECK(long_px > AIR_X_LEAST_PX*.75f && (i < 2 || long_px < AIR_X_LEAST_PX*1.3f));
+        }
+        /* a salvo's ring: its radius stays what it is on the ground, its band and captions keep their size */
+        static od_frame g; static ar_marker m; static ar_layout l;
+        memset(&g.h,0,sizeof g.h); memset(&m,0,sizeof m); memset(&l,0,sizeof l);
+        m.mine = 1; m.he = 12; m.aim[2] = terrain(0,0); l.total = 24; l.remaining = 9; l.pieces = 1; l.track[0][1] = 360;
+        ar_emit(&g,&m,&l,120*g_od_units,0);
+        CHECK(g.h.texts == 3); captions_readable(&g,i > 1);
+        float in[3],out[3]; const od_strip *band = &g.strip[0];
+        for (u32 e = 0; e < 3; e++) { in[e] = g.p[band->start].position[e]; out[e] = g.p[band->start+1].position[e]; }
+        float width = od_length(out[0]-in[0],out[1]-in[1]);
+        CHECK(width >= before && od_length(in[0],in[1]) < 200*g_od_units && od_length(in[0],in[1]) >= 120*g_od_units);
+        before = width;
+    }
+    g_view_eye_set = 0; tick += 40; od_update(cursor);
+}
+
 static void targets_test(void)
 {
     const od_frame *f = published();
@@ -327,6 +380,7 @@ static int aircraft_test(void)
         CHECK(strip_known(f,s) && los_close(centre(f,s,s->pairs/2,0),0,.5f) && los_close(centre(f,s,s->pairs/2,1),0,.5f));
     }
     render(); CHECK(submitted_colour(0xE6FF0000u));
+    readable_test();
 
     /* Closer: the countdown runs with the plane. Then the bombs leave, and it follows the queue's own impact ticks. */
     AT(a_spatial[MINE],0x30,float) = -(range+40000*(half+1.5f));

@@ -753,7 +753,40 @@ static void ar_pieces(const ar_marker *m, int ticks, float at, ar_piece *p)
 typedef struct {
     float x, y, z, r;
     float prog, track, outline, notch_long, notch_short, notch_half, notch_floor, lift;
+    float tall;      /* captions: stretched this much down the screen (ar_caption_size); 0 as 1 */
 } ar_ring_geo;
+
+/* Seen from afar the markers keep a size on screen (user, 2027-01-01: the captions were hard to read from a distance). */
+#define AR_LEAST_BAND_PX    1.6f     /* half the ring's band, */
+#define AR_LEAST_OUTLINE_PX 1.5f     /* and its outline */
+#define AR_LEAST_ZOOM       16.0f    /* never more than this many times the size on the ground */
+#define AR_TALL_MAX         2.0f
+#define AR_PLATE            (0xE0000000u | GP_BLOCK_4 >> 8)    /* the captions' plate: the HUD's, but denser */
+
+/* size, or the first of its 1.15-fold steps that reaches `need`: in steps, so that a slow zoom does not lay everything out
+ * anew (and ask for new ground heights) in every refresh. */
+static float ar_at_least(float size, float need)
+{
+    float most = size*AR_LEAST_ZOOM;
+    if (!(size > 0) || !(need > size)) return size;
+    while (size < need && size < most) size *= 1.15f;
+    return size;
+}
+
+/* A caption at `at`: *px (world units per layout unit, the layout being the 14 px font's) grows until the text is as large as
+ * g_caption_px asks for. Returns how much taller to draw it, which makes up for the ground tilting away from the camera. */
+static float ar_caption_size(const float *at, const float *axes, float *px)
+{
+    u32 now = GetTickCount();
+    float reach = g_od_units*20, x[3] = {at[0]+axes[0]*reach,at[1]+axes[1]*reach,at[2]}, y[3] = {at[0]+axes[2]*reach,at[1]+axes[3]*reach,at[2]};
+    float across = view_screen_distance(at,x,now)/reach, down = view_screen_distance(at,y,now)/reach;
+    if (!(across > 0) || !(down > 0)) return 1;
+    float want = (float)g_caption_px/14/across, room = 2-*px/want;     /* text twice as large as asked for lies flat, as before */
+    *px = ar_at_least(*px,want);
+    room = room < 0 ? 0 : room > 1 ? 1 : room;
+    float tall = (float)(int)((1+(across/down-1)*room)*4+.5f)/4;
+    return tall < 1 ? 1 : tall > AR_TALL_MAX ? AR_TALL_MAX : tall;
+}
 
 static float ar_ground(float x, float y, float fallback, int *known)
 {
@@ -812,7 +845,7 @@ static void ar_text(od_frame *f, const ar_ring_geo *g, float down_screen, float 
     t->s[n] = 0;
     for (u32 i = 0; i < 3; i++) t->rgb[i] = rgb[i] & 0xFFFFFF;
     t->plate = plate;
-    float width = los_overlay_label_width(t->s), height = LOS_OVERLAY_LABEL_HEIGHT;
+    float width = los_overlay_label_width(t->s), height = LOS_OVERLAY_LABEL_HEIGHT*(g->tall > 0 ? g->tall : 1);
     float x = g->x+down_screen*axes[2], y = g->y+down_screen*axes[3];
     for (u32 i = 0; i < 4; i++) {
         float along = (i >= 2 ? .5f : -.5f)*width*px, down = (i & 1 ? .5f : -.5f)*height*px;
@@ -839,6 +872,9 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     g.prog = prog0*AR_BAND_THICK*(m->long_range ? AR_LONG_THICK : 1.0f);
     g.track = g.prog;
     g.outline = s*1.5f > u*.6f ? s*1.5f : u*.6f;
+    float pixel = view_pixel(&g_od_lens,g.x,g.y,g.z);
+    g.track = g.prog = ar_at_least(g.prog,pixel*AR_LEAST_BAND_PX);
+    g.outline = ar_at_least(g.outline,pixel*AR_LEAST_OUTLINE_PX);
     float inner = r+(r*.04f > u*4 ? r*.04f : u*4);   /* the outline's inner edge */
     g.r = inner+g.outline+g.prog;
     /* A long notch stands out past both of the band's edges by 0.3 of its width; inwards it stops where the
@@ -883,9 +919,10 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     float px = AR_TEXT_SCALE*r*.17f/LOS_OVERLAY_LABEL_HEIGHT;
     if (px < u*.8f*AR_TEXT_SCALE) px = u*.8f*AR_TEXT_SCALE;
     if (px > u*4*AR_TEXT_SCALE) px = u*4*AR_TEXT_SCALE;
-    float line = LOS_OVERLAY_LABEL_HEIGHT*px, edge = g.r+g.prog+g.outline+line*.3f;
-    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_4 >> 8, light >> 8};
-    u32 plate = GP_ARGB(GP_BLOCK_4);
+    g.tall = ar_caption_size(m->aim,axes,&px);
+    float line = LOS_OVERLAY_LABEL_HEIGHT*px*g.tall, edge = g.r+g.prog+g.outline+line*.3f;
+    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_8 >> 8, light >> 8};
+    u32 plate = AR_PLATE;
     char text[24];
     u8 colour[24];   /* per char, an index into rgb */
     sbuf t = {text,0,sizeof text};
@@ -1072,14 +1109,17 @@ static int ar_draw_text(void *batch, const od_text *t, u32 *quads)
         u8 ch = (u8)t->s[i];
         if (ch >= PF_FIRST && ch <= PF_LAST) advance += font->g[ch-PF_FIRST].adv16/16.0f;
     }
+    int ok = 1;
+    g_los_text = 1;
     float pen = 3+(width-6-advance*k)/2, baseline = 3+pf_sizes[14-PF_MIN_PX].ascent;
-    for (u32 i = 0; t->s[i]; i++) {
+    for (u32 i = 0; t->s[i] && ok; i++) {
         u8 ch = (u8)t->s[i];
         if (ch < PF_FIRST || ch > PF_LAST) continue;
         const pf_glyph *glyph = &font->g[ch-PF_FIRST];
-        if (!los_overlay_label_glyph(batch,t->c,width,glyph,data,pen,baseline,k,
-                t->rgb[t->colour[i] < 3 ? t->colour[i] : 0],AR_LIFT*7+26,quads)) return 0;
+        ok = los_overlay_label_glyph(batch,t->c,width,glyph,data,pen,baseline,k,
+                t->rgb[t->colour[i] < 3 ? t->colour[i] : 0],AR_LIFT*7+26,quads);
         pen += glyph->adv16/16.0f*k;
     }
-    return 1;
+    g_los_text = 0;
+    return ok;
 }
