@@ -56,7 +56,7 @@ static int los_detection_prepare(los_detection_profile *out, u32 mode, const u8 
 
 static int los_detection_equal(const los_detection_profile *a, const los_detection_profile *b)
 {
-    if (a->mode != b->mode || a->count != b->count) return 0;
+    if (a->mode != b->mode || a->count != b->count || a->width != b->width) return 0;
     /* Refresh even when only an inner ring changes; the outer sight cap can
      * stay constant when optics or cover changes. */
     for (u32 i = 0; i < a->count; i++) if (!los_close(a->ranges[i],b->ranges[i],los_units_per_metre())) return 0;
@@ -85,4 +85,4 @@ static const char *los_detection_label(u32 mode, u32 index)
 static const char *los_ring_label(const los_detection_profile *p, u32 index)
 { return los_detection_lone(p) ? "Spotting range" : los_detection_label(p->mode,index); }
 static u32 los_ring_colour(const los_detection_profile *p, u32 index)
-{ return los_detection_lone(p) ? co_argb(0xFF,CO_EDGE) : los_detection_colour(p->mode,index); }
+{ return los_detection_lone(p) ? co_argb(0xFF,CO_SPOTS) : los_detection_colour(p->mode,index); }

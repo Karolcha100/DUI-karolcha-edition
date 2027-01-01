@@ -122,6 +122,8 @@ static const st_row g_st_rows[] = {
     ST_STEPS(ST_SIGHT,0,"los","budget_us","Time per frame","More makes it follow faster and may lower the frame rate.",ST_THOUSANDTHS,g_los_overlay_budget,&g_los_overlay,0," ms",1000,10000,1000),
     ST_STEPS(ST_SIGHT,0,"los","opacity","Shading strength","Hidden ground only; rings and outlines stay as they are.",ST_PERCENT,g_los_overlay_opacity,&g_los_overlay,0,0,10,100,10),
     ST_LIST(ST_SIGHT,0,"los","grid_m","Grid spacing","The grid over hidden ground.",ST_METRES,g_los_overlay_grid_metres,&g_los_overlay,"OFF",0,8,0,25,50,100,200,250,500,1000),
+    ST_STEPS(ST_SIGHT,"RING AT THE SPOTTING RANGE","los","spots_width","Width of its line","How far the unit itself spots, where the drawing goes on past that. 100% is 4 m on the ground.",ST_PERCENT,g_los_spots_width,&g_los_overlay,0,0,50,500,50),
+    ST_TINT(ST_SIGHT,0,"colors","los_spotting","Its colour","Of the line and its name.",CO_SPOTS,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,"WHEN AND WHOSE","los","alt_double_tap","Double-tap left Alt keeps it open","Double-tap again to close it.",ST_LIVE,g_los_alt_double_tap,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,0,"los","several","With several units selected","Shows what one of them sees; Tab goes to the next stack. Off: follows the mouse.",ST_LIVE,g_los_several,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,0,"rail","wide","Layers always on the rail","A second column: a layer clicked on stays on for the selected unit without Alt.",ST_LIVE,g_rail_wide,&g_rail_redraw),

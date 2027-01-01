@@ -18,7 +18,7 @@ typedef struct {
     float fraction, height; /* from a to b; negative fraction = missing terrain */
 } los_contour_edge;
 typedef struct {
-    u32 mode, count;
+    u32 mode, count, width;     /* width: percent of a ring's own, 0 the same as 100 */
     float ranges[LOS_OVERLAY_MAX_RINGS];
 } los_detection_profile;
 typedef struct {
@@ -463,6 +463,7 @@ static void los_overlay_sample(los_overlay_frame *frame, u32 index, const los_gr
         float x, y;
         los_overlay_ring_direction((ring_index / 2 % segments)*(LOS_OVERLAY_RING/segments), &x, &y);
         float half_width = frame->header.units_per_metre * 2;
+        if (frame->header.detection.width) half_width *= (float)frame->header.detection.width/100;
         float r = frame->header.detection.ranges[ring] + (ring_index & 1 ? half_width : -half_width);
         if (r < 0) r = 0;
         if (r > radius) r = radius;

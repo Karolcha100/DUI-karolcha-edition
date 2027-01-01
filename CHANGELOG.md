@@ -5,11 +5,12 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
 ## Next version
 - **Smooth line of sight.** Hidden ground is now one surface with a rounded edge instead of squares. It is worked out from where you see the vehicle, not from the five places a second the game moves it to, so the edge glides along with it. One to four processor threads do the work from a copy of the map, which is made in the first seconds of a match. Smoke counts as before. The grid lines stay, spaced by `[los] grid_m`; 0 leaves only the shading and its edge. Squads in buildings still use the earlier grid. It needs about 100 MB of memory.
 
-  <img width="760" alt="The smooth line of sight follows the mouse over fields, a river and a village" src="docs/screenshots/21-smooth-los.gif" />
+  <img width="760" alt="The smooth line of sight follows the mouse over fields and a river" src="docs/screenshots/21-smooth-los.gif" />
 
   *The line of sight from the mouse pointer, with two threads.*
 - **A choice of modes**: EXACT, GRID or SMOOTH, under SIGHT > "Mode" (`[los] mode`). The page shows only the settings that work with the one you picked, and all of them change during a match. It replaces `fast`; a `dui.ini` from before keeps what it had.
 - **Drawing range** (`[los] range_m`), up to 7000 m. Nobody spots ground units past 3500 m; from there on, the smooth mode shows what a clear line would reach, for weapons and for units you move up. A white circle marks where the picture ends (`end_ring`). It replaces `full_range`.
+- **The ring "Spotting range"** has a width and a colour of its own, both under SIGHT (`[los] spots_width`, `[colors] los_spotting`).
 - **The ring around the unit whose sight is shown follows the vehicle you see** instead of running ahead of it in jumps. Its size and how much it grows with distance can be set under SIGHT (`[los] mark_size`, `mark_scaling`).
 - **The options page shows what settings cost.** Settings that matter for the frame rate say NONE, LOW, MEDIUM or HIGH as they are set now. A bar at the top adds them up and names the largest. After a battle it also shows how long the mod's drawing on the ground took per frame. The bar is an estimate; that time is measured.
 

@@ -111,7 +111,7 @@ static void los_smooth_points(u32 k, u32 of)
         }
         return;
     }
-    float guard = job->radius+1.5f*LOS_WORLD_STEP;
+    float guard = job->radius+2.6f*LOS_WORLD_STEP;       /* the cells under the circle, which may be a step behind */
     guard *= guard;
     for (int y = first; y <= last; y++) for (int x = centre[0]-n; x <= centre[0]+n; x++) {
         los_smooth_point *p = &point[LOS_SM_AT(x,y)];
@@ -477,7 +477,7 @@ static int los_smooth_see(void)
         to->job = last = next;
         const los_world_job *job = &to->job.world;
         for (u32 i = 0; i < 2; i++) to->centre[i] = los_world_floor(job->eye[i]/LOS_WORLD_STEP+.5f);
-        to->n = (int)(job->radius/LOS_WORLD_STEP)+2;
+        to->n = (int)(job->radius/LOS_WORLD_STEP)+3;
         if (to->n > LOS_SM_SIDE/2-1) to->n = LOS_SM_SIDE/2-1;
         g_sm_part.to = to;
         QueryPerformanceCounter(&start);
@@ -545,6 +545,13 @@ static int los_smooth_draw(void)
     g_sm_way.last = now; g_sm_way.going = share < 1;
     los_smooth_follow(s->centre,s->n,share);
     for (u32 k = 0; k < 2; k++) g_sm_way.eye[k] = share >= 1 ? s->job.world.eye[k] : g_sm_way.eye[k]+(s->job.world.eye[k]-g_sm_way.eye[k])*share;
+    /* Never further behind than the points round the circle reach: the mouse can jump half a map, and the circle was then left
+     * behind by what it is around (recording of 2027-01-01). */
+    float off[2] = {g_sm_way.eye[0]-s->job.world.eye[0],g_sm_way.eye[1]-s->job.world.eye[1]}, behind = off[0]*off[0]+off[1]*off[1];
+    if (behind > LOS_WORLD_STEP*LOS_WORLD_STEP) {
+        float keep = LOS_WORLD_STEP/wg_sqrt(behind);
+        for (u32 k = 0; k < 2; k++) g_sm_way.eye[k] = s->job.world.eye[k]+off[k]*keep;
+    }
     u32 back = 0;
     while (g_sm_front == back+1 || g_sm_reading == back+1) back++;      /* three pictures: one is always free */
     los_smooth_build(&s->job,g_sm_way.eye,s->centre,s->n,&g_sm_picture[back]);

@@ -221,7 +221,7 @@ Hold left Alt with a unit selected. White grid means the unit cannot see that gr
 - Several stacks: **Tab** picks the next stack, and your next order goes to that stack alone.
 - One stack of several units: **Tab** goes to its next unit, and the whole stack stays selected. For this, keep line of sight open with a double tap of Alt, since Alt+Tab switches windows.
 
-**The ring "Spotting range"** shows how far the unit itself can spot an enemy with poor stealth, where that is less than 3500 m. Past it the picture still tells you which ground is hidden: another unit may spot for it, and its weapons may reach. Recon units with the best optics have no such ring. *SIGHT > "Drawing range"* at SPOTS ends the picture there.
+**The ring "Spotting range"** shows how far the unit itself can spot an enemy with poor stealth, where that is less than 3500 m. Past it the picture still tells you which ground is hidden: another unit may spot for it, and its weapons may reach. Recon units with the best optics have no such ring. *SIGHT > "Drawing range"* at SPOTS ends the picture there. The width and colour of the ring are on the same tab.
 
 High-flying helicopters look over most things, so they have only a few hidden patches, behind woods and towns.
 

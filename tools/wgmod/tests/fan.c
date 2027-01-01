@@ -321,7 +321,7 @@ static void world_main(void)
         static los_smooth_sight *now; const float far = 7000*M; u32 nearer = 0, beyond = 0, wrong = 0, ends = 0;
         smoke_list[0].on = 0; smoke[2] = -1; g_los_end_ring = 1; memset(&g_sm_stat,0,sizeof g_sm_stat);
         g.eye[0] = g.eye[1] = 0; g.eye[2] = land(0,0)+150*M; settle(&g,far,200); now = &g_sm_sight[g_sm_drawn];
-        CHECK(now->job.world.spokes == LOS_WORLD_SPOKES && now->n == 509 && now->job.world.range == 260000);
+        CHECK(now->job.world.spokes == LOS_WORLD_SPOKES && now->n == 510 && now->job.world.range == 260000);
         printf("smooth: 7000 m: lines %u us, points %u us, mesh %u us, %u quads\n",g_sm_stat.lines,g_sm_stat.points,g_sm_stat.mesh,g_sm_stat.quads);
         static los_world_job longer; longer = now->job.world; longer.range = far;
         for (u32 i = 0; i < 20000; i++) {
@@ -336,6 +336,21 @@ static void world_main(void)
         const los_smooth_picture *p = &g_sm_picture[g_sm_front-1];
         for (u32 i = p->count; i-- > 0 && p->quad[i].colour >> 24 == 0xFF;) { float x = p->quad[i].p[0][0], y = p->quad[i].p[0][1], d = x*x+y*y; ends += d > far*far*.99f; }
         CHECK(ends > 50); g_los_end_ring = 0;
+    }
+    /* the mouse jumps 700 m: the circle at the end goes along at once, whole, and around what is drawn */
+    {
+        g_los_end_ring = 1; g.eye[2] = land(0,0)+500; settle(&g,120000,200);
+        for (u32 r = 0; r < 3; r++) {
+            g.eye[0] += 700*M; tick += 12; CHECK(los_smooth_submit(&g,5,1,120000)); los_smooth_round();
+            const los_smooth_picture *p = &g_sm_picture[g_sm_front-1]; u32 on = 0, out = 0;
+            for (u32 i = 0; i < p->count; i++) {
+                float x = p->quad[i].p[0][0]-g.eye[0], y = p->quad[i].p[0][1]-g.eye[1], d = (float)sqrt(x*x+y*y);
+                out += d > 120000+2*LOS_WORLD_STEP; on += i+LOS_SM_ROUNDS >= p->count && los_close(d,120000,2*LOS_WORLD_STEP);
+            }
+            if (out || on <= LOS_SM_ROUNDS-5) printf("  circle: %u pieces, %u outside\n",on,out);
+            CHECK(!out && on > LOS_SM_ROUNDS-5);
+        }
+        g_los_end_ring = 0; g.eye[0] = 0; settle(&g,120000,200);
     }
     /* shown for its unit only, and while it is asked for */
     CHECK(los_smooth_shown(5) && !los_smooth_shown(6)); tick += 1000; CHECK(!los_smooth_shown(5));
@@ -642,7 +657,7 @@ static void smooth_way(void)
                 if (g_sm_front != front) { front = g_sm_front; pictures++; }
             }
             u32 wrong = 0;
-            for (u32 i = 0; i < LOS_SM_SIDE*LOS_SM_SIDE; i++) wrong += single[i] != (g_sm_now[i].state ? g_sm_now[i].now : 9);
+            for (u32 i = 0; i < LOS_SM_SIDE*LOS_SM_SIDE; i++) wrong += single[i] < 9 && single[i] != (g_sm_now[i].state ? g_sm_now[i].now : 9);      /* others: left behind beyond the rim */
             if (n < 5) printf("smooth: %u threads: %u pictures in 0.8 s, sights %u of %u us, at most %u ms between two\n",n,g_sm_stat.rounds,g_sm_stat.sights,g_sm_stat.sights ? (g_sm_stat.lines+g_sm_stat.points)/g_sm_stat.sights : 0,g_sm_stat.gap);
             if (wrong) printf("  %u points differ\n",wrong);
             CHECK(!wrong && pictures > 5);

@@ -221,7 +221,7 @@ static void los_update(void *cursor, const float *position)
         float full = ground.range < g_los_reference_ground_sight ? ground.range : g_los_reference_ground_sight, spots = radius;
         if (reach < full*.999f) full = reach;
         int further = (g_los_smooth ? reach : full) > spots*1.02f;
-        if (!detection.count && further) { detection.count = 1; detection.ranges[0] = spots; }
+        if (!detection.count && further) { detection.count = 1; detection.ranges[0] = spots; detection.width = g_los_spots_width; }
         if (full > spots*1.02f || (!detection.count && full < spots)) radius = full;
     } else if (mesh && detached && g_los_range_m) reach = units*(float)g_los_range_m;
     /* The smooth picture stands in for the whole mesh; the frame is left with the rings. */

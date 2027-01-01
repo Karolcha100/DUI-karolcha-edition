@@ -240,7 +240,7 @@ static int los_overlay_draw_layers(void *batch, const los_overlay_frame *frame, 
             if (mesh && !los_contour_draw_patch(batch,frame,q,LOS_DRAW_FILL,quads)) return 0;
             continue;
         }
-        if (rings && !los_overlay_draw_ring(batch,frame,q,los_detection_colour(frame->header.detection.mode,
+        if (rings && !los_overlay_draw_ring(batch,frame,q,los_ring_colour(&frame->header.detection,
                                       (q->a-LOS_OVERLAY_MAX_POINTS)/(los_overlay_ring_segments(frame)*2)), quads)) return 0;
     }
     if (!mesh) return 1;
@@ -265,7 +265,7 @@ static void los_record_key_of(los_record_key *key, const los_overlay_header *h, 
 {
     memset(key,0,sizeof *key);
     key->shooter = h->shooter_id; key->mode = mode; key->mesh = (u32)mesh; key->rings = (u32)rings;
-    key->opacity = g_los_overlay_opacity; key->grid = g_los_overlay_grid_metres; key->colors[0] = g_co[CO_GRID]; key->colors[1] = g_co[CO_EDGE]; key->sequence = h->sequence;
+    key->opacity = g_los_overlay_opacity; key->grid = g_los_overlay_grid_metres; key->colors[0] = g_co[CO_GRID]; key->colors[1] = g_co[CO_EDGE]; key->colors[2] = g_co[CO_SPOTS]; key->sequence = h->sequence;
 }
 static void los_record_update(const los_overlay_frame *frame, u32 mode, int mesh, int rings)
 {

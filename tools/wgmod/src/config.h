@@ -26,6 +26,7 @@ static int g_los_smooth = 1;    /* one surface with a gliding edge, from a copy 
 static u32 g_los_threads = 2; /* [los] threads: how many work on it, 1..4 (los_smooth.h) */
 static u32 g_los_mark_size = 100, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
 static u32 g_los_range_m = 3500; /* [los] range_m: how far hidden ground is drawn, past what the unit itself can spot; 0: that far */
+static u32 g_los_spots_width = 100; /* [los] spots_width: percent of 4 m, the ring at the spotting range */
 static int g_los_end_ring = 1;  /* [los] end_ring: a circle where the smooth picture ends */
 static u32 g_los_overlay_cells = 512;
 static u32 g_los_overlay_budget = 3000;
@@ -163,6 +164,8 @@ static void load_settings(const char *path)
     g_los_range_m = GetPrivateProfileIntA("los", "range_m", 3500, path);
     if (g_los_range_m && (g_los_range_m < 500 || g_los_range_m > 7000)) g_los_range_m = 3500;
     if (!config_old("full_range",1,path) && !config_has("range_m",path)) g_los_range_m = 0;
+    g_los_spots_width = GetPrivateProfileIntA("los", "spots_width", 100, path);
+    if (g_los_spots_width < 50 || g_los_spots_width > 500) g_los_spots_width = 100;
     g_los_end_ring = (int)GetPrivateProfileIntA("los", "end_ring", 1, path) != 0;
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
