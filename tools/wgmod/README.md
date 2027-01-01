@@ -883,7 +883,7 @@ checks the executable's fingerprints, clicks, Tab order and how the list follows
 ### Options page
 
 A **DOSTOYEVSKY UI** tab in the top right corner of the game's options pages, inside the laptop's screen, opens the mod's
-own page, from the main menu and from the Escape menu in battle. Its sub-tabs (HUD, LABELS, BATTLEFIELD, EVENTS, COLORS, SOUNDS) hold every
+own page, from the main menu and from the Escape menu in battle. Its tabs (START, PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS, LOG, COLORS, SOUNDS) hold every
 setting except `_red` sounds, the `[objective:...]` overrides, `[los] profile` and `[panel] font_face`, which stay in
 `dui.ini`.
 

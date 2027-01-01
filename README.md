@@ -61,7 +61,7 @@ This covers what is new in this edition. For everything on screen, see [GUIDE.md
 
 Every setting named here is in the game: options menu (from the main menu, or Escape in battle), then the **DOSTOYEVSKY UI** tab in the top right corner. It works and is saved at once, without starting the game again.
 
-The page scrolls with the mouse wheel or the bar on its right. Drag a slider or click − and + to change a number; a dragged value counts when you let go. If the text is too small or too large, change "Size of this menu" under HUD.
+The page scrolls with the mouse wheel or the bar on its right. Drag a slider or click − and + to change a number; a dragged value counts when you let go. If the text is too small or too large, change "Size of this menu" under START.
 
 ### Bell: tell me when this unit is attacked
 1. Select one of your units. Two small buttons appear at the left edge of the unit panel, at the bottom of the screen. The lower one is the bell.
@@ -82,7 +82,7 @@ The button above the bell, used the same way. You are told what was seen ("Conta
 Good uses: a recon unit at a forest edge, or a lone unit watching a road.
 
 ### Settings for both
-All under EVENTS, "BELL AND BINOCULARS":
+All under ALERTS:
 
 | Setting | What it does |
 | --- | --- |
@@ -90,10 +90,10 @@ All under EVENTS, "BELL AND BINOCULARS":
 | Bell off after the first attack | The bell rings once and goes out. Click it again for the next time. On by default. |
 | Binoculars off after the first enemy | The same for the binoculars. On by default. |
 
-If the buttons are missing, the event log (EVENTS) or the right-side rail (HUD) is off, or the selected unit is not yours.
+If the buttons are missing, the event log (LOG) or the right-side rail (PANELS) is off, or the selected unit is not yours.
 
 ### Banners beside the rail
-Enemy aircraft, attacks and contacts each put up a banner, a new one under those already there, up to five. How long each kind stands is set under EVENTS, "BANNERS BESIDE THE RAIL", from 3 seconds to a minute. OFF leaves only the sound and the log row. **Space** goes to the newest banner that still stands.
+Enemy aircraft, attacks and contacts each put up a banner, a new one under those already there, up to five. How long each kind stands is set under ALERTS, "Banner shown for", from 3 seconds to a minute. OFF leaves only the sound and the log row. **Space** goes to the newest banner that still stands.
 
 ### Ruler
 1. Click **DIST** on the right-side rail.
@@ -106,23 +106,23 @@ While it is on, left clicks do not select units. Right clicks still give orders.
 The left column of the rail: **SLT** (how far away the unit can be spotted), **OPT** (how far it spots), **WPN** (weapon ranges), **FA** (front armor), **MESH** (line of sight). Click one to keep it on for the selected unit; a bar marks it. Click it again to switch it off. Holding Alt works as before.
 
 ### Planes and helicopters
-Nothing to click. Give a bombing order and a red X appears at the target: **DROP** counts down to the release, **HIT** to the impact. `~` means an estimate, `--` that it cannot be told yet, as while the plane still takes off. White dashes are the flight path. Under BATTLEFIELD, "AIRCRAFT", each can be switched off.
+Nothing to click. Give a bombing order and a red X appears at the target: **DROP** counts down to the release, **HIT** to the impact. `~` means an estimate, `--` that it cannot be told yet, as while the plane still takes off. White dashes are the flight path. Each can be switched off under STRIKES.
 
 ### Orders and units on their way
-All under BATTLEFIELD, "ORDERS AND ARTILLERY":
+All under ORDERS:
 
 - "Orders of all your units, always" keeps every route on screen, selected or not. "Strength when not selected" makes those you have not selected fainter.
 - "Bought units on their way" shows where a unit you bought will enter and the way it will take: a dashed arrow, tinted blue if you are on the left of the score, red if on the right.
 - "Shift orders along their route" draws queued orders along the way the unit will take. Off, they are straight lines.
 
 ### What a unit is firing at
-Select a unit and a red square marks each enemy it is firing at or reloading for. Enemies your side does not see are not marked. Switch: BATTLEFIELD, "Square around their targets".
+Select a unit and a red square marks each enemy it is firing at or reloading for. Enemies your side does not see are not marked. Switch: ORDERS, "Square around their targets".
 
 ### Status tiles
 Rest the mouse on a small tile beside a unit's label for half a second to read what it means. Under LABELS, "Tile names after" sets the time or switches this off, and "Tile size" the size.
 
 ### What is open when a match starts
-HUD, "OPEN WHEN A MATCH STARTS". The airport tab opens once you have planes. It shares its place with the control groups, so only one of the two shows.
+PANELS, "TABS ON THE LEFT". The airport tab opens once you have planes. It shares its place with the control groups, so only one of the two shows.
 
 ## About the original DUI
 tldr: A mod for Wargame: Red Dragon to improve the UI and port features from Warno.

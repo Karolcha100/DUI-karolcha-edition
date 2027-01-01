@@ -134,7 +134,7 @@ the ground at most.
 - A model of the whole chain gives the colours seen in the screenshots to within a few units for red and violet.
 - The brightness depends on the scene, so a middle value is used. Seen in matches, on Linux.
 
-**Colours of your choice** (`src/colors.h`, `[colors]` in `dui.ini`, the options page's fifth tab, COLORS). 24 colours: each kind of order,
+**Colours of your choice** (`src/colors.h`, `[colors]` in `dui.ini`, the options page's tab COLORS). 24 colours: each kind of order,
 target squares, bought units, flight paths, bombing markers, artillery rings, hidden ground and its edge, the front armor cone,
 the resupply radius and the ruler.
 - A row has a field of 39 colours to click and RESET. Changes show at once. Any other colour goes into the file as RRGGBB.
@@ -151,7 +151,7 @@ a few pixels high from a high camera. Now it grows as the camera goes up, at 100
 - The X's arms, the ring's band and its outline have a least width on screen. The ring's radius stays the real one.
 - Checked with a camera 300 m to 10 km away in the host tests, and seen in matches on Linux.
 
-**Sounds of your choice** (`src/sound_choice.h`, the options page's sixth tab, SOUNDS). `[event_sounds]` could only be set in the file.
+**Sounds of your choice** (`src/sound_choice.h`, the options page's tab SOUNDS). `[event_sounds]` could only be set in the file.
 - Each of the 39 events has the game's cues, the `.wav` files of the folder `sounds` beside `dui.dll`, and what `dui.ini` had before,
   such as a list. They are
   chosen from a grid, the game's green and the player's blue. A choice plays at once and is saved; PLAY plays it again.
@@ -170,6 +170,10 @@ feature's flag on every call and forward to the game, for the fault guards; the 
 - So `dui.ini` no longer keeps a feature's hooks out of the game, only what they do.
 - New switches: `[rail] ruler`, `[events] bell`, `binoculars`, and `[los] several` (0: with several units selected the tool follows the
   mouse, as yours does). Not yet tried in the game.
+
+**Options page in ten tabs** (`src/settings_layout.h`). HUD, BATTLEFIELD and EVENTS had grown to 59 rows between them. The tabs are now a column: START,
+PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS, LOG, COLORS, SOUNDS. START repeats the eight switches of whole features
+(`g_st_main`); the name of one leads to its tab. No key in `dui.ini` has changed.
 
 **Self-test** (`src/selftest.h`, the button in the options page's title bar). During a battle it selects own units, opens the LoS layers and the
 ruler, flips every toggle and plays three alerts. It checks what can be told from the mod's side: faults, whether the rail, panel,

@@ -184,11 +184,12 @@ static void clicks(void)
         CHECK(click(&o, o.test) == ST_TEST && click(&l, o.test) == ST_NONE && o.test[3] <= o.sub[0][1] && o.test[2] <= o.body[2] && st_apply(ST_TEST) == -1);
         for (int k = 0; k < ST_SUBS; k++) {
             CHECK(click(&o, o.sub[k]) == ST_SUB0+k && click(&l, o.sub[k]) == ST_NONE && st_apply(ST_SUB0+k) == -1);
-            CHECK(o.sub[k][0] >= o.body[0] && o.sub[k][2] <= o.body[2] && (!k || o.sub[k][0] >= o.sub[k-1][2]));
+            CHECK(o.sub[k][0] >= o.body[0] && o.sub[k][2] <= o.body[2] && (!k || o.sub[k][1] >= o.sub[k-1][3]) && o.sub[k][3] <= o.body[3]-ST_FOOT);
         }
         const float *before_row = 0;
         for (u32 i = 0; i < ST_ROWS; i++) {
             const st_row *r = &g_st_rows[i];
+            if (r->sub != sub && sub == ST_START && st_is_main(i)) continue;
             if (r->sub != sub) { CHECK(o.row[i][2] == 0 && o.up[i][2] == 0 && o.down[i][2] == 0); continue; }
             if (!o.row[i][2]) {      /* longer than the screen: scrolled to */
                 int k = 0; while (st_row_of(sub, k) != (int)i) k++;
@@ -200,7 +201,7 @@ static void clicks(void)
             CHECK(!!o.track[i][2] == (st_slides(r) || r->kind == ST_COLOR || r->kind == ST_SOUND));
             if (r->kind == ST_COLOR) *value = before = running = 0x010203;      /* RESET has something to do */
             CHECK(o.row[i][3] <= o.body[3]-ST_FOOT && o.row[i][0] >= o.body[0] && o.up[i][2] <= o.body[2]);
-            CHECK(o.row[i][1] >= (before_row ? before_row[3] : o.sub[0][3]));
+            CHECK(o.row[i][1] >= (before_row ? before_row[3] : o.sub[0][1]));
             before_row = o.row[i];
             CHECK(st_row_at(&o, o.row[i][0]+1, o.row[i][1]+1) == (int)i);
             if (r->kind == ST_SOUND) { int h = click(&o, o.up[i]); CHECK(h == ST_UP0+(int)i && st_opens(h) == (int)(r->value-g_sd_choice) && st_apply(h) == -1); continue; }
@@ -213,6 +214,13 @@ static void clicks(void)
         }
     }
     CHECK(seen == ST_ROWS);
+    /* START has the main switches first; their names lead to their tabs, their buttons work there as on those */
+    CHECK(st_arrange(&o, page, screen, 1, 1, ST_START, 0));
+    for (int k = 0; k < ST_MAINS; k++) {
+        u32 i = (u32)st_row_of(ST_START, k);
+        CHECK(st_is_main(i) && g_st_rows[i].kind == ST_TOGGLE && g_st_rows[i].sub != ST_START);
+        if (o.row[i][2] > 0) CHECK(st_hit(&o, o.row[i][0]+3, o.row[i][1]+3) == ST_SUB0+g_st_rows[i].sub && click(&o, o.up[i]) == ST_UP0+(int)i);
+    }
     CHECK(st_apply(ST_NONE) == -1 && st_apply(ST_TAB) == -1 && st_apply(ST_HITS) == -1);
     u32 i = at("panel","scale"), was = g_panel_scale;
     g_panel_scale = 200; CHECK(st_apply(ST_UP0+(int)i) == -1 && g_panel_scale == 200); g_panel_scale = was;   /* at the end: no write */
@@ -414,7 +422,7 @@ static void texts(void)     /* at the page's least width: two lines hold every h
             st_hint(&b, (int)i, 0);
             u32 cut = st_break(small, b.b, width);
             if (pl_text_w(small, b.b+(cut ? cut+1 : 0)) > width) { printf("%s at %.2f: ", b.b, s); CHECK(!"the hint fits two lines"); }
-            float room = width-(r->kind == ST_COLOR || r->kind == ST_SOUND ? ST_VALUE : 0)*s-(ST_CONTROL+ST_PAD+20+(st_slides(r) ? ST_VALUE : 0))*s;
+            float room = width-ST_SIDE*s-(r->kind == ST_COLOR || r->kind == ST_SOUND ? ST_VALUE : 0)*s-(ST_CONTROL+ST_PAD+20+(st_slides(r) ? ST_VALUE : 0))*s;
             float name = pl_text_w(text, r->label);
             if (name > room) { printf("%s at %.2f (%.0f of %.0f): ", r->label, s, name, room); CHECK(!"the name fits"); }
         }
@@ -432,7 +440,7 @@ static void bounds(void)   /* odd windows and native rectangles: always on scree
         if (!st_arrange(&l, pages[p], screen, s, 1, sub, 0)) { CHECK(w < 1024); continue; }
         CHECK(l.s == s || l.s*ST_WIDTH > w-1 || l.s*500 > h-ST_FOOT*l.s*4);     /* smaller than asked only if it must be */
         u32 all = 0;
-        for (u32 i = 0; i < ST_ROWS; i++) all += g_st_rows[i].sub == sub;
+        for (u32 i = 0; i < ST_ROWS; i++) all += g_st_rows[i].sub == sub || (sub == ST_START && st_is_main(i));
         int last = l.scrolls;
         for (int at = 0; at <= last; at++) {
             CHECK(st_arrange(&l, pages[p], screen, s, 1, sub, at) && l.scroll == at && l.scrolls == last);
@@ -440,8 +448,8 @@ static void bounds(void)   /* odd windows and native rectangles: always on scree
             CHECK(l.body[0] >= 0 && l.body[1] >= l.tab[3] && l.body[2] <= w+.5f && l.body[3] <= h+.5f);
             u32 shown = 0;
             for (u32 i = 0; i < ST_ROWS; i++) if (l.row[i][2] > 0) {
-                CHECK(g_st_rows[i].sub == sub);
-                CHECK(l.row[i][3] <= l.body[3]-(float)(int)(ST_FOOT*l.s) && l.row[i][1] >= l.sub[0][3] && l.row[i][0] >= l.body[0] && l.row[i][2] <= l.body[2]);
+                CHECK(g_st_rows[i].sub == sub || (sub == ST_START && st_is_main(i)));
+                CHECK(l.row[i][3] <= l.body[3]-(float)(int)(ST_FOOT*l.s) && l.row[i][1] >= l.body[1]+ST_HEAD*l.s-1 && l.row[i][0] >= l.sub[0][2] && l.row[i][2] <= l.body[2]);
                 if (l.scrolls) CHECK(l.row[i][2] <= l.bar[0]);
                 shown++;
             }
@@ -458,7 +466,7 @@ static void bounds(void)   /* odd windows and native rectangles: always on scree
         }
         CHECK(st_arrange(&l, pages[p], screen, s, 1, sub, 99) && l.scroll == last);
         CHECK(st_arrange(&l, pages[p], screen, s, 1, sub, -5) && !l.scroll);
-        CHECK(l.sub[ST_SUBS-1][2] <= l.body[2]);
+        CHECK(l.sub[ST_SUBS-1][3] <= l.body[3]-(float)(int)(ST_FOOT*l.s));
     }
 }
 
@@ -493,11 +501,11 @@ int main(void)
     fill(0, 0, W, H, 0x5B6650);
     u32 compass = at("minimap","compass"), los = at("los","enabled"), opacity = at("los","opacity");
     g_st_want[compass] = 0; g_st_want[at("panel","font")] = 0;
-    show((float[4]){20, 30, 620, 700}, 1, 1, ST_HUD, ST_UP0+(int)compass, (int)compass, 0);
-    show((float[4]){650, 30, 1250, 700}, 1, 1, ST_LABELS, ST_SUB0+ST_FIELD, -1, 0);
+    show((float[4]){20, 30, 620, 700}, 1, 1, ST_START, ST_UP0+(int)compass, (int)compass, 0);
+    show((float[4]){650, 30, 1250, 700}, 1, 1, ST_LABELS, ST_SUB0+ST_SIGHT, -1, 0);
     g_st_want[los] = 0; g_los_overlay = 0; g_los_overlay_grid_metres = 0;
-    show((float[4]){20, 840, 620, 1500}, 1, 1, ST_FIELD, ST_UP0+(int)opacity, (int)opacity, 0);
-    show((float[4]){650, 840, 1250, 1500}, 1, 1, ST_EVENTS, ST_NONE, -1, 1);
+    show((float[4]){20, 840, 620, 1500}, 1, 1, ST_SIGHT, ST_UP0+(int)opacity, (int)opacity, 0);
+    show((float[4]){650, 840, 1250, 1500}, 1, 1, ST_ALERTS, ST_NONE, -1, 1);
     save("build/settings.ppm");
     /* as in a 1600x1200 or so game: the picture of the laptop's screen is 777x602 at the HUD scale 0.9 */
     static const float seen[4] = {25, 25, 802, 627}, whole[4] = {0, 0, 827, 652};
@@ -505,7 +513,7 @@ int main(void)
     for (int k = 0; k < 2; k++) {
         fill(0, 0, W, H, 0x5B6650);
         st_layout l;
-        CHECK(st_arrange(&l, whole, seen, 0.9f*(float)g_menu_scale/100, 1, k ? ST_EVENTS : ST_HUD, k ? 5 : 0));
+        CHECK(st_arrange(&l, whole, seen, 0.9f*(float)g_menu_scale/100, 1, k ? ST_LOG : ST_START, 0));
         CHECK(l.s > 1.3f);                                     /* readable */
         pdraw d = {0, 0, l.s, 0, 0};
         u32 merge = at("events","merge_ms");

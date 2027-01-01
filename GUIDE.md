@@ -13,15 +13,15 @@ Settings are in the options menu, from the main menu or with Escape in battle, u
 ## Squares around targets
 Select a unit and a red square marks each enemy it is firing at or reloading for. Several units firing at one enemy share a square. It disappears when your side loses sight of the enemy.
 
-Switch: *BATTLEFIELD > "Square around their targets"*.
+Switch: *ORDERS > "Square around their targets"*.
 
 ## Order lines
 The original shows where your selected units are going. This edition adds:
 
-- **All units, always.** Keeps every route on screen, selected or not. Switch: *BATTLEFIELD > "Orders of all your units, always"*. "Strength when not selected" fades the ones you have not selected.
+- **All units, always.** Keeps every route on screen, selected or not. Switch: *ORDERS > "Orders of all your units, always"*. "Strength when not selected" fades the ones you have not selected.
 - **Readable from any height.** Lines, arrows and circles keep their size on screen when you zoom out.
 - **Whole routes.** Long drives follow the road to the end, and lines have no gaps with many units on the move.
-- **Shift orders along their route.** Queued orders follow the road or the way across country, before the unit gets to them. Helicopters and planes keep straight lines. Switch: *BATTLEFIELD > "Shift orders along their route"*.
+- **Shift orders along their route.** Queued orders follow the road or the way across country, before the unit gets to them. Helicopters and planes keep straight lines. Switch: *ORDERS > "Shift orders along their route"*.
 - **Violet reverse orders,** so they do not look like an attack-move.
 - **Landing, climbing and descending** show a circle around the helicopter instead of a line.
 
@@ -30,7 +30,7 @@ What each colour means is in [part 2](#orders-on-the-ground).
 ## Bought units
 A dashed arrow from where a unit will enter the map to where you sent it, until it arrives. It is tinted blue if you are on the left of the score, red if on the right. It follows the road for a fast move. Helicopters get a straight line, planes none.
 
-Switch: *BATTLEFIELD > "Bought units on their way"*.
+Switch: *ORDERS > "Bought units on their way"*.
 
 ## Aircraft
 **Bomb marker.** A red X where your or an ally's bombs will land, as large as their blast radius.
@@ -38,13 +38,13 @@ Switch: *BATTLEFIELD > "Bought units on their way"*.
 - **DROP** is the time until release, **HIT** the time until impact. The last line is the number of bombs and their power.
 - `~` is an estimate, as during take-off. `--` means the present course does not lead over the target.
 - Bombs only, no missiles. Enemy bombing is never shown.
-- The X and its text keep a readable size when you zoom out, as the artillery markers do. Settings: *BATTLEFIELD > "Bombing text size"* and *"Bombing text grows with distance"*, and the same two for artillery.
+- The X and its text keep a readable size when you zoom out, as the artillery markers do. Settings: *STRIKES > "Text size"* and *"Text grows with distance"*, for artillery and bombing apart.
 
 **Flight paths.** White dashes show where your planes and helicopters are going, turns included. A helicopter's dashes go on through its Shift orders, fainter, above the arrows on the ground.
 
 **Enemy aircraft.** When your side first sees an enemy plane, you get an alarm, a banner and a log row. The type is named once the plane is identified. After 30 seconds out of sight, the plane counts as new.
 
-Switches: *BATTLEFIELD > "AIRCRAFT"* and *EVENTS > "Enemy aircraft in sight"*.
+Switches: *STRIKES > "BOMBING"* and *"FLIGHT PATHS"*, *ALERTS > "Warn of enemy aircraft"*.
 
 ## Bell and binoculars
 Two buttons at the left edge of the unit panel. Orange is on, for the whole stack.
@@ -58,9 +58,9 @@ Two buttons at the left edge of the unit panel. Orange is on, for the whole stac
 
 "Contact: SCOUT sees T-72 +2" means a T-72 and two more.
 
-Under *EVENTS > "BELL AND BINOCULARS"*:
+Under *ALERTS*:
 
-- **Pause between their alerts:** after one bell, the others stay silent this long. The same goes for the binoculars. The log still gets every row.
+- **Pause between bells, binoculars:** after one bell, the others stay silent this long. The same goes for the binoculars. The log still gets every row.
 - **Off after the first attack / enemy:** one alert, then the button goes out and you click it again for the next. On by default. Switch it off to be told every time.
 
 Good for a scout at a forest edge or a lone unit guarding a road.
@@ -68,7 +68,7 @@ Good for a scout at a forest edge or a lone unit guarding a road.
 ## Banners
 Enemy planes, attacks and contacts each put up a banner beside the rail, one under the other, up to five. **Space** goes to the newest.
 
-*EVENTS > "BANNERS BESIDE THE RAIL"* sets how long each kind stays. OFF keeps the sound and the row.
+*ALERTS > "Banner shown for"* sets how long each kind stays. OFF keeps the sound and the row.
 
 ## Ruler
 Click **DIST** on the rail, then two points on the map, or drag between them. You get metres, the same ones weapon ranges use. Click again for a new measurement, or DIST to stop. While it is on, left clicks do not select units; right clicks still give orders.
@@ -76,15 +76,15 @@ Click **DIST** on the rail, then two points on the map, or drag between them. Yo
 ## Sight and range layers without Alt
 SLT, OPT, WPN, FA and MESH have their own column on the rail. Click one to keep that layer on for the selected unit, or the first one of a stack. A bar marks it. WPN can be combined with OPT or SLT here. What each one shows is in [part 2](#line-of-sight).
 
-Switch off *HUD > "LoS layers always on the rail"* to get the slim rail back.
+Switch off *SIGHT > "Layers always on the rail"* to get the slim rail back.
 
-The hidden-ground mesh shows its full detail almost at once, also while the unit moves, and takes much less CPU time than in the original. *BATTLEFIELD > "Fast line of sight"* switches back to the slow, exact way.
+The hidden-ground mesh shows its full detail almost at once, also while the unit moves, and takes much less CPU time than in the original. *SIGHT > "Fast line of sight"* switches back to the slow, exact way.
 
 ## Status tiles
 Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its name. *LABELS > "Tile names after"* sets how long, or switches it off. *LABELS > "Tile size"* scales the tiles apart from the label.
 
 ## Start of a match
-*HUD > "OPEN WHEN A MATCH STARTS"* picks what is open: the airport tab (once you have planes), the control groups or the 3D view. The first two share one place.
+*PANELS > "TABS ON THE LEFT"* picks what is open: the airport tab (once you have planes), the control groups or the 3D view. The first two share one place.
 
 ## Colours
 The *COLORS* tab has a row for each thing the mod draws on the ground: every kind of order, target squares, bought units, flight paths, bombing markers, artillery rings, the line of sight mesh and the ruler.
@@ -116,25 +116,39 @@ Each of them has its own switch, and works or stops as soon as you click.
 
 | Addition | Where |
 |---|---|
-| Squares around targets | *BATTLEFIELD > "Square around their targets"* |
-| Orders of units not selected | *BATTLEFIELD > "Orders of all your units, always"* |
-| Routes of Shift orders | *BATTLEFIELD > "Shift orders along their route"* |
-| Bought units' arrows | *BATTLEFIELD > "Bought units on their way"* |
-| Bomb markers, flight paths | *BATTLEFIELD > "AIRCRAFT"* |
-| Line of sight with several units selected | *BATTLEFIELD > "With several units selected"*. Off: it follows the mouse |
-| Fast line of sight | *BATTLEFIELD > "Fast line of sight"* |
+| Squares around targets | *ORDERS > "Square around their targets"* |
+| Orders of units not selected | *ORDERS > "Orders of all your units, always"* |
+| Routes of Shift orders | *ORDERS > "Shift orders along their route"* |
+| Bought units' arrows | *ORDERS > "Bought units on their way"* |
+| Bomb markers, flight paths | *STRIKES* |
+| Line of sight with several units selected | *SIGHT > "With several units selected"*. Off: it follows the mouse |
+| Fast line of sight | *SIGHT > "Fast line of sight"* |
 | True colours | *COLORS > "True colours on the ground"* |
-| Ruler | *HUD > "Ruler on the rail"* |
-| Layers without Alt | *HUD > "LoS layers always on the rail"* |
-| Enemy aircraft warning | *EVENTS > "Enemy aircraft in sight"* |
-| Bell, binoculars | *EVENTS > "Bell beside the unit panel"*, *"Binoculars beside the unit panel"* |
-| Banners | *EVENTS > "BANNERS BESIDE THE RAIL"*, each to OFF |
+| Ruler | *PANELS > "Ruler (DIST)"* |
+| Layers without Alt | *SIGHT > "Layers always on the rail"* |
+| Enemy aircraft warning | *ALERTS > "Warn of enemy aircraft"* |
+| Bell, binoculars | *ALERTS > "Bell button"*, *"Binoculars button"* |
+| Banners | *ALERTS > "Banner shown for"*, each to OFF |
 | Names of tiles | *LABELS > "Tile names after"*, to OFF |
 
 The original's features have theirs on the same tabs. One that you switch off gives way to the game's own version.
 
 ## Options page
-Larger text, scrolling with the wheel or the bar, and sliders for numbers. A dragged value counts when you let go. *HUD > "Size of this menu"* changes the text size.
+The tabs stand in a column on the left:
+
+| Tab | What for |
+|---|---|
+| **START** | The switches of whole features, size and font. Click a switch's name for the rest of its settings |
+| **PANELS** | Unit panel, tabs on the left, right-side rail, small changes |
+| **LABELS** | Labels over the units |
+| **SIGHT** | Line of sight |
+| **ORDERS** | Order lines, squares around targets, bought units |
+| **STRIKES** | Artillery, bombing, flight paths |
+| **ALERTS** | Enemy aircraft, bell, binoculars, banners |
+| **LOG** | Event log |
+| **COLORS**, **SOUNDS** | Your [colours](#colours) and [sounds](#sounds) |
+
+Larger text, scrolling with the wheel or the bar, and sliders for numbers. A dragged value counts when you let go. *START > "Size of this menu"* changes the text size.
 
 # Part 2: everything from the original DUI
 
@@ -152,7 +166,7 @@ Larger text, scrolling with the wheel or the bar, and sliders for numbers. A dra
 | Click the player count | Players, then event log, then closed |
 
 ## Line of sight
-Hold left Alt with a unit selected. White grid means the unit cannot see that ground, clear ground means it can. With several units selected it shows one of them; pick a stack in the unit panel, or press Tab before you hold Alt, to see another. *BATTLEFIELD > "With several units selected"*, switched off, makes it follow the mouse instead. With nothing selected the tool follows the mouse at ground level, with a sight limit of 3500 m. Alt+click on open ground does the same without losing the selection, and a click on a unit goes back.
+Hold left Alt with a unit selected. White grid means the unit cannot see that ground, clear ground means it can. With several units selected it shows one of them; pick a stack in the unit panel, or press Tab before you hold Alt, to see another. *SIGHT > "With several units selected"*, switched off, makes it follow the mouse instead. With nothing selected the tool follows the mouse at ground level, with a sight limit of 3500 m. Alt+click on open ground does the same without losing the selection, and a click on a unit goes back.
 
 | Button | Shows |
 |---|---|
@@ -169,7 +183,7 @@ Hold left Alt with a unit selected. White grid means the unit cannot see that gr
 - After the unit stops, the mesh takes a moment to reach full detail.
 - WPN shows what a weapon can reach, not whether it can fire or penetrate.
 
-Slow to follow? Raise *BATTLEFIELD > "Time per frame"*, which may cost frame rate, or lower "Terrain detail".
+Slow to follow? Raise *SIGHT > "Time per frame"*, which may cost frame rate, or lower "Terrain detail".
 
 ## Orders on the ground
 Select your units to see where they are going. The current order follows the planned route. Orders queued with Shift are fainter. In the original they were straight; [this edition](#order-lines) draws their route too.
@@ -218,7 +232,7 @@ DISP is about twice as wide when nobody on your side sees the target. Get eyes o
 - **ALGN:** the turret or hull is still turning towards the target.
 - **GUID:** the unit is guiding a missile and must wait for it.
 
-*HUD > "Always show firing details"* keeps them open.
+*PANELS > "Always show firing details"* keeps them open.
 
 **Below the weapons,** one tile per unit: health, veterancy and its progress, morale with the exact suppression, and fuel as seconds of movement. Red fuel means a leak or raised consumption. Under 40% health, the tile turns red. Supply vehicles have AMMO, FUEL and REPAIR switches.
 
@@ -278,7 +292,7 @@ It covers:
 - beacons, players leaving, and time
 - which team is winning
 
-Useful settings under *EVENTS*:
+Useful settings under *LOG*:
 
 - **Only units off screen:** no rows for hits you can already see. On by default.
 - **Damage / suppression worth a row:** filters out light hits. Hits on one unit add up for 6 seconds.
@@ -289,12 +303,12 @@ Useful settings under *EVENTS*:
 ## Small changes
 - **Airport:** planes show the seconds until they are ready.
 - **Income** to one decimal place. In team games it shows your exact share.
-- **Compass** letters on the minimap. Off by default: *HUD > "Compass on the minimap"*.
-- **Objective names:** ALPHA, BRAVO and so on for both sides, or the PACT list. *HUD > "Objective names"*.
+- **Compass** letters on the minimap. Off by default: *PANELS > "Compass on the minimap"*.
+- **Objective names:** ALPHA, BRAVO and so on for both sides, or the PACT list. *PANELS > "Objective names"*.
 - **Weapon icons** react at once to the weapons-off order. The weapons themselves do not switch off any sooner.
 
 ## Sizes and files
-*HUD > "Panel and rail size"* scales the unit panel and the rail. Only sound lists, separate PACT sounds, objective texts and a few technical values need `dui.ini` itself. Close the game before editing it.
+*START > "Panel and rail size"* scales the unit panel and the rail. Only sound lists, separate PACT sounds, objective texts and a few technical values need `dui.ini` itself. Close the game before editing it.
 
 # If something is wrong
 
@@ -303,7 +317,7 @@ Useful settings under *EVENTS*:
 | Problem | Try |
 |---|---|
 | Nothing changed in the game | `version.dll`, `dui.dll` and `dui.ini` must be next to `WarGame3.exe`. On Linux, set the launch option from the README. The mod works only with game build 131544 |
-| No orders, artillery rings or aircraft markers | Switch on *BATTLEFIELD > "Line of sight tool"* |
+| No orders, artillery rings or aircraft markers | Switch on *SIGHT > "Line of sight tool"* |
 | An alert plays the game's alarm instead of its own sound | The folder `sounds` from the package must be beside `dui.dll` |
 | No bell or binoculars | They need the event log and the rail, and one of your own units selected |
 | A feature vanished mid-match | After three faults in five seconds the mod switches it off, and leaves it off at the next start. Delete `dui.fault` in the game folder to get it back |
