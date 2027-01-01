@@ -13,7 +13,7 @@
 #ifndef WGMOD_SETTINGS_LAYOUT_H
 #define WGMOD_SETTINGS_LAYOUT_H
 
-enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR, ST_PIXELS };
+enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR };
 enum { ST_LIVE, ST_RESTART };
 enum { ST_HUD, ST_LABELS, ST_FIELD, ST_EVENTS, ST_COLORS, ST_SUBS };
 static const char *const g_st_subs[ST_SUBS] = {"HUD","LABELS","BATTLEFIELD","EVENTS","COLORS"};
@@ -95,9 +95,12 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_FIELD,0,"orders","queued_routes","Shift orders along their route","The way the unit will take, by road for a fast move. Off: straight lines.",ST_LIVE,g_orders_queued_routes,&g_orders),
     ST_SWITCH(ST_FIELD,0,"orders","incoming","Bought units on their way","A dashed arrow, blue or red as your side, from where they will enter to where you sent them.",ST_LIVE,g_orders_incoming,&g_orders),
     ST_SWITCH(ST_FIELD,0,"artillery","enabled","Artillery markers","Your own and allied salvos: aim, rounds in the air, rounds landed.",ST_RESTART,g_artillery,&g_los_overlay),
-    ST_LIST(ST_FIELD,0,"artillery","caption_px","Text under the markers, at least","Salvo and bombing markers. Seen from afar their text keeps this height on screen.",ST_PIXELS,g_caption_px,&g_los_overlay,0,0,8,10,12,14,16,18,22,26,32),
+    ST_STEPS(ST_FIELD,0,"artillery","text_size","Artillery text size","The text under the rings, near and far.",ST_PERCENT,g_salvo_text_size,&g_artillery,0,0,50,300,10),
+    ST_STEPS(ST_FIELD,0,"artillery","text_scaling","Artillery text grows with distance","100%: stays readable when you zoom out. 0%: shrinks with the ground.",ST_PERCENT,g_salvo_text_scaling,&g_artillery,"0%",0,0,100,10),
 
     ST_SWITCH(ST_FIELD,"AIRCRAFT","aircraft","bombs","Bombing markers","A red X where your side's planes will bomb: seconds to the drop and to impact.",ST_LIVE,g_air_bombs,&g_los_overlay),
+    ST_STEPS(ST_FIELD,0,"aircraft","bomb_text_size","Bombing text size","The text under the red X, near and far.",ST_PERCENT,g_bomb_text_size,&g_air_bombs,0,0,50,300,10),
+    ST_STEPS(ST_FIELD,0,"aircraft","bomb_text_scaling","Bombing text grows with distance","100%: stays readable when you zoom out. 0%: shrinks with the ground.",ST_PERCENT,g_bomb_text_scaling,&g_air_bombs,"0%",0,0,100,10),
     ST_SWITCH(ST_FIELD,0,"aircraft","path","Flight paths","White dashes along your planes' planned path.",ST_LIVE,g_air_path,&g_los_overlay),
     ST_SWITCH(ST_FIELD,0,"aircraft","helicopters","Helicopter paths","White dashes over the ground to where your helicopters are going, Shift orders included.",ST_LIVE,g_air_heli_path,&g_los_overlay),
 
@@ -418,7 +421,6 @@ static void st_number_text(sbuf *b, const st_row *r, u32 v)
     sb_u(b,v);
     if (r->kind == ST_PERCENT) sb_s(b,"%");
     if (r->kind == ST_METRES) sb_s(b," m");
-    if (r->kind == ST_PIXELS) sb_s(b," px");
 }
 
 static void st_value_text(sbuf *b, u32 i) { st_number_text(b,&g_st_rows[i],*st_value(i)); }

@@ -136,10 +136,11 @@ the ground at most.
 target squares, bought units, flight paths, bombing markers, artillery rings, hidden ground and its edge, the front armor cone,
 the resupply radius and the ruler.
 - A row has a field of 39 colours to click and RESET. Changes show at once. Any other colour goes into the file as RRGGBB.
-- The defaults are the colours from before. The artillery ring's darker and lighter shades follow the one picked.
+- The defaults are the colours from before. The artillery ring's darker and lighter shades follow the one picked; the ring
+  itself is a brighter blue (an ally's: green), as the label colour it had is nearly black once it is shown as it is.
 - Detection rings and weapon rings keep their colours, which carry a meaning. Not yet tried in the game.
 
-**Markers readable from afar** (`[artillery] caption_px=18`). The text of salvo and bombing markers had a fixed size on the ground and was
+**Markers readable from afar** (`[artillery] text_size`, `text_scaling`, `[aircraft] bomb_text_size`, `bomb_text_scaling`, all 100 %). The text of salvo and bombing markers had a fixed size on the ground and was
 a few pixels high from a high camera. Now it has a least size on screen and is drawn taller when the ground tilts away.
 - Its plate came out gray, for the reason under "True colours on the ground"; it is dark now, and denser.
 - The X's arms, the ring's band and its outline have a least width on screen. The ring's radius stays the real one.

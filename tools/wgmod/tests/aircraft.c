@@ -177,8 +177,8 @@ static void captions_readable(const od_frame *f, int far)
         const od_text *t = &f->text[i];
         float high = view_screen_distance(t->c[0].position,t->c[1].position,tick)/LOS_OVERLAY_LABEL_HEIGHT*14;
         float wide = view_screen_distance(t->c[0].position,t->c[2].position,tick)/los_overlay_label_width(t->s)*14;
-        CHECK(wide > g_caption_px*.97f && high > g_caption_px*.85f && (!far || high < wide*1.25f));
-        if (far) CHECK(wide < g_caption_px*1.35f);
+        CHECK(wide > AR_TEXT_PX*.97f && high > AR_TEXT_PX*.85f && (!far || high < wide*1.25f));
+        if (far) CHECK(wide < AR_TEXT_PX*1.35f);
         if (i) CHECK((t->c[0].position[1]-f->text[i-1].c[1].position[1])*(t->c[1].position[1]-t->c[0].position[1]) > -1);
     }
 }
@@ -210,7 +210,33 @@ static void readable_test(void)     /* the bomb marker at the origin is up */
         CHECK(width >= before && od_length(in[0],in[1]) < 200*g_od_units && od_length(in[0],in[1]) >= 120*g_od_units);
         before = width;
     }
+    /* size and scaling: from 3 km, in pixels */
+    static const u32 settings[][2] = {{100,0},{100,50},{100,100},{200,100},{50,100},{200,0}};
+    float seen[6];
+    for (u32 i = 0; i < 6; i++) {
+        g_bomb_text_size = settings[i][0]; g_bomb_text_scaling = settings[i][1];
+        look_from(3000); tick += 40; od_update(cursor);
+        const od_text *t = &published()->text[0];
+        seen[i] = view_screen_distance(t->c[0].position,t->c[2].position,tick)/los_overlay_label_width(t->s)*14;
+    }
+    CHECK(seen[0] < 6 && seen[1] > seen[0]*1.5f && seen[2] > seen[1]*1.5f && seen[2] > 17);
+    CHECK(los_close(seen[3],seen[2]*2,seen[2]*.35f) && los_close(seen[4],seen[2]/2,seen[2]*.15f) && los_close(seen[5],seen[0]*2,.3f));
+    g_bomb_text_size = g_bomb_text_scaling = 100;
     g_view_eye_set = 0; tick += 40; od_update(cursor);
+}
+/* The ring's states must be told apart as they come out on the ground: in light, and for any colour picked. */
+static void ring_shades_test(void)
+{
+    u32 keep = g_co[CO_SALVO_OWN];
+    g_los_true_colours = 1;
+    for (u32 i = 0; i < CO_CELLS+2; i++) {
+        int mine = i != CO_CELLS;
+        if (i < CO_CELLS) g_co[CO_SALVO_OWN] = g_co_cells[i]; else g_co[CO_SALVO_OWN] = keep;
+        ar_shades s = ar_ring_shades(mine);
+        float base = co_light(s.base)*.8f, aim = co_light(s.aim), air = co_light(s.light);
+        CHECK(aim > base*4 && air > aim*1.25f && air-aim > .15f);
+    }
+    g_los_true_colours = 0; CHECK(ar_ring_shades(1).aim == GP_ARGB(GP_PLAYER_SELF) && ar_ring_shades(0).base == GP_ARGB(GP_PLAYER_ALLY_DARK));
 }
 
 static void targets_test(void)
@@ -380,7 +406,7 @@ static int aircraft_test(void)
         CHECK(strip_known(f,s) && los_close(centre(f,s,s->pairs/2,0),0,.5f) && los_close(centre(f,s,s->pairs/2,1),0,.5f));
     }
     render(); CHECK(submitted_colour(0xE6FF0000u));
-    readable_test();
+    readable_test(); ring_shades_test();
 
     /* Closer: the countdown runs with the plane. Then the bombs leave, and it follows the queue's own impact ticks. */
     AT(a_spatial[MINE],0x30,float) = -(range+40000*(half+1.5f));

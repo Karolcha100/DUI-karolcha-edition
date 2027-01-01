@@ -38,7 +38,7 @@ Switch: *BATTLEFIELD > "Bought units on their way"*.
 - **DROP** is the time until release, **HIT** the time until impact. The last line is the number of bombs and their power.
 - `~` is an estimate, as during take-off. `--` means the present course does not lead over the target.
 - Bombs only, no missiles. Enemy bombing is never shown.
-- The X and its text keep a readable size when you zoom out, as the artillery markers do. Setting: *BATTLEFIELD > "Text under the markers, at least"*.
+- The X and its text keep a readable size when you zoom out, as the artillery markers do. Settings: *BATTLEFIELD > "Bombing text size"* and *"Bombing text grows with distance"*, and the same two for artillery.
 
 **Flight paths.** White dashes show where your planes and helicopters are going, turns included. A helicopter's dashes go on through its Shift orders, fainter, above the arrows on the ground.
 

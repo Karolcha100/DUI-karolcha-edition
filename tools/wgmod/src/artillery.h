@@ -761,6 +761,8 @@ typedef struct {
 #define AR_LEAST_OUTLINE_PX 1.5f     /* and its outline */
 #define AR_LEAST_ZOOM       16.0f    /* never more than this many times the size on the ground */
 #define AR_TALL_MAX         2.0f
+#define AR_TEXT_PX          18       /* the captions' least height at 100 % size and scaling */
+#define AR_TEXT_STEPS       20       /* 1.15^20 = AR_LEAST_ZOOM */
 #define AR_PLATE            (0xE0000000u | GP_BLOCK_4 >> 8)    /* the captions' plate: the HUD's, but denser */
 
 /* size, or the first of its 1.15-fold steps that reaches `need`: in steps, so that a slow zoom does not lay everything out
@@ -774,15 +776,19 @@ static float ar_at_least(float size, float need)
 }
 
 /* A caption at `at`: *px (world units per layout unit, the layout being the 14 px font's) grows until the text is as large as
- * g_caption_px asks for. Returns how much taller to draw it, which makes up for the ground tilting away from the camera. */
-static float ar_caption_size(const float *at, const float *axes, float *px)
+ * AR_TEXT_PX asks for. size: percent, of the whole text. scaling: percent of the growth that takes; 0 leaves it a fixed size on
+ * the ground. Returns how much taller to draw it, which makes up for the ground tilting away from the camera. */
+static float ar_caption_size(const float *at, const float *axes, float *px, u32 size, u32 scaling)
 {
+    *px *= (float)size/100;
     u32 now = GetTickCount();
     float reach = g_od_units*20, x[3] = {at[0]+axes[0]*reach,at[1]+axes[1]*reach,at[2]}, y[3] = {at[0]+axes[2]*reach,at[1]+axes[3]*reach,at[2]};
     float across = view_screen_distance(at,x,now)/reach, down = view_screen_distance(at,y,now)/reach;
     if (!(across > 0) || !(down > 0)) return 1;
-    float want = (float)g_caption_px/14/across, room = 2-*px/want;     /* text twice as large as asked for lies flat, as before */
-    *px = ar_at_least(*px,want);
+    float want = (float)(AR_TEXT_PX*size)/1400/across, room = 2-*px/want;     /* text twice as large as asked for lies flat, as before */
+    u32 steps = 0;
+    for (float full = *px; full < want && steps < AR_TEXT_STEPS; full *= 1.15f) steps++;     /* as ar_at_least */
+    for (steps = (steps*scaling+50)/100; steps; steps--) *px *= 1.15f;
     room = room < 0 ? 0 : room > 1 ? 1 : room;
     float tall = (float)(int)((1+(across/down-1)*room)*4+.5f)/4;
     return tall < 1 ? 1 : tall > AR_TALL_MAX ? AR_TALL_MAX : tall;
@@ -857,6 +863,23 @@ static void ar_text(od_frame *f, const ar_ring_geo *g, float down_screen, float 
     f->h.texts++;
 }
 
+/* The ring's three shades, ARGB: at rest, aimed or waiting to fire, and in the air. They come from one colour (colors.h), kept
+ * from being so light or so dark that the other two could not stand out from it. */
+typedef struct { u32 base, aim, light; } ar_shades;
+static ar_shades ar_ring_shades(int mine)
+{
+    u32 which = mine ? CO_SALVO_OWN : CO_SALVO_ALLY, rgb = g_co[which];
+    if (!g_los_true_colours && rgb == g_co_default[which]) {
+        ar_shades old = {GP_ARGB(GP_PLAYER_SELF_DARK),GP_ARGB(GP_PLAYER_SELF),GP_ARGB(GP_PLAYER_SELF_LIGHT)};
+        if (!mine) { old.base = GP_ARGB(GP_PLAYER_ALLY_DARK); old.aim = GP_ARGB(GP_PLAYER_ALLY); old.light = GP_ARGB(GP_PLAYER_ALLY_LIGHT); }
+        return old;
+    }
+    for (u32 i = 0; i < 12 && co_light(rgb) > .42f; i++) rgb = co_shade(rgb,-25);
+    for (u32 i = 0; i < 12 && co_light(rgb) < .08f; i++) rgb = co_shade(rgb,25);
+    ar_shades s = {0xCC000000u | co_shade(rgb,-150),0xF0000000u | rgb,0xFF000000u | co_shade(rgb,170)};
+    return s;
+}
+
 /* smoke_left: whole seconds of a landed smoke salvo's countdown, 0 while its rounds are still to land. */
 static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float radius, u32 smoke_left)
 {
@@ -888,13 +911,11 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
      * shade; rounds that will never fire opaque black (user, 2026-12-13: the old #191919 near-black read the same as
      * the dark base, so a stopped gun was hard to see). A landed round shows the dark base again. A smoke
      * countdown: a light band on the ring in that same black (user, 2026-12-13: the gray ring did not stand out). */
-    /* The player's own choice (colors.h) is the label colour's part; the other shades follow it. */
-    u32 which = m->mine ? CO_SALVO_OWN : CO_SALVO_ALLY;
-    u32 light = co_shade(which,(m->mine ? GP_PLAYER_SELF_LIGHT : GP_PLAYER_ALLY_LIGHT) >> 8,110) << 8 | 0xFF;
-    u32 dark = co_shade(which,(m->mine ? GP_PLAYER_SELF_DARK : GP_PLAYER_ALLY_DARK) >> 8,-140) << 8 | 0xCC;
-    u32 c_base = GP_ARGB(m->lingering ? GP_BLOCK_22 : dark);
-    u32 c_aim = co_argb((m->mine ? GP_PLAYER_SELF : GP_PLAYER_ALLY) & 0xFF,which);
-    u32 c_light = GP_ARGB(light), c_air = c_light, c_dark = GP_ARGB(GP_BLOCK_22);
+    /* Those shades are for [los] true_colours=0, which shows them much lighter than they are. Shown as they are, the resting ring
+     * and the filling arc were both all but black (user, 2027-01-01: the loading looked broken): ar_ring_shades. */
+    ar_shades c = ar_ring_shades(m->mine);
+    u32 light = c.light, c_base = m->lingering ? GP_ARGB(GP_BLOCK_22) : c.base, c_aim = c.aim;
+    u32 c_light = light, c_air = c_light, c_dark = GP_ARGB(GP_BLOCK_22);
     u32 c_outline = GP_ARGB(GP_BLOCK_6);
     /* od_render draws strips last first, so the top layer goes in first. */
     for (u32 i = 0; i < l->notches; i++)
@@ -919,9 +940,9 @@ static void ar_emit(od_frame *f, const ar_marker *m, const ar_layout *l, float r
     float px = AR_TEXT_SCALE*r*.17f/LOS_OVERLAY_LABEL_HEIGHT;
     if (px < u*.8f*AR_TEXT_SCALE) px = u*.8f*AR_TEXT_SCALE;
     if (px > u*4*AR_TEXT_SCALE) px = u*4*AR_TEXT_SCALE;
-    g.tall = ar_caption_size(m->aim,axes,&px);
+    g.tall = ar_caption_size(m->aim,axes,&px,g_salvo_text_size,g_salvo_text_scaling);
     float line = LOS_OVERLAY_LABEL_HEIGHT*px*g.tall, edge = g.r+g.prog+g.outline+line*.3f;
-    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_8 >> 8, light >> 8};
+    u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_8 >> 8, light & 0xFFFFFF};
     u32 plate = AR_PLATE;
     char text[24];
     u8 colour[24];   /* per char, an index into rgb */

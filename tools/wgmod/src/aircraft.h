@@ -631,7 +631,7 @@ static void air_emit_marker(od_frame *f, const air_marker *m)
     float px = AR_TEXT_SCALE*size*.2f/LOS_OVERLAY_LABEL_HEIGHT;
     if (px < u*.8f*AR_TEXT_SCALE) px = u*.8f*AR_TEXT_SCALE;
     if (px > u*4*AR_TEXT_SCALE) px = u*4*AR_TEXT_SCALE;
-    g.tall = ar_caption_size(m->aim,axes,&px);
+    g.tall = ar_caption_size(m->aim,axes,&px,g_bomb_text_size,g_bomb_text_scaling);
     float line = LOS_OVERLAY_LABEL_HEIGHT*px*g.tall, from = reach*diagonal+half+line*.3f;
     u32 rgb[3] = {GP_LINE_1 >> 8, GP_TEXT_8 >> 8, g_co[CO_BOMBS]}, plate = AR_PLATE, lines = 0;
     char text[24];

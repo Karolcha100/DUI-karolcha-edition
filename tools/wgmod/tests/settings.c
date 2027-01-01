@@ -44,7 +44,7 @@ static HANDLE GetModuleHandleA(const char *n) { (void)n; return 0; }
 static void *GetProcAddress(HANDLE h, const char *n) { (void)h; (void)n; return 0; }
 static int g_panel_redraw = 1;
 static int g_los_fast = 1, g_los_true_colours = 1;
-static u32 g_caption_px = 18, g_menu_scale = 150, g_orders_always_opacity = 100;
+static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100, g_menu_scale = 150, g_orders_always_opacity = 100;
 static int g_panel_batch = 1;
 #define PANEL_NO_GAME
 static int g_panel_detail_always;
@@ -228,9 +228,7 @@ static void colors(void)
     for (u32 a = 0; a < CO_CELLS; a++) for (u32 b = 0; b < a; b++) CHECK(g_co_cells[a] != g_co_cells[b]);
     CHECK(co_parse("#1e8cFF", 7) == 0x1E8CFF && co_parse(" 1E8CFF ; blue", 7) == 0x1E8CFF);
     CHECK(co_parse("", 7) == 7 && co_parse("red", 7) == 7 && co_parse("12345", 7) == 7 && co_parse("1234567", 7) == 7 && co_parse("12345G", 7) == 7);
-    CHECK(co_shade(CO_SALVO_OWN, 0x123456, 110) == 0x123456);
-    g_co[CO_SALVO_OWN] = 0x6480C8; CHECK(co_shade(CO_SALVO_OWN, 0x123456, -255) == 0 && co_shade(CO_SALVO_OWN, 0, 255) == 0xFFFFFF && co_shade(CO_SALVO_OWN, 1, 0) == 0x6480C8);
-    g_co[CO_SALVO_OWN] = g_co_default[CO_SALVO_OWN];
+    CHECK(co_shade(0x6480C8, -255) == 0 && co_shade(0x6480C8, 255) == 0xFFFFFF && co_shade(0x6480C8, 0) == 0x6480C8);
 }
 
 static int hint_is(u32 row, int unsaved, const char *part)

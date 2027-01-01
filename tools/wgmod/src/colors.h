@@ -26,8 +26,8 @@
     X(PLANE,"plane_path",0xFFFFFF) \
     X(HELICOPTER,"helicopter_path",0xFFFFFF) \
     X(BOMBS,"bombs",0xFF0000) \
-    X(SALVO_OWN,"salvo_own",0x1E3668) \
-    X(SALVO_ALLY,"salvo_ally",0x4D693C) \
+    X(SALVO_OWN,"salvo_own",0x468CF0) \
+    X(SALVO_ALLY,"salvo_ally",0x6EBE3C) \
     X(GRID,"los_hidden",0xFFFFFF) \
     X(EDGE,"los_edge",0xFFFFFF) \
     X(ARMOR,"los_armor",0xFFFFFF) \
@@ -44,18 +44,23 @@ static u32 g_co[CO_COUNT] = { CO_LIST(CO_RGB) };
 
 static u32 co_argb(u32 alpha, u32 which) { return alpha << 24 | (g_co[which] & 0xFFFFFF); }
 
-/* A shade that goes with a colour: as designed while that is the default, else worked out. part of 255: below 0 darker, above 0
- * lighter by that much. */
-static u32 co_shade(u32 which, u32 designed, int part)
+/* rgb, darker by part of 255 when that is below 0, else lighter by it. */
+static u32 co_shade(u32 rgb, int part)
 {
-    u32 rgb = g_co[which], out = 0;
-    if (rgb == g_co_default[which]) return designed & 0xFFFFFF;
+    u32 out = 0;
     for (u32 shift = 0; shift < 24; shift += 8) {
         int c = (int)(rgb >> shift & 255);
         c += part < 0 ? c*part/255 : (255-c)*part/255;
         out |= (u32)c << shift;
     }
     return out;
+}
+
+/* About how much light a colour is, 0 to 1. */
+static float co_light(u32 rgb)
+{
+    float r = (float)(rgb >> 16 & 255)/255, g = (float)(rgb >> 8 & 255)/255, b = (float)(rgb & 255)/255;
+    return .3f*r*r+.59f*g*g+.11f*b*b;
 }
 
 /* Six hex digits, a '#' before them allowed; anything else is the fallback. */
