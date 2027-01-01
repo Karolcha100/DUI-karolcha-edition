@@ -497,10 +497,10 @@ static int aircraft_test(void)
             if (x > 0 || y < 0) CHECK(los_close(od_length(x,y),20000,60));
             else CHECK(los_close(y,20000,30) || los_close(x,-100000,30));
             if (i) length += od_length(x-centre(f,s,i-1,0),y-centre(f,s,i-1,1));
-            gap += (f->p[s->start+i*2].state & OD_POINT_GAP) != 0;
+            if (i) gap += f->back[s->start/2+i] > f->back[s->start/2+i-1];
         }
         CHECK(los_close(length,62832+100000+100000-AIR_HEAD_M,1500));
-        CHECK(gap > s->pairs/3 && gap < s->pairs/2);
+        CHECK(gap == s->pairs-1 && los_close(s->end,AIR_HEAD_M,.1f) && f->back[s->start/2] == s->end && s->kind == OD_LINE && ln_of(s->look)->style == LN_DASHED);
         /* The far end is where the waypoints end, and samples stay put while the plane moves on. */
         CHECK(los_close(centre(f,s,0,0),-100000,.5f) && los_close(centre(f,s,0,1),120000-AIR_HEAD_M,.5f));
         const od_strip *arrow = &f->strip[f->h.rings];

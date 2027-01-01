@@ -2,6 +2,10 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
+## Next version
+- **An ARROWS tab on the options page.** For each kind of arrow, or for all at once: a line, dashes, dots, or dashes and dots; its width and strength, the size of its arrowhead, and a border in a colour of your choice. A sample shows what it will look like. Flight paths of planes and helicopters are among them.
+- **Arrows follow the camera smoothly.** Arrowheads, circles and line widths used to change size in steps while you zoomed.
+
 ## v1.0-karolcha.8
 - **The options page is sorted anew.** The tabs stand in a column on the left: START with the main switches, then PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS and LOG, each about one thing. COLORS and SOUNDS are as they were, and so are the names in `dui.ini`.
 

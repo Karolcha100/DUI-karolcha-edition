@@ -542,6 +542,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `labels.h` | Unit-label hooks and status rendering |
 | `zone_names.h` | Objective names from a chosen camp's list |
 | `selftest.h` | The self-test: its steps, what it checks, the lines on the screen |
+| `line_style.h` | Arrows' patterns, widths and borders: `[arrows]`, and how a pattern grows with the zoom |
 | `live.h` | Features switched on and off while the game runs |
 | `settings.h` / `settings_layout.h` | The mod's page in the options menu: native integration and saving; its rows, drawing and hit geometry |
 
@@ -883,7 +884,7 @@ checks the executable's fingerprints, clicks, Tab order and how the list follows
 ### Options page
 
 A **DOSTOYEVSKY UI** tab in the top right corner of the game's options pages, inside the laptop's screen, opens the mod's
-own page, from the main menu and from the Escape menu in battle. Its tabs (START, PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS, LOG, COLORS, SOUNDS) hold every
+own page, from the main menu and from the Escape menu in battle. Its tabs (START, PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS, LOG, ARROWS, COLORS, SOUNDS) hold every
 setting except `_red` sounds, the `[objective:...]` overrides, `[los] profile` and `[panel] font_face`, which stay in
 `dui.ini`.
 

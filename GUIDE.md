@@ -2,7 +2,7 @@
 
 What everything on screen means and how to use it.
 
-- **[Part 1: new in the Karolcha edition](#part-1-new-in-the-karolcha-edition)**: [targets](#squares-around-targets) · [order lines](#order-lines) · [bought units](#bought-units) · [aircraft](#aircraft) · [bell and binoculars](#bell-and-binoculars) · [banners](#banners) · [ruler](#ruler) · [layers without Alt](#sight-and-range-layers-without-alt) · [status tiles](#status-tiles) · [start of a match](#start-of-a-match) · [colours](#colours) · [sounds](#sounds) · [switching off](#switching-the-additions-off) · [options page](#options-page)
+- **[Part 1: new in the Karolcha edition](#part-1-new-in-the-karolcha-edition)**: [targets](#squares-around-targets) · [order lines](#order-lines) · [bought units](#bought-units) · [aircraft](#aircraft) · [bell and binoculars](#bell-and-binoculars) · [banners](#banners) · [ruler](#ruler) · [layers without Alt](#sight-and-range-layers-without-alt) · [status tiles](#status-tiles) · [start of a match](#start-of-a-match) · [arrows](#arrows) · [colours](#colours) · [sounds](#sounds) · [switching off](#switching-the-additions-off) · [options page](#options-page)
 - **[Part 2: everything from the original DUI](#part-2-everything-from-the-original-dui)**: [keys](#keys-and-clicks) · [line of sight](#line-of-sight) · [orders](#orders-on-the-ground) · [artillery ring](#artillery-ring) · [unit panel](#unit-panel) · [unit labels](#unit-labels) · [tabs](#unit-group-and-airport-tabs) · [right-side rail](#right-side-rail) · [event log](#event-log) · [small changes](#small-changes)
 - **[If something is wrong](#if-something-is-wrong)**
 
@@ -86,6 +86,19 @@ Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its
 ## Start of a match
 *PANELS > "TABS ON THE LEFT"* picks what is open: the airport tab (once you have planes), the control groups or the 3D view. The first two share one place.
 
+## Arrows
+The *ARROWS* tab sets how arrows are drawn. Pick one at the top, or **ALL**, and change:
+
+| Setting | What it does |
+|---|---|
+| Style | A line, dashes, dots, or dashes and dots |
+| Width | On the ground, and the least width on the screen from afar |
+| Strength | Lower lets more of the ground through |
+| Arrowhead size | It also grows with the width |
+| Border width, colour | A rim along the arrow. A dark one sets it off from bright fields |
+
+The sample at the bottom shows it from close by and from far away. Colours are on the *COLORS* tab. **RESET THIS TAB** resets every arrow, not only the one picked.
+
 ## Colours
 <img width="800" alt="The COLORS tab: a colour, a palette and RESET for each kind of order" src="docs/screenshots/17-colors-tab.png" />
 
@@ -152,7 +165,7 @@ The tabs stand in a column on the left:
 | **STRIKES** | Artillery, bombing, flight paths |
 | **ALERTS** | Enemy aircraft, bell, binoculars, banners |
 | **LOG** | Event log |
-| **COLORS**, **SOUNDS** | Your [colours](#colours) and [sounds](#sounds) |
+| **ARROWS**, **COLORS**, **SOUNDS** | Your [arrows](#arrows), [colours](#colours) and [sounds](#sounds) |
 
 A yellow dot marks a setting that differs from what the mod comes with. **RESET THIS TAB** in the title bar puts all of the tab's settings back; it asks for a second click. On *COLORS* each row has its own RESET.
 

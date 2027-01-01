@@ -1498,6 +1498,16 @@ static void options_page_checks(void)
         st_click(w,g_st.l.sub[ST_LOG]); assert(g_st.open && g_st.sub == ST_LOG && g_st.l.shown == ST_PANELS);
         st_mouse(w,r,1,0); assert(st_native_inputs == inputs);
         st_frame(w); assert(g_st.l.shown == ST_LOG && !g_st.l.up[scale][2]);
+        /* ARROWS: the picked one alone, ALL every one, each a whole line in dui.ini; RESET brings all back */
+        ln_defaults(g_ln); g_ln_pick = 0;
+        st_click(w,g_st.l.sub[ST_ARROWS]); st_frame(w); assert(g_st.l.shown == ST_ARROWS);
+        u32 arrow = 0, style = 0; while (g_st_rows[arrow].value != &g_ln_pick) arrow++; while (g_st_rows[style].value != &g_ln_edit.style) style++;
+        saved[1][0] = 0; st_click(w,g_st.l.up[arrow]); st_click(w,g_st.l.up[arrow]); assert(g_ln_pick == 1+LN_FAST && !saved[1][0]);
+        st_click(w,g_st.l.up[style]); assert(g_ln[LN_FAST].style == LN_DASHED && g_ln[LN_MOVE].style == LN_SOLID && !strcmp(saved[0],"arrows") && !strcmp(saved[1],"fast_move") && !strcmp(saved[2],"dashed 100 100 100 0 000000"));
+        st_click(w,g_st.l.down[arrow]); st_click(w,g_st.l.down[arrow]); assert(!g_ln_pick && g_ln_edit.style == LN_SOLID);
+        st_click(w,g_st.l.up[style]); st_click(w,g_st.l.up[style]); for (u32 k = 0; k < LN_COUNT; k++) assert(g_ln[k].style == LN_DOTTED && g_ln[k].width == 100);
+        st_frame(w); st_click(w,g_st.l.defaults); st_click(w,g_st.l.defaults); for (u32 k = 0; k < LN_COUNT; k++) assert(!st_ln_changed(k));
+        assert(!strcmp(saved[1],"helicopter_path") && !strcmp(saved[2],"dashed 100 100 100 0 000000"));
         /* SOUNDS: the folder is read on the way in, a click chooses and plays, PLAY plays again and changes nothing */
         folder_count = 4; folder_made = 0;
         st_click(w,g_st.l.sub[ST_SOUNDS]); st_frame(w); assert(g_st.l.shown == ST_SOUNDS && folder_made == 1 && g_sd_files == 2);

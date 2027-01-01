@@ -52,7 +52,7 @@ static void tg_square(od_frame *f, const float *at)
         float sign = side & 1 ? -1.0f : 1.0f;
         const float *a = side < 2 ? axes : axes+2, *o = side < 2 ? axes+2 : axes;
         if (!od_room(f,TG_SAMPLES)) return;
-        od_strip *s = &f->strip[f->h.strips++];
+        od_strip *s = &f->strip[f->h.strips++]; s->kind = OD_AS_IS;
         s->start = f->h.next; s->pairs = TG_SAMPLES; s->colour = co_argb(TG_ALPHA,CO_TARGET);
         for (u32 i = 0; i < TG_SAMPLES; i++) {
             /* two sides reach over the corners, the other two stop at them: nothing is drawn twice */

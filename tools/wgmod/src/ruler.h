@@ -31,7 +31,7 @@ static void rule_line(od_frame *f, const float *a, const float *b, float half, u
     u32 n = (u32)(l/step)+2;
     if (n > RULE_SAMPLES) n = RULE_SAMPLES;
     if (!od_room(f,n)) return;
-    od_strip *s = &f->strip[f->h.strips++];
+    od_strip *s = &f->strip[f->h.strips++]; s->kind = OD_AS_IS;
     s->start = f->h.next; s->pairs = n; s->colour = colour;
     float nx = -dy/l*half, ny = dx/l*half;
     for (u32 i = 0; i < n; i++) {

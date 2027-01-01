@@ -199,6 +199,7 @@ static void set_selection(u32 n, u32 a, u32 b)
 
 static void setup(void)
 {
+    ln_defaults(g_ln);
     g_los_distance_multiplier = &multiplier;
     g_los_terrain_manager = &world_ptr;
     g_los_terrain = mock_terrain;
@@ -309,20 +310,96 @@ static int submitted_colour(u32 colour)
     return 0;
 }
 static u32 point_alpha(const los_overlay_point *p) { return (p->state >> 8) & 0xFF; }
-static u32 gaps(const od_frame *f, const od_strip *s)
-{
-    u32 n = 0;
-    for (u32 i = 0; i+1 < s->pairs; i++) n += (f->p[s->start+i*2].state & OD_POINT_GAP) != 0;
-    return n;
-}
+/* Whether the strip is drawn in pieces (its pattern is cut out by the renderer). */
+static u32 gaps(const od_frame *f, const od_strip *s) { (void)f; return s->kind == OD_LINE && ln_of(s->look)->style != LN_SOLID; }
 /* Centre of a ring strip. */
 static float ring_radius(const od_frame *f, const od_strip *s, float x, float y)
 { return od_length(centre(f,s,0,0)-x,centre(f,s,0,1)-y); }
+
+/* ---- line styles ---- */
+
+/* How strongly the line is drawn `at` from the arrowhead, by the pattern alone. */
+static float pattern_at(const ln_pattern *p, float z, float at)
+{
+    float best = 0, period = ln_period(p,z);
+    for (int n = (int)(at/period)-1; n <= (int)(at/period); n++) for (u32 k = 0; n >= 0 && k < 2*p->pieces; k++) {
+        float from, to, s = ln_piece(p,z,n,k,&from,&to);
+        if (at >= from && at < to && s > best) best = s;
+    }
+    return best;
+}
+static void style_checks(void)
+{
+    /* read and written back; what is wrong or missing is the default's */
+    ln_look l, again; char text[80]; sbuf b = {text,0,sizeof text};
+    ln_parse("dotted, 150,80 200 50 ff8800",LN_MOVE,&l);
+    CHECK(l.style == LN_DOTTED && l.width == 150 && l.opacity == 80 && l.head == 200 && l.border == 50 && l.rgb == 0xFF8800);
+    ln_text(&b,&l); ln_parse(text,LN_HUNT,&again); CHECK(ln_same(&l,&again));
+    ln_parse("",LN_HUNT,&l); CHECK(l.style == LN_DASHED && l.width == 100 && !l.border);
+    ln_parse("wavy 9999 5 x 101 12345",LN_HUNT,&l); CHECK(l.style == LN_DASHED && l.width == 100 && l.opacity == 100 && l.head == 100 && !l.border && !l.rgb);
+    ln_parse("SOLID 50",LN_HUNT,&l); CHECK(l.style == LN_SOLID && l.width == 50 && l.opacity == 100);
+    /* every pattern goes on without a jump as the camera zooms, also where its dashes double, and has gaps at any zoom */
+    for (u32 style = LN_DASHED; style < LN_STYLES; style++) {
+        ln_pattern p; l = *ln_of(LN_MOVE); l.style = style;
+        CHECK(ln_pattern_of(&l,1,5,&p));
+        for (float z = 1; z < 12; z *= 1.07f) {
+            u32 on = 0, off = 0;
+            for (float at = 0; at < 4000; at += 3) { float s = pattern_at(&p,z,at); on += s > .5f; off += s < .5f; }
+            CHECK(on*8 > off && off*8 > on);
+        }
+        for (float z = 2; z < 9; z *= 2) {
+            u32 differ = 0;
+            for (float at = 0; at < 3000; at += 1) { float d = pattern_at(&p,z*.9995f,at)-pattern_at(&p,z,at); differ += d > .1f || d < -.1f; }
+            CHECK(differ < 60);
+        }
+        if (style != LN_DOTTED) CHECK(pattern_at(&p,1,1) == 1 && pattern_at(&p,5,1) == 1);      /* a dash begins at the arrowhead */
+    }
+    l.style = LN_SOLID; ln_pattern p; CHECK(!ln_pattern_of(&l,1,5,&p));
+}
+
+/* The camera moves between two refreshes: in each frame the arrowhead has the size that the zoom asks for, its tip stays, the
+ * line ends where it begins, and no frame jumps. */
+static void frame_checks(void)
+{
+    static od_frame f;
+    float line[2][2] = {{200,2000},{3200,2000}};
+    g_od_units = 1;
+    memset(&f,0,sizeof f); memset(&g_od_lens,0,sizeof g_od_lens); g_od_lens.ok = 1; g_od_lens.k = 1; g_od_lens.w[3] = 4; g_od_queries = 0;
+    od_emit_path(&f,line,2,1000,0xC0FFFFFF,&g_od_looks[OD_MOVE],1,0);
+    CHECK(f.h.strips == 2 && f.strip[0].kind == OD_LINE && f.strip[1].kind == OD_HEAD);
+    memset(&g_od_sight,0,sizeof g_od_sight); g_od_sight.lens = g_od_lens;
+    float last = 0;
+    for (float pixel = 2; pixel < 15; pixel *= 1.02f) {
+        g_od_sight.lens.w[3] = pixel; u32 quads = 0;
+        float zoom = pixel*OD_MIN_HALF_PX/OD_HALF_WIDTH_M; if (zoom < 1) zoom = 1;
+        submitted_vertices = quads_submitted = 0; g_od_pull = 0;
+        CHECK(od_draw_strip(batch,&f,&f.strip[1],&quads)); los_overlay_flush(batch,quads);
+        float tip = submitted[2].position[0], length = tip-submitted[0].position[0], wide = submitted[0].position[1]-submitted[1].position[1];
+        if (wide < 0) wide = -wide;
+        CHECK(los_close(tip,3200,.01f) && los_close(length,OD_ARROW_LENGTH_M*zoom,.2f) && los_close(wide,2*OD_ARROW_HALF_M*zoom,.1f));
+        CHECK(!last || (length >= last-.01f && length < last*1.03f)); last = length;
+        quads = submitted_vertices = quads_submitted = 0; CHECK(od_draw_strip(batch,&f,&f.strip[0],&quads));
+        if (quads) los_overlay_flush(batch,quads);
+        const los_mesh_vertex *v = &submitted[submitted_vertices-2];
+        CHECK(submitted_vertices < 4096 && los_close(v[0].position[0],3200-length,.2f));
+        float across = v[0].position[1]-v[1].position[1]; if (across < 0) across = -across;
+        CHECK(los_close(across,2*OD_HALF_WIDTH_M*zoom,.1f));
+    }
+    /* borders: both sides and the head's outline, in their colour; more strips than room for pieces still draw, plainly */
+    g_ln[LN_MOVE].border = 50; g_ln[LN_MOVE].rgb = 0x102030; u32 quads = 0;
+    submitted_vertices = quads_submitted = colour_count = 0;
+    CHECK(od_draw_strip(batch,&f,&f.strip[0],&quads) && od_draw_strip(batch,&f,&f.strip[1],&quads)); los_overlay_flush(batch,quads);
+    u32 with = quads_submitted; CHECK(with >= 3*(f.strip[0].pairs-14));
+    g_od_pieces = OD_MAX_PIECES; quads = quads_submitted = submitted_vertices = 0;
+    CHECK(od_draw_strip(batch,&f,&f.strip[0],&quads)); los_overlay_flush(batch,quads); CHECK(quads_submitted < f.strip[0].pairs);
+    g_od_pieces = 0; ln_defaults(g_ln); memset(&g_od_lens,0,sizeof g_od_lens); memset(&g_od_sight,0,sizeof g_od_sight);
+}
 
 static int orders_test_main(void)
 {
     setup();
     batch_vt[0] = (u32)mock_allocate; batch_vt[2] = (u32)mock_commit; batch[0] = (u32)batch_vt;
+    style_checks(); frame_checks();
 
     /* Current move along its planned route, an arrowhead at its end, then the Shift attack as a straight line from
      * where the move ends to the target, ringed. */
@@ -432,11 +509,11 @@ static int orders_test_main(void)
         CHECK(los_close(centre(&big,&big.strip[0],big.strip[0].pairs-1,0),40000,.1f));
         /* A circle at the shore: the half over water stays level with the ground beside it. */
         g_od_queries = 0; big.h.strips = big.h.next = 0;
-        od_emit_ring(&big,5000,100,0,OD_RING_M,0xFFFFFFFF);
+        od_emit_ring(&big,5000,100,0,OD_RING_M,0xFFFFFFFF,LN_PLAIN);
         for (u32 i = 0; i < big.strip[0].pairs; i++) CHECK(los_close(centre(&big,&big.strip[0],i,2),terrain(5000,100),5));
         /* All water: the height it was given. */
         g_od_queries = 0; big.h.strips = big.h.next = 0;
-        od_emit_ring(&big,9000,100,777,OD_RING_M,0xFFFFFFFF);
+        od_emit_ring(&big,9000,100,777,OD_RING_M,0xFFFFFFFF,LN_PLAIN);
         for (u32 i = 0; i < big.strip[0].pairs; i++) CHECK(centre(&big,&big.strip[0],i,2) == 777);
     }
 
@@ -499,7 +576,7 @@ static int orders_test_main(void)
                     CHECK(los_close(a[2].position[0],3200,.01f));
                 }
                 if (kind == 2) {
-                    od_emit_ring(&away,3200,2000,1000,OD_RING_M,0xFFFFFFFF);
+                    od_emit_ring(&away,3200,2000,1000,OD_RING_M,0xFFFFFFFF,LN_PLAIN);
                     CHECK(los_close(ring_radius(&away,&away.strip[1],3200,2000),OD_RING_M*zoom,.1f));
                 }
             }
@@ -559,12 +636,12 @@ static int orders_test_main(void)
     f = published();
     const od_strip *hunt = &f->strip[0];
     CHECK(hunt->colour == (OD_ALPHA_CURRENT << 24 | 0xFFB000) && !gaps(f,&f->strip[1]));
-    u32 hunt_gaps = gaps(f,hunt);
-    CHECK(hunt_gaps > 1 && hunt_gaps < hunt->pairs/2 && !(f->p[hunt->start+(hunt->pairs-2)*2].state & OD_POINT_GAP));
+    CHECK(gaps(f,hunt) && hunt->end == OD_ARROW_LENGTH_M && f->back[hunt->start/2+hunt->pairs-1] == hunt->end);
     render();
-    expected = hunt->pairs-1-hunt_gaps;
-    for (u32 i = 1; i < f->h.strips; i++) expected += f->strip[i].pairs-1;
-    CHECK(quads_submitted == expected);
+    u32 pieces = quads_submitted; expected = 0;
+    for (u32 i = 0; i < f->h.strips; i++) expected += f->strip[i].pairs-1;
+    g_ln[LN_HUNT].style = LN_SOLID; render(); CHECK(quads_submitted == expected && pieces != expected);
+    g_ln[LN_HUNT].style = LN_DASHED;
 
     /* Fast move is the palette's steel blue, a plain move cyan: the executing group's options byte +1 is 0 for a fast
      * move (the game's FXFeedbackFastMove choice); the road policy does not tell them apart. */
@@ -959,7 +1036,7 @@ static int orders_test_main(void)
         for (u32 i = 0; i < 4; i++) refresh();
         const od_frame *p = published();
         CHECK(!bare && p->h.strips == 2 && p->h.orders == 2 && p->h.air == 2);
-        CHECK(p->strip[0].colour == co_argb(OD_ALPHA_CURRENT,CO_BOUGHT_BLUE) && gaps(p,&p->strip[0]) > 3 && strip_known(p,&p->strip[0]));
+        CHECK(p->strip[0].colour == co_argb(OD_ALPHA_CURRENT,CO_BOUGHT_BLUE) && gaps(p,&p->strip[0]) && strip_known(p,&p->strip[0]));
         CHECK(los_close(centre(p,&p->strip[0],0,0),-300,.01f) && los_close(p->p[p->strip[1].start+2].position[0],200,.01f));
         g_in_side = 1; refresh();
         CHECK(p->strip[0].colour == co_argb(OD_ALPHA_CURRENT,CO_BOUGHT_RED));

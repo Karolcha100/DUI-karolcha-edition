@@ -3,6 +3,7 @@
 #define WGMOD_CONFIG_H
 
 #include "colors.h"
+#include "line_style.h"
 
 static int g_countdown = 1;   /* [airport] countdown */
 static int g_label_redesign;     /* [labels] redesign: the redesigned label status elements (labels.h) */
@@ -197,6 +198,11 @@ static void load_settings(const char *path)
     g_zone_names = !memcmp(names, "blue", 5) ? 0 : !memcmp(names, "red", 4) ? 1 : -1;
     GetPrivateProfileStringA("panel", "font", "BOMBARD_.ttf", g_panel_font, sizeof g_panel_font, path);
     GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
+    for (u32 i = 0; i < LN_COUNT; i++) {
+        char text[80];
+        GetPrivateProfileStringA("arrows", g_ln_keys[i], "", text, sizeof text, path);
+        ln_parse(text, i, &g_ln[i]);
+    }
     for (u32 i = 0; i < CO_COUNT; i++) {
         char text[16];
         GetPrivateProfileStringA("colors", g_co_keys[i], "", text, sizeof text, path);

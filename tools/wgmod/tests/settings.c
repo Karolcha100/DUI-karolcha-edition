@@ -56,6 +56,7 @@ static u32 g_panel_scale = 100;
 #include "../src/panel.h"
 #include "../src/event_queue.h"
 #include "../src/colors.h"
+#include "../src/line_style.h"
 static char g_dir[260] = "C:\\Game\\";
 static u32 GetTickCount(void) { return 1; }
 static u32 slen(const char *s) { return (u32)strlen(s); }
@@ -163,7 +164,8 @@ static void steps(void)
             CHECK(k < EQ_KINDS && !strcmp(r->key, eq_keys[k]) && sd_count(k) >= SD_BUILT && st_next(r, 3, 1) == 3);
             continue;
         }
-        if (r->kind == ST_COLOR) { u32 k = (u32)(r->value-g_co); CHECK(k < CO_COUNT && !strcmp(r->key, g_co_keys[k]) && st_next(r, 1, 1) == g_co_default[k]); continue; }
+        if (r->kind == ST_COLOR && !st_is_arrow(r)) { u32 k = (u32)(r->value-g_co); CHECK(k < CO_COUNT && !strcmp(r->key, g_co_keys[k]) && st_next(r, 1, 1) == g_co_default[k]); continue; }
+        if (r->kind == ST_COLOR) { CHECK(st_next(r, 1, 1) == st_color_default(r)); continue; }      /* ARROWS: the border's */
         u32 v = r->listed ? r->list[0] : r->lo, n = 0, next;
         while ((next = st_next(r, v, 1)) != v) { CHECK(next > v && st_next(r, next, -1) == v); v = next; if (++n > 100) break; }
         CHECK(n && n <= 100 && v == (r->listed ? r->list[r->listed-1] : r->hi));
@@ -260,10 +262,10 @@ static void colors(void)
         if (r->kind != ST_COLOR) continue;
         st_layout l;
         int k = 0;
-        while (st_row_of(ST_COLORS, k) != (int)i) k++;
-        CHECK(st_arrange(&l, page, screen, (float)size*.75f, 1, ST_COLORS, k));
+        while (st_row_of(r->sub, k) != (int)i) k++;
+        CHECK(st_arrange(&l, page, screen, (float)size*.75f, 1, r->sub, k));
         const float *t = l.track[i];
-        if (!(t[2] > 0)) { CHECK(st_arrange(&l, page, screen, (float)size*.75f, 1, ST_COLORS, 99)); }
+        if (!(t[2] > 0)) { CHECK(st_arrange(&l, page, screen, (float)size*.75f, 1, r->sub, 99)); }
         float w = (t[2]-t[0])/CO_COLUMNS, h = (t[3]-t[1])/CO_SHADES;
         CHECK(w == (float)(int)w && h == (float)(int)h && w >= 5 && h >= 4 && t[2] < l.up[i][0] && t[1] >= l.row[i][1] && t[3] <= l.row[i][3]);
         for (u32 c = 0; c < CO_CELLS; c++) {
@@ -274,7 +276,7 @@ static void colors(void)
             sbuf b = SBUF(24); st_ini_text(&b, i); CHECK(co_parse(b.b, 1) == g_co_cells[c]);
         }
         CHECK(st_cell_at(&l, i, -50, -50) == 0 && st_cell_at(&l, i, 9000, 9000) == CO_CELLS-1);
-        CHECK(st_apply(ST_UP0+(int)i) == (int)i && *r->value == g_co_default[r->value-g_co] && st_apply(ST_UP0+(int)i) == -1);
+        CHECK(st_apply(ST_UP0+(int)i) == (int)i && *r->value == st_color_default(r) && st_apply(ST_UP0+(int)i) == -1);
     }
     for (u32 a = 0; a < CO_CELLS; a++) for (u32 b = 0; b < a; b++) CHECK(g_co_cells[a] != g_co_cells[b]);
     CHECK(co_parse("#1e8cFF", 7) == 0x1E8CFF && co_parse(" 1E8CFF ; blue", 7) == 0x1E8CFF);
@@ -522,7 +524,7 @@ int main(void)
 {
     for (u32 k = 0; k < EQ_KINDS; k++) es_parse(&g_events_sound[k], k, eq_default_sounds[k], g_dir);
     sd_refresh();
-    st_remember("BOMBARD_.ttf", -1); st_note_defaults();
+    st_remember("BOMBARD_.ttf", -1); st_note_defaults(); ln_defaults(g_ln); st_ln_load();
     steps(); defaults(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds();
     fill(0, 0, W, H, 0x5B6650);
     u32 compass = at("minimap","compass"), los = at("los","enabled"), opacity = at("los","opacity");
@@ -588,6 +590,19 @@ int main(void)
         fill(0, 0, W, H, 0x5B6650); g_pb_n = 0;
         st_draw(&d, &l, ST_CELL0+2, -1, 0, 0, 0);
         flush(); save("build/settings-grid.ppm");
+    }
+    {
+        static const float seen4[4] = {25, 25, 802, 627}, whole4[4] = {0, 0, 827, 652};
+        st_layout l;
+        ln_parse("dashdot 200 100 125 50 202020", LN_HUNT, &g_ln[LN_HUNT]); g_ln_pick = 1+LN_HUNT; st_ln_load();
+        CHECK(st_tab_differs(ST_ARROWS) && st_ln_changed(LN_HUNT) && !st_ln_changed(LN_MOVE));
+        u32 style = at("arrows","style"), width = at("arrows","width"), pick = at("arrows","arrow");
+        CHECK(shows(pick, "ATTACK-MOVE") && shows(style, "DASHES AND DOTS") && st_changed(width) && !st_changed(pick) && st_default(style) == LN_DASHED);
+        CHECK(st_arrange(&l, whole4, seen4, 0.9f*1.4f, 1, ST_ARROWS, 0) && !l.scrolls && l.preview[2] > 0 && l.preview[3] <= l.body[3]-ST_FOOT*l.s+1);
+        pdraw d = {0, 0, l.s, 0, 0};
+        fill(0, 0, W, H, 0x5B6650); g_pb_n = g_pb_dropped = 0;
+        st_draw(&d, &l, ST_NONE, (int)style, 0, 0, 0); CHECK(!g_pb_dropped); flush(); save("build/settings-arrows.ppm");
+        ln_defaults(g_ln); g_ln_pick = 0; st_ln_load(); CHECK(!st_tab_differs(ST_ARROWS));
     }
     if (!fails) puts("options page: steps, clicks and bounds checked; render in build/settings.ppm");
     return fails ? 1 : 0;

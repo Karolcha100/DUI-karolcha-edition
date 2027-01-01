@@ -186,6 +186,16 @@ tabs and labels are drawn or gone, whether a LoS picture arrives, and each step'
 function as your unit tabs and sends no orders. In a battle against bots on 2027-01-01 it went through 113 steps
 without a problem; each feature was switched off and on in it.
 
+**Arrow styles** (`src/line_style.h`, `[arrows]` in `dui.ini`, the options page's tab ARROWS). Pattern, width, strength, arrowhead and border for
+twelve kinds of arrow, one line each in the file. The defaults draw what was drawn before.
+- **The renderer now shapes the arrows** (`od_draw_line`, `od_draw_scaled`). The producer, 30 times a second, still works out routes, heights
+  and samples, and publishes each pair's distance to the tip. Width, arrowhead, circle and pattern are worked out in every frame from that
+  frame's camera, so `od_zoom` no longer has steps.
+- Dashes far from the arrowhead would race along the line if the pattern grew evenly with the zoom. It doubles instead: every second period
+  fades out while the others grow (`ln_piece`).
+- Stretches off the screen are skipped, and after 60,000 pieces in a frame the rest is drawn plainly. `dui.log` has the time it takes
+  (`orders: drawing over 3000 frames`). Not yet tried in the game.
+
 ## Changed defaults
 
 The shipped `dui.ini` and the code's fallbacks follow the edition owner's own settings: `[los] opacity=50`, `grid_m=25`,

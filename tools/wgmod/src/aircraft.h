@@ -58,9 +58,8 @@
 #define AIR_SAME_AIM     1500.0f    /* aim points this close share one X */
 /* Display choices in tactical metres. */
 #define AIR_PATH_HALF_M  2.0f
-#define AIR_PATH_STEP_M  20.0f      /* a dash is AIR_DASH steps, then AIR_GAP of nothing */
-#define AIR_DASH         3
-#define AIR_GAP          2
+#define AIR_PATH_STEP_M  20.0f
+#define AIR_PATTERN      1.3333f    /* its dashes are 60 m and 40 of nothing (line_style.h) */
 #define AIR_PATH_ALPHA   0xC0u
 #define AIR_HEAD_M       26.0f      /* the arrowhead at a path's end */
 #define AIR_HEAD_HALF_M  10.0f
@@ -590,7 +589,7 @@ static int air_merge(air_marker *list, u32 n, const air_marker *m)
 static void air_emit_arm(od_frame *f, const float *aim, float dx, float dy, float reach, float half, u32 colour, float lift)
 {
     if (!od_room(f,AIR_X_SAMPLES)) return;
-    od_strip *s = &f->strip[f->h.strips++];
+    od_strip *s = &f->strip[f->h.strips++]; s->kind = OD_AS_IS;
     s->start = f->h.next; s->pairs = AIR_X_SAMPLES; s->colour = colour;
     for (u32 i = 0; i < AIR_X_SAMPLES; i++) {
         float t = reach*((float)i/(AIR_X_SAMPLES-1)*2-1), x = aim[0]+dx*t, y = aim[1]+dy*t;
@@ -670,7 +669,7 @@ static float air_path_height(float x, float y, float z, float over, int *known)
     return over < 0 ? z : ar_ground(x,y,z-over,known)+over;
 }
 
-/* A dashed ribbon at the path's own height, or `over` the ground, with an arrowhead where it ends (not for a patrol,
+/* A ribbon, dashed unless chosen otherwise, at the path's own height, or `over` the ground, with an arrowhead where it ends (not for a patrol,
  * which does not). Samples and dashes are counted from the far end, so they stay where they are while the aircraft flies
  * along them. */
 static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alpha, u32 color)
@@ -678,8 +677,12 @@ static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alp
     float total = 0, step = g_od_units*AIR_PATH_STEP_M, half = g_od_units*AIR_PATH_HALF_M;
     for (u32 i = 0; i+1 < path->n; i++) total += od_length(path->p[i+1][0]-path->p[i][0],path->p[i+1][1]-path->p[i][1]);
     const float *end = path->p[path->n-1];
+    u32 look = color == CO_PLANE ? LN_PLANE : LN_HELICOPTER;
+    const ln_look *ln = ln_of(look);
+    alpha = ln_alpha(ln,alpha);
+    float tall = ln_grow(ln)*(float)ln->head/100;
     float zoom = od_zoom(end[0],end[1],end[2]);     /* seen from afar everything grows, as orders' lines (orders.h) */
-    float head = path->loops ? 0 : g_od_units*AIR_HEAD_M*zoom;
+    float head = path->loops ? 0 : g_od_units*AIR_HEAD_M*zoom*tall;
     step *= zoom;
     if (!(total > head+step)) return;
     if (head > 0 && od_room(f,2)) {
@@ -687,11 +690,11 @@ static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alp
         u32 k = path->n-1;
         while (k > 1 && od_length(tip[0]-path->p[k-1][0],tip[1]-path->p[k-1][1]) < head) k--;
         float dx = tip[0]-path->p[k-1][0], dy = tip[1]-path->p[k-1][1], l = od_length(dx,dy);
-        float bx = tip[0]-dx/l*head, by = tip[1]-dy/l*head, wide = g_od_units*AIR_HEAD_HALF_M*zoom;
+        float bx = tip[0]-dx/l*head, by = tip[1]-dy/l*head, wide = g_od_units*AIR_HEAD_HALF_M*zoom*tall;
         int base_ok, tip_ok;
         float base_z = air_path_height(bx,by,tip[2],over,&base_ok), tip_z = air_path_height(tip[0],tip[1],tip[2],over,&tip_ok);
-        od_strip *a = &f->strip[f->h.strips++];
-        a->start = f->h.next; a->pairs = 2; a->colour = co_argb(alpha,color);
+        od_strip *a = od_new_strip(f,2,co_argb(alpha,color),OD_HEAD,look,tip[0],tip[1],tip_z,zoom);
+        a->arrow = 1; a->half = half*ln_width(ln); a->px = OD_MIN_HALF_PX*ln_width(ln);
         od_point(&f->p[f->h.next++],bx-dy/l*wide,by+dx/l*wide,base_z,base_ok && tip_ok);
         od_point(&f->p[f->h.next++],bx+dy/l*wide,by-dx/l*wide,base_z,base_ok && tip_ok);
         od_point(&f->p[f->h.next++],tip[0],tip[1],tip_z,base_ok && tip_ok);
@@ -701,8 +704,9 @@ static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alp
     u32 pairs = (u32)(total/step)+1;
     if (pairs > OD_MAX_SAMPLES) { step = total/(float)(OD_MAX_SAMPLES-1); pairs = OD_MAX_SAMPLES; }
     if (!od_room(f,pairs)) return;
-    od_strip *s = &f->strip[f->h.strips++];
-    s->start = f->h.next; s->pairs = 0; s->colour = co_argb(alpha,color);
+    od_strip *s = od_new_strip(f,0,co_argb(alpha,color),OD_LINE,look,end[0],end[1],end[2],zoom);
+    s->end = head; s->half = half*ln_width(ln); s->px = OD_MIN_HALF_PX*ln_width(ln); s->scale = g_od_units*AIR_PATTERN; s->arrow = head > 0;
+    float back = head;
     u32 seg = path->n-1;
     float left = head;   /* how far back into segment seg-1 -> seg the next sample lies */
     for (u32 i = 0; i < pairs; i++) {
@@ -716,16 +720,16 @@ static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alp
         float t = length > 0 ? left/length : 0;
         if (t > 1) t = 1;
         float x = b[0]-dx*t, y = b[1]-dy*t, z = b[2]+(a[2]-b[2])*t;
-        float wide = od_half(x,y,z,half,OD_MIN_HALF_PX);
+        float wide = od_half(x,y,z,half,OD_MIN_HALF_PX)*ln_width(ln);
         float nx = length > 0 ? -dy/length*wide : 0, ny = length > 0 ? dx/length*wide : 0;
-        u32 state = i%(AIR_DASH+AIR_GAP) >= AIR_DASH ? OD_POINT_GAP : 0;
         int known;
         z = air_path_height(x,y,z,over,&known);
         /* Back to front, so the sides are swapped to face up like every other ribbon. */
-        od_point(&f->p[f->h.next],x-nx,y-ny,z,known); f->p[f->h.next++].state |= state;
-        od_point(&f->p[f->h.next],x+nx,y+ny,z,known); f->p[f->h.next++].state |= state;
+        f->back[f->h.next/2] = back;
+        od_point(&f->p[f->h.next++],x-nx,y-ny,z,known);
+        od_point(&f->p[f->h.next++],x+nx,y+ny,z,known);
         s->pairs++;
-        left += step;
+        left += step; back += step;
     }
 }
 

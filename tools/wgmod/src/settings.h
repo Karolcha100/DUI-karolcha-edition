@@ -202,8 +202,30 @@ static void st_hear(u32 kind)
 #include "live.h"
 #include "selftest.h"
 
+/* One arrow's line in dui.ini. */
+static void st_write_arrow(u32 k)
+{
+    char path[300];
+    path[0] = 0; scat(path,g_dir); scat(path,"dui.ini");
+    sbuf v = SBUF(64), b = SBUF(180);
+    ln_text(&v,&g_ln[k]);
+    g_st.unsaved |= !WritePrivateProfileStringA("arrows",g_ln_keys[k],v.b,path);
+    sb_s(&b,"dui: options page: [arrows] "); sb_s(&b,g_ln_keys[k]); sb_s(&b,"="); sb_s(&b,v.b);
+    if (g_st.unsaved) sb_s(&b," (dui.ini not written)");
+    sb_log(&b);
+}
+/* A row of ARROWS has changed: that one thing goes to the picked arrow, or to all. */
+static void st_save_arrow(const st_row *r)
+{
+    if (r->value == &g_ln_pick) { st_ln_load(); return; }
+    u32 field = (u32)(r->value-&g_ln_edit.style);
+    g_st.unsaved = 0;
+    for (u32 k = 0; k < LN_COUNT; k++) if ((!g_ln_pick || g_ln_pick == k+1) && (&g_ln[k].style)[field] != *r->value) { (&g_ln[k].style)[field] = *r->value; st_write_arrow(k); }
+}
+
 static void st_save(int row)
 {
+    if (g_st_rows[row].sub == ST_ARROWS) { st_save_arrow(&g_st_rows[row]); return; }
     char path[300];
     const st_row *r = &g_st_rows[row];
     path[0] = 0; scat(path,g_dir); scat(path,"dui.ini");
@@ -217,14 +239,15 @@ static void st_save(int row)
     sb_log(&b);
 }
 
-static int st_tab_changed(void)
-{
-    for (int k = 0, i; (i = st_row_of(g_st.sub,k)) >= 0; k++) if (st_changed((u32)i)) return 1;
-    return 0;
-}
 /* Every setting shown on this tab back to its default, and into dui.ini. */
 static void st_reset_tab(void)
 {
+    if (g_st.sub == ST_ARROWS) {
+        g_st.unsaved = 0;
+        for (u32 k = 0; k < LN_COUNT; k++) if (st_ln_changed(k)) { g_ln[k] = st_ln_default(k); st_write_arrow(k); }
+        st_ln_load();
+        return;
+    }
     static u8 reset[ST_ROWS];
     memset(reset,0,sizeof reset);
     for (int k = 0, i; (i = st_row_of(g_st.sub,k)) >= 0; k++) if (st_changed((u32)i)) {
@@ -290,7 +313,7 @@ static int st_input(const void *w, u8 *event)
     g_st.row = blocked ? -1 : st_row_at(&g_st.l,x,y);
     if (!blocked && ours) { event[0x33] = 1; *(u32 *)(event+0x34) = 0; }
     if (action == ST_DEFAULTS) {
-        if (g_st_sure == g_st.sub+1) { g_st_sure = 0; st_reset_tab(); } else g_st_sure = st_tab_changed() ? g_st.sub+1 : 0;
+        if (g_st_sure == g_st.sub+1) { g_st_sure = 0; st_reset_tab(); } else g_st_sure = st_tab_differs(g_st.sub) ? g_st.sub+1 : 0;
         return ours;
     }
     if (action) g_st_sure = 0;
@@ -298,6 +321,7 @@ static int st_input(const void *w, u8 *event)
     else if (action >= ST_SUB0 && action < ST_DOWN0) {
         g_st.sub = action-ST_SUB0; g_st.picking = 0; g_st.row = -1; g_st.drawn = 0;
         if (g_st.sub == ST_SOUNDS || g_st.sub == ST_ALERTS) st_read_sounds();
+        if (g_st.sub == ST_ARROWS) st_ln_load();
         if (first_time(&g_st_logged,8+(u32)g_st.sub)) { sbuf b = SBUF(80); sb_s(&b,"dui: options page: tab "); sb_s(&b,g_st_subs[g_st.sub]); sb_s(&b," opened"); sb_log(&b); }
     }
     else if (st_opens(action) >= 0) {

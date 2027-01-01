@@ -227,7 +227,7 @@ static const in_route *in_route_of(u32 i, const u8 *p, const float *from, const 
 static void in_draw(od_frame *f, const u8 *player)
 {
     static u32 logged, last;
-    static const od_look look = {0,1,1,0,1,110,0,0,2};
+    static const od_look look = {0,1,1,0,110,0,0,2,LN_BOUGHT};
     g_in_planned = 0;
     for (u32 i = 0; i < g_in_n; i++) {
         const u8 *p = in_production(sim_module(0,IN_KEY_GHOST,g_in[i].ghost,IN_VT_GHOST),player);

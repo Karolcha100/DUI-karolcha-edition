@@ -19,6 +19,8 @@ assert len(keys) == len(sounds)
 read |= {('event_sounds', k): s for k, s in zip(keys, sounds)}
 colors = re.findall(r'X\(\w+,"(\w+)",0x(\w{6})\)', (root / 'src/colors.h').read_text())
 read |= {('colors', k): v for k, v in colors}
+arrows = re.findall(r'X\(\w+,"(\w+)","([^"]*)","', (root / 'src/line_style.h').read_text())
+read |= {('arrows', k): v for k, v in arrows}
 shipped = {(s, k): v for s in ini.sections() for k, v in ini[s].items()}
 assert set(read) == set(shipped), set(read) ^ set(shipped)
 for key, value in shipped.items():
