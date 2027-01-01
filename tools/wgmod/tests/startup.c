@@ -1498,16 +1498,19 @@ static void options_page_checks(void)
         st_click(w,g_st.l.sub[ST_LOG]); assert(g_st.open && g_st.sub == ST_LOG && g_st.l.shown == ST_PANELS);
         st_mouse(w,r,1,0); assert(st_native_inputs == inputs);
         st_frame(w); assert(g_st.l.shown == ST_LOG && !g_st.l.up[scale][2]);
-        /* ARROWS: the picked one alone, ALL every one, each a whole line in dui.ini; RESET brings all back */
-        ln_defaults(g_ln); g_ln_pick = 0;
-        st_click(w,g_st.l.sub[ST_ARROWS]); st_frame(w); assert(g_st.l.shown == ST_ARROWS);
-        u32 arrow = 0, style = 0; while (g_st_rows[arrow].value != &g_ln_pick) arrow++; while (g_st_rows[style].value != &g_ln_edit.style) style++;
-        saved[1][0] = 0; st_click(w,g_st.l.up[arrow]); st_click(w,g_st.l.up[arrow]); assert(g_ln_pick == 1+LN_FAST && !saved[1][0]);
-        st_click(w,g_st.l.up[style]); assert(g_ln[LN_FAST].style == LN_DASHED && g_ln[LN_MOVE].style == LN_SOLID && !strcmp(saved[0],"arrows") && !strcmp(saved[1],"fast_move") && !strcmp(saved[2],"dashed 100 100 100 0 000000"));
-        st_click(w,g_st.l.down[arrow]); st_click(w,g_st.l.down[arrow]); assert(!g_ln_pick && g_ln_edit.style == LN_SOLID);
-        st_click(w,g_st.l.up[style]); st_click(w,g_st.l.up[style]); for (u32 k = 0; k < LN_COUNT; k++) assert(g_ln[k].style == LN_DOTTED && g_ln[k].width == 100);
+        /* ARROWS: a click opens one, or all; its cells are chosen and saved, each arrow a whole line in dui.ini; RESET brings all back */
+        ln_defaults(g_ln);
+        st_click(w,g_st.l.sub[ST_ARROWS]); st_frame(w); assert(g_st.l.shown == ST_ARROWS && !g_ln_open);
+        u32 fast = 0, all = 0; while (g_st_rows[fast].value != &g_ln[LN_FAST].style) fast++; while (g_st_rows[all].value != &g_ln_all) all++;
+        saved[1][0] = 0; st_click(w,g_st.l.up[fast]); st_frame(w); assert(g_ln_open == 2+LN_FAST && !saved[1][0] && g_st.l.cell[7][2] > 0 && !g_st.l.row[fast][2]);
+        st_click(w,g_st.l.cell[LN_DASHED]); assert(g_ln[LN_FAST].style == LN_DASHED && g_ln[LN_MOVE].style == LN_SOLID && !strcmp(saved[0],"arrows") && !strcmp(saved[1],"fast_move") && !strcmp(saved[2],"dashed 1 100 100 100 0 000000"));
+        st_click(w,g_st.l.cell[ST_LINE_CELLS+3]); assert(g_ln[LN_FAST].heads == 3 && !strcmp(saved[2],"dashed 3 100 100 100 0 000000"));
+        st_click(w,g_st.l.back); st_frame(w); assert(!g_ln_open && g_st.l.row[fast][2] > 0);
+        st_click(w,g_st.l.up[all]); st_frame(w); assert(g_ln_open == 1);
+        st_click(w,g_st.l.cell[LN_DOTTED]); for (u32 k = 0; k < LN_COUNT; k++) assert(g_ln[k].style == LN_DOTTED && g_ln[k].width == 100 && g_ln[k].heads == (k == LN_FAST ? 3 : k == LN_REVERSE ? 2 : k == LN_ATTACK || k == LN_UNLOAD || k == LN_LOAD ? 0 : 1));
         st_frame(w); st_click(w,g_st.l.defaults); st_click(w,g_st.l.defaults); for (u32 k = 0; k < LN_COUNT; k++) assert(!st_ln_changed(k));
-        assert(!strcmp(saved[1],"helicopter_path") && !strcmp(saved[2],"dashed 100 100 100 0 000000"));
+        assert(!strcmp(saved[1],"helicopter_path") && !strcmp(saved[2],"dashed 1 100 100 100 0 000000"));
+        st_click(w,g_st.l.sub[ST_LOG]); st_frame(w); assert(!g_ln_open);
         /* SOUNDS: the folder is read on the way in, a click chooses and plays, PLAY plays again and changes nothing */
         folder_count = 4; folder_made = 0;
         st_click(w,g_st.l.sub[ST_SOUNDS]); st_frame(w); assert(g_st.l.shown == ST_SOUNDS && folder_made == 1 && g_sd_files == 2);
@@ -1702,7 +1705,15 @@ static void selection_key_checks(void)
     m->cards = 1;                                                      /* one stack: Tab stays the game's */
     u8 tab[0x10] = {0}; *(u32 *)(tab+4) = 9; tab[8] = 1;
     g_sl_todo.select = 0;
+    u32 tool = g_los_controls; void *battle = g_los_battle; int overlay = g_los_overlay;
+    g_los_controls = 0; g_los_step = 0; g_los_battle = 0;
     assert(!sl_tab(handler,tab) && !g_sl_todo.select && *(u32 *)(handler+0x58) == 2);
+    assert(!g_los_step);
+    /* with the line of sight tool kept open it goes to the stack's next unit, back with Shift, and the selection stays */
+    g_los_battle = (void *)1; g_los_overlay = 1; g_los_controls = LOS_CONTROL_HELD | LOS_CONTROL_LATCHED | LOS_CONTROL_MESH;
+    assert(sl_tab(handler,tab) && g_los_step == 1 && !g_sl_todo.select); tab[2] = 1; assert(sl_tab(handler,tab) && g_los_step == -1 && !g_sl_todo.select); tab[2] = 0;
+    g_los_several = 0; g_los_step = 0; assert(!sl_tab(handler,tab) && !g_los_step); g_los_several = 1;
+    g_los_controls = tool; g_los_battle = battle; g_los_overlay = overlay; g_los_step = 0;
     m->cards = 2; assert(sl_tab(handler,tab) && g_sl_todo.select == handler);
 
     /* The same from the key table alone, once per press, and not twice when the hook reports it as well. */

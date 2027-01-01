@@ -63,8 +63,7 @@
 #define OD_RING_HALF_M    1.25f   /* a circle's stroke is half a line's (WARNO 1000 vs 2000) */
 #define OD_ARROW_LENGTH_M 24.0f
 #define OD_ARROW_HALF_M   9.0f
-#define OD_REVERSE_HEADS  2       /* a reverse ends in "<<": two heads, wider than the forward one, pointing back */
-#define OD_REVERSE_HALF_M 14.0f
+#define OD_REVERSE_HALF_M 14.0f  /* a reverse's point back, and are wider */
 #define OD_RING_M         14.0f
 #define OD_RING_SEGMENTS  18      /* 20 degrees: a whole step of los_overlay_ring_direction */
 #define OD_CACHE_M        2.0f    /* height cache cell */
@@ -226,7 +225,7 @@ static int od_aim_point(u32 target, u32 team, float out[3], u32 *unit_target)
 typedef struct {
     u32 color;          /* CO_* (colors.h) */
     u8 line;            /* a line from where the order starts (WARNO: ColorLineStart/End given) */
-    u8 arrow;           /* 1 an arrowhead at its end, 2 reversed (ReverseArrow), OD_REVERSE_HEADS of them */
+    u8 arrow;           /* 1 arrowheads at its end, 2 reversed (ReverseArrow), 0 none unless chosen; how many: line_style.h */
     u8 route;           /* the current order follows the unit's planned route (DisplayWaypoints) */
     u8 start_alpha;     /* ColorLineStart alpha, of OD_WARNO_ALPHA at the line's end */
     u8 circle_alpha;    /* ColorCircleDestination alpha; 0 no circle at the destination */
@@ -444,7 +443,7 @@ static void od_emit_ring(od_frame *f, float x, float y, float base_z, float radi
 
 /* A ground-draped ribbon along path[0..n-1] in look's style: its alpha rises from look->start_alpha at the start to the
  * colour's own over OD_GRADIENT_M (WARNO's ColorLineStart -> ColorLineEnd), and the end has
- * an arrowhead (1; 2: OD_REVERSE_HEADS reversed ones), or stops trim_m short of it (where a circle takes the arrowhead's place). Samples
+ * arrowheads (1; 2: reversed ones), as many as its look has, or stops trim_m short of it (where a circle takes the arrowhead's place). Samples
  * are anchored at each segment's far end, so a unit driving along a segment leaves its samples (and their cached
  * heights) where they are; the renderer counts dashes from the end for the same reason. */
 static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32 colour, const od_look *look,
@@ -458,7 +457,8 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
     float tip[2] = {path[n-1][0],path[n-1][1]}, dir[2] = {0,0};
     float zoom = od_zoom(tip[0],tip[1],base_z), wanted = zoom, most = OD_MAX_ZOOM, head = units*OD_ARROW_LENGTH_M*zoom*tall, end = 0;
     trim_m *= zoom*size;  /* the circle there grows as much */
-    u32 heads = arrow == 2 ? OD_REVERSE_HEADS : arrow ? 1 : 0;
+    u32 heads = arrow ? ln->heads : 0;
+    if (!heads) arrow = 0;
     /* A route's last waypoints can lie closer together than the arrowhead is long: it takes their place. */
     float room = arrow ? head : units*trim_m;
     while (n > 2 && !(od_length(tip[0]-path[n-2][0],tip[1]-path[n-2][1]) > room)) {
@@ -567,7 +567,7 @@ static void od_emit_path(od_frame *f, float (*path)[2], u32 n, float base_z, u32
         const float *wide = arrow == 2 ? to : from, *point = arrow == 2 ? from : to;
         int ok = from_ok;
         s = od_new_strip(f,2,colour,OD_HEAD,look->look,tip[0],tip[1],from[2],zoom);
-        s->most = most; s->arrow = (u8)arrow; s->half = w*ln_width(ln); s->px = OD_MIN_HALF_PX*ln_width(ln);
+        s->most = most; s->arrow = arrow == 1 && k == 1; s->half = w*ln_width(ln); s->px = OD_MIN_HALF_PX*ln_width(ln);
         od_point(&f->p[f->h.next++],wide[0]+nx,wide[1]+ny,wide[2],ok);
         od_point(&f->p[f->h.next++],wide[0]-nx,wide[1]-ny,wide[2],ok);
         od_point(&f->p[f->h.next++],point[0],point[1],point[2],ok);
@@ -746,7 +746,7 @@ static int od_leg(od_frame *f, u32 id, const od_order *o, float end[2], float ba
         const od_look *marker = &g_od_looks[cap];
         float cap_radius = OD_RING_M*(float)marker->radius/2;
         capped = cap && look->arrow;
-        od_emit_path(f,path,n,base_z,colour,look,capped ? 0 : look->arrow,capped ? cap_radius : 0);
+        od_emit_path(f,path,n,base_z,colour,look,capped ? 0 : look->arrow ? look->arrow : 1,capped ? cap_radius : 0);
         od_log_once(OD_DIAG_DRAWN,"dui: orders: order line drawn\n");
         if (capped) {
             u32 a = cap_alpha*marker->circle_alpha/OD_WARNO_ALPHA;
@@ -1055,6 +1055,20 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
     }
 }
 
+/* With several units selected, which of them the line of sight is from: a double ring, since the game has its own white circle
+ * under every selected unit. Whether it is wanted now; then the rings. */
+#define OD_SIGHT_RING_M 19.0f
+static int od_sight_marked(void)
+{ return g_los_mark_unit && g_los_overlay && g_los_selected > 1 && g_los_authorized_id != 0xFFFFFFFFu && g_los_authorized_id != LOS_CURSOR_ID && los_tool_active(); }
+static void od_mark_sight(od_frame *f)
+{
+    u32 id = g_los_authorized_id;
+    float at[3], z;
+    if (!od_unit_position(od_object(id),id,at)) return;
+    if (od_height(at[0],at[1],&z) != 1) z = at[2];
+    for (u32 k = 0; k < 2; k++) od_emit_ring(f,at[0],at[1],z,OD_SIGHT_RING_M+3.5f*(float)k,co_argb(0xF0,CO_SIGHT_UNIT),LN_PLAIN);
+}
+
 /* IA thread, inside the LoS cursor hooks: rebuild the order lines of the tracked units. Orders and artillery are
  * guarded apart (a faulting one is skipped, or switched off, without the other), and publishing is not guarded:
  * it only copies our own buffers under the exchange flag. */
@@ -1064,8 +1078,8 @@ static void od_update(void *cursor)
 {
     if (g_od_also) g_od_also();
     int aircraft = g_air_ok && (g_air_bombs || g_air_path || g_air_heli_path || g_air_alert);
-    int contacts = g_ct_ok && g_uw[UW_EYES].count;
-    if (!g_orders && !g_artillery && !aircraft && !contacts && !g_rule_on) return;
+    int contacts = g_ct_ok && g_uw[UW_EYES].count, mark = od_sight_marked();
+    if (!g_orders && !g_artillery && !aircraft && !contacts && !g_rule_on && !mark) return;
     u32 tick = GetTickCount();
     if (tick-g_od_last < OD_PERIOD_MS) return;
     g_od_last = tick;
@@ -1089,7 +1103,7 @@ static void od_update(void *cursor)
         WG_GUARD(WF_AIRCRAFT) { air_update(f,g_od_round.world,g_od_round.player,g_od_round.team,tick); }
     }
     f->h.air = f->h.strips; f->h.air_texts = f->h.texts;
-    WG_GUARD(WF_RULER) { rule_update(f,cursor,tick); }
+    WG_GUARD(WF_RULER) { rule_update(f,cursor,tick); if (mark) od_mark_sight(f); }
     od_publish(tick);
     if (contacts) { WG_GUARD(WF_CONTACTS) { ct_update(g_od_round.player,g_od_round.team,tick); } }
 }
@@ -1397,7 +1411,7 @@ static void od_render_cost(long long from)
 /* Render thread, in the LoS render task: draw the newest published lines, queued legs under current ones. */
 static void od_render(void *batch)
 {
-    if ((!g_orders && !g_artillery && !g_air_ok && !g_rule_on) || !los_render_enter()) return;
+    if ((!g_orders && !g_artillery && !g_air_ok && !g_rule_on && !od_sight_marked()) || !los_render_enter()) return;
     od_frame *f = &g_od_render;
     g_los_text = 0;     /* a fault may have left it on */
     /* A busy exchange keeps this thread's previous copy, as los_render_overlay. */

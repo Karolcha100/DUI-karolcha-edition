@@ -40,7 +40,7 @@ static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expe
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 0; }
-static int g_los_overlay, g_los_several = 1, g_los_full_range;
+static int g_los_overlay, g_los_several = 1, g_los_full_range, g_los_mark_unit = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
@@ -2227,6 +2227,14 @@ static void check_selection_unit(void)
     list[0] = (u32)other[0]; *(u32 *)(selection+0x30) = 1; CHECK(los_selection_unit(selection) == other[0]);
     list[0] = 0; list[1] = (u32)other[1]; *(u32 *)(selection+0x30) = 2; CHECK(los_selection_unit(selection) == other[1]);
     *(u32 *)(selection+0x30) = 0; CHECK(!los_selection_unit(selection));
+    /* Tab with one stack: round its units by their ids, both ways, past the one that cannot spot; once for each press */
+    list[0] = (u32)other[1]; list[1] = (u32)other[0]; list[2] = (u32)shooter; *(u32 *)(selection+0x30) = 3;
+    u32 first = *(const u32 *)(los_selection_unit(selection)+0x20), a = *(u32 *)(shooter+0x20);
+    CHECK(g_los_selected == 3 && (first == 10 || first == a));
+    g_los_step = 1; u32 second = *(const u32 *)(los_selection_unit(selection)+0x20);
+    CHECK(second == (first == 10 ? a : 10) && !g_los_step && *(const u32 *)(los_selection_unit(selection)+0x20) == second);
+    g_los_step = 1; CHECK(*(const u32 *)(los_selection_unit(selection)+0x20) == first);
+    g_los_step = -1; CHECK(*(const u32 *)(los_selection_unit(selection)+0x20) == second);
     optics_array[9] = optics_array[10] = 0; optics_array[8] = was_optics;
     *(u32 *)(selection+0x2C) = was_list; *(u32 *)(selection+0x30) = was_count;
 }

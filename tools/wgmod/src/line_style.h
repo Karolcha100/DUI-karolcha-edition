@@ -9,24 +9,25 @@
 enum { LN_SOLID, LN_DASHED, LN_DOTTED, LN_DASHDOT, LN_STYLES };
 static const char *const g_ln_style_ini[LN_STYLES] = {"solid","dashed","dotted","dashdot"};
 
-/* width, opacity, head: percent of the usual. border: percent of half the line's width on each side, 0 none. */
-typedef struct { u32 style, width, opacity, head, border, rgb; } ln_look;
-#define LN_FIELDS 6
+/* heads: arrowheads at the end, 0 to 3. width, opacity, head (their size): percent of the usual. border: percent of half the line's width on each side, 0 none. */
+typedef struct { u32 style, heads, width, opacity, head, border, rgb; } ln_look;
+#define LN_FIELDS 7
+#define LN_HEADS  3
 
 /* name, key in dui.ini, default as written there, name on the page. tests/check-config.py reads these lines. */
 #define LN_LIST(X) \
-    X(MOVE,"move","solid 100 100 100 0 000000","MOVE") \
-    X(FAST,"fast_move","solid 100 100 100 0 000000","FAST MOVE") \
-    X(REVERSE,"reverse","solid 100 100 100 0 000000","REVERSE") \
-    X(HUNT,"attack_move","dashed 100 100 100 0 000000","ATTACK-MOVE") \
-    X(ATTACK,"attack","solid 100 100 100 0 000000","ATTACK") \
-    X(UNLOAD,"unload","solid 100 100 100 0 000000","UNLOAD") \
-    X(LOAD,"load","solid 100 100 100 0 000000","LOAD") \
-    X(SUPPLY,"supply","solid 100 100 100 0 000000","SUPPLY") \
-    X(OTHER,"other","solid 100 100 100 0 000000","OTHER ORDERS") \
-    X(BOUGHT,"bought","dashed 100 100 100 0 000000","BOUGHT UNITS") \
-    X(PLANE,"plane_path","dashed 100 100 100 0 000000","PLANES") \
-    X(HELICOPTER,"helicopter_path","dashed 100 100 100 0 000000","HELICOPTERS")
+    X(MOVE,"move","solid 1 100 100 100 0 000000","MOVE") \
+    X(FAST,"fast_move","solid 1 100 100 100 0 000000","FAST MOVE") \
+    X(REVERSE,"reverse","solid 2 100 100 100 0 000000","REVERSE") \
+    X(HUNT,"attack_move","dashed 1 100 100 100 0 000000","ATTACK-MOVE") \
+    X(ATTACK,"attack","solid 0 100 100 100 0 000000","ATTACK") \
+    X(UNLOAD,"unload","solid 0 100 100 100 0 000000","UNLOAD") \
+    X(LOAD,"load","solid 0 100 100 100 0 000000","LOAD") \
+    X(SUPPLY,"supply","solid 1 100 100 100 0 000000","SUPPLY") \
+    X(OTHER,"other","solid 1 100 100 100 0 000000","OTHER ORDERS") \
+    X(BOUGHT,"bought","dashed 1 100 100 100 0 000000","BOUGHT UNITS") \
+    X(PLANE,"plane_path","dashed 1 100 100 100 0 000000","PLANES") \
+    X(HELICOPTER,"helicopter_path","dashed 1 100 100 100 0 000000","HELICOPTERS")
 
 #define LN_ENUM(name,key,text,label) LN_##name,
 enum { LN_LIST(LN_ENUM) LN_COUNT, LN_PLAIN = LN_COUNT };       /* PLAIN: not to be chosen (circles of landings) */
@@ -35,11 +36,11 @@ enum { LN_LIST(LN_ENUM) LN_COUNT, LN_PLAIN = LN_COUNT };       /* PLAIN: not to 
 #define LN_LABEL(name,key,text,label) label,
 static const char *const g_ln_keys[LN_COUNT] = { LN_LIST(LN_KEY) };
 static const char *const g_ln_default[LN_COUNT] = { LN_LIST(LN_TEXT) };
-static ln_look g_ln[LN_COUNT+1] = {[LN_PLAIN] = {LN_SOLID,100,100,100,0,0}};
+static ln_look g_ln[LN_COUNT+1] = {[LN_PLAIN] = {LN_SOLID,1,100,100,100,0,0}};
 
-static const struct { u32 lo, hi; } g_ln_range[4] = {{50,300},{10,100},{50,300},{0,100}};     /* width, opacity, head, border */
+static const struct { u32 lo, hi; } g_ln_range[5] = {{0,LN_HEADS},{50,300},{10,100},{50,300},{0,100}};     /* heads, width, opacity, head, border */
 
-/* "style width opacity head border colour", blanks or commas between; what is missing or wrong is taken from the default. */
+/* "style heads width opacity head border colour", blanks or commas between; what is missing or wrong is taken from the default. */
 static void ln_read(const char *s, ln_look *out)
 {
     u32 *field = &out->style;

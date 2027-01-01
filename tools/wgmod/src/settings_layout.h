@@ -14,7 +14,7 @@
 #ifndef WGMOD_SETTINGS_LAYOUT_H
 #define WGMOD_SETTINGS_LAYOUT_H
 
-enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR, ST_SOUND };
+enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR, ST_SOUND, ST_ARROW, ST_CELLS };
 enum { ST_LIVE, ST_HOOKED };
 enum { ST_START, ST_PANELS, ST_LABELS, ST_SIGHT, ST_ORDERS, ST_STRIKES, ST_ALERTS, ST_LOG, ST_ARROWS, ST_COLORS, ST_SOUNDS, ST_SUBS };
 static const char *const g_st_subs[ST_SUBS] = {"START","PANELS","LABELS","SIGHT","ORDERS","STRIKES","ALERTS","LOG","ARROWS","COLORS","SOUNDS"};
@@ -60,14 +60,19 @@ static const char *const g_st_objective_names[] = {"BY SIDE","BLUE","RED"}, *con
 #define ST_PICK(sub,group,section,key,label,hint,var,names,ini,last) \
     {sub,group,section,key,label,hint,ST_CHOICE,ST_HOOKED,&var,0,0,0,names,ini,0,last,1,{0},0}
 
-/* ARROWS: one arrow at a time, or all of them. The rows edit g_ln_edit, a copy of the picked one's look (line_style.h); a change
- * goes from there into g_ln and dui.ini (settings.h, st_save_arrow). tests/check-settings.py knows these rows as EDIT. */
-static u32 g_ln_pick;               /* 0 all, else 1+LN_* */
-static ln_look g_ln_edit = {LN_SOLID,100,100,100,0,0};
-static const char *const g_ln_picks[LN_COUNT+1] = {"ALL", LN_LIST(LN_LABEL)};
-static const char *const g_ln_style_names[LN_STYLES] = {"LINE","DASHES","DOTS","DASHES AND DOTS"};
-#define ST_EDIT_PICK(group,key,label,hint,var,names,last) \
-    {ST_ARROWS,group,"arrows",key,label,hint,ST_CHOICE,ST_LIVE,&var,0,0,0,names,names,0,last,1,{0},0}
+/* ARROWS: a row for each kind of arrow with a sample of it, as SOUNDS has one for each event. A click opens that arrow (g_ln_open):
+ * its style and its arrowheads, each from a line of cells to click, then width and so on. Those rows edit g_ln_edit, a copy of
+ * the opened one's look (line_style.h); a change goes from there into g_ln and dui.ini (settings.h, st_save_arrow).
+ * tests/check-settings.py knows all these rows as EDIT. */
+static u32 g_ln_open;               /* 0 none, 1 all of them, else 2+LN_* */
+static ln_look g_ln_edit = {LN_SOLID,1,100,100,100,0,0};
+static u32 g_ln_all;                /* the row for all of them has nothing of its own */
+#define ST_LINE_CELLS 4             /* styles; 0 to 3 arrowheads */
+_Static_assert(LN_STYLES == ST_LINE_CELLS && LN_HEADS+1 == ST_LINE_CELLS, "cells of the two rows");
+#define ST_EDIT_ARROW(group,key,label,hint,var) \
+    {ST_ARROWS,group,"arrows",key,label,hint,ST_ARROW,ST_LIVE,&var,0,0,0,0,0,0,0,1,{0},0}
+#define ST_EDIT_CELLS(group,key,label,hint,var) \
+    {ST_ARROWS,group,"arrows",key,label,hint,ST_CELLS,ST_LIVE,&var,0,0,0,0,0,0,ST_LINE_CELLS-1,1,{0},0}
 #define ST_EDIT_STEPS(group,key,label,hint,var,zero,lo,hi,step) \
     {ST_ARROWS,group,"arrows",key,label,hint,ST_PERCENT,ST_LIVE,&var,0,zero,0,0,0,lo,hi,step,{0},0}
 #define ST_EDIT_TINT(group,key,label,hint,var) \
@@ -105,6 +110,7 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_SIGHT,0,"los","enabled","Line of sight tool","Hold left Alt. Orders and artillery markers need it too.",ST_HOOKED,g_los_overlay,0),
     ST_SWITCH(ST_SIGHT,0,"los","alt_double_tap","Double-tap left Alt keeps it open","Double-tap again to close it.",ST_LIVE,g_los_alt_double_tap,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,0,"los","several","With several units selected","Shows what one of them sees; Tab goes to the next stack. Off: follows the mouse.",ST_LIVE,g_los_several,&g_los_overlay),
+    ST_SWITCH(ST_SIGHT,0,"los","mark_unit","Ring around that unit","With several selected, a double ring under the one it is from. Tab goes to the next.",ST_LIVE,g_los_mark_unit,&g_los_several),
     ST_SWITCH(ST_SIGHT,0,"los","full_range","Past the unit's spotting range","The picture goes on to 3500 m, and a ring marks how far the unit itself spots. Off: it ends there.",ST_LIVE,g_los_full_range,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,0,"rail","wide","Layers always on the rail","A second column: a layer clicked on stays on for the selected unit without Alt.",ST_LIVE,g_rail_wide,&g_rail_redraw),
     ST_STEPS(ST_SIGHT,"LOOK","los","opacity","Shading strength","Hidden ground only; rings and outlines stay as they are.",ST_PERCENT,g_los_overlay_opacity,&g_los_overlay,0,0,10,100,10),
@@ -150,8 +156,21 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_LOG,0,"events","match_end","End of the match","A row with the result.",ST_LIVE,g_events_match_end,&g_events_enabled),
     ST_SWITCH(ST_LOG,0,"events","score_margin","A team starts or stops winning","Once it has stayed that way for a minute of game time.",ST_LIVE,g_events_score_margin,&g_events_enabled),
 
-    ST_EDIT_PICK(0,"arrow","Arrow","Which one the settings below are for. ALL: a change goes to every one of them.",g_ln_pick,g_ln_picks,LN_COUNT),
-    ST_EDIT_PICK("LINE","style","Style","A line, dashes, dots, or dashes and dots.",g_ln_edit.style,g_ln_style_names,LN_STYLES-1),
+    ST_EDIT_ARROW(0,"all","All arrows","Set one thing for all of them at once; the rest of each stays.",g_ln_all),
+    ST_EDIT_ARROW("ORDERS","move","Move","A move, by the shortest way. Click for its style.",g_ln[LN_MOVE].style),
+    ST_EDIT_ARROW(0,"fast_move","Fast move","A move by road. Click for its style.",g_ln[LN_FAST].style),
+    ST_EDIT_ARROW(0,"reverse","Reverse","Driving backwards. Its arrowheads point back at the unit. Click for its style.",g_ln[LN_REVERSE].style),
+    ST_EDIT_ARROW(0,"attack_move","Attack-move","Moving, and stopping to fire. Click for its style.",g_ln[LN_HUNT].style),
+    ST_EDIT_ARROW(0,"attack","Attack","To the target of an attack order. Click for its style.",g_ln[LN_ATTACK].style),
+    ST_EDIT_ARROW(0,"unload","Unload","To where passengers get out. Click for its style.",g_ln[LN_UNLOAD].style),
+    ST_EDIT_ARROW(0,"load","Load","On the way into a transport. Click for its style.",g_ln[LN_LOAD].style),
+    ST_EDIT_ARROW(0,"supply","Supply","On the way to resupply. Click for its style.",g_ln[LN_SUPPLY].style),
+    ST_EDIT_ARROW(0,"other","Any other order","Orders without a look of their own. Click for its style.",g_ln[LN_OTHER].style),
+    ST_EDIT_ARROW("ON THEIR WAY","bought","Bought units","From where they will enter to where you sent them. Click for its style.",g_ln[LN_BOUGHT].style),
+    ST_EDIT_ARROW(0,"plane_path","Planes' flight paths","Along their planned path. Click for its style.",g_ln[LN_PLANE].style),
+    ST_EDIT_ARROW(0,"helicopter_path","Helicopters' paths","In the air, Shift orders included. Click for its style.",g_ln[LN_HELICOPTER].style),
+    ST_EDIT_CELLS(0,"style","Style","A line, dashes, dots, or dashes and dots.",g_ln_edit.style),
+    ST_EDIT_CELLS(0,"heads","Arrowheads","None, one, two or three.",g_ln_edit.heads),
     ST_EDIT_STEPS(0,"width","Width","On the ground, and the least width on the screen from afar.",g_ln_edit.width,0,50,300,25),
     ST_EDIT_STEPS(0,"opacity","Strength","Lower values let more of the ground through. Its colour is set under COLORS.",g_ln_edit.opacity,0,10,100,10),
     ST_EDIT_STEPS(0,"head","Arrowhead size","It also grows with the width.",g_ln_edit.head,0,50,300,25),
@@ -183,6 +202,7 @@ static const st_row g_st_rows[] = {
     ST_TINT(ST_COLORS,0,"colors","los_armor","Front armor cone","The FA layer.",CO_ARMOR,&g_los_overlay),
     ST_TINT(ST_COLORS,0,"colors","los_supply","Resupply radius","Of supply units, with the WPN layer.",CO_RESUPPLY,&g_los_overlay),
     ST_TINT(ST_COLORS,0,"colors","ruler","Ruler","The line and the distance at its end.",CO_RULER,&g_los_overlay),
+    ST_TINT(ST_COLORS,0,"colors","los_unit","Ring around the unit shown","With several units selected, the one the line of sight is from.",CO_SIGHT_UNIT,&g_los_mark_unit),
 
     ST_CUE(ST_SOUNDS,"ALERTS","event_sounds","enemy_aircraft_spotted","Enemy aircraft in sight","The alarm when your side first sees an enemy plane.",EQ_ENEMY_AIRCRAFT,&g_events_enabled),
     ST_CUE(ST_SOUNDS,0,"event_sounds","watched_unit_attacked","Bell: watched unit attacked","For the units you rang the bell on.",EQ_UNDER_ATTACK,&g_events_enabled),
@@ -256,6 +276,7 @@ static int st_is_main(u32 i)
 #define ST_PLAY   44     /* a sound's button to hear it */
 #define ST_TEST_W 230
 #define ST_DEFAULTS_W 150
+#define ST_CELL_X 96     /* where a row's cells begin */
 #define ST_RESET  52     /* a colour's reset button */
 #define ST_BAR_W  12     /* the scroll bar, in the right margin */
 #define ST_LEAST_ROWS 5  /* the page is never so large that fewer show */
@@ -311,21 +332,27 @@ static int st_blocker(u32 i, int now)
 
 static int st_is_arrow(const st_row *r) { return r->value >= &g_ln_edit.style && r->value < &g_ln_edit.style+LN_FIELDS; }
 /* The copy for the rows: of the picked arrow, or of the first for all. */
-static void st_ln_load(void) { g_ln_edit = g_ln[g_ln_pick ? g_ln_pick-1 : 0]; }
-static ln_look st_ln_default(u32 k) { ln_look l = {0,100,100,100,0,0}; ln_read(g_ln_default[k],&l); return l; }
+static u32 st_ln_kind(void) { return g_ln_open > 1 ? g_ln_open-2 : 0; }
+static void st_ln_load(void) { g_ln_edit = g_ln[st_ln_kind()]; }
+/* The arrow a row of the list is for, or LN_COUNT for all. */
+static u32 st_ln_row(const st_row *r) { return r->value == &g_ln_all ? LN_COUNT : (u32)((const ln_look *)r->value-g_ln); }
+static ln_look st_ln_default(u32 k) { ln_look l = {0,1,100,100,100,0,0}; ln_read(g_ln_default[k],&l); return l; }
 static int st_ln_changed(u32 k) { ln_look d = st_ln_default(k); return !ln_same(&g_ln[k],&d); }
 static u32 st_color_default(const st_row *r)
-{ return st_is_arrow(r) ? st_ln_default(g_ln_pick ? g_ln_pick-1 : 0).rgb : g_co_default[r->value-g_co]; }
+{ return st_is_arrow(r) ? st_ln_default(st_ln_kind()).rgb : g_co_default[r->value-g_co]; }
 
 static u32 st_default(u32 i)
 {
-    if (st_is_arrow(&g_st_rows[i])) { ln_look d = st_ln_default(g_ln_pick ? g_ln_pick-1 : 0); return (&d.style)[g_st_rows[i].value-&g_ln_edit.style]; }
-    if (g_st_rows[i].value == &g_ln_pick) return g_ln_pick;
+    if (g_st_rows[i].kind == ST_ARROW) { u32 k = st_ln_row(&g_st_rows[i]); return k < LN_COUNT ? st_ln_default(k).style : 0; }
+    if (st_is_arrow(&g_st_rows[i])) { ln_look d = st_ln_default(st_ln_kind()); return (&d.style)[g_st_rows[i].value-&g_ln_edit.style]; }
     const st_row *r = &g_st_rows[i];
     return r->kind == ST_SOUND ? g_sd_default[r->value-g_sd_choice] : g_st_default[i];
 }
 /* Whether row i differs from what the mod comes with. */
-static int st_changed(u32 i) { u32 d = st_default(i); return *st_value(i) != d && !(g_st_rows[i].kind == ST_SOUND && d == ~0u); }
+static int st_changed(u32 i)
+{
+    if (g_st_rows[i].kind == ST_ARROW) { u32 k = st_ln_row(&g_st_rows[i]); return k < LN_COUNT && st_ln_changed(k); }
+    u32 d = st_default(i); return *st_value(i) != d && !(g_st_rows[i].kind == ST_SOUND && d == ~0u); }
 
 /* A number's steps in order: how many, the k-th, and which is nearest to v. */
 static u32 st_steps(const st_row *r) { return r->kind == ST_COLOR ? CO_CELLS : r->listed ? r->listed : (r->hi-r->lo)/r->step+1; }
@@ -340,7 +367,7 @@ static u32 st_step_near(const st_row *r, u32 v)
     }
     return best;
 }
-static int st_slides(const st_row *r) { return r->kind != ST_TOGGLE && r->kind != ST_CHOICE && r->kind != ST_COLOR && r->kind != ST_SOUND; }
+static int st_slides(const st_row *r) { return r->kind != ST_TOGGLE && r->kind != ST_CHOICE && r->kind != ST_COLOR && r->kind != ST_SOUND && r->kind != ST_ARROW && r->kind != ST_CELLS; }
 /* A sound's play button sits where others have their slider; it is clicked, not dragged. */
 static int st_plays(int hit);
 
@@ -349,7 +376,7 @@ static u32 st_next(const st_row *r, u32 v, int dir)
 {
     if (r->kind == ST_TOGGLE) return !v;
     if (r->kind == ST_COLOR) return st_color_default(r);      /* its one button puts the default back */
-    if (r->kind == ST_SOUND) return v;      /* chosen in the grid */
+    if (r->kind == ST_SOUND || r->kind == ST_ARROW || r->kind == ST_CELLS) return v;      /* chosen in the grid */
     if (r->listed) {
         if (dir > 0) { for (u32 i = 0; i < r->listed; i++) if (r->list[i] > v) return r->list[i]; }
         else for (u32 i = r->listed; i-- > 0;) if (r->list[i] < v) return r->list[i];
@@ -373,6 +400,7 @@ static int st_row_of(int sub, int k)
     if (sub == ST_START) { if (k < ST_MAINS) return st_main_row(k); k -= ST_MAINS; }
     for (u32 i = 0; i < ST_ROWS; i++) {
         if (g_st_rows[i].sub != sub) continue;
+        if (sub == ST_ARROWS && (g_st_rows[i].kind == ST_ARROW) != !g_ln_open) continue;     /* the list, or the opened one */
         if (!k--) return (int)i;
         if (sub != ST_ALERTS) continue;
         /* ALERTS: each alert's sound, from the SOUNDS tab, under its banner */
@@ -448,7 +476,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
     }
     y += st_px(l,6);
     /* Whole rows only. The last scroll position is the first from which the rest fits. */
-    float room = y0+h-st_px(l,ST_FOOT)-y, total = 0, tail = 0;
+    float room = y0+h-st_px(l,ST_FOOT)-y-(shown == ST_ARROWS && g_ln_open ? st_px(l,ST_ROW) : 0), total = 0, tail = 0;
     int count = 0;
     while (st_row_of(shown,count) >= 0) total += st_row_height(l,shown,st_row_of(shown,count)), count++;
     int last = count;
@@ -459,12 +487,22 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
     if (cw > st_px(l,ST_CONTROL_MAX)) cw = st_px(l,ST_CONTROL_MAX);
     if (cw < st_px(l,ST_CONTROL)) cw = st_px(l,ST_CONTROL);
     if (last) { st_bar(l,y,room,total); x1 = l->bar[0]-st_px(l,8); }
+    if (shown == ST_ARROWS && g_ln_open) {     /* its name, and the way back */
+        pl_set(l->back,x1-st_px(l,ST_CONTROL/2),y+in/2,x1,y+rh-in/2);
+        y += rh; foot = y0+h-st_px(l,ST_FOOT);
+    }
     for (int k = l->scroll; k < count; k++) {
         int i = st_row_of(shown,k);
         if (y+st_row_height(l,shown,i) > foot) break;
         if (st_group(shown,i)) y += st_px(l,ST_GROUP);
         pl_set(l->row[i],left,y,x1,y+rh);
         if (g_st_rows[i].kind == ST_TOGGLE) pl_set(l->up[i],x1-cw,y+in,x1,y+rh-in);
+        else if (g_st_rows[i].kind == ST_ARROW) pl_set(l->up[i],x1-cw-st_px(l,ST_VALUE),y+in/2,x1,y+rh-in/2);
+        else if (g_st_rows[i].kind == ST_CELLS) {
+            int first = g_st_rows[i].value == &g_ln_edit.style ? 0 : ST_LINE_CELLS;
+            float from = left+st_px(l,ST_CELL_X), each = (float)(int)((x1-from-in*(ST_LINE_CELLS-1))/ST_LINE_CELLS);
+            for (int c = 0; c < ST_LINE_CELLS; c++) pl_set(l->cell[first+c],from+(each+in)*(float)c,y+in/2,from+(each+in)*(float)c+each,y+rh-in/2);
+        }
         else if (g_st_rows[i].kind == ST_COLOR) {
             /* whole pixels per cell, so that all are the same size */
             float reset = x1-st_px(l,ST_RESET), cell = (float)(int)((reset-in-(x1-cw))/CO_COLUMNS), tall = (float)(int)((rh-in)/CO_SHADES);
@@ -482,7 +520,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
         }
         y += rh;
     }
-    if (shown == ST_ARROWS && !last && foot-y >= st_px(l,64)) {
+    if (shown == ST_ARROWS && g_ln_open && !last && foot-y >= st_px(l,64)) {
         float tall = foot-y-st_px(l,ST_GROUP+4), deep = st_px(l,110);
         pl_set(l->preview,left,y+st_px(l,ST_GROUP),x1,y+st_px(l,ST_GROUP)+(tall < deep ? tall : deep));
     }
@@ -563,6 +601,10 @@ static int st_hit(const st_layout *l, float x, float y)
         for (int c = 0; c < SD_MOST; c++) if (pl_in(l->cell[c],x,y)) return ST_CELL0+c;
         return ST_NONE;
     }
+    if (l->open && l->shown == ST_ARROWS && g_ln_open) {
+        if (pl_in(l->back,x,y)) return ST_BACK;
+        for (int c = 0; c < 2*ST_LINE_CELLS; c++) if (pl_in(l->cell[c],x,y)) return ST_CELL0+c;
+    }
     if (l->open) for (u32 i = 0; i < ST_ROWS; i++) {
         if (pl_in(l->down[i],x,y)) return ST_DOWN0+(int)i;
         if (pl_in(l->up[i],x,y)) return ST_UP0+(int)i;
@@ -578,6 +620,13 @@ static int st_opens(int hit)
 {
     if (hit < ST_UP0 || hit >= ST_TRACK0 || g_st_rows[hit-ST_UP0].kind != ST_SOUND) return -1;
     return (int)(g_st_rows[hit-ST_UP0].value-g_sd_choice);
+}
+/* The arrow a click on this opens, as g_ln_open, or 0. */
+static u32 st_opens_arrow(int hit)
+{
+    if (hit < ST_UP0 || hit >= ST_TRACK0 || g_st_rows[hit-ST_UP0].kind != ST_ARROW) return 0;
+    u32 k = st_ln_row(&g_st_rows[hit-ST_UP0]);
+    return k < LN_COUNT ? k+2 : 1;
 }
 static int st_over(const st_layout *l, float x, float y)
 { return pl_in(l->tab,x,y) || (l->open && pl_in(l->body,x,y)); }
@@ -614,6 +663,7 @@ static void st_number_text(sbuf *b, const st_row *r, u32 v)
     if (r->kind == ST_TOGGLE) { sb_s(b,v ? "ON" : "OFF"); return; }
     if (r->kind == ST_CHOICE) { sb_s(b,r->names[v <= r->hi ? v : 0]); return; }
     if (r->kind == ST_COLOR) { co_text(b,v); return; }
+    if (r->kind == ST_ARROW || r->kind == ST_CELLS) { sb_u(b,v); return; }
     if (r->kind == ST_SOUND) { u32 kind = (u32)(r->value-g_sd_choice); sd_name(b,kind,g_sd_choice[kind]); return; }
     if (!v && r->zero) { sb_s(b,r->zero); return; }
     if (r->kind == ST_THOUSANDTHS) { if (v%1000) sb_f(b,(float)v/1000,1); else sb_u(b,v/1000); sb_s(b,r->unit); return; }
@@ -746,42 +796,62 @@ static void st_draw_grid(pdraw *d, const st_layout *l, int hover)
         st_draw_choice(d,small,l->cell[c],(u32)l->pick,c,t,l->s,c == g_sd_choice[l->pick],hover == ST_CELL0+(int)c);
 }
 
-/* A sample of the picked arrow, lying flat: as from close by, and as from far away. */
-static void st_draw_preview(pdraw *d, const st_layout *l)
+/* A sample of an arrow, lying flat from x0 to tip at height y; k: pixels to a metre of its width. */
+static void st_draw_sample(pdraw *d, const ln_look *look, u32 kind, float x0, float tip, float y, float k)
 {
     static const u8 colour[LN_COUNT] = {CO_MOVE,CO_FAST,CO_REVERSE,CO_HUNT,CO_ATTACK,CO_UNLOAD,CO_LOAD,CO_SUPPLY,CO_OTHER,CO_BOUGHT_BLUE,CO_PLANE,CO_HELICOPTER};
-    const float *r = l->preview;
-    const pf_size *small = pf_pick(11*l->s);
-    u32 kind = g_ln_pick ? g_ln_pick-1 : 0;
-    const ln_look *look = &g_ln_edit;
-    pd_text(d,small,r[0],pl_base(small,r[1]-st_px(l,ST_GROUP-5),r[1]),g_ln_pick ? "SAMPLE" : "SAMPLE, IN THE COLOUR OF A MOVE",PL_MUTE);
-    pd_rect(d,r[0],r[1],r[2],r[3],0x5F6B33FF);
-    u32 ink = g_co[colour[kind]] << 8 | (0xC0*look->opacity/100), edge = look->rgb << 8 | (0xC0*look->opacity/100);
-    int heads = kind == LN_REVERSE ? 2 : kind == LN_ATTACK || kind == LN_UNLOAD || kind == LN_LOAD ? 0 : 1;
-    for (int far = 0; far < 2; far++) {
-        float k = l->s*(far ? .6f : 1.3f), y = snap(r[1]+(r[3]-r[1])*(far ? .84f : .4f)), x0 = r[0]+10*l->s, tip = r[2]-14*l->s;      /* pixels to a metre */
-        float half = 2.5f*k*ln_width(look), side = half*(float)look->border/100, head = 24*k*ln_grow(look)*(float)look->head/100, wide = (heads == 2 ? 14 : 9)*k*ln_grow(look)*(float)look->head/100;
-        float end = tip-head*(float)heads;
-        ln_pattern p;
-        int cut = ln_pattern_of(look,k,2*half,&p);
-        for (int n = 0; n < 200; n++) for (u32 part = 0; part < (cut ? p.pieces : 1); part++) {
-            float b = cut ? end-p.period*(float)n-p.from[part] : end, a = cut ? end-p.period*(float)n-p.to[part] : x0;
-            if (!cut && n) { n = 200; break; }
-            if (b <= x0) { n = 200; break; }
-            if (a < x0) a = x0;
-            if (side > 0) { pd_rect(d,a-side,y-half-side,b+(cut ? side : 0),y-half,edge); pd_rect(d,a-side,y+half,b+(cut ? side : 0),y+half+side,edge); pd_rect(d,a-side,y-half,a,y+half,edge); if (cut && (n || part || p.dot[0])) pd_rect(d,b,y-half,b+side,y+half,edge); }
-            pd_rect(d,a,y-half,b,y+half,ink);
-        }
-        for (int h = 0; h < heads; h++) {
-            float base = heads == 2 ? tip-head*(float)h : end, dir = heads == 2 ? -1.0f : 1.0f;      /* columns, from the wide side to the point */
-            for (float c = 0; c < head; c += 1) {
-                float w = wide*(1-c/head), x = base+dir*c, x2 = x+dir;
-                float s = side > 0 ? side*1.2f : 0;
-                pd_rect(d,x < x2 ? x : x2,y-w,x < x2 ? x2 : x,y+w,ink);
-                if (s > 0) { pd_rect(d,x < x2 ? x : x2,y-w-s,x < x2 ? x2 : x,y-w,edge); pd_rect(d,x < x2 ? x : x2,y+w,x < x2 ? x2 : x,y+w+s,edge); }
-            }
+    u32 ink = g_co[colour[kind]] << 8 | (0xE0*look->opacity/100), edge = look->rgb << 8 | (0xE0*look->opacity/100);
+    int heads = (int)look->heads, back = kind == LN_REVERSE;
+    float half = 2.5f*k*ln_width(look), side = half*(float)look->border/100, head = 24*k*ln_grow(look)*(float)look->head/100, wide = (back ? 14 : 9)*k*ln_grow(look)*(float)look->head/100;
+    float end = tip-head*(float)heads;
+    if (half < .5f) half = .5f;
+    ln_pattern p;
+    int cut = ln_pattern_of(look,k,2*half,&p), on = 1;
+    for (int n = 0; on && n < 200; n++) for (u32 part = 0; on && part < (cut ? p.pieces : 1); part++) {
+        float b = cut ? end-p.period*(float)n-p.from[part] : end, a = cut ? end-p.period*(float)n-p.to[part] : x0;
+        if ((!cut && n) || b <= x0) { on = 0; break; }
+        if (a < x0) a = x0;
+        if (side > 0) { pd_rect(d,a-side,y-half-side,b+(cut ? side : 0),y-half,edge); pd_rect(d,a-side,y+half,b+(cut ? side : 0),y+half+side,edge); pd_rect(d,a-side,y-half,a,y+half,edge); if (cut && (n || part || p.dot[0])) pd_rect(d,b,y-half,b+side,y+half,edge); }
+        pd_rect(d,a,y-half,b,y+half,ink);
+    }
+    for (int h = 0; h < heads; h++) {
+        float base = back ? tip-head*(float)h : tip-head*(float)(h+1), dir = back ? -1.0f : 1.0f, s = side > 0 ? side*1.2f : 0;      /* columns, from the wide side to the point */
+        for (float c = 0; c < head; c += 1) {
+            float w = wide*(1-c/head), x = base+dir*c, x2 = x+dir, l = x < x2 ? x : x2, r = x < x2 ? x2 : x;
+            pd_rect(d,l,y-w,r,y+w,ink);
+            if (s > 0) { pd_rect(d,l,y-w-s,r,y-w,edge); pd_rect(d,l,y+w,r,y+w+s,edge); }
         }
     }
+}
+static const char *const g_ln_names[LN_COUNT] = { LN_LIST(LN_LABEL) };
+#define ST_GROUND 0x5F6B33FFu
+/* A cell or a row's button with a sample on ground. */
+static void st_draw_sample_box(pdraw *d, const float *r, const ln_look *look, u32 kind, float t, float s, int lit, int hover)
+{
+    pd_rect(d,r[0],r[1],r[2],r[3],ST_GROUND);
+    st_draw_sample(d,look,kind,r[0]+7*s,r[2]-7*s,(r[1]+r[3])/2,s*.55f);
+    pd_frame(d,r[0],r[1],r[2],r[3],lit ? 2*t : t,lit ? GP_LINE_1 : PL_EDGE);
+    if (hover) pl_hover(d,r[0],r[1],r[2],r[3],t);
+}
+/* The opened arrow: its name and BACK, the cells of its two rows, and a large sample as from close by and from far away. */
+static void st_draw_arrow(pdraw *d, const st_layout *l, int hover)
+{
+    float t = snap(l->s) < 1 ? 1 : snap(l->s), from = l->sub[0][2]+st_px(l,ST_PAD);
+    const pf_size *small = pf_pick(11*l->s), *text = pf_pick(12*l->s), *title = pf_pick(15*l->s);
+    u32 kind = st_ln_kind();
+    pd_text(d,title,from,pl_base(title,l->back[1],l->back[3]),g_ln_open > 1 ? g_ln_names[kind] : "ALL ARROWS",PL_TEXT);
+    st_button(d,text,l->back,"BACK",t,0,hover == ST_BACK,PL_TEXT);
+    for (u32 c = 0; c < 2*ST_LINE_CELLS; c++) if (l->cell[c][2] > 0) {
+        ln_look one = g_ln_edit;
+        one.width = one.opacity = one.head = 100; one.border = 0;
+        if (c < ST_LINE_CELLS) { one.style = c; one.heads = 0; } else { one.heads = c-ST_LINE_CELLS; one.style = LN_SOLID; }
+        st_draw_sample_box(d,l->cell[c],&one,kind,t,l->s*(c < ST_LINE_CELLS ? 1 : 1.15f),c == (c < ST_LINE_CELLS ? g_ln_edit.style : ST_LINE_CELLS+g_ln_edit.heads),hover == ST_CELL0+(int)c);
+    }
+    const float *r = l->preview;
+    if (!(r[2] > 0)) return;
+    pd_text(d,small,r[0],pl_base(small,r[1]-st_px(l,ST_GROUP-5),r[1]),"SAMPLE",PL_MUTE);
+    pd_rect(d,r[0],r[1],r[2],r[3],ST_GROUND);
+    for (int far = 0; far < 2; far++) st_draw_sample(d,&g_ln_edit,kind,r[0]+10*l->s,r[2]-14*l->s,snap(r[1]+(r[3]-r[1])*(far ? .84f : .4f)),l->s*(far ? .6f : 1.3f));
 }
 
 /* hover: st_hit's; row: the row under the mouse or -1, whose hint is shown; unsaved: dui.ini could not be written. drag: the
@@ -823,7 +893,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             const float *up = l->up[i], *down = l->down[i];
             int slides = st_slides(r);
             int color = r->kind == ST_COLOR;
-            float room = (r->kind == ST_TOGGLE || r->kind == ST_SOUND ? up[0] : color ? l->track[i][0] : down[0])-q[0]-pad-(slides || color ? st_px(l,ST_VALUE) : 0);
+            float room = (r->kind == ST_TOGGLE || r->kind == ST_SOUND || r->kind == ST_ARROW ? up[0] : r->kind == ST_CELLS ? q[0]+st_px(l,ST_CELL_X)+pad : color ? l->track[i][0] : down[0])-q[0]-pad-(slides || color ? st_px(l,ST_VALUE) : 0);
             const pf_size *font = large ? title : text;
             if (large && pl_text_w(title,r->label) > room) font = text;
             const char *label = there && l->shown == ST_ALERTS ? "Sound" : r->label;
@@ -843,6 +913,13 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             if (r->kind == ST_TOGGLE) { st_button(d,text,up,b2.b,t,v != 0,hover == ST_UP0+(int)i,v ? PL_TEXT : PL_MUTE); continue; }
             if (color) { st_draw_color(d,l,i,v,hover,drag == ST_TRACK0+(int)i,drag_step,off); continue; }
             if (r->kind == ST_SOUND) { st_draw_sound(d,l,i,hover); continue; }
+            if (r->kind == ST_CELLS) continue;
+            if (r->kind == ST_ARROW) {
+                u32 kind = st_ln_row(r);
+                if (kind < LN_COUNT) st_draw_sample_box(d,up,&g_ln[kind],kind,t,s,0,hover == ST_UP0+(int)i);
+                else st_button(d,small,up,"SET FOR ALL",t,0,hover == ST_UP0+(int)i,PL_TEXT);
+                continue;
+            }
             int choice = r->kind == ST_CHOICE;
             st_button(d,text,down,choice ? "<" : "-",t,0,hover == ST_DOWN0+(int)i,PL_TEXT);
             st_button(d,text,up,choice ? ">" : "+",t,0,hover == ST_UP0+(int)i,PL_TEXT);
@@ -865,7 +942,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             if (held || hover == ST_TRACK0+(int)i) pl_hover(d,knob[0],knob[1],knob[2],knob[3],t);
         }
         if (l->pick >= 0) st_draw_grid(d,l,hover);
-        if (l->preview[2] > 0) st_draw_preview(d,l);
+        if (l->shown == ST_ARROWS && g_ln_open) st_draw_arrow(d,l,hover);
         if (l->bar[2] > l->bar[0]) {
             pd_rect(d,l->bar[0],l->bar[1],l->bar[2],l->bar[3],PL_BTN);
             pd_rect(d,l->thumb[0],l->thumb[1],l->thumb[2],l->thumb[3],PL_EDGE);
@@ -880,6 +957,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         else if ((l->shown == ST_SOUNDS || l->pick >= 0) && row < 0 && !unsaved)
             sb_s(&hint,l->pick >= 0 && !g_st_battle ? "Green: the game's, heard here only during a battle. Blue: your own, .wav files from the folder \"" SD_FOLDER "\"." :
                  "Green: the game's. Blue: your own: put .wav files into the folder \"" SD_FOLDER "\" beside dui.dll and open this tab again.");
+        else if (l->shown == ST_ARROWS && row < 0 && !unsaved) sb_s(&hint,g_ln_open ? "Click a sample to choose it. Colours are on the COLORS tab." : "Click an arrow to change how it looks. Colours are on the COLORS tab.");
         else if (l->shown == ST_START && row < 0 && !unsaved) sb_s(&hint,"Click a name for the rest of its settings. Changes show at once and are saved to dui.ini.");
         else st_hint(&hint,row,unsaved);
         /* one line, or two */

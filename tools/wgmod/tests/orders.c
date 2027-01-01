@@ -35,7 +35,7 @@ static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expe
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 1; }
-static int g_los_overlay = 1, g_los_several = 1, g_los_full_range = 1;
+static int g_los_overlay = 1, g_los_several = 1, g_los_full_range = 1, g_los_mark_unit = 1;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
@@ -332,12 +332,12 @@ static void style_checks(void)
 {
     /* read and written back; what is wrong or missing is the default's */
     ln_look l, again; char text[80]; sbuf b = {text,0,sizeof text};
-    ln_parse("dotted, 150,80 200 50 ff8800",LN_MOVE,&l);
-    CHECK(l.style == LN_DOTTED && l.width == 150 && l.opacity == 80 && l.head == 200 && l.border == 50 && l.rgb == 0xFF8800);
+    ln_parse("dotted, 3, 150,80 200 50 ff8800",LN_MOVE,&l);
+    CHECK(l.style == LN_DOTTED && l.heads == 3 && l.width == 150 && l.opacity == 80 && l.head == 200 && l.border == 50 && l.rgb == 0xFF8800);
     ln_text(&b,&l); ln_parse(text,LN_HUNT,&again); CHECK(ln_same(&l,&again));
     ln_parse("",LN_HUNT,&l); CHECK(l.style == LN_DASHED && l.width == 100 && !l.border);
-    ln_parse("wavy 9999 5 x 101 12345",LN_HUNT,&l); CHECK(l.style == LN_DASHED && l.width == 100 && l.opacity == 100 && l.head == 100 && !l.border && !l.rgb);
-    ln_parse("SOLID 50",LN_HUNT,&l); CHECK(l.style == LN_SOLID && l.width == 50 && l.opacity == 100);
+    ln_parse("wavy 4 9999 5 x 101 12345",LN_HUNT,&l); CHECK(l.style == LN_DASHED && l.heads == 1 && l.width == 100 && l.opacity == 100 && l.head == 100 && !l.border && !l.rgb);
+    ln_parse("SOLID 0 50",LN_HUNT,&l); CHECK(l.style == LN_SOLID && !l.heads && l.width == 50 && l.opacity == 100);
     /* every pattern goes on without a jump as the camera zooms, also where its dashes double, and has gaps at any zoom */
     for (u32 style = LN_DASHED; style < LN_STYLES; style++) {
         ln_pattern p; l = *ln_of(LN_MOVE); l.style = style;
@@ -385,6 +385,18 @@ static void frame_checks(void)
         float across = v[0].position[1]-v[1].position[1]; if (across < 0) across = -across;
         CHECK(los_close(across,2*OD_HALF_WIDTH_M*zoom,.1f));
     }
+    /* none to three arrowheads: each begins where the one before it ends, the last one's tip where the line goes */
+    for (u32 heads = 0; heads <= LN_HEADS; heads++) {
+        static od_frame g; memset(&g.h,0,sizeof g.h); memset(&g_od_lens,0,sizeof g_od_lens); g_od_queries = 0;
+        float to[2][2] = {{200,2000},{3200,2000}};
+        g_ln[LN_MOVE].heads = heads; od_emit_path(&g,to,2,1000,0xC0FFFFFF,&g_od_looks[OD_MOVE],1,0);
+        CHECK(g.h.strips == 1+heads && los_close(centre(&g,&g.strip[0],g.strip[0].pairs-1,0),3200-OD_ARROW_LENGTH_M*(float)heads,.1f));
+        for (u32 k = 1; k <= heads; k++) CHECK(los_close(centre(&g,&g.strip[k],1,0),3200-OD_ARROW_LENGTH_M*(float)(heads-k),.1f) && g.strip[k].arrow == (k == 1));
+    }
+    g_ln[LN_MOVE].heads = 1; g_od_lens = g_od_sight.lens;
+    /* the ring around the unit shown: two circles about it */
+    { static od_frame g; memset(&g.h,0,sizeof g.h); g_od_queries = 0; g_los_authorized_id = OWN; od_mark_sight(&g);
+      CHECK(g.h.strips == 2 && g.strip[0].colour == (0xF0000000u | 0xFFE600) && g.strip[1].kind == OD_RING); g_los_authorized_id = 0xFFFFFFFFu; CHECK(!od_sight_marked()); }
     /* borders: both sides and the head's outline, in their colour; more strips than room for pieces still draw, plainly */
     g_ln[LN_MOVE].border = 50; g_ln[LN_MOVE].rgb = 0x102030; u32 quads = 0;
     submitted_vertices = quads_submitted = colour_count = 0;
@@ -563,13 +575,13 @@ static int orders_test_main(void)
             for (int kind = 0; kind < 3; kind++) {     /* arrow, reverse, circle */
                 g_od_queries = 0; away.h.strips = away.h.next = 0;
                 line[0][0] = 200; line[0][1] = line[1][1] = 2000; line[1][0] = 3200;
-                od_emit_path(&away,line,2,1000,0xFFFFFFFF,&g_od_looks[OD_MOVE],kind == 2 ? 0 : kind+1,kind == 2 ? OD_RING_M : 0);
+                od_emit_path(&away,line,2,1000,0xFFFFFFFF,&g_od_looks[kind == 1 ? OD_REVERSE : OD_MOVE],kind == 2 ? 0 : kind+1,kind == 2 ? OD_RING_M : 0);
                 const od_strip *l = &away.strip[0];
                 const los_overlay_point *p = &away.p[l->start+l->pairs];
                 p = &away.p[l->start+(l->pairs/2)*2];
                 CHECK(los_close(od_length(p[0].position[0]-p[1].position[0],p[0].position[1]-p[1].position[1]),2*half,.05f));
                 float stop = centre(&away,l,l->pairs-1,0);
-                CHECK(los_close(3200-stop,(kind == 0 ? OD_ARROW_LENGTH_M : kind == 1 ? OD_ARROW_LENGTH_M*OD_REVERSE_HEADS : OD_RING_M)*zoom,.1f));
+                CHECK(los_close(3200-stop,(kind == 0 ? OD_ARROW_LENGTH_M : kind == 1 ? OD_ARROW_LENGTH_M*2 : OD_RING_M)*zoom,.1f));
                 if (kind == 0) {
                     const los_overlay_point *a = &away.p[away.strip[1].start];
                     CHECK(los_close(od_length(a[0].position[0]-a[1].position[0],a[0].position[1]-a[1].position[1]),2*OD_ARROW_HALF_M*zoom,.05f));

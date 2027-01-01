@@ -32,7 +32,8 @@
     X(EDGE,"los_edge",0xFFFFFF) \
     X(ARMOR,"los_armor",0xFFFFFF) \
     X(RESUPPLY,"los_supply",0xCDD700) \
-    X(RULER,"ruler",0xFFE060)
+    X(RULER,"ruler",0xFFE060) \
+    X(SIGHT_UNIT,"los_unit",0xFFE600)
 
 #define CO_ENUM(name,key,rgb) CO_##name,
 enum { CO_LIST(CO_ENUM) CO_COUNT };

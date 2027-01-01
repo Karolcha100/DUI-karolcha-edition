@@ -236,7 +236,7 @@ static void sl_follow(const sl_game *g)
 /* ---- UI thread: the model ---- */
 
 /* One dui.log line per kind and block. */
-enum { SL_SAY_ICON = 8, SL_SAY_STATES, SL_SAY_NO_STATES, SL_SAY_TAB, SL_SAY_NO_TAB, SL_SAY_TAB_SEEN, SL_SAY_TAB_POLLED };
+enum { SL_SAY_ICON = 8, SL_SAY_STATES, SL_SAY_NO_STATES, SL_SAY_TAB, SL_SAY_NO_TAB, SL_SAY_TAB_SEEN, SL_SAY_TAB_SIGHT, SL_SAY_TAB_POLLED };
 static void sl_say(u32 kind, const char *what, const char *name, int n)
 {
     if (!first_time(&g_sl_noted,kind)) return;
@@ -939,11 +939,17 @@ static u32 sl_tab_key(const u8 *handler)
     return key && key < 256 ? key : SL_TAB_VK;
 }
 
-/* Picks the next stack; 0 when there is nothing for the panel to do. */
+/* Picks the next stack, or with one stack the next unit for the line of sight; 0 when there is nothing for the panel to do. */
 static int sl_tab_step(const u8 *handler, int back)
 {
     sl_game g;
     int next = -1;
+    /* One stack of several units, and the line of sight tool open: the next unit's. */
+    if (g_sl_active && ui_fresh(g_sl_tick,g_sl_drawn_events) && !sl_choice(&g_sl_model) && g_sl.n > 1 && g_los_overlay && g_los_several && los_tool_active()) {
+        g_los_step = back ? -1 : 1;
+        sl_say(SL_SAY_TAB_SIGHT,"Tab: line of sight of the next unit of the stack; units: ","",(int)g_sl.n);
+        return 1;
+    }
     const char *why = !g_sl_active ? "the panel is off" : !ui_fresh(g_sl_tick,g_sl_drawn_events) ? "the panel is not drawn" :
         !sl_choice(&g_sl_model) ? "fewer than two stacks" : !sl_open(&g) || g.handler != handler ? "no match" :
         (next = sl_next_card(&g_sl_model,back ? -1 : 1)) < 0 ? "no stacks" : 0;

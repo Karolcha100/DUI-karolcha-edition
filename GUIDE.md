@@ -87,17 +87,18 @@ Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its
 *PANELS > "TABS ON THE LEFT"* picks what is open: the airport tab (once you have planes), the control groups or the 3D view. The first two share one place.
 
 ## Arrows
-The *ARROWS* tab sets how arrows are drawn. Pick one at the top, or **ALL**, and change:
+The *ARROWS* tab lists every kind of arrow with a sample of it. Click one, or **SET FOR ALL**, to change it; **BACK** returns to the list.
 
 | Setting | What it does |
 |---|---|
-| Style | A line, dashes, dots, or dashes and dots |
+| Style | Click a sample: a line, dashes, dots, or dashes and dots |
+| Arrowheads | Click a sample: none, one, two or three. A reverse's point back at the unit |
 | Width | On the ground, and the least width on the screen from afar |
 | Strength | Lower lets more of the ground through |
 | Arrowhead size | It also grows with the width |
 | Border width, colour | A rim along the arrow. A dark one sets it off from bright fields |
 
-The sample at the bottom shows it from close by and from far away. Colours are on the *COLORS* tab. **RESET THIS TAB** resets every arrow, not only the one picked.
+With **SET FOR ALL** only what you change is set for every arrow; the rest of each stays. The sample at the bottom shows it from close by and from far away. Colours are on the *COLORS* tab. **RESET THIS TAB** resets every arrow, not only the one picked.
 
 ## Colours
 <img width="800" alt="The COLORS tab: a colour, a palette and RESET for each kind of order" src="docs/screenshots/17-colors-tab.png" />
@@ -203,6 +204,11 @@ Hold left Alt with a unit selected. White grid means the unit cannot see that gr
 - Enemy units work too, once your side has identified them.
 - After the unit stops, the mesh takes a moment to reach full detail.
 - WPN shows what a weapon can reach, not whether it can fire or penetrate.
+
+**Whose sight is it?** With several units selected, a yellow double ring is around the one shown. The white circles are the game's own, under every selected unit.
+
+- Several stacks: **Tab** picks the next stack, and your next order goes to that stack alone.
+- One stack of several units: **Tab** goes to its next unit, and the whole stack stays selected. For this, keep line of sight open with a double tap of Alt, since Alt+Tab switches windows.
 
 **The ring "Spotting range"** shows how far the unit itself can spot an enemy with poor stealth, where that is less than 3500 m. Past it the picture still tells you which ground is hidden: another unit may spot for it, and its weapons may reach. Recon units with the best optics have no such ring. *SIGHT > "Past the unit's spotting range"*, switched off, ends the picture there.
 

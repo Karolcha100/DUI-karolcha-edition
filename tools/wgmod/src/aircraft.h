@@ -682,23 +682,24 @@ static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alp
     alpha = ln_alpha(ln,alpha);
     float tall = ln_grow(ln)*(float)ln->head/100;
     float zoom = od_zoom(end[0],end[1],end[2]);     /* seen from afar everything grows, as orders' lines (orders.h) */
-    float head = path->loops ? 0 : g_od_units*AIR_HEAD_M*zoom*tall;
+    u32 heads = path->loops ? 0 : ln->heads;
+    float one = g_od_units*AIR_HEAD_M*zoom*tall, head = one*(float)heads;
     step *= zoom;
     if (!(total > head+step)) return;
-    if (head > 0 && od_room(f,2)) {
+    for (u32 h = heads; h-- > 0 && od_room(f,2);) {       /* the one next to the line first */
         const float *tip = path->p[path->n-1];
         u32 k = path->n-1;
         while (k > 1 && od_length(tip[0]-path->p[k-1][0],tip[1]-path->p[k-1][1]) < head) k--;
         float dx = tip[0]-path->p[k-1][0], dy = tip[1]-path->p[k-1][1], l = od_length(dx,dy);
-        float bx = tip[0]-dx/l*head, by = tip[1]-dy/l*head, wide = g_od_units*AIR_HEAD_HALF_M*zoom*tall;
+        float bx = tip[0]-dx/l*one*(float)(h+1), by = tip[1]-dy/l*one*(float)(h+1), px = tip[0]-dx/l*one*(float)h, py = tip[1]-dy/l*one*(float)h, wide = g_od_units*AIR_HEAD_HALF_M*zoom*tall;
         int base_ok, tip_ok;
-        float base_z = air_path_height(bx,by,tip[2],over,&base_ok), tip_z = air_path_height(tip[0],tip[1],tip[2],over,&tip_ok);
+        float base_z = air_path_height(bx,by,tip[2],over,&base_ok), tip_z = air_path_height(px,py,tip[2],over,&tip_ok);
         od_strip *a = od_new_strip(f,2,co_argb(alpha,color),OD_HEAD,look,tip[0],tip[1],tip_z,zoom);
-        a->arrow = 1; a->half = half*ln_width(ln); a->px = OD_MIN_HALF_PX*ln_width(ln);
+        a->arrow = h+1 == heads; a->half = half*ln_width(ln); a->px = OD_MIN_HALF_PX*ln_width(ln);
         od_point(&f->p[f->h.next++],bx-dy/l*wide,by+dx/l*wide,base_z,base_ok && tip_ok);
         od_point(&f->p[f->h.next++],bx+dy/l*wide,by-dx/l*wide,base_z,base_ok && tip_ok);
-        od_point(&f->p[f->h.next++],tip[0],tip[1],tip_z,base_ok && tip_ok);
-        od_point(&f->p[f->h.next++],tip[0],tip[1],tip_z,base_ok && tip_ok);
+        od_point(&f->p[f->h.next++],px,py,tip_z,base_ok && tip_ok);
+        od_point(&f->p[f->h.next++],px,py,tip_z,base_ok && tip_ok);
     }
     total -= head;
     u32 pairs = (u32)(total/step)+1;

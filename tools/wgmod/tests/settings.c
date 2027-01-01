@@ -70,7 +70,7 @@ static int g_rail_wide = 1;
 #include "../src/rail_layout.h"
 static int g_rail_redraw = 1, g_rail_timer = 1, g_los_overlay = 1, g_los_alt_double_tap = 1;
 static u32 g_los_overlay_opacity = 100, g_los_overlay_grid_metres = 100, g_los_overlay_cells = 512, g_los_overlay_budget = 3000;
-static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once, g_watch_bell = 1, g_watch_eyes = 1, g_rail_ruler = 1, g_los_several = 1, g_los_full_range = 1;
+static u32 g_watch_pause_ms = 10000, g_banner_ms[3] = {6000,6000,6000}; static int g_bell_once, g_eyes_once, g_watch_bell = 1, g_watch_eyes = 1, g_rail_ruler = 1, g_los_several = 1, g_los_full_range = 1, g_los_mark_unit = 1;
 static u32 g_label_tile_scale = 100, g_label_tile_name_ms = 500;
 static int g_orders_queued_routes = 1, g_orders_targets = 1, g_orders_incoming = 1, g_start_airport = 1, g_start_groups, g_start_3d, g_selection = 1, g_minimap_compass = 1, g_income_decimals = 1, g_countdown = 1, g_weapon_icons, g_orders = 1, g_artillery = 1, g_orders_always, g_air_bombs = 1, g_air_path = 1, g_air_heli_path = 1, g_air_alert = 1;
 static int g_label_redesign = 1, g_label_tiles = 1, g_label_lock_tile = 1, g_label_crit_line = 1, g_label_stun_stripes = 1, g_label_morale_ring = 1;
@@ -158,6 +158,7 @@ static void steps(void)
     CHECK(st_next(grid, 1000, 1) == 1000 && st_next(cells, 512, 1) == 512 && st_next(cells, 16, -1) == 16);
     for (u32 i = 0; i < ST_ROWS; i++) {   /* every step can be reached, and both directions end */
         const st_row *r = &g_st_rows[i];
+        if (r->kind == ST_ARROW || r->kind == ST_CELLS) { CHECK(st_next(r, 2, 1) == 2 && r->sub == ST_ARROWS); continue; }
         if (r->kind == ST_TOGGLE) { CHECK(st_next(r, 0, 1) == 1 && st_next(r, 1, 1) == 0); continue; }
         if (r->kind == ST_SOUND) {
             u32 k = (u32)(r->value-g_sd_choice);
@@ -218,6 +219,7 @@ static void clicks(void)
         for (u32 i = 0; i < ST_ROWS; i++) {
             const st_row *r = &g_st_rows[i];
             if (r->sub != sub && on_tab(sub, i)) continue;
+            if (r->sub == sub && sub == ST_ARROWS) { seen++; continue; }      /* arrows() */
             if (r->sub != sub) { CHECK(o.row[i][2] == 0 && o.up[i][2] == 0 && o.down[i][2] == 0); continue; }
             if (!o.row[i][2]) {      /* longer than the screen: scrolled to */
                 int k = 0; while (st_row_of(sub, k) != (int)i) k++;
@@ -262,6 +264,7 @@ static void colors(void)
         if (r->kind != ST_COLOR) continue;
         st_layout l;
         int k = 0;
+        g_ln_open = st_is_arrow(r);
         while (st_row_of(r->sub, k) != (int)i) k++;
         CHECK(st_arrange(&l, page, screen, (float)size*.75f, 1, r->sub, k));
         const float *t = l.track[i];
@@ -278,6 +281,7 @@ static void colors(void)
         CHECK(st_cell_at(&l, i, -50, -50) == 0 && st_cell_at(&l, i, 9000, 9000) == CO_CELLS-1);
         CHECK(st_apply(ST_UP0+(int)i) == (int)i && *r->value == st_color_default(r) && st_apply(ST_UP0+(int)i) == -1);
     }
+    g_ln_open = 0;
     for (u32 a = 0; a < CO_CELLS; a++) for (u32 b = 0; b < a; b++) CHECK(g_co_cells[a] != g_co_cells[b]);
     CHECK(co_parse("#1e8cFF", 7) == 0x1E8CFF && co_parse(" 1E8CFF ; blue", 7) == 0x1E8CFF);
     CHECK(co_parse("", 7) == 7 && co_parse("red", 7) == 7 && co_parse("12345", 7) == 7 && co_parse("1234567", 7) == 7 && co_parse("12345G", 7) == 7);
@@ -418,6 +422,7 @@ static void sliders(void)
     for (u32 i = 0; i < ST_ROWS; i++) {
         const st_row *r = &g_st_rows[i];
         if (!st_slides(r)) continue;
+        g_ln_open = g_st_rows[i].sub == ST_ARROWS;
         st_layout l;
         CHECK(st_arrange(&l, page, screen, 1, 1, r->sub, 0));
         u32 n = st_steps(r), *value = st_value(i), before = *value;
@@ -435,6 +440,7 @@ static void sliders(void)
         *value = before;
     }
     CHECK(st_step_near(find("scale"), 127) == 10 && st_step_near(find("grid_m"), 0) == 0);
+    g_ln_open = 0;
 }
 
 static void texts(void)     /* at the page's least width: two lines hold every hint, and a row its name and mark */
@@ -488,7 +494,7 @@ static void bounds(void)   /* odd windows and native rectangles: always on scree
             } else CHECK(!l.bar[2]);
             if (at == last) {
                 int end = -1;
-                for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].sub == sub) end = (int)i;
+                for (int k = 0, i; (i = st_row_of(sub, k)) >= 0; k++) end = i;
                 CHECK(l.row[end][2] > 0);                                       /* the end can be reached */
             }
         }
@@ -594,15 +600,28 @@ int main(void)
     {
         static const float seen4[4] = {25, 25, 802, 627}, whole4[4] = {0, 0, 827, 652};
         st_layout l;
-        ln_parse("dashdot 200 100 125 50 202020", LN_HUNT, &g_ln[LN_HUNT]); g_ln_pick = 1+LN_HUNT; st_ln_load();
+        ln_parse("dashdot 3 200 100 125 50 202020", LN_HUNT, &g_ln[LN_HUNT]); ln_parse("dotted 1 200", LN_FAST, &g_ln[LN_FAST]);
         CHECK(st_tab_differs(ST_ARROWS) && st_ln_changed(LN_HUNT) && !st_ln_changed(LN_MOVE));
-        u32 style = at("arrows","style"), width = at("arrows","width"), pick = at("arrows","arrow");
-        CHECK(shows(pick, "ATTACK-MOVE") && shows(style, "DASHES AND DOTS") && st_changed(width) && !st_changed(pick) && st_default(style) == LN_DASHED);
-        CHECK(st_arrange(&l, whole4, seen4, 0.9f*1.4f, 1, ST_ARROWS, 0) && !l.scrolls && l.preview[2] > 0 && l.preview[3] <= l.body[3]-ST_FOOT*l.s+1);
-        pdraw d = {0, 0, l.s, 0, 0};
+        pdraw d = {0, 0, 0, 0, 0};
+        u32 hunt = at("arrows","attack_move"), all = at("arrows","all"), style = at("arrows","style"), heads = at("arrows","heads"), width = at("arrows","width");
+        /* the list: a row with a sample for each arrow, which opens it */
+        for (int at_row = 0; at_row < 2; at_row++) {
+            g_ln_open = 0; CHECK(st_arrange(&l, whole4, seen4, 0.9f*1.4f, 1, ST_ARROWS, at_row*99));
+            for (u32 i = 0; i < ST_ROWS; i++) if (l.row[i][2] > 0) { CHECK(g_st_rows[i].kind == ST_ARROW && st_opens_arrow(click(&l, l.up[i])) == (i == all ? 1 : 2+st_ln_row(&g_st_rows[i])) && st_apply(ST_UP0+(int)i) == -1); }
+        }
+        CHECK(st_changed(hunt) && !st_changed(all) && !st_changed(at("arrows","move")));
+        CHECK(st_arrange(&l, whole4, seen4, 0.9f*1.4f, 1, ST_ARROWS, 0) && !(l.back[2] > 0) && !(l.preview[2] > 0)); d.s = l.s;
         fill(0, 0, W, H, 0x5B6650); g_pb_n = g_pb_dropped = 0;
-        st_draw(&d, &l, ST_NONE, (int)style, 0, 0, 0); CHECK(!g_pb_dropped); flush(); save("build/settings-arrows.ppm");
-        ln_defaults(g_ln); g_ln_pick = 0; st_ln_load(); CHECK(!st_tab_differs(ST_ARROWS));
+        st_draw(&d, &l, ST_NONE, (int)hunt, 0, 0, 0); CHECK(!g_pb_dropped); flush(); save("build/settings-arrows.ppm");
+        /* the opened one: two rows of cells, the sliders, a sample, BACK */
+        g_ln_open = 2+LN_HUNT; st_ln_load();
+        CHECK(st_changed(width) && st_default(style) == LN_DASHED && st_default(heads) == 1 && g_ln_edit.heads == 3);
+        CHECK(st_arrange(&l, whole4, seen4, 0.9f*1.4f, 1, ST_ARROWS, 0) && !l.scrolls && l.preview[2] > 0 && l.preview[3] <= l.body[3]-ST_FOOT*l.s+1);
+        CHECK(click(&l, l.back) == ST_BACK && l.back[3] <= l.cell[0][1]);
+        for (int c = 0; c < 2*ST_LINE_CELLS; c++) CHECK(click(&l, l.cell[c]) == ST_CELL0+c && l.cell[c][2] <= l.body[2] && l.cell[c][2]-l.cell[c][0] > 60);
+        fill(0, 0, W, H, 0x5B6650); g_pb_n = g_pb_dropped = 0;
+        st_draw(&d, &l, ST_CELL0+1, (int)style, 0, 0, 0); CHECK(!g_pb_dropped); flush(); save("build/settings-arrow.ppm");
+        ln_defaults(g_ln); g_ln_open = 0; st_ln_load(); CHECK(!st_tab_differs(ST_ARROWS));
     }
     if (!fails) puts("options page: steps, clicks and bounds checked; render in build/settings.ppm");
     return fails ? 1 : 0;

@@ -62,7 +62,7 @@ static u32 st_page_index(const void *w)
     return 0;
 }
 
-static void st_close(void) { g_st.open = g_st.pressed = g_st.hover = g_st.drag = g_st.wheel = g_st.picking = g_st_sure = 0; g_st.row = -1; }
+static void st_close(void) { g_st.open = g_st.pressed = g_st.hover = g_st.drag = g_st.wheel = g_st.picking = g_st_sure = 0; g_ln_open = 0; g_st.row = -1; }
 /* What the wheel and the scroll bar move. */
 static int *st_scroll(void) { return g_st.l.pick >= 0 ? &g_st.grid : &g_st.scroll[g_st.sub]; }
 static int st_lay_out(void)
@@ -217,10 +217,9 @@ static void st_write_arrow(u32 k)
 /* A row of ARROWS has changed: that one thing goes to the picked arrow, or to all. */
 static void st_save_arrow(const st_row *r)
 {
-    if (r->value == &g_ln_pick) { st_ln_load(); return; }
     u32 field = (u32)(r->value-&g_ln_edit.style);
     g_st.unsaved = 0;
-    for (u32 k = 0; k < LN_COUNT; k++) if ((!g_ln_pick || g_ln_pick == k+1) && (&g_ln[k].style)[field] != *r->value) { (&g_ln[k].style)[field] = *r->value; st_write_arrow(k); }
+    for (u32 k = 0; k < LN_COUNT; k++) if ((g_ln_open == 1 || g_ln_open == k+2) && (&g_ln[k].style)[field] != *r->value) { (&g_ln[k].style)[field] = *r->value; st_write_arrow(k); }
 }
 
 static void st_save(int row)
@@ -319,9 +318,9 @@ static int st_input(const void *w, u8 *event)
     if (action) g_st_sure = 0;
     if (action == ST_TAB) { int open = !g_st.open; st_close(); g_st.open = open; g_st.drawn = 0; }
     else if (action >= ST_SUB0 && action < ST_DOWN0) {
-        g_st.sub = action-ST_SUB0; g_st.picking = 0; g_st.row = -1; g_st.drawn = 0;
+        g_st.sub = action-ST_SUB0; g_st.picking = 0; g_ln_open = 0; g_st.row = -1; g_st.drawn = 0;
         if (g_st.sub == ST_SOUNDS || g_st.sub == ST_ALERTS) st_read_sounds();
-        if (g_st.sub == ST_ARROWS) st_ln_load();
+
         if (first_time(&g_st_logged,8+(u32)g_st.sub)) { sbuf b = SBUF(80); sb_s(&b,"dui: options page: tab "); sb_s(&b,g_st_subs[g_st.sub]); sb_s(&b," opened"); sb_log(&b); }
     }
     else if (st_opens(action) >= 0) {
@@ -330,7 +329,13 @@ static int st_input(const void *w, u8 *event)
         g_st.row = -1; st_lay_out();
     }
     else if (action == ST_TEST) { ts_arm(); g_st_test = g_ts.state == TS_ARMED; }
-    else if (action == ST_BACK) { g_st.picking = 0; st_lay_out(); }
+    else if (st_opens_arrow(action)) { g_ln_open = st_opens_arrow(action); st_ln_load(); g_st.scroll[ST_ARROWS] = 0; g_st.row = -1; st_lay_out(); }
+    else if (action == ST_BACK) { g_st.picking = 0; g_ln_open = 0; st_lay_out(); }
+    else if (action >= ST_CELL0 && action < ST_CELL0+2*ST_LINE_CELLS && g_st.sub == ST_ARROWS && g_ln_open) {
+        u32 c = (u32)(action-ST_CELL0), *value = c < ST_LINE_CELLS ? &g_ln_edit.style : &g_ln_edit.heads;
+        *value = c%ST_LINE_CELLS;
+        for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == value) st_save((int)i);
+    }
     else if (action >= ST_CELL0 && g_st.picking) {
         u32 kind = (u32)g_st.picking-1, c = (u32)(action-ST_CELL0);
         if (c < sd_count(kind) && c != g_sd_choice[kind]) {
