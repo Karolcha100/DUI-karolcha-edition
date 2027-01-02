@@ -108,6 +108,8 @@ If the frame rate drops, start with *START > "Ready-made settings"*:
 | **BALANCED** | Medium precision, up to 60 pictures a second, drawn to 3500 m | Of all your units |
 | **OLDER PC** | Medium precision, up to 30 pictures a second, drawn to 2500 m | Of selected units only; Shift orders as straight lines |
 
+**With OLDER PC the line of sight tool stops at 2500 m.** It shows nothing about the ground beyond that, whether hidden or in sight; the white circle marks where it ends. To see further, raise *SIGHT > "Drawing range"*, which costs more.
+
 They set several rows at once, and you can still change each by itself:
 
 - *SIGHT > "Precision"*: how many points are worked out. HIGH is one every 14 m, as fine as the game's own ground. MEDIUM and LOW take less work, but can miss hidden spots smaller than 28 m or 55 m. In the modes GRID and EXACT it is a number instead; lower is quicker and coarser.

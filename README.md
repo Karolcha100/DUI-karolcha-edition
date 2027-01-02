@@ -7,7 +7,7 @@ A version of [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui) with 
 ## New in this edition
 
 ### Aircraft
-A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White dashed lines show the flight paths of your planes and helicopters, a helicopter's Shift orders included. When your side spots an enemy plane, you get an alarm and a banner.
+A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White lines show the flight paths of your planes (dotted) and helicopters (dashed), a helicopter's Shift orders included. When your side spots an enemy plane, you get an alarm and a banner.
 
 <img width="460" alt="Bomb marker: a red X on the target as the bombs land" src="docs/screenshots/01-bomb-marker.png" />
 
@@ -32,8 +32,30 @@ Order lines and arrows keep their width when you zoom out, stay whole with many 
 
 <img width="500" alt="A dashed line along the road that a bought unit will take" src="docs/screenshots/07-bought-units.png" />
 
+<img width="977" alt="Arrows on the battlefield: a violet reverse with three arrowheads, a dashed amber attack-move, a dark blue fast move along the road" src="docs/screenshots/19-arrows.png" />
+
+### Smooth line of sight
+Hidden ground is one surface whose edge glides along with a moving unit, worked out on processor threads of its own. It reaches up to 7000 m. You can also have it as a grid, or point by point from the game as in the original.
+
+<img width="760" alt="The smooth line of sight follows the mouse over fields and a river" src="docs/screenshots/21-smooth-los.gif" />
+
+### Drawing on the map
+**DRAW** on the rail gives you a pen, a highlighter, five colours, undo and redo. Only you see the drawing.
+
+<img width="713" alt="A drawing on the battlefield: a yellow circle and red lines around a bombing marker, a green arrow from a helicopter and a blue line from a tank" src="docs/screenshots/22-drawing.png" />
+
+### Your own arrows, colours and sounds
+Pick the style, arrowheads and colour of every kind of order from samples. Each of 39 events can have its own sound, one of the game's, one of the eight that come with the mod, or a `.wav` file of yours.
+
+<img width="800" alt="The ARROWS tab: a list of arrows, each with a sample of its style" src="docs/screenshots/18-arrows-tab.png" />
+
+### Ready-made settings for older computers
+BEST, BALANCED or OLDER PC on the first settings tab. In one battle, OLDER PC left the line of sight with about a fifth of the processor work of BEST. **With OLDER PC the line of sight tool only reaches 2500 m**, instead of 3500 m, and only selected units show their orders.
+
+<img width="760" alt="The START tab: BEST, BALANCED and OLDER PC under Performance, the cost bar above" src="docs/screenshots/23-ready-made-settings.png" />
+
 ### Ruler and always-on layers
-The side rail has a second column. Exposure, optics, weapon ranges, front armor and the line of sight mesh can stay on without holding Alt. **DIST** measures the distance between two points, and **DRAW** lets you draw on the map with a pen or a highlighter.
+The side rail has a second column. Exposure, optics, weapon ranges, front armor and the line of sight mesh can stay on without holding Alt. **DIST** measures the distance between two points.
 
 <img width="1000" alt="The ruler: 1377 m between two points, with DIST lit on the rail" src="docs/screenshots/08-ruler.png" />
 
@@ -44,7 +66,7 @@ The side rail has a second column. Exposure, optics, weapon ranges, front armor 
 - Hold the mouse on a status tile to see what it means, and set the tiles' size apart from the labels
 - Reverse orders are violet, so they no longer look like attack-move orders
 - Choose which tabs are open when a match starts
-- The line of sight mesh takes much less CPU time: up to 19x less per frame in a benchmark outside the game
+- A DEV tab with a benchmark and self-tests, hidden until you switch it on
 
 <img width="800" alt="The options page: a column of tabs, and START with the switches of whole features" src="docs/screenshots/10-options.png" />
 
