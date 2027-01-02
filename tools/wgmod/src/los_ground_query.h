@@ -135,6 +135,16 @@ static void los_ground_vector_release(u8 *v, u32 capacity_offset)
     if (*(u32 *)(v + capacity_offset))
         g_los_vector_free(0, (void *)*(u32 *)(v + capacity_offset + 8));
 }
+/* What a walk left in its 0x300 bytes of scratch memory and its list of smoke cells. */
+static void los_ground_scratch_release(u8 *scratch, u8 *cells)
+{
+    los_ground_vector_release(scratch+0x170,0x180);
+    los_ground_vector_release(scratch+0xE0,0x80);
+    los_ground_vector_release(scratch+0x90,0x40);
+    los_ground_vector_release(scratch,0x80);
+    if (*(u32 *)(cells+0x84) && *(u32 *)(cells+0x8C))
+        g_los_allocator_free(g_los_allocator(), (void *)*(u32 *)(cells+0x8C));
+}
 
 /* The sight range from eye towards endpoint. decide: the caller only asks whether the endpoint is within it, so a
  * terrain hit that already settles that ends the query. The result is then the hit's distance, an upper bound: the
@@ -212,12 +222,7 @@ static float los_ground_trace(const los_ground_context *context, const float *ey
     if (cutoff < range) range = cutoff;
     g_los_map_cleanup(totals);
     los_ground_vector_release(runs,0x80);
-    los_ground_vector_release(scratch+0x170,0x180);
-    los_ground_vector_release(scratch+0xE0,0x80);
-    los_ground_vector_release(scratch+0x90,0x40);
-    los_ground_vector_release(scratch,0x80);
-    if (*(u32 *)(cells+0x84) && *(u32 *)(cells+0x8C))
-        g_los_allocator_free(g_los_allocator(), (void *)*(u32 *)(cells+0x8C));
+    los_ground_scratch_release(scratch,cells);
     return range;
 }
 

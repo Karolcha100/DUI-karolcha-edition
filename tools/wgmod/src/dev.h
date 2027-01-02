@@ -84,7 +84,7 @@ static void dv_log_frame(float ms)
     sb_s(&b,"dui: the mod's parts, us a frame and the longest call: ");
     for (u32 i = 0; i < COST_PARTS; i++) {
         float us = g_pd_freq ? 1e6f/(float)g_pd_freq : 0;
-        sb_s(&b,i ? ", " : ""); sb_s(&b,part[i]); sb_s(&b," "); sb_f(&b,(float)g_cost[i].sum*us/(float)g_dv_log.frames,0); sb_s(&b,"/"); sb_f(&b,(float)g_cost[i].most*us,0);
+        sb_s(&b,i ? ", " : ""); sb_s(&b,part[i]); sb_s(&b," "); sb_u(&b,(u32)((float)g_cost[i].sum*us/(float)g_dv_log.frames+.5f)); sb_s(&b,"/"); sb_u(&b,(u32)((float)g_cost[i].most*us+.5f));
     }
     sb_log(&b);
     memset(g_cost,0,sizeof g_cost);

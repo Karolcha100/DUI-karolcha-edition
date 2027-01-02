@@ -216,15 +216,25 @@ static u32 ar_order_target(u32 id, u32 *token_offset)
 
 typedef struct { const u8 *T, *W, *ammo, *S; } ar_weapon;
 
-/* The unit's turret whose active weapon fires indirectly. */
-static int ar_weapon_of(u32 id, ar_weapon *out)
+/* A unit's turrets. None, count 0, when there are none or they cannot be read. */
+static const u32 *ar_turrets_of(u32 id, u32 *count)
 {
+    *count = 0;
     /* Checked by class only: the weapon manager keeps no owner id. */
     const u8 *m = module_of(0,AR_KEY_WEAPON_MANAGER,id);
     if (!mapped_ptr(m,0x28) || *(const u32 *)m != AR_VT_WEAPON_MANAGER) return 0;
     const u32 *turrets = (const u32 *)*(const u32 *)(m+0x20);
-    u32 count = *(const u32 *)(m+0x24);
-    if (count > 16 || (count && !mapped_ptr(turrets,count*4))) return 0;
+    u32 n = *(const u32 *)(m+0x24);
+    if (n > 16 || (n && !mapped_ptr(turrets,n*4))) return 0;
+    *count = n;
+    return turrets;
+}
+
+/* The unit's turret whose active weapon fires indirectly. */
+static int ar_weapon_of(u32 id, ar_weapon *out)
+{
+    u32 count;
+    const u32 *turrets = ar_turrets_of(id,&count);
     for (u32 t = 0; t < count; t++) {
         const u8 *T = (const u8 *)turrets[t];
         if (!mapped_ptr(T,0x88)) continue;
@@ -485,8 +495,8 @@ static void ar_scan(const u8 *player, u32 team, u32 ms)
     const u8 *projectiles = *AR_PROJECTILES;
     u32 serial = mapped_ptr(projectiles,0x44) ? *(const u32 *)(projectiles+0x40) : 0;
     for (u32 s = 0; s < 2; s++) {
-        if (spans[s].n > 65536 || !mapped_ptr((const void *)spans[s].p,spans[s].n*4)) continue;
-        const u32 *list = (const u32 *)spans[s].p;
+        const u32 *list = module_list(&spans[s]);
+        if (!list) continue;
         for (u32 i = 0; i < spans[s].n; i++) {
             const u8 *cm = (const u8 *)list[i];
             if (!mapped_ptr(cm,0x14) || *(const u32 *)cm != AR_VT_COMPANY_UNIT) continue;

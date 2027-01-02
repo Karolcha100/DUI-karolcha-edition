@@ -361,15 +361,6 @@ static void los_world_direction(u32 spokes, u32 spoke, float *x, float *y)
     float u = ((float)(spoke%per)+.5f)*(2.0f/(float)per)-1, l = wg_sqrt(1+u*u), a = (side & 1 ? -1 : 1)/l;
     if (side < 2) { *x = a; *y = u/l; } else { *x = u/l; *y = a; }
 }
-static u32 los_world_spoke_at(u32 spokes, float x, float y)
-{
-    const int per = (int)(spokes/4);
-    float ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, u;
-    int side;
-    if (ax >= ay) { side = x < 0; u = ax > 0 ? y/ax : 0; } else { side = y < 0 ? 3 : 2; u = x/ay; }
-    int i = (int)((u+1)*((float)per*.5f));
-    return (u32)(side*per+(i < per ? i : per-1));
-}
 
 static void los_world_spoke_make(const los_world_job *job, u32 index)
 {
@@ -440,7 +431,7 @@ static u32 los_world_state(const los_world_job *job, float x, float y, float z)
     if (squared > reach*reach) return 2;
     float distance = wg_sqrt(flat);
     if (!(distance > 1) || distance > job->radius*1.001f) return 0;
-    const los_world_spoke *s = &g_world_spoke[los_world_spoke_at(job->spokes,x,y)];
+    const los_world_spoke *s = &g_world_spoke[los_spoke_at((int)(job->spokes/4),x,y)];
     if (job->relief) {
         int i = (int)(distance/LOS_WORLD_STEP);
         if (i > LOS_WORLD_RUNG) i = LOS_WORLD_RUNG;

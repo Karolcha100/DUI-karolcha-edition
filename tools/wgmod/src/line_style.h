@@ -5,6 +5,7 @@
 #define WGMOD_LINE_STYLE_H
 
 #include "text.h"
+#include "util.h"
 
 enum { LN_SOLID, LN_DASHED, LN_DOTTED, LN_DASHDOT, LN_STYLES };
 static const char *const g_ln_style_ini[LN_STYLES] = {"solid","dashed","dotted","dashdot"};
@@ -52,11 +53,7 @@ static void ln_read(const char *s, ln_look *out)
         for (; *s && *s != ' ' && *s != ',' && *s != '\t' && *s != ';'; s++) if (n < sizeof word-1) word[n++] = (char)(*s >= 'A' && *s <= 'Z' ? *s | 32 : *s);
         word[n] = 0;
         if (k == 0) {
-            for (u32 i = 0; i < LN_STYLES; i++) {
-                const char *a = word, *b = g_ln_style_ini[i];
-                while (*a && *a == *b) { a++; b++; }
-                if (*a == *b) field[0] = i;
-            }
+            field[0] = word_pick(word,g_ln_style_ini,LN_STYLES,field[0]);
         } else if (k == LN_FIELDS-1) {
             for (u32 i = 0; i < n; i++) {
                 u32 c = (u32)word[i], d = c-'0' < 10 ? c-'0' : c-'a' < 6 ? c-'a'+10 : 16;

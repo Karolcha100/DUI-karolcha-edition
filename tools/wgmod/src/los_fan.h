@@ -170,14 +170,15 @@ static void los_fan_begin(const los_ground_context *g, float radius, float step,
 }
 
 /* The spoke nearest to a direction. */
-static u32 los_fan_spoke_at(float x, float y)
+LOS_FAN_INLINE u32 los_spoke_at(int per, float x, float y)       /* per: spokes for each side of the square */
 {
     float ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, u;
-    u32 side;
+    int side;
     if (ax >= ay) { side = x < 0; u = ax > 0 ? y/ax : 0; } else { side = y < 0 ? 3 : 2; u = x/ay; }
-    u32 i = (u32)((u+1)*((float)g_fan.side*.5f));
-    return side*g_fan.side+(i < g_fan.side ? i : g_fan.side-1);
+    int i = (int)((u+1)*((float)per*.5f));
+    return (u32)(side*per+(i < per ? i : per-1));
 }
+static u32 los_fan_spoke_at(float x, float y) { return los_spoke_at((int)g_fan.side,x,y); }
 static void los_fan_direction(u32 spoke, float *x, float *y)
 {
     u32 side = spoke/g_fan.side;
@@ -211,12 +212,7 @@ static u32 los_fan_ask(const los_ground_context *g, u32 spoke, los_fan_zone *zon
         if (n < LOS_FAN_ZONES) { zone[n].end = end; zone[n].kind = kind; }
         n++;
     }
-    los_ground_vector_release(scratch+0x170,0x180);
-    los_ground_vector_release(scratch+0xE0,0x80);
-    los_ground_vector_release(scratch+0x90,0x40);
-    los_ground_vector_release(scratch,0x80);
-    if (*(u32 *)(cells+0x84) && *(u32 *)(cells+0x8C))
-        g_los_allocator_free(g_los_allocator(),(void *)*(u32 *)(cells+0x8C));
+    los_ground_scratch_release(scratch,cells);
     return n;
 }
 

@@ -969,8 +969,8 @@ static void od_track_all(u32 tick, const u8 *player)
     g_od_last_all = tick;
     if (!module_spans(module_collection(0,OD_KEY_COMPANY_UNIT),spans)) return;
     for (u32 s = 0; s < 2; s++) {
-        if (spans[s].n > 65536 || !mapped_ptr((const void *)spans[s].p,spans[s].n*4)) continue;
-        const u32 *list = (const u32 *)spans[s].p;
+        const u32 *list = module_list(&spans[s]);
+        if (!list) continue;
         for (u32 i = 0; i < spans[s].n; i++) {
             const u8 *cm = (const u8 *)list[i];
             if (!mapped_ptr(cm,0x14) || *(const u32 *)cm != OD_VT_COMPANY_UNIT) continue;

@@ -171,11 +171,8 @@ static int air_motion_of(u32 id, air_motion *m)
 typedef struct { const u8 *T, *ammo; u32 bombs, shots, target; float interval; } air_rack;
 static int air_rack_of(u32 id, air_rack *out)
 {
-    const u8 *m = module_of(0,AR_KEY_WEAPON_MANAGER,id);
-    if (!mapped_ptr(m,0x28) || *(const u32 *)m != AR_VT_WEAPON_MANAGER) return 0;
-    const u32 *turrets = (const u32 *)*(const u32 *)(m+0x20);
-    u32 count = *(const u32 *)(m+0x24);
-    if (count > 16 || (count && !mapped_ptr(turrets,count*4))) return 0;
+    u32 count;
+    const u32 *turrets = ar_turrets_of(id,&count);
     for (u32 t = 0; t < count; t++) {
         const u8 *T = (const u8 *)turrets[t];
         if (!mapped_ptr(T,0x124) || *(const u32 *)T != AIR_VT_RACK) continue;
@@ -420,8 +417,8 @@ static void air_scan(const u8 *player, u32 team, u32 ms)
     g_air_helicopters = 0;
     if (!module_spans(module_collection(0,AR_KEY_COMPANY_UNIT),spans)) return;
     for (u32 s = 0; s < 2; s++) {
-        if (spans[s].n > 65536 || !mapped_ptr((const void *)spans[s].p,spans[s].n*4)) continue;
-        const u32 *list = (const u32 *)spans[s].p;
+        const u32 *list = module_list(&spans[s]);
+        if (!list) continue;
         for (u32 i = 0; i < spans[s].n; i++) {
             const u8 *cm = (const u8 *)list[i];
             if (!mapped_ptr(cm,0x14) || *(const u32 *)cm != AR_VT_COMPANY_UNIT) continue;

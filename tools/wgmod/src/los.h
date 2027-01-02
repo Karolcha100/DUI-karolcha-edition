@@ -229,6 +229,19 @@ static void los_feedback_update(void *cursor, void *position)
         los_update(cursor,!readable || (!g_los_several && *(u32 *)(selected+0x30) > 1) || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? (const void *)los_mouse(c) : position);
 }
 
+/* All that is done on the game's thread, after either of its calls: feedback with a position, or the bare mouse. */
+static void los_work(void *cursor, void *position, int feedback)
+{
+    long long from = cost_begin();
+    WG_GUARD(WF_LOS) {
+        los_mode_apply(); los_world_step((const float *)((u8 *)cursor+0x0C));
+        if (feedback) los_feedback_update(cursor,position); else los_update(cursor,los_mouse(cursor));
+    }
+    cost_end(COST_SIGHT,from); from = cost_begin();
+    od_update(cursor);   /* guards its own steps */
+    cost_end(COST_ORDERS,from);
+}
+
 static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, void *position, int flag)
 {
     if (g_los_overlay) los_log_once(LOS_DIAG_CURSOR,"dui: LOS cursor callback reached\n");
@@ -237,11 +250,7 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
         orig_cursor_feedback(cursor,event,order,position,flag); return;
     }
     orig_cursor_feedback(cursor,event,order,position,flag);
-    long long from = cost_begin();
-    WG_GUARD(WF_LOS) { los_mode_apply(); los_world_step((const float *)((u8 *)cursor+0x0C)); los_feedback_update(cursor,position); }
-    cost_end(COST_SIGHT,from); from = cost_begin();
-    od_update(cursor);   /* guards its own steps */
-    cost_end(COST_ORDERS,from);
+    los_work(cursor,position,1);
     __sync_lock_release(&g_los_overlay_worker);
 }
 
@@ -257,11 +266,7 @@ static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *u
      * has already copied/clamped the mouse's world XYZ into cursor+0C. */
     /* Produce once for either observer, after the under-mouse list is refreshed.
      * Selected feedback can carry a unit/order position instead of mouse XYZ. */
-    long long from = cost_begin();
-    WG_GUARD(WF_LOS) { los_mode_apply(); los_world_step((const float *)((u8 *)cursor+0x0C)); los_update(cursor,los_mouse(cursor)); }
-    cost_end(COST_SIGHT,from); from = cost_begin();
-    od_update(cursor);   /* guards its own steps */
-    cost_end(COST_ORDERS,from);
+    los_work(cursor,0,0);
     __sync_lock_release(&g_los_overlay_worker);
     return result;
 }

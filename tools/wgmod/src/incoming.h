@@ -67,8 +67,8 @@ static void in_scan(const u8 *player, u32 tick)
     g_in_last = stamp_ms(tick); g_in_n = 0;
     if (!module_spans(module_collection(0,IN_KEY_GHOST),spans)) return;
     for (u32 s = 0; s < 2; s++) {
-        if (spans[s].n > 65536 || !mapped_ptr((const void *)spans[s].p,spans[s].n*4)) continue;
-        const u32 *list = (const u32 *)spans[s].p;
+        const u32 *list = module_list(&spans[s]);
+        if (!list) continue;
         for (u32 i = 0; i < spans[s].n && g_in_n < IN_MAX; i++) {
             const u8 *ghost = (const u8 *)list[i], *p = ghost ? in_production(ghost,player) : 0;
             u32 k = 0;

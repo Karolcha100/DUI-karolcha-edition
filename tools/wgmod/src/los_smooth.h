@@ -169,22 +169,25 @@ typedef struct { float p[3], v, r; } los_smooth_corner;       /* v: from the edg
 static struct { los_smooth_picture *to; u32 colour, most; int full; float eye[2], radius, dip, lift; } g_sm_draw;
 static int g_sm_coarse;       /* kept from picture to picture, or the ground would flicker between two shapes */
 
-static void los_smooth_quad(const float *a, const float *b, const float *c, const float *d)
+/* A finished quad, and the box around it and those before it in its batch. first: it is the batch's first. */
+static inline void los_quad_put(los_recorded_quad *q, float box[2][3], int first, const float *a, const float *b, const float *c, const float *d, u32 colour)
 {
-    los_smooth_picture *o = g_sm_draw.to;
-    if (o->count >= g_sm_draw.most) { g_sm_draw.full = 1; return; }
-    u32 at = o->count++;
-    los_recorded_quad *q = &o->quad[at];
-    float (*box)[3] = o->box[at/64];
     const float *p[4] = {a,b,c,d};
-    if (at%64 == 0) for (u32 k = 0; k < 3; k++) box[0][k] = box[1][k] = a[k];
+    if (first) for (u32 k = 0; k < 3; k++) box[0][k] = box[1][k] = a[k];
     for (u32 i = 0; i < 4; i++) for (u32 k = 0; k < 3; k++) {
         float v = p[i][k];
         q->p[i][k] = v;
         if (v < box[0][k]) box[0][k] = v;
         if (v > box[1][k]) box[1][k] = v;
     }
-    q->colour = g_sm_draw.colour;
+    q->colour = colour;
+}
+static void los_smooth_quad(const float *a, const float *b, const float *c, const float *d)
+{
+    los_smooth_picture *o = g_sm_draw.to;
+    if (o->count >= g_sm_draw.most) { g_sm_draw.full = 1; return; }
+    u32 at = o->count++;
+    los_quad_put(&o->quad[at],o->box[at/64],at%64 == 0,a,b,c,d,g_sm_draw.colour);
 }
 
 /* A flat strip; each end is drawn on by `more`, so that the pieces of a bent line leave no notches. */

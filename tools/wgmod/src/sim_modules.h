@@ -53,6 +53,10 @@ static int module_spans(void *collection, module_span spans[2])
     return 1;
 }
 
+/* A span as a list of addresses, some of them 0; 0 when it cannot be read. */
+static const u32 *module_list(const module_span *s)
+{ return s->n <= 65536 && mapped_ptr((const void *)s->p,s->n*4) ? (const u32 *)s->p : 0; }
+
 /* What a span holds in id's slot, unchecked. */
 static const u8 *module_slot(const module_span *s, u32 id)
 {

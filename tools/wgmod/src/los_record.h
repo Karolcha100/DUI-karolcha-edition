@@ -33,17 +33,7 @@ static int los_record_quad(const float *a, const float *b, const float *c, const
 {
     if (g_los_record.count == LOS_RECORD_QUADS) { g_los_record.overflow = 1; return 0; }
     u32 at = g_los_record.count++;
-    los_recorded_quad *q = &g_los_recorded[at];
-    float (*box)[3] = g_los_record_box[at/LOS_BATCH_QUADS];
-    const float *p[4] = {a,b,c,d};
-    if (at%LOS_BATCH_QUADS == 0) for (u32 k = 0; k < 3; k++) box[0][k] = box[1][k] = a[k];
-    for (u32 i = 0; i < 4; i++) for (u32 k = 0; k < 3; k++) {
-        float v = p[i][k];
-        q->p[i][k] = v;
-        if (v < box[0][k]) box[0][k] = v;
-        if (v > box[1][k]) box[1][k] = v;
-    }
-    q->colour = colour;
+    los_quad_put(&g_los_recorded[at],g_los_record_box[at/LOS_BATCH_QUADS],at%LOS_BATCH_QUADS == 0,a,b,c,d,colour);
     return 1;
 }
 
