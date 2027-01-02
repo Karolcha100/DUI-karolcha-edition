@@ -674,6 +674,10 @@ static void smooth_way(void)
     const los_overlay_header *h = &g_los_overlay_work.header;
     CHECK(!h->mesh && h->complete && h->active && !g_fan.on && g_sm_front);
     draw_frame(); u32 smooth = drawn_quads; CHECK(smooth >= g_sm_picture[g_sm_front-1].count/2 && !g_sm_reading);
+    /* after a pause the old picture is not shown while the new one is made */
+    tick += 1000; los_update(cursor,0); CHECK(los_smooth_shown(g_los_authorized_id)); draw_frame(); CHECK(drawn_quads < 5000);
+    while (los_smooth_round()) tick += 12;
+    tick += 5; los_update(cursor,0); draw_frame(); CHECK(drawn_quads == smooth);
     /* one to four real threads come to the same picture, also when their number changes while they work */
     {
         static float single[LOS_SM_SIDE*LOS_SM_SIDE]; static los_ground_context g;

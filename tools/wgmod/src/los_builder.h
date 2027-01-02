@@ -108,7 +108,7 @@ static void los_render_built(void *batch)
     if (smooth) {
         do { front = g_sm_front; g_sm_reading = front; __sync_synchronize(); } while (front != g_sm_front);
         const los_smooth_picture *p = front ? &g_sm_picture[front-1] : 0;
-        if (p && p->id == live.shooter_id && p->mode == mode) los_record_replay(batch,p->quad,p->box,p->count);
+        if (p && los_smooth_current(p,live.shooter_id,mode)) los_record_replay(batch,p->quad,p->box,p->count);
         g_sm_reading = 0;
     }
     int mesh = (controls & LOS_CONTROL_MESH) && live.mesh, rings = (controls & (LOS_CONTROL_OPTICS | LOS_CONTROL_STEALTH)) != 0 || ((mesh || smooth) && los_detection_lone(&live.detection));

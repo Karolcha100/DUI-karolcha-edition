@@ -35,15 +35,17 @@ typedef struct { u32 opacity, metres, grid, edge, end; float units; } los_smooth
 typedef struct {
     los_world_job world;
     los_smooth_look look;
+    u32 session;              /* g_sm_session when it was asked for */
     u32 id, mode, step;       /* step: worked out first is every point of every step-th row and column: 1, 2, 4 */
     u32 eyes; float eye[LOS_EYES_MOST][3], apart;                 /* of a squad in a building, 0 for others; how far they lie from world.eye */
     struct { float at[3]; u32 real; } check[LOS_SM_CHECKS];      /* last: not part of what makes two requests differ */
 } los_smooth_job;
-typedef struct { los_recorded_quad *quad; float (*box)[2][3]; u32 count, id, mode, wider; } los_smooth_picture;
+typedef struct { los_recorded_quad *quad; float (*box)[2][3]; u32 count, id, mode, session, wider; } los_smooth_picture;
 
 static los_smooth_job g_sm_asked;        /* under g_smooth_lock */
 static volatile u32 g_smooth_lock, g_sm_asked_n;
 static volatile u32 g_sm_id = 0xFFFFFFFFu, g_sm_tick;      /* whom the picture is for, and the last request */
+static u32 g_sm_session;       /* a new one after a pause: what was drawn before it is of another place, or another match */
 static los_smooth_picture g_sm_picture[3];
 static volatile u32 g_sm_front, g_sm_reading;              /* +1; 0 none */
 /* A sight worked out: two, one drawn from while the other is filled. raw: 0 off the circle, 1 seen, 2 hidden, 3 no ground.
@@ -379,7 +381,7 @@ static void los_smooth_build(const los_smooth_job *job, const float *eye, const 
     g_sm_draw.eye[0] = eye[0]; g_sm_draw.eye[1] = eye[1];
     static const float dip[LOS_SM_COARSE+1] = {40,90,180,350}, lift[LOS_SM_COARSE+1] = {13,16,20,24};
     g_sm_draw.dip = dip[g_sm_coarse]; g_sm_draw.lift = lift[g_sm_coarse];
-    to->count = 0; to->id = job->id; to->mode = job->mode; to->wider = 1;
+    to->count = 0; to->id = job->id; to->mode = job->mode; to->session = job->session; to->wider = 1;
     memset(g_sm_class,0,LOS_SM_SIDE*LOS_SM_SIDE);
     u32 edges = 0;
     float inner = job->world.radius > 0 ? job->world.radius*job->world.radius : 0;
@@ -578,7 +580,7 @@ static int los_smooth_draw(void)
     if (g_sm_ready) {
         u32 other = !g_sm_drawn, ago = now-g_sm_way.got;
         const los_smooth_job *is = &g_sm_sight[g_sm_drawn].job, *will = &g_sm_sight[other].job;
-        int fresh = !g_sm_at || is->id != will->id || is->mode != will->mode || g_sm_first;
+        int fresh = !g_sm_at || is->id != will->id || is->mode != will->mode || is->session != will->session || g_sm_first;
         g_sm_drawn = other; g_sm_at = g_sm_sight[other].point;
         __sync_synchronize();
         g_sm_ready = 0;                       /* the other may be filled again */
@@ -690,13 +692,17 @@ static int los_smooth_submit(const los_ground_context *g, u32 id, u32 mode, floa
     if (!g_los_smooth || !g_los_world_ok || !g_smooth_event || !g->obstacles || !(radius > LOS_WORLD_STEP) || radius > LOS_WORLD_STEP*(LOS_SM_SIDE/2-2)) return 0;
     if (!g_world.ready) return 0;
     if (!los_world_covers(g->eye,radius > LOS_WORLD_NEAR ? LOS_WORLD_NEAR : radius)) { g_world_wants = GetTickCount() | 1; memcpy(g_world_wanted,g->eye,sizeof g_world_wanted); return 0; }
-    g_sm_id = id; g_sm_tick = GetTickCount();
+    static const void *battle;
+    u32 now = GetTickCount();
+    if (now-g_sm_tick >= LOS_SM_FRESH || battle != g_los_battle) { battle = g_los_battle; g_sm_session++; }
+    __sync_synchronize();
+    g_sm_id = id; g_sm_tick = now;
     if (!__sync_bool_compare_and_swap(&g_smooth_lock,0,GetCurrentThreadId())) return 1;      /* next time */
     los_smooth_job *job = &g_sm_asked;
     memset(job,0,sizeof *job);
     los_world_fill(&job->world,g,radius);
     job->look = (los_smooth_look){g_los_overlay_opacity,g_los_overlay_grid_metres,g_co[CO_GRID],g_co[CO_EDGE],(u32)(g_los_end_ring != 0),los_units_per_metre()};
-    job->id = id; job->mode = mode; job->step = g_los_precision >= LOS_HIGH ? 1 : g_los_precision == LOS_MEDIUM ? 2 : 4;
+    job->id = id; job->mode = mode; job->session = g_sm_session; job->step = g_los_precision >= LOS_HIGH ? 1 : g_los_precision == LOS_MEDIUM ? 2 : 4;
     job->world.spokes /= job->step;
     if (g->garrison.count) {                 /* picked anew only for another building, or when a position is lost */
         static los_garrison of; static float eye[LOS_EYES_MOST][3], apart, from[2]; static u32 n;
@@ -720,6 +726,8 @@ static int los_smooth_submit(const los_ground_context *g, u32 id, u32 mode, floa
     los_smooth_wake();
     return 1;
 }
+/* Whether a picture is what is asked for now. */
+static int los_smooth_current(const los_smooth_picture *p, u32 id, u32 mode) { return p->id == id && p->mode == mode && p->session == g_sm_session; }
 static void los_smooth_stop(void) { g_sm_id = 0xFFFFFFFFu; }
 static int los_smooth_shown(u32 id) { return g_sm_id == id && id != 0xFFFFFFFFu && GetTickCount()-g_sm_tick < LOS_SM_FRESH; }
 #endif
