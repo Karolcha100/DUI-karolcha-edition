@@ -17,9 +17,26 @@ static int g_dk_ok = -1;        /* -1 not looked yet; 0: another build */
 /* Written by the IA thread. cards: kinds of units of this category in the deck; left: units that can still be bought; map: on the map. */
 static struct { volatile int known; u32 tick, cards[DK_KINDS], left[DK_KINDS], map[DK_KINDS]; const u8 *named[DK_KINDS]; char name[DK_KINDS][40]; } g_dk;
 
+/* Whether a descriptor has the part whose key is at this place of the table at 0x2026170: its list of parts is at +2C, 8 bytes each, as
+ * in_vehicle (incoming.h) reads it. */
+static int dk_has(const u8 *descriptor, u32 key_offset)
+{
+    const u8 *keys = *g_in_part_keys;
+    if (!mapped_ptr(descriptor,0x34) || !mapped_ptr(keys,key_offset+4)) return 0;
+    u32 key = *(const u32 *)(keys+key_offset), n = *(const u32 *)(descriptor+0x30);
+    const u8 *list = (const u8 *)*(const u32 *)(descriptor+0x2C);
+    if (!n || n > 256 || !mapped_ptr(list,n*8)) return 0;
+    for (u32 i = 0; i < n; i++) if (*(const u32 *)(list+i*8) == key) return 1;
+    return 0;
+}
+#define DK_PART_MOVES  0x90     /* MouvementHandlerModuleName, 0xB192C0 */
+#define DK_PART_SUPPLY 0x188    /* SupplyModuleName, 0xB19988 */
+
 static int dk_kind(const u8 *descriptor)
 {
     if (!mapped_ptr(descriptor,0xAC)) return -1;
+    /* the supply category also has command units and depots: only what drives or flies and carries supply will do */
+    if (*(const u32 *)(descriptor+0xA8) == 3 && !(dk_has(descriptor,DK_PART_MOVES) && dk_has(descriptor,DK_PART_SUPPLY))) return -1;
     u32 factory = *(const u32 *)(descriptor+0xA8);
     for (int k = 0; k < DK_KINDS; k++) if (g_dk_factory[k] == factory) return k;
     return -1;
@@ -75,6 +92,7 @@ static void dk_look(u32 now)
         /* The module's making, the lookup of a number, the map's find and copy, a team's module, the field Factory, the name. */
         {0xBF2B45,0x57,0xA0A35AA8u}, {0xBC1650,0x80,0x1899B444u}, {0xBBA980,0x5A,0x6F0C74DEu}, {0xBBEF1F,0x31,0x1AA0A0F9u},
         {0xC08839,0x58,0x6A97E23Cu}, {0xB9F67D,0x18,0xF57BAFCDu}, {0xBBE124,0x40,0x6B6ACED3u}, {0x19ADEAC,0x54,0x8A5C0331u}, {0xB9C370,0x40,0x985614EDu},
+        {0xB192AE,0x18,0x1FC77407u}, {0xB19976,0x18,0xCB680BAAu},
     };
     if (g_dk_ok < 0) { g_dk_ok = images_match(guards,sizeof guards/sizeof guards[0]); if (!g_dk_ok) log_s("dui: dev: the deck cannot be read (fingerprint mismatch)\n"); }
     if (!g_dk_ok || (g_dk.known && now-g_dk.tick < 1000)) return;

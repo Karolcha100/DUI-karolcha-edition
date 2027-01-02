@@ -87,7 +87,7 @@ offered = {o for o in offered if o[0] not in ('colors', 'event_sounds', '')}
 read = set(re.findall(r'GetPrivateProfile(?:Int|String)A\(\s*"(\w+)"\s*,\s*"(\w+)"', config))
 assert read - offered == {('panel', 'font_face')}, read - offered
 # Everything on the DEV tab is explained in the file players get, with its name in dui.ini; the lines about units share one entry.
-about = (root / 'DEV-TAB.txt').read_text()
+about = (root / 'DEV-README.txt').read_text()
 dev = re.findall(r'^    ST_(?:SWITCH|LIST|PICK)\(ST_DEV,[^,]+,"(\w+)","(\w+)","([^"]+)"', layout, re.M)
 press = re.findall(r'^    ST_PRESS\([^,]+,"([^"]+)"', layout, re.M)
 assert len(dev) == 6 and len(press) == 5

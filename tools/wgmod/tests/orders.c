@@ -1297,6 +1297,12 @@ static int orders_test_main(void)
             for (u32 i = 0; i < 4; i++) { *(u32 *)(entry+i*0x44) = (u32)kind[i]; *(u32 *)(kind[i]+0xA8) = factory[i]; *(u32 *)(entry+i*0x44+0xC) = (u32)number[i]; *(u32 *)(entry+i*0x44+0x10) = 3; }
             dk_read(team,cards,left,first);
             CHECK(cards[DK_TANK] == 2 && left[DK_TANK] == 3 && first[DK_TANK] == kind[0] && cards[DK_PLANE] == 1 && left[DK_PLANE] == 5 && !cards[DK_INFANTRY]);
+            {   /* the supply category: a truck counts, a depot and a command car do not */
+                static u32 parts[3][4] = {{77,0,88,0},{88,0,99,0},{77,0,99,0}}; static u8 names[0x190]; static u8 *names_ptr = names; u8 *const *kept_keys = g_in_part_keys;
+                *(u32 *)(names+DK_PART_MOVES) = 77; *(u32 *)(names+DK_PART_SUPPLY) = 88; g_in_part_keys = &names_ptr;
+                for (u32 i = 0; i < 3; i++) { *(u32 *)(kind[i]+0xA8) = 3; *(u32 *)(kind[i]+0x2C) = (u32)parts[i]; *(u32 *)(kind[i]+0x30) = 2; CHECK(dk_kind(kind[i]) == (i ? -1 : DK_SUPPLY)); }
+                g_in_part_keys = kept_keys;
+            }
             *(u32 *)deck = 0; memset(cards,0,sizeof cards); dk_read(team,cards,left,first); CHECK(!cards[DK_TANK]);
             *(u32 *)deck = DK_VT_DECK; *(u32 *)(deck+8) = 0x3FFFFFF; dk_read(team,cards,left,first); CHECK(!cards[DK_TANK]);
             *(u32 *)deck_module = 0; *(u32 *)(deck+8) = 4; dk_read(team,cards,left,first); CHECK(!cards[DK_TANK]);

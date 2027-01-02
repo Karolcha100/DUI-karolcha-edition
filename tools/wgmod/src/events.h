@@ -26,6 +26,7 @@ static volatile u32 g_events_lock;
 static eq_mask g_events_once, g_events_pending;
 static u32 g_events_sound_tick, g_events_epoch, g_events_viewer, g_events_time;
 static int g_events_sounded;
+static volatile u32 g_events_phase; /* 1 deployment, 2 battle, 0 not known (yet); for the self-test */
 static u32 g_events_battle; /* game time at which the battle was first seen running (events_phase_run) */
 #include "banners.h"
 static bn_list g_events_banners;   /* under the queue lock; g_banner_ms (config.h) says how long each kind stands */
@@ -813,6 +814,7 @@ static void events_phase_run(u8 *module, u32 before)
     if (!readable(module,0x1C)) return;
     if (g_events_match_start && before == 1 && *(u32 *)(module+0x14) == 2) events_message(EQ_MATCH_STARTED,0,0);
     int battle = *(u32 *)(module+0x14) >= 2;
+    g_events_phase = battle ? 2 : 1;
     events_lock();
     u32 now = events_now();
     if (battle && before < 2) g_events_battle = now;

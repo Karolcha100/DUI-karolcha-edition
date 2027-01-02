@@ -193,10 +193,11 @@ function as your unit tabs and sends no orders. In a battle against bots on 2027
 without a problem; each feature was switched off and on in it.
 
 **DEV tab** (`src/dev.h`, `src/dev_state.h`, `src/deck.h`, `src/sysinfo.h`, `src/log_level.h`), hidden until `[dev] tab=1`. Log level and size, a sync code on the screen, frame times,
-a benchmark, the self-test and a full one, and a file about the computer. All of it is off as shipped and explained in `tools/wgmod/DEV-TAB.txt`.
+a benchmark, the self-test and a full one, and a file about the computer. All of it is off as shipped and explained in `tools/wgmod/DEV-README.txt`.
 - The full test reads the player's own deck from memory to say which units to bring. Layout, and the format of the armoury's deck codes: `tools/re/deck-notes.md`.
 - The benchmark moves an imaginary observer round a square, so that every scene has the same sight to work out.
-- None of it has been tried in the game yet.
+- First tried in matches on 2027-01-02, on Linux. That found false alarms in the tests, since fixed: the smooth line of sight was looked for
+  in the wrong place, and the first stroke of a drawing was taken for one from the match before.
 
 **Arrow styles** (`src/line_style.h`, `[arrows]` in `dui.ini`, the options page's tab ARROWS). Pattern, number of arrowheads, width, strength and border for
 twelve kinds of arrow, one line each in the file. The defaults are the edition owner's: as before, with a border, three heads

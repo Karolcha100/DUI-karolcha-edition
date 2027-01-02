@@ -1,5 +1,5 @@
 /* The DEV tab ([dev] in dui.ini, shown with [dev] tab): what its rows set and what its buttons say. dev.h and selftest.h do the
- * work; DEV-TAB.txt, in the package, tells players what each row does. Pure: no game, no windows.h. Requires u32, u8. */
+ * work; DEV-README.txt, in the package, tells players what each row does. Pure: no game, no windows.h. Requires u32, u8. */
 #ifndef WGMOD_DEV_STATE_H
 #define WGMOD_DEV_STATE_H
 

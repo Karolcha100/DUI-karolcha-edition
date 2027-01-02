@@ -9,7 +9,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 build = Path('build')
 files = {'version.dll': build / 'version.dll', 'dui.dll': build / 'dui.dll', 'dui.ini': Path('dui.ini'),
-         'INSTALL.txt': Path('INSTALL.txt'), 'DEV-TAB.txt': Path('DEV-TAB.txt'), 'LICENSE.txt': Path('../../LICENSE'),
+         'INSTALL.txt': Path('INSTALL.txt'), 'DEV-README.txt': Path('DEV-README.txt'), 'LICENSE.txt': Path('../../LICENSE'),
          'NotoSans-OFL.txt': Path('NotoSans-OFL.txt')}
 files |= {f'sounds/{p.name}': p for p in sorted(Path('sounds').glob('*.wav'))}
 # Every sound dui.ini names comes along.

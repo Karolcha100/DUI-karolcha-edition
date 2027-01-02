@@ -2,8 +2,11 @@
  * screen and in dui.log what did not work, or how long frames took. Started on the DEV tab (dev.h), once the menu is closed.
  *
  * TS_QUICK tries the features and switches. TS_FULL also tries every setting at both its ends, the modes of the line of sight,
- * drawing and the rail's lists, and asks the player for orders whose lines and markers it then looks for. It wants one unit of each kind
- * on the map (deck.h) and waits for those the deck has. TS_BENCH measures frames (ts_scene).
+ * drawing and the rail's lists. TS_BENCH measures frames (ts_scene).
+ *
+ * What only the player can do comes first, as a list on the screen (ts_item): start the battle, and for TS_FULL one unit of each kind
+ * the deck has (deck.h) and an order of each sort, whose lines and markers are looked for then. Once all is done, or the player says to go
+ * on without the rest, nothing more is asked of them; the mouse is stood in for by an observer that walks by itself (los_mouse).
  *
  * It does what a player could do: selects own units, opens the line of sight tool, switches every switch off and on, plays
  * the alerts' sounds. No orders are given, nothing is written to dui.ini, and every setting is put back at the end, also
@@ -17,14 +20,16 @@
 #define TS_STEPS     (5*(int)ST_ROWS+80)
 #define TS_WAIT_MS   1000    /* after the menu closes */
 #define TS_FIND_MS   3000
-#define TS_ASK_MS    45000   /* for an order the player is asked for */
+#define TS_READY_MS  6000    /* to let go of the mouse */
 #define TS_SHOW_MS   15000   /* the result stays this long */
 enum { TS_ALL, TS_UNIT, TS_MESH, TS_LAYER, TS_GROUP, TS_MOUSE, TS_RULE, TS_TABS, TS_OFF, TS_BACK, TS_SOUND,
-       TS_LOW, TS_HIGH, TS_KEPT, TS_MODE, TS_RAIL, TS_DRAW, TS_DRAWN, TS_UNDO, TS_REDO, TS_ASK, TS_SCENE, TS_LAST };
-enum { TS_ASK_MOVE, TS_ASK_HELI, TS_ASK_FIRE, TS_ASK_PLANE };
+       TS_LOW, TS_HIGH, TS_KEPT, TS_MODE, TS_RAIL, TS_TOOL, TS_DRAW, TS_DRAWN, TS_UNDO, TS_REDO, TS_SCENE, TS_LAST };
+/* What the player is to do first: start the battle, a unit of each kind, an order of each sort. */
+enum { TS_LAUNCH, TS_KIND0, TS_ASK_MOVE = TS_KIND0+DK_KINDS, TS_ASK_HELI, TS_ASK_FIRE, TS_ASK_PLANE, TS_ITEMS };
+enum { TS_TODO, TS_DONE, TS_LEFT };
 enum { TS_QUICK, TS_FULL, TS_BENCH };
 _Static_assert(ST_ROWS < 256,"a step's arg is a row");
-enum { TS_IDLE, TS_ARMED, TS_NEED, TS_FIND, TS_RUN, TS_SHOW };
+enum { TS_IDLE, TS_ARMED, TS_NEED, TS_READY, TS_FIND, TS_RUN, TS_SHOW };
 
 typedef struct { u8 what; u8 arg; unsigned short ms; } ts_step;
 static struct {
@@ -33,7 +38,7 @@ static struct {
     long long frame; float worst; u32 frames;
     u32 kept[ST_ROWS], controls;
     u32 unit[TS_UNITS], units, seeing;      /* the first `seeing` of them have a line of sight to show */
-    int mode, force, skipped; u32 seen, strokes, tool;
+    int mode, force, skipped; u32 asked, strokes, tool;       /* asked: a bit for each order seen */
     void *drawer; float scale; const void *root;
     ts_step step[TS_STEPS];
     char said[3][64];
@@ -110,14 +115,9 @@ static void ts_plan_full(void)
     }
     if (g_rail_redraw) { ts_add(TS_RAIL,1,900); if (g_events_active) ts_add(TS_RAIL,2,900); ts_add(TS_RAIL,0,500); }
     if (g_rail_draw && g_rail_redraw && g_los_overlay && g_sk_ok && !g_sk_full) for (u32 tool = 0; tool < 2; tool++) {
-        ts_add(TS_DRAW,tool,2500); ts_add(TS_DRAWN,tool,500); ts_add(TS_UNDO,tool,500); ts_add(TS_REDO,tool,500); ts_add(TS_UNDO,tool,500);
+        ts_add(TS_TOOL,tool,500); ts_add(TS_DRAW,tool,2500); ts_add(TS_DRAWN,tool,500); ts_add(TS_UNDO,tool,500); ts_add(TS_REDO,tool,500); ts_add(TS_UNDO,tool,500);
     }
     for (u32 i = 0; i < ST_ROWS; i++) if (ts_number(i)) { ts_add(TS_LOW,i,250); ts_add(TS_HIGH,i,250); ts_add(TS_KEPT,i,100); }
-    int all = !g_dk.known;       /* the map could not be looked at: ask for everything */
-    if (g_orders && (all || g_dk.map[DK_TANK] || g_dk.map[DK_INFANTRY] || g_dk.map[DK_RECON])) ts_add(TS_ASK,TS_ASK_MOVE,TS_ASK_MS);
-    if (g_air_ok && g_air_heli_path && (all || g_dk.map[DK_HELICOPTER])) ts_add(TS_ASK,TS_ASK_HELI,TS_ASK_MS);
-    if (g_artillery && (all || g_dk.map[DK_SUPPORT])) ts_add(TS_ASK,TS_ASK_FIRE,TS_ASK_MS);
-    if (g_air_ok && g_air_bombs && (all || g_dk.map[DK_PLANE] || g_sl_planes)) ts_add(TS_ASK,TS_ASK_PLANE,TS_ASK_MS);
 }
 
 static void ts_plan(void)
@@ -156,22 +156,19 @@ static void ts_name(sbuf *b, const ts_step *s)
     case TS_MESH: sb_s(b,"LINE OF SIGHT, UNIT "); sb_u(b,s->arg+1u); break;
     case TS_LAYER: sb_s(b,"LAYER "); sb_s(b,layer[s->arg&3]); break;
     case TS_GROUP: sb_s(b,"LINE OF SIGHT OF A GROUP"); break;
-    case TS_MOUSE: sb_s(b,"LINE OF SIGHT AT THE MOUSE: MOVE IT"); break;
+    case TS_MOUSE: sb_s(b,"LINE OF SIGHT OF A MOVING OBSERVER"); break;
     case TS_RULE: sb_s(b,"RULER"); break;
     case TS_TABS: sb_s(b,"GROUPS TAB"); break;
     case TS_SOUND: sb_s(b,"SOUND: "); sb_s(b,eq_labels[s->arg]); break;
     case TS_LOW: case TS_HIGH: case TS_KEPT:
         sb_s(b,g_st_rows[s->arg].label); sb_s(b,": "); st_number_text(b,&g_st_rows[s->arg],s->what == TS_KEPT ? g_ts.kept[s->arg] : ts_end(s->arg,s->what == TS_HIGH)); break;
-    case TS_MODE: sb_s(b,"LINE OF SIGHT, MODE "); sb_s(b,g_los_mode_names[s->arg%3]); sb_s(b,": MOVE THE MOUSE"); break;
+    case TS_MODE: sb_s(b,"LINE OF SIGHT, MODE "); sb_s(b,g_los_mode_names[s->arg%3]); break;
     case TS_RAIL: sb_s(b,s->arg == 2 ? "EVENT LOG" : s->arg ? "PLAYERS" : "PLAYERS CLOSED"); break;
-    case TS_DRAW: sb_s(b,s->arg ? "HIGHLIGHTER" : "PEN"); sb_s(b,": MOVE THE MOUSE OVER THE MAP"); break;
+    case TS_TOOL: sb_s(b,s->arg ? "HIGHLIGHTER PICKED" : "PEN PICKED"); break;
+    case TS_DRAW: sb_s(b,s->arg ? "DRAWING: HIGHLIGHTER" : "DRAWING: PEN"); break;
     case TS_DRAWN: sb_s(b,"DRAWING STAYS"); break;
     case TS_UNDO: sb_s(b,"DRAWING: UNDO"); break;
     case TS_REDO: sb_s(b,"DRAWING: REDO"); break;
-    case TS_ASK: {
-        static const char *const ask[4] = {"GIVE A GROUND UNIT A MOVE ORDER","SEND A HELICOPTER SOMEWHERE","FIRE AT THE GROUND WITH ARTILLERY","CALL IN A PLANE"};
-        sb_s(b,"YOUR TURN: "); sb_s(b,ask[s->arg&3]); break;
-    }
     case TS_SCENE: sb_s(b,g_ts_scene[s->arg%TS_SCENES]); break;
     default:
         sb_s(b,g_st_rows[s->arg].label); sb_s(b,(s->what == TS_OFF) == (g_ts.kept[s->arg] != 0) ? ": OFF" : ": ON");
@@ -191,6 +188,9 @@ static void ts_los(u32 toggles)
 }
 static int ts_los_shown(u32 now)
 {
+    /* The smooth picture stands in for the mesh, which the published frame then goes without (los_update.h). */
+    u32 front = g_sm_front, id = g_los_authorized_id;
+    if (g_los_smooth && front && front <= 3 && los_smooth_shown(id) && g_sm_picture[front-1].id == id) return 1;
     const los_overlay_header *h = &g_los_overlay_published.header;
     return h->active && h->mesh && h->shooter_id == g_los_authorized_id && now-h->tick < 1000;
 }
@@ -229,8 +229,6 @@ static void ts_scene(u32 scene)
     for (u32 k = 0; k < ST_PRESET_PARTS; k++) *st_value((u32)st_row_by(g_st_presets[k].value)) = g_st_presets[k].set[preset];
     if (scene == TS_GRID) *st_value((u32)st_row_by(&g_los_mode)) = LOS_GRID;
     live_apply();
-    static u32 run;
-    if (!g_bench_on) g_bench_on = ++run;
     ts_los(0);
     if (sight) { ts_los(LOS_CONTROL_MESH); __sync_fetch_and_or(&g_los_controls,LOS_CONTROL_FOLLOW_MOUSE); }
 }
@@ -254,13 +252,41 @@ static void ts_scene_text(sbuf *b, u32 scene)
     sb_s(b,", SLOWEST 1% "); sb_f(b,g_ts_bench.of[scene].slow,1); sb_s(b,", MOD'S DRAWING "); sb_f(b,g_ts_bench.of[scene].draw,2);
 }
 
-/* Whether what the player was asked for is on the ground: counts in the order display's newest frame. */
-static int ts_asked(u32 what)
+/* The orders the player is asked for that show on the ground now, as bits: read from the order display's newest frame. */
+static u32 ts_orders_shown(void)
 {
-    const od_header *h = &g_od_published.h;
-    if (GetTickCount()-h->tick > 1000) return 0;
-    return what == TS_ASK_MOVE ? h->orders != 0 : what == TS_ASK_FIRE ? h->rings > h->orders : h->air > h->rings;
+    const od_frame *f = &g_od_published;
+    if (GetTickCount()-f->h.tick > 1000) return 0;
+    u32 seen = (f->h.orders != 0) << TS_ASK_MOVE | (u32)(f->h.rings > f->h.orders) << TS_ASK_FIRE;
+    for (u32 i = f->h.rings; i < f->h.air && i < OD_MAX_STRIPS; i++) {
+        if (f->strip[i].look == LN_HELICOPTER) seen |= 1u << TS_ASK_HELI;
+        if (f->strip[i].look == LN_PLANE) seen |= 1u << TS_ASK_PLANE;
+    }
+    return seen;
 }
+static int ts_there(u32 k) { return g_dk.map[k] || (k == DK_PLANE && g_sl_planes); }
+/* How one thing on the player's list stands. Left: not asked for, as the deck has no such unit or the feature is off. */
+static int ts_item(u32 i)
+{
+    if (i == TS_LAUNCH) return g_events_phase == 1 ? TS_TODO : TS_DONE;
+    if (g_ts.mode != TS_FULL) return TS_LEFT;
+    if (i < TS_ASK_MOVE) { u32 k = i-TS_KIND0; return ts_there(k) ? TS_DONE : !g_dk.known || !g_dk.cards[k] ? TS_LEFT : TS_TODO; }
+    if (g_ts.asked & 1u << i) return TS_DONE;
+    #define TS_HAS(k) (!g_dk.known || g_dk.cards[k] || ts_there(k))
+    int wanted = i == TS_ASK_MOVE ? g_orders && (TS_HAS(DK_TANK) || TS_HAS(DK_INFANTRY) || TS_HAS(DK_RECON)) : i == TS_ASK_HELI ? g_air_ok && g_air_heli_path && TS_HAS(DK_HELICOPTER) :
+        i == TS_ASK_FIRE ? g_artillery && TS_HAS(DK_SUPPORT) : g_air_ok && g_air_path && TS_HAS(DK_PLANE);
+    return wanted ? TS_TODO : TS_LEFT;
+}
+static void ts_item_text(sbuf *b, u32 i)
+{
+    static const char *const orders[4] = {"GIVE A GROUND UNIT A MOVE ORDER","SEND A HELICOPTER SOMEWHERE","LET ARTILLERY FIRE AT THE GROUND","SEND A PLANE TO THE BATTLEFIELD"};
+    if (i == TS_LAUNCH) { sb_s(b,"CLICK LAUNCH BATTLE"); return; }
+    if (i >= TS_ASK_MOVE) { sb_s(b,orders[i-TS_ASK_MOVE]); return; }
+    u32 k = i-TS_KIND0;
+    sb_s(b,"BUY: "); sb_s(b,g_dk_names[k]);
+    if (g_dk.name[k][0]) { sb_s(b,", E.G. "); sb_s(b,g_dk.name[k]); if (!g_dk.left[k] && !ts_there(k)) sb_s(b," (NONE LEFT)"); }
+}
+static int ts_todo(void) { int n = 0; for (u32 i = 0; i < TS_ITEMS; i++) n += ts_item(i) == TS_TODO; return n; }
 
 /* What a step does. 1: the units of g_ts are to be handed to the game's selection, n of them from `from`. */
 static int ts_enter(const ts_step *s, u32 *from, u32 *n)
@@ -279,11 +305,11 @@ static int ts_enter(const ts_step *s, u32 *from, u32 *n)
     case TS_KEPT: ts_set(s->arg,g_ts.kept[s->arg]); break;
     case TS_MODE: ts_set((u32)st_row_by(&g_los_mode),s->arg); ts_los(LOS_CONTROL_MESH); __sync_fetch_and_or(&g_los_controls,LOS_CONTROL_FOLLOW_MOUSE); break;
     case TS_RAIL: g_rh_open = s->arg; break;
-    case TS_DRAW: ts_los(0); g_ts.strokes = g_sk_strokes; g_rule_on = 0; g_sk_tool = s->arg; g_sk_on = 1; g_sk_down = 1; __sync_fetch_and_add(&g_sk_press,1); break;
+    case TS_TOOL: ts_los(0); g_rule_on = 0; g_sk_tool = s->arg; g_sk_on = 1; break;
+    case TS_DRAW: g_ts.strokes = g_sk_strokes; g_sk_on = 1; g_sk_down = 1; __sync_fetch_and_add(&g_sk_press,1); break;
     case TS_DRAWN: g_sk_down = 0; break;
     case TS_UNDO: __sync_fetch_and_add(&g_sk_undo,1); break;
     case TS_REDO: __sync_fetch_and_add(&g_sk_redo,1); break;
-    case TS_ASK: sk_off(); ts_los(0); g_ts.seen = 0; break;
     case TS_SCENE: ts_scene(s->arg); memset(g_ts_bench.bin,0,sizeof g_ts_bench.bin); g_ts_bench.n = 0; g_ts_bench.sum = 0; break;
     case TS_SOUND: g_events_sound_warned &= ~EQ_BIT(s->arg); st_hear(s->arg); break;
     }
@@ -294,7 +320,7 @@ static int ts_enter(const ts_step *s, u32 *from, u32 *n)
 static void ts_check(const ts_step *s, u32 now)
 {
     if (g_fault_ours != g_ts.faults) ts_problem(s,"a fault in the mod (see above)");
-    int rail = g_rh_visible != 0, panel = g_pl_hits.shown != 0, tabs = now-g_sl_tick < 500, labels = g_lr_n[LR_PLATES] != g_ts.plates;
+    int rail = g_rh_visible != 0, panel = g_pl_hits.shown && ui_fresh(g_wb_tick,g_wb_events), tabs = now-g_sl_tick < 500, labels = g_lr_n[LR_PLATES] != g_ts.plates;
     switch (s->what) {
     case TS_ALL: if (g_selection && !tabs) ts_problem(s,"the unit tabs do not show"); break;
     case TS_UNIT: if (g_panel_redraw && !panel) ts_problem(s,"the unit panel does not show"); break;
@@ -305,10 +331,9 @@ static void ts_check(const ts_step *s, u32 now)
         break;
     case TS_MODE: if (g_los_overlay && s->arg != LOS_EXACT && !ts_los_shown(now)) ts_problem(s,"no picture of what is seen"); break;
     case TS_RAIL: if (g_rh_visible && g_rh_layout.open != s->arg) ts_problem(s,"the list does not open or close"); break;
-    case TS_DRAWN: if (g_sk_strokes != g_ts.strokes+1) ts_problem(s,"nothing was drawn (was the mouse over the map?)"); break;
+    case TS_DRAWN: if (g_sk_strokes != g_ts.strokes+1) ts_problem(s,"nothing was drawn"); break;
     case TS_UNDO: if (g_sk_strokes != g_ts.strokes) ts_problem(s,"the stroke is still there"); break;
     case TS_REDO: if (g_sk_strokes != g_ts.strokes+1) ts_problem(s,"the stroke did not come back"); break;
-    case TS_ASK: if (!g_ts.seen) { g_ts.skipped++; log_s("dui: self-test: not tested, nothing seen in 45 s\n"); } break;
     case TS_SCENE: ts_scene_done(s->arg); break;
     case TS_RULE: g_rule_on = 0; break;
     case TS_TABS: g_sl_tab = SL_UNITS_TAB; break;
@@ -375,17 +400,17 @@ static void ts_begin(u32 now)
     sb_s(&b,g_ts.mode == TS_BENCH ? "dui: benchmark: starts, own units " : g_ts.mode == TS_FULL ? "dui: self-test: starts, everything, own units " : "dui: self-test: starts, own units "); sb_u(&b,g_ts.units); sb_s(&b,", steps "); sb_i(&b,g_ts.n);
     if (!g_ts.units && g_ts.mode != TS_BENCH) sb_s(&b,"; without units the line of sight and the unit panel are left out");
     sb_log(&b);
-    if (g_ts.mode == TS_FULL) for (u32 k = 0; g_dk.known && k < DK_KINDS; k++) if (!g_dk.map[k] && !(k == DK_PLANE && g_sl_planes)) {
-        sbuf w = SBUF(160);
-        sb_s(&w,"dui: self-test: not tested, no such unit on the map: "); sb_s(&w,g_dk_names[k]); sb_s(&w,g_dk.cards[k] ? " (the deck has it)" : " (not in the deck)");
+    for (u32 i = 0; g_ts.mode != TS_BENCH && i < TS_ITEMS; i++) {
+        int how = ts_item(i);
+        if (how == TS_DONE || (g_ts.mode != TS_FULL && i)) continue;
+        sbuf w = SBUF(200);
+        sb_s(&w,"dui: self-test: not tested, "); sb_s(&w,how == TS_LEFT ? "nothing for it in the deck, or switched off: " : "not done: "); ts_item_text(&w,i);
         sb_log(&w); g_ts.skipped++;
     }
+    static u32 run;
+    g_bench_on = ++run;         /* the observer walks from where the mouse is now */
     g_ts.state = TS_RUN; g_ts.since = now;
 }
-
-/* The full test's units: 0 when every kind the deck has is on the map. */
-static int ts_missing(u32 k) { return g_dk.known && g_dk.cards[k] && !g_dk.map[k] && !(k == DK_PLANE && g_sl_planes); }
-static int ts_needs(void) { for (u32 k = 0; k < DK_KINDS; k++) if (ts_missing(k)) return 1; return 0; }
 
 /* One frame. 1: hand over units, as ts_enter. */
 static int ts_frame(const void *root, u32 *from, u32 *n)
@@ -398,17 +423,22 @@ static int ts_frame(const void *root, u32 *from, u32 *n)
     float ms = g_pd_freq && g_ts.frame ? (float)((double)(t-g_ts.frame)*1000/(double)g_pd_freq) : 0;
     g_ts.frame = t;
     if (menu) {
-        if (g_ts.state == TS_ARMED || g_ts.state == TS_NEED) g_ts.since = now; else ts_stop("the menu was opened");
+        if (g_ts.state == TS_ARMED || g_ts.state == TS_NEED || g_ts.state == TS_READY) g_ts.since = now; else ts_stop("the menu was opened");
         return 0;
     }
     switch (g_ts.state) {
     case TS_ARMED:
         if (now-g_ts.since < TS_WAIT_MS) return 0;
-        if (g_ts.mode == TS_FULL) { g_ts.state = TS_NEED; g_ts.since = now; return 0; }
+        if (g_ts.mode != TS_BENCH) { g_ts.state = TS_NEED; g_ts.since = now; return 0; }
         g_ts_found.done = 0; g_ts_found.ask = 1; g_ts.state = TS_FIND; g_ts.since = now;
         return 0;
     case TS_NEED:       /* the deck is looked at once a second; without an answer go on with what there is */
-        if (!g_ts.force && (ts_needs() || (!g_dk.known && g_dk_ok && now-g_ts.since < TS_FIND_MS))) return 0;
+        if (ts_item(TS_LAUNCH) == TS_DONE) g_ts.asked |= ts_orders_shown();
+        if (!g_ts.force && (ts_todo() || (g_ts.mode == TS_FULL && !g_dk.known && g_dk_ok && now-g_ts.since < TS_FIND_MS))) return 0;
+        g_ts.state = TS_READY; g_ts.since = now;
+        return 0;
+    case TS_READY:
+        if (now-g_ts.since < TS_READY_MS) return 0;
         g_ts_found.done = 0; g_ts_found.ask = 1; g_ts.state = TS_FIND; g_ts.since = now;
         return 0;
     case TS_FIND:
@@ -419,8 +449,7 @@ static int ts_frame(const void *root, u32 *from, u32 *n)
             const ts_step *s = &g_ts.step[g_ts.at];
             g_ts.frames++; if (ms > g_ts.worst) g_ts.worst = ms;
             if (s->what == TS_SCENE) { if (now-g_ts.since >= TS_WARM_MS) ts_measure(ms); else g_los_load_sum = g_los_load_n = 0; }
-            if (s->what == TS_ASK && !g_ts.seen && ts_asked(s->arg)) g_ts.seen = now | 1;
-            if (now-g_ts.since < s->ms && !(s->what == TS_ASK && g_ts.seen && now-g_ts.seen > 2000)) return 0;
+            if (now-g_ts.since < s->ms) return 0;
             ts_check(s,now);
             ts_say_step(" done: ",s,1);
         }
@@ -452,7 +481,7 @@ static void ts_line(pdraw *d, const pf_size *f, const char *s, float middle, flo
 
 static void ts_draw(const u8 *root, void *ctx)
 {
-    if (!ctx || !g_ts.drawer || (g_ts.state != TS_RUN && g_ts.state != TS_SHOW && g_ts.state != TS_NEED) || !(g_ts.scale > 0 && g_ts.scale <= 16)) return;
+    if (!ctx || !g_ts.drawer || (g_ts.state != TS_RUN && g_ts.state != TS_SHOW && g_ts.state != TS_NEED && g_ts.state != TS_READY) || !(g_ts.scale > 0 && g_ts.scale <= 16)) return;
     pf_load_once();
     const float *screen = (const float *)(root+0x14);
     pdraw d = {g_ts.drawer,ctx,g_ts.scale,0,0};
@@ -462,21 +491,25 @@ static void ts_draw(const u8 *root, void *ctx)
         g_pb_n = 0;
         sbuf b = SBUF(160);
         if (g_ts.state == TS_NEED) {
-            ts_line(&d,f,"TEST EVERYTHING: PUT THESE ON THE MAP",middle,&y,PL_TEXT);
-            for (u32 k = 0; k < DK_KINDS; k++) {
-                sb_clear(&b); sb_s(&b,g_dk_names[k]); sb_s(&b,": ");
-                if (g_dk.map[k] || (k == DK_PLANE && g_sl_planes)) sb_s(&b,"OK");
-                else if (!g_dk.cards[k]) sb_s(&b,"NOT IN YOUR DECK, LEFT OUT");
-                else { sb_s(&b,"E.G. "); sb_s(&b,g_dk.name[k]); if (!g_dk.left[k]) sb_s(&b,", NONE LEFT TO BUY"); }
-                ts_line(&d,f,b.b,middle,&y,ts_missing(k) ? PL_BAD : PL_MUTE);
+            ts_line(&d,f,g_ts.mode == TS_FULL ? "BEFORE THE TEST, PLEASE DO THIS:" : "BEFORE THE TEST:",middle,&y,PL_TEXT);
+            for (u32 i = 0; i < TS_ITEMS; i++) {
+                int how = ts_item(i);
+                if (how == TS_LEFT) continue;
+                sb_clear(&b); sb_s(&b,how == TS_DONE ? "DONE:  " : "TO DO:  "); ts_item_text(&b,i);
+                ts_line(&d,f,b.b,middle,&y,how == TS_DONE ? PL_MUTE : PL_TEXT);
             }
-            ts_line(&d,f,"It starts once they are there. To start without them: options, DEV, \"Test everything\".",middle,&y,PL_MUTE);
+            ts_line(&d,f,"The test starts by itself then. To start without the rest: options, DEV, same button again.",middle,&y,PL_MUTE);
+        } else if (g_ts.state == TS_READY) {
+            ts_line(&d,f,"THANK YOU, THAT WAS ALL. THE TEST STARTS NOW.",middle,&y,PL_TEXT);
+            ts_line(&d,f,"Leave mouse and keyboard alone until it says FINISHED.",middle,&y,PL_TEXT);
         } else if (g_ts.state == TS_RUN) {
             if (g_ts.at < 0 || g_ts.at >= g_ts.n) return;
             sb_s(&b,g_ts.mode == TS_BENCH ? "BENCHMARK " : "SELF-TEST "); sb_i(&b,g_ts.at+1); sb_s(&b,"/"); sb_i(&b,g_ts.n); sb_s(&b,"   "); ts_name(&b,&g_ts.step[g_ts.at]);
             ts_line(&d,f,b.b,middle,&y,PL_TEXT);
-            ts_line(&d,f,g_ts.step[g_ts.at].what == TS_ASK ? "It goes on once that shows on the map, or after 45 seconds." :
-                    g_ts.mode == TS_BENCH ? "Keep the camera and the mouse still. Escape and the options page stop it." : "Hands off the keyboard. Escape and the options page stop it.",middle,&y,PL_MUTE);
+            u32 left = 0, gone = GetTickCount()-g_ts.since;
+            for (int i = g_ts.at; i < g_ts.n; i++) left += g_ts.step[i].ms;
+            sb_clear(&b); sb_clock(&b,(left > gone ? left-gone : 0)/1000); sb_s(&b," LEFT. DO NOTHING UNTIL IT SAYS FINISHED. The options menu stops it.");
+            ts_line(&d,f,b.b,middle,&y,PL_MUTE);
         } else if (g_ts.mode == TS_BENCH) {
             ts_line(&d,f,"BENCHMARK FINISHED",middle,&y,PL_TEXT);
             for (u32 i = 0; i < TS_SCENES; i++) { sb_clear(&b); ts_scene_text(&b,i); ts_line(&d,f,b.b,middle,&y,i == TS_OFF_1 || i == TS_OFF_2 ? PL_MUTE : PL_TEXT); }
@@ -514,13 +547,13 @@ static void ts_hud(void *root, void *ctx)
     WG_GUARD(WF_SETTINGS) { ts_draw(root,ctx); }
 }
 
-/* A button of the DEV tab: ready to start once the menu is closed, or not after all. The full test that waits for units starts
- * without them. */
+/* A button of the DEV tab: ready to start once the menu is closed, or not after all. One that waits for the player starts
+ * without the rest. */
 static void ts_arm(int mode)
 {
     if (g_ts.state == TS_ARMED && g_ts.mode == mode) { g_ts.state = TS_IDLE; return; }
-    if (g_ts.state == TS_NEED && mode == TS_FULL && g_ts.mode == TS_FULL) { g_ts.force = 1; return; }
+    if (g_ts.state == TS_NEED && g_ts.mode == mode) { g_ts.force = 1; return; }
     ts_stop("started again");
-    if (g_st_battle) { g_ts.state = TS_ARMED; g_ts.mode = mode; g_ts.force = 0; g_ts.since = GetTickCount(); }
+    if (g_st_battle) { g_ts.state = TS_ARMED; g_ts.mode = mode; g_ts.force = 0; g_ts.asked = 0; g_ts.since = GetTickCount(); }
 }
 #endif

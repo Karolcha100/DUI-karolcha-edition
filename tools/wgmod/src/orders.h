@@ -1062,6 +1062,7 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
 
 #include "los_mark.h"
 static void sk_update(const u8 *cursor);
+static const float *los_mouse(const void *cursor);      /* los.h */
 
 /* IA thread, inside the LoS cursor hooks: rebuild the order lines of the tracked units. Orders and artillery are
  * guarded apart (a faulting one is skipped, or switched off, without the other), and publishing is not guarded:

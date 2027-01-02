@@ -4,7 +4,7 @@
  * It has: the mod's version and the settings changed from the shipped ones, the processor's name, cores and threads, the memory's size, the
  * graphics card's name, memory and driver version, the screen's size and rate, the version of Windows and of Wine, and which graphics
  * libraries the game has loaded. It has no names of people or of the computer, no folders or files, no network addresses, no serial
- * numbers or ids, and nothing about other programs. Keep it so: DEV-TAB.txt and the row's hint promise it.
+ * numbers or ids, and nothing about other programs. Keep it so: DEV-README.txt and the row's hint promise it.
  *
  * UI thread, on a click. Everything but kernel32 is looked up when it is asked for. */
 #ifndef WGMOD_SYSINFO_H

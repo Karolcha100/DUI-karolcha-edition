@@ -57,7 +57,7 @@ static const char *const g_st_objective_names[] = {"BY SIDE","BLUE","RED"}, *con
 #define ST_PRESS(group,label,hint,which) \
     {ST_DEV,group,"","",label,hint,ST_BUTTON,ST_LIVE,&g_dv_button[which],0,0,0,0,0,0,0,1,{0},0}
 #define ST_TELL(group,label,which) \
-    {ST_DEV,group,"","",label,"The full test needs one on the map. Without it, that part is left out.",ST_INFO,ST_LIVE,&g_dk_row[which],0,0,0,0,0,0,0,1,{0},0}
+    {ST_DEV,group,"","",label,"The full test asks for one on the map. Without it, that part is left out.",ST_INFO,ST_LIVE,&g_dk_row[which],0,0,0,0,0,0,0,1,{0},0}
 
 /* tests/check-settings.py reads these lines: one macro per row, the arguments in this order. */
 #define ST_SWITCH(sub,group,section,key,label,hint,when,var,needs) \
@@ -119,7 +119,7 @@ static const st_row g_st_rows[] = {
     ST_STEPS(ST_START,"SIZE AND FONT","panel","menu_scale","Size of this menu","On top of the game's HUD size. The page scrolls: mouse wheel or the bar on the right.",ST_PERCENT,g_menu_scale,0,0,0,100,200,10),
     ST_STEPS(ST_START,0,"panel","scale","Panel and rail size","The unit panel and the right-side rail, on top of the game's HUD size.",ST_PERCENT,g_panel_scale,0,0,0,75,200,5),
     ST_PICK(ST_START,0,"panel","font","Font","Bombardier is the game's font. Its file is not included; without it the built-in font is used.",g_st_font,g_st_font_names,g_st_font_ini,1),
-    ST_SWITCH(ST_START,"FOR TESTING","dev","tab","Developer tab","Adds the tab DEV: the log's size, sync and speed checks, a benchmark and the self-tests. DEV-TAB.txt explains each of them.",ST_LIVE,g_dev_tab,0),
+    ST_SWITCH(ST_START,"FOR TESTING","dev","tab","Developer tab","Adds the tab DEV: the log's size, sync and speed checks, a benchmark and the self-tests. DEV-README.txt explains each of them.",ST_LIVE,g_dev_tab,0),
 
     ST_SWITCH(ST_PANELS,"UNIT PANEL","panel","redraw","Unit panel","Weapon ammo, unit tiles and firing details. Off: the game's panel.",ST_HOOKED,g_panel_redraw,0),
     ST_SWITCH(ST_PANELS,0,"panel","fire_detail","Always show firing details","Off: only while the weapon is engaged.",ST_LIVE,g_panel_detail_always,&g_panel_redraw),
@@ -300,15 +300,15 @@ static const st_row g_st_rows[] = {
     ST_CUE(ST_SOUNDS,0,"event_sounds","player_left","Player left","Any player.",EQ_PLAYER_LEFT,&g_events_enabled),
     ST_CUE(ST_SOUNDS,0,"event_sounds","player_surrendered","Player surrendered","Any player.",EQ_PLAYER_SURRENDERED,&g_events_enabled),
 
-    ST_PICK(ST_DEV,"LOG","dev","log","Detail of dui.log","Small: start, changes and problems. Normal: also measurements, some of them a limited number of times. Full: all of them, all the time.",g_log_level,g_log_names,g_log_ini,2),
+    ST_PICK(ST_DEV,"LOG","dev","log","Detail of dui.log","See DEV-README.txt.",g_log_level,g_log_names,g_log_ini,2),
     ST_LIST(ST_DEV,0,"dev","log_mb","Largest size of dui.log","In megabytes. When it is reached, only faults are still written. Each start of the game begins a new log.",ST_NUMBER,g_log_mb,0,"NO LIMIT",0,7,0,1,5,10,20,50,100),
     ST_SWITCH(ST_DEV,"SYNC IN MULTIPLAYER","dev","sync_code","Sync code on the screen","A code made of the whole simulation every 10 s. Two players with this on should see the same one at the same time.",ST_LIVE,g_dev_sync,0),
     ST_SWITCH(ST_DEV,0,"debug","sync_log","Sync numbers in the log","Writes the same check to dui.log, to compare two players' logs or a match with its replay later.",ST_LIVE,g_sync_log,0),
-    ST_SWITCH(ST_DEV,"PERFORMANCE","dev","frames","Frame times on the screen","Frames a second, the average and the longest frame, and what the mod's drawing on the ground takes.",ST_LIVE,g_dev_frames,0),
+    ST_SWITCH(ST_DEV,"PERFORMANCE","dev","frames","Frame times on the screen","Frames a second, the average and the longest frame, and the mod's own drawing. For dui.log set its detail to NORMAL; this is not needed for that.",ST_LIVE,g_dev_frames,0),
     ST_SWITCH(ST_DEV,0,"los","profile","Line of sight timing in the log","A line every second while the line of sight is worked out. For the modes EXACT and GRID.",ST_LIVE,g_los_profile,&g_los_overlay),
     ST_PRESS(0,"Graphics benchmark","Measures 45 seconds with the mod's drawing off and on, and all line of sight settings. Click, close the menu, keep the camera still.",DV_BENCH),
-    ST_PRESS("TESTS","Self-test","Tries every feature by itself, in two minutes. Play against bots or watch a replay, have a few units on the map, click here and close the menu.",DV_SELFTEST),
-    ST_PRESS(0,"Test everything","As above, and every setting, drawing, and orders you are asked to give. About five minutes, against bots. Waits for the units below.",DV_ALL),
+    ST_PRESS("TESTS","Self-test","Tries every feature by itself, in about two minutes. Play against bots or watch a replay, have a few units on the map, click here and close the menu.",DV_SELFTEST),
+    ST_PRESS(0,"Test everything","As above, and every setting and drawing. First it lists what you have to do: units to buy, orders to give. Then it runs about four minutes alone. Against bots.",DV_ALL),
     ST_TELL("UNITS FOR \"TEST EVERYTHING\"","Tank",DK_TANK),
     ST_TELL(0,"Infantry",DK_INFANTRY),
     ST_TELL(0,"Helicopter",DK_HELICOPTER),
@@ -840,6 +840,12 @@ static void st_hint(sbuf *b, int row, int unsaved)
         sb_s(b,"Off for now because of a problem; dui.log has the details."); return;
     }
     if (r->kind == ST_SOUND && g_events_sound[r->value-g_sd_choice].red) sb_s(b,"For NATO; dui.ini has another one for PACT. ");
+    if (r->value == &g_log_level) {
+        static const char *const what[3] = {"SMALL: what was installed, changes of settings, the end of a match, problems and faults. No measurements.",
+            "NORMAL: also frame rates every minute, how long the mod's drawing takes, line of sight and its checks with the game, orders, shells.",
+            "FULL: as NORMAL, but frame rates every 10 seconds and no measurement stops after a number of lines. For hunting a problem."};
+        sb_s(b,what[g_log_level < 3 ? g_log_level : 0]); return;
+    }
     sb_s(b,r->hint);
 }
 
@@ -1146,7 +1152,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             sb_s(&hint,l->pick >= 0 && !g_st_battle ? "Green: the game's, heard here only during a battle. Blue: your own, .wav files from the folder \"" SD_FOLDER "\"." :
                  "Green: the game's. Blue: your own: put .wav files into the folder \"" SD_FOLDER "\" beside dui.dll and open this tab again.");
         else if (l->shown == ST_ARROWS && row < 0 && !unsaved) sb_s(&hint,g_ln_open ? "Click a sample to choose it. Colours are on the COLORS tab." : "Click an arrow to change how it looks. Colours are on the COLORS tab.");
-        else if (l->shown == ST_DEV && row < 0 && !unsaved) sb_s(&hint,"Nothing here is needed to play. DEV-TAB.txt beside dui.dll says exactly what each of these does.");
+        else if (l->shown == ST_DEV && row < 0 && !unsaved) sb_s(&hint,"Nothing here is needed to play. DEV-README.txt beside dui.dll says exactly what each of these does.");
         else if (l->shown == ST_START && row < 0 && !unsaved) sb_s(&hint,"Click a name for the rest of its settings. Changes show at once and are saved to dui.ini.");
         else st_hint(&hint,row,unsaved);
         /* one line, or two */

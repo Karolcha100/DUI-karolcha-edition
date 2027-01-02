@@ -726,7 +726,7 @@ static void self_test_checks(void)
     g_st_battle = 1; ts_arm(TS_QUICK); assert(g_ts.state == TS_ARMED); ts_arm(TS_QUICK); assert(g_ts.state == TS_IDLE);
     /* waits for the menu to close and for the units, then goes without them */
     ts_arm(TS_QUICK); g_st.open = 1; g_st.page = root; g_st.tick = test_ms; ts_rounds(root,3); assert(g_ts.state == TS_ARMED);
-    g_st.open = 0; ts_rounds(root,15); assert(g_ts.state == TS_FIND);
+    g_st.open = 0; ts_rounds(root,15); assert(g_ts.state == TS_READY); while (g_ts.state != TS_FIND) ts_rounds(root,1);
     while (g_ts.state == TS_FIND) ts_rounds(root,1);
     assert(g_ts.state == TS_RUN && !g_ts.units && g_ts.at == -1);
     ts_rounds(root,30); assert(g_ts.at > 0);
@@ -761,20 +761,34 @@ static void self_test_checks(void)
     for (u32 i = 0; i < ST_ROWS; i++) kept[i] = *st_value(i);
     memset(&g_ts,0,sizeof g_ts); memset(&g_dk,0,sizeof g_dk); g_dk.known = 1; g_dk.cards[DK_TANK] = 2; g_dk.cards[DK_PLANE] = 1;
     g_sk_strokes = 7; g_sk_on = 0;
-    ts_arm(TS_FULL); ts_rounds(root,40); assert(g_ts.state == TS_NEED && ts_missing(DK_TANK) && ts_missing(DK_PLANE) && !ts_missing(DK_SUPPLY));
-    g_dk.map[DK_TANK] = 1; ts_rounds(root,5); assert(g_ts.state == TS_NEED);
+    g_events_phase = 1; g_orders = 1; g_artillery = 1; g_air_ok = 1; memset(&g_od_published.h,0,sizeof g_od_published.h);
+    /* the quick one only waits for the battle to start */
+    ts_arm(TS_QUICK); ts_rounds(root,40); assert(g_ts.state == TS_NEED && ts_todo() == 1);
+    g_events_phase = 2; ts_rounds(root,1); assert(g_ts.state == TS_READY); ts_rounds(root,100); assert(g_ts.state == TS_RUN && !g_ts.skipped && g_bench_on); ts_hud(0,0);
+    /* the full one: the battle, the deck's two kinds, and a move order and a plane; neither helicopter nor artillery is in the deck */
+    g_events_phase = 1; ts_arm(TS_FULL); ts_rounds(root,40); assert(g_ts.state == TS_NEED && ts_todo() == 5 && ts_item(TS_KIND0+DK_SUPPLY) == TS_LEFT && ts_item(TS_ASK_HELI) == TS_LEFT && ts_item(TS_ASK_FIRE) == TS_LEFT);
+    g_od_published.h.orders = 3; g_od_published.h.tick = test_ms; ts_rounds(root,1); assert(ts_todo() == 5);       /* before the battle nothing counts */
+    g_events_phase = 2; g_od_published.h.tick = test_ms+100; ts_rounds(root,1); assert(ts_todo() == 3 && ts_item(TS_ASK_MOVE) == TS_DONE);
+    g_od_published.h.orders = g_od_published.h.rings = 0; g_od_published.h.air = 1; g_od_published.strip[0].look = LN_PLANE; g_od_published.h.tick = test_ms+100;
+    ts_rounds(root,1); assert(ts_todo() == 2 && ts_item(TS_ASK_PLANE) == TS_DONE && ts_item(TS_ASK_MOVE) == TS_DONE);      /* what was seen once stays done */
+    g_dk.map[DK_TANK] = 1; ts_rounds(root,5); assert(g_ts.state == TS_NEED && ts_todo() == 1);
     g_st.open = 1; g_st.page = root; g_st.tick = test_ms+100; ts_rounds(root,1); assert(g_ts.state == TS_NEED);      /* the menu is how to say so */
     dv_refresh(); assert(!strcmp(g_dv_say[DV_ALL],"START WITHOUT THE REST")); dv_press(DV_ALL); g_st.open = 0; test_ms += 1000;
-    ts_rounds(root,40); assert(g_ts.state == TS_RUN && g_ts.skipped == DK_KINDS-1);
-    u32 low = 0, high = 0, asks = 0, all = 0; for (int i = 0; i < g_ts.n; i++) { low += g_ts.step[i].what == TS_LOW; high += g_ts.step[i].what == TS_HIGH; asks += g_ts.step[i].what == TS_ASK; all += g_ts.step[i].ms; }
+    ts_rounds(root,110); assert(g_ts.state == TS_RUN && g_ts.skipped == TS_ITEMS-4);
+    u32 low = 0, high = 0, all = 0; for (int i = 0; i < g_ts.n; i++) { low += g_ts.step[i].what == TS_LOW; high += g_ts.step[i].what == TS_HIGH; all += g_ts.step[i].ms; }
     assert(low == high && low > 25 && g_ts.n < TS_STEPS-1);
     while (g_ts.at < 0 || g_ts.step[g_ts.at].what != TS_HIGH) ts_rounds(root,1);
     { u32 r = g_ts.step[g_ts.at].arg; assert(*st_value(r) == ts_end(r,1)); }
-    ts_rounds(root,9000); assert(g_ts.state == TS_SHOW && g_ts.skipped == (int)(DK_KINDS-1+asks));
+    ts_rounds(root,9000); assert(g_ts.state == TS_SHOW && g_ts.skipped == TS_ITEMS-4);
     for (u32 i = 0; i < ST_ROWS; i++) assert(*st_value(i) == kept[i]);
     assert(!g_sk_on && !g_sk_down && !g_bench_on && g_los_controls == controls);
     /* all of them there: no waiting */
-    g_dk.map[DK_PLANE] = 1; ts_arm(TS_FULL); ts_rounds(root,60); assert(g_ts.state == TS_RUN); ts_hud(0,0);
+    g_dk.map[DK_PLANE] = 1; g_od_published.h.orders = 1; g_od_published.h.rings = 1; g_od_published.h.air = 2; g_od_published.strip[1].look = LN_PLANE; g_od_published.h.tick = test_ms+1100;
+    ts_arm(TS_FULL); while (g_ts.state != TS_READY) { g_od_published.h.tick = test_ms; ts_rounds(root,1); } ts_rounds(root,100); assert(g_ts.state == TS_RUN); ts_hud(0,0);
+    /* the smooth sight has no mesh in the published frame: its picture is what counts, and only the right unit's, and a fresh one */
+    g_los_smooth = 1; g_los_authorized_id = 5; g_sm_front = 1; g_sm_picture[0].id = 5; g_sm_id = 5; g_sm_tick = test_ms; memset(&g_los_overlay_published.header,0,sizeof g_los_overlay_published.header);
+    assert(ts_los_shown(test_ms)); g_sm_picture[0].id = 6; assert(!ts_los_shown(test_ms)); g_sm_picture[0].id = 5; g_sm_tick = test_ms-2000; assert(!ts_los_shown(test_ms));
+    g_los_authorized_id = g_sm_id = 0xFFFFFFFFu; g_sm_front = 0; g_sm_tick = 0; memset(&g_od_published.h,0,sizeof g_od_published.h); g_events_phase = 0;
     /* the benchmark: its numbers, and everything as it was, also when it is broken off in the middle */
     ts_arm(TS_BENCH); while (g_ts.state != TS_RUN || g_ts.at != TS_OLDER) ts_rounds(root,1);
     assert(g_bench_on && g_los_pictures == 30 && *g_st_main[0] && (g_los_controls & LOS_CONTROL_FOLLOW_MOUSE));

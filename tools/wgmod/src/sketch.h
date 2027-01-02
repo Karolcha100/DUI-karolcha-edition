@@ -107,7 +107,7 @@ static void sk_update(const u8 *cursor)
     g_sk_full = g_sk_strokes == SK_STROKES || g_sk.next+SK_PIECES > SK_POINTS;
     float at[3];
     int there = g_od_world && g_od_world == (const void *)*g_los_terrain_manager && g_od_units > 0 && mapped_ptr(cursor,0x18);
-    if (there) { memcpy(at,cursor+0x0C,12); there = los_finite(at[0]) && los_finite(at[1]) && los_finite(at[2]); }
+    if (there) { memcpy(at,los_mouse(cursor),12); there = los_finite(at[0]) && los_finite(at[1]) && los_finite(at[2]); }
     if (!there) { if (!g_sk.drawing) g_sk.press = press; return; }       /* a press off the map starts nothing later on */
     if (press != g_sk.press) {
         g_sk.press = press;

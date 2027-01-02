@@ -18,7 +18,7 @@ static inline int log_starts(const char *s, const char *with)
 /* Whole lines only: what is written in pieces starts with something else. */
 static const char *const g_log_often[] = {
     "dui: panel draw over","dui: label redesign over","dui: orders: drawing over","dui: orders: unit ","dui: orders: route planned",
-    "dui: drawing over","dui: LOS smooth: threads ","dui: LOS ring: ","dui: LOS render: tasks","dui: LOS profile "};
+    "dui: drawing over","dui: frames over","dui: LOS fan: of ","dui: LOS building: ","dui: artillery: round","dui: panel controls bound","dui: LOS smooth: threads ","dui: LOS ring: ","dui: LOS render: tasks","dui: LOS profile "};
 
 /* 1 to write s, 0 not to, 2 to write that the log is full in its place. */
 static inline int log_wanted(const char *s, u32 n)

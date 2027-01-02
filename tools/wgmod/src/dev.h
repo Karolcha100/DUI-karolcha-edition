@@ -16,7 +16,7 @@ static void dv_refresh(void)
         int mine = g_ts.mode == runs[i].mode, armed = mine && g_ts.state == TS_ARMED, waits = mine && g_ts.state == TS_NEED;
         dv_put(runs[i].button,!g_st_battle ? "ONLY DURING A BATTLE" : waits ? g_ts.force ? "CLOSE THE MENU TO START" : "START WITHOUT THE REST" : armed ? "CLOSE THE MENU TO START" : "START",g_st_battle,armed || waits);
     }
-    dv_put(DV_DECK,g_dv_copied > 0 ? "COPIED" : g_dv_copied ? "NO CLIPBOARD: SEE DEV-TAB.TXT" : "COPY THE CODE",1,0);
+    dv_put(DV_DECK,g_dv_copied > 0 ? "COPIED" : g_dv_copied ? "NO CLIPBOARD: SEE DEV-README.TXT" : "COPY THE CODE",1,0);
     dv_put(DV_SYSTEM,g_dv_sure ? "COLLECT IT? CLICK AGAIN" : g_dv_written > 0 ? "WRITTEN. AGAIN?" : g_dv_written ? "COULD NOT BE WRITTEN" : "WRITE",1,g_dv_sure);
     for (u32 k = 0; k < DK_KINDS; k++) {
         sbuf b = {g_dk_say[k],0,sizeof g_dk_say[k]};
@@ -64,6 +64,23 @@ static void dv_press(int button)
 /* ---- on the battle's screen ---- */
 
 static struct { long long last; double sum; u32 frames; float most, fps, ms, slow; } g_dv_time;
+/* The same over a minute, or ten seconds with the full log, for dui.log: whether or not it is on the screen. */
+static struct { double sum; u32 frames, bin[TS_BINS]; float most; } g_dv_log;
+static void dv_log_frame(float ms)
+{
+    u32 k = (u32)(ms*4);
+    g_dv_log.sum += ms; g_dv_log.frames++; g_dv_log.bin[k < TS_BINS ? k : TS_BINS-1]++; if (ms > g_dv_log.most) g_dv_log.most = ms;
+    if (g_dv_log.sum < (g_log_level == LOG_FULL ? 10000 : 60000)) return;
+    u32 over = 0, slow = TS_BINS;
+    while (slow > 1 && over <= g_dv_log.frames/100) over += g_dv_log.bin[--slow];
+    float mean = (float)(g_dv_log.sum/g_dv_log.frames);
+    sbuf b = SBUF(200);
+    sb_s(&b,"dui: frames over "); sb_u(&b,(u32)(g_dv_log.sum/1000+.5)); sb_s(&b," s: FPS "); sb_f(&b,1000/mean,1); sb_s(&b,", ms avg "); sb_f(&b,mean,2);
+    sb_s(&b,", slowest 1% "); sb_f(&b,(float)(slow+1)/4,2); sb_s(&b,", longest "); sb_f(&b,g_dv_log.most,1);
+    sb_s(&b,"; the mod's drawing on the ground "); sb_f(&b,g_los_load_us/1000,2);
+    sb_log(&b);
+    memset(&g_dv_log,0,sizeof g_dv_log);
+}
 static void dv_count(void)
 {
     long long t = 0;
@@ -71,6 +88,7 @@ static void dv_count(void)
     float ms = g_pd_freq && g_dv_time.last ? (float)((double)(t-g_dv_time.last)*1000/(double)g_pd_freq) : 0;
     g_dv_time.last = t;
     if (!(ms > 0)) return;
+    if (g_log_level != LOG_SMALL) dv_log_frame(ms);
     g_dv_time.sum += ms; g_dv_time.frames++; if (ms > g_dv_time.most) g_dv_time.most = ms;
     if (g_dv_time.sum < 1000) return;
     g_dv_time.ms = (float)(g_dv_time.sum/g_dv_time.frames); g_dv_time.fps = 1000/g_dv_time.ms; g_dv_time.slow = g_dv_time.most;
@@ -111,8 +129,8 @@ static void dv_draw(const u8 *root, void *ctx)
 static void dv_hud(void *root, void *ctx)
 {
     ts_hud(root,ctx);
-    if (!root) { g_dk.known = 0; g_dv_time.last = 0; return; }
-    if (g_dev_frames) { WG_GUARD(WF_SETTINGS) { dv_count(); } }
+    if (!root) { g_dk.known = 0; g_dv_time.last = 0; g_events_phase = 0; return; }
+    if (g_dev_frames || g_log_level != LOG_SMALL) { WG_GUARD(WF_SETTINGS) { dv_count(); } }
     WG_GUARD(WF_SETTINGS) { dv_draw(root,ctx); }
 }
 #endif

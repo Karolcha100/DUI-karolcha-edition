@@ -196,7 +196,7 @@ static int los_ground_height(float x, float y, float *height)
 
 /* The selected-feedback observer's update: a mouse override samples the mouse, a selection follows the feedback
  * position. */
-/* The benchmark's observer: goes round a square of 300 m at 40 m/s from where the mouse was, so that every run works out
+/* The observer of the benchmark and the self-tests, so that nobody has to move the mouse: goes round a square of 300 m at 40 m/s from where the mouse was, so that every run works out
  * the same kind of sight. Else the mouse itself. */
 static volatile u32 g_bench_on;
 static const float *los_mouse(const void *cursor)
