@@ -6,6 +6,10 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
 - **Ready-made settings for stronger and older computers.** START > "Ready-made settings": BEST is what the mod comes with, BALANCED works the line of sight out with less detail, and OLDER PC also draws it less often and less far, and shows orders of selected units only. Each setting can still be changed by itself.
 - **Two new settings for the smooth line of sight**, both under SIGHT: "Fine detail" (`[los] fine`), which takes some 40% off the work when off, and "Pictures a second" (`[los] pictures`, 15 to 100). In one battle, OLDER PC left the smooth line of sight with about a fifth of the processor work that BEST needed.
 - **Drawing on the map.** DRAW on the rail opens a toolbox: a pen, a highlighter, five colours, width and opacity for each tool, UNDO, REDO and CLEAR. **Ctrl+Z** and **Ctrl+Shift+Z** undo and redo while the tool is on. Hold the left button and draw. The drawing stays on the ground when you put the tool away, and is gone after the match. Only you see it; nothing is sent to other players. While the tool is on, the left button does not select units; right clicks still give orders. Width and opacity are under PANELS too, the five colours under COLORS (`[rail] draw`, `[draw]`, `[colors] draw_1` to `draw_5`).
+
+  <img width="713" alt="A drawing on the battlefield: a yellow circle and red lines around a bombing marker, a green arrow from a helicopter and a blue line from a tank" src="docs/screenshots/22-drawing.png" />
+
+  *A plan drawn with the highlighter (yellow) and the pen: where the bombs fall, and where the helicopter goes next.*
 - **Five new sounds** to pick from on the SOUNDS tab: `aaaaaa-2sec`, `afafafaf`, `alarm-low`, `alarm-medium` and `going-up`. The default sounds stay the same.
 
 ## v1.0-karolcha.10
