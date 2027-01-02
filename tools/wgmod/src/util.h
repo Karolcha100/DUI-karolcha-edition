@@ -17,6 +17,11 @@ static inline int first_time(volatile u32 *mask, u32 bit)
     return !(*mask & one) && !(__sync_fetch_and_or(mask,one) & one);
 }
 
+/* When something happened, for a field where 0 means it has not: a tick count that is never 0, and its age. Not
+ * "tick | 1", which on every even tick lies a millisecond ahead, so that the age taken at once was 49 days. */
+static inline u32 stamp_ms(u32 now) { return now ? now : 1; }
+static inline u32 stamp_age(u32 stamp, u32 now) { return (int)(now-stamp) < 0 ? 0 : now-stamp; }
+
 static inline int same_text(const char *a, const char *b)
 {
     while (*a && *a == *b) { a++; b++; }

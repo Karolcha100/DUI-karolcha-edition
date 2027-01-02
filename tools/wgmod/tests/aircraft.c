@@ -446,6 +446,13 @@ static void contacts_test(void)
     put_shown(SCOUT); look(60); CHECK(uw_all(UW_EYES,&scout,1));
     a_span[K_AIR_STATE][SCOUT] = 0; look(60); CHECK(!g_uw[UW_EYES].count);
     put_shown(SCOUT); uw_toggle(UW_EYES,&scout,1); look(20); CHECK(uw_all(UW_EYES,&scout,1));
+    /* The same whether the clock stands at an even or an odd millisecond. */
+    for (u32 odd = 0; odd < 2; odd++) {
+        tick += (tick & 1) != odd;
+        a_span[K_AIR_STATE][SCOUT] = 0; look(15); CHECK(uw_all(UW_EYES,&scout,1));
+        put_shown(SCOUT); look(20); CHECK(uw_all(UW_EYES,&scout,1));
+    }
+    CHECK(stamp_ms(0) == 1 && !stamp_age(stamp_ms(0),0) && stamp_age(stamp_ms(0xFFFFFFF0u),16) == 32);
     /* binoculars_once: off after an alert, with the rest of the stack; not after a report that was held back. */
     uw_clear(); u32 stack[2] = {SHOWN(SCOUT),SHOWN(12)}, before = contacts;
     AT(a_vis[TANK],0x28+3*16,u8) = 0; uw_toggle(UW_EYES,stack,2); look(8);

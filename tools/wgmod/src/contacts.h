@@ -177,16 +177,16 @@ static void ct_update(const u8 *player, u32 team, u32 ms)
         if (m->reported && ms-m->told < CT_QUIET_MS) continue;
         g_ct_turn = slot+1;
         /* The set has the UI's id. A unit that is not there for CT_GONE_MS is dead; one that changed hands is not ours. */
-        if (w->sim == UW_NONE && m->sought && ms-m->sought < CT_SEEK_MS) continue;
+        if (w->sim == UW_NONE && m->sought && stamp_age(m->sought,ms) < CT_SEEK_MS) continue;
         u32 sim = id_in_sim(id,w->sim);
         w->sim = sim;
         const u8 *unit = sim != UW_NONE ? od_object(sim) : 0;
         if (!mapped_ptr(unit,0x144) || *(const u32 *)(unit+0x20) != sim) {
             if (first_time(&g_ct_diagnostics,CT_DIAG_MISSING)) log_hex("dui: contacts: a watched unit was not found in the sim, UI id ",id);
             w->sim = UW_NONE;
-            if (!m->missing) m->missing = ms | 1;
-            m->sought = ms | 1;
-            if (ms-m->missing > CT_GONE_MS) uw_remove(UW_EYES,id);
+            if (!m->missing) m->missing = stamp_ms(ms);
+            m->sought = stamp_ms(ms);
+            if (stamp_age(m->missing,ms) > CT_GONE_MS) uw_remove(UW_EYES,id);
             return;
         }
         m->missing = m->sought = 0;

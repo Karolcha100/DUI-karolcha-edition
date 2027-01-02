@@ -63,8 +63,8 @@ static u32 in_member(u32 stack)
 static void in_scan(const u8 *player, u32 tick)
 {
     module_span spans[2];
-    if (g_in_last && tick-g_in_last < IN_SCAN_MS) return;
-    g_in_last = tick | 1; g_in_n = 0;
+    if (g_in_last && stamp_age(g_in_last,tick) < IN_SCAN_MS) return;
+    g_in_last = stamp_ms(tick); g_in_n = 0;
     if (!module_spans(module_collection(0,IN_KEY_GHOST),spans)) return;
     for (u32 s = 0; s < 2; s++) {
         if (spans[s].n > 65536 || !mapped_ptr((const void *)spans[s].p,spans[s].n*4)) continue;
