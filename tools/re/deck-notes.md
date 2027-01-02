@@ -1,7 +1,7 @@
 # Decks: the one in use, and the armoury's code
 
-From static analysis of build 131544 and `everything.ndfbin` (package `131544/NDF_Win.dat`). The code below has been read back by a
-copy of the importer's steps; it has not been pasted into the game yet.
+From static analysis of build 131544 and `everything.ndfbin` (package `131544/NDF_Win.dat`). The armoury took the code below
+on 2027-01-02.
 
 ## In a battle
 A team's `TTeamDeckModule` (vtable `19ADEAC`) is in bank 2 of the module tables, key `[201E6A0]+210`, slot = low half of the team's id at

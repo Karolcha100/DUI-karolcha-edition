@@ -197,7 +197,8 @@ a benchmark, the self-test and a full one, and a file about the computer. All of
 - The full test reads the player's own deck from memory to say which units to bring. Layout, and the format of the armoury's deck codes: `tools/re/deck-notes.md`.
 - The benchmark moves an imaginary observer round a square, so that every scene has the same sight to work out.
 - First tried in matches on 2027-01-02, on Linux. That found false alarms in the tests, since fixed: the smooth line of sight was looked for
-  in the wrong place, and the first stroke of a drawing was taken for one from the match before.
+  in the wrong place, and the first stroke of a drawing was taken for one from the match before. The full test then went through its 249 steps without a
+  problem, and the replay of that match gave the same numbers at all 21 moments.
 
 **Arrow styles** (`src/line_style.h`, `[arrows]` in `dui.ini`, the options page's tab ARROWS). Pattern, number of arrowheads, width, strength and border for
 twelve kinds of arrow, one line each in the file. The defaults are the edition owner's: as before, with a border, three heads

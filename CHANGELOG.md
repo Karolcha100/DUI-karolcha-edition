@@ -2,7 +2,7 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
-## Next version
+## v1.0-karolcha.12
 - **A DEV tab for testing**, off until you switch it on under START > "Developer tab" (`[dev] tab`). The package's `DEV-README.txt` says exactly what each option does and which files it writes. Nothing is sent anywhere. In it:
   - how detailed and how large `dui.log` may get
   - a **sync code** on the screen: two players who both have it on should see the same one at the same time. In a replay watched right after the battle, it says whether both ran the same
@@ -10,6 +10,18 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
   - the **self-test**, which used to be in the page's title bar, and **"Test everything"**: every setting, all line of sight modes and drawing. What you have to do comes first, as a list on the screen: launch the battle, have one unit of each kind your deck has, give four orders. After that it runs alone
   - the code of an **example deck** with all of those units, to paste into the game's deck import
   - **`dui-system.txt`**: processor, memory, graphics card, driver, screen and system, for reports. Only after a second click, with a list of what it collects
+
+  <img width="760" alt="The DEV tab: the log's detail and size, sync, frame times and the benchmark, all off" src="docs/screenshots/25-dev-tab.png" />
+
+  *The DEV tab as it comes: everything but the small log is off.*
+
+  <img width="760" alt="The DEV tab further down: the two tests, and the kinds of units the full one asks for" src="docs/screenshots/26-dev-tests.png" />
+
+  *The tests. During a battle, each line says what your deck has and what is on the map.*
+
+  <img width="760" alt="The START tab scrolled down to the switch Developer tab" src="docs/screenshots/24-developer-tab.png" />
+
+  *Where to switch it on: at the end of START.*
 - **Precision of the line of sight**: SIGHT > "Precision" (`[los] precision`) sets how many points are worked out: HIGH, MEDIUM or LOW. HIGH is every 14 m, as fine as the game's own ground. In a test on the developer's computer MEDIUM took about a third less work than HIGH, and LOW less than half of it; 0.4%, 0.5% and 0.8% of points differed from the exact answer. It replaces "Fine detail" (`fine`); an older `dui.ini` keeps what it had. In the modes GRID and EXACT, "Terrain detail" is now called Precision as well.
 - **`dui.log` is smaller.** As shipped it has the start, changes, faults and problems. The regular measurements are now off; DEV > "Detail of dui.log" brings them back, and NORMAL also writes frame rates every minute.
 - Fixed: Ctrl+Z with nothing left to undo, as when you hold it, lost the strokes that Ctrl+Shift+Z could have brought back.
