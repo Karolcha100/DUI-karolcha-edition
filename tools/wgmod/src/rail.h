@@ -276,6 +276,9 @@ static int rh_collect(rh_model *m)
     if (sides == 2) m->own = own;
     if (m->own >= 0) g_in_side = m->own;
     m->ruler = g_los_overlay && g_rule_ok && g_rail_ruler; m->ruler_on = g_rule_on != 0;
+    m->draw = g_los_overlay && g_sk_ok && g_rail_draw; m->draw_on = g_sk_on != 0;
+    m->draw_tool = (int)g_sk_tool; m->draw_ink = (int)g_sk_ink; m->draw_full = g_sk_full != 0; m->draw_strokes = g_sk_strokes;
+    for (u32 i = 0; i < SK_INKS; i++) m->draw_rgb[i] = g_co[CO_DRAW_1+i] & 0xFFFFFF;
     float margin = sides == 2 ? events_win_margin() : 0;
     if (margin) {
         int state = ep_score_state(m->score[0],m->score[1],margin);   /* team 0's standing */
@@ -368,7 +371,7 @@ static void rh_reset(void)
     g_rh_visible = g_rh_replacing = g_rh_open = g_rh_pressed = g_rh_hover = g_rh_custom_placing = 0;
     g_rh_los_open = 0;
     g_rh_clock_ran = 0;
-    g_rule_on = 0; g_rh_rule_press = g_ui_mouse_field = 0; g_in_side = -1;
+    sk_off(); g_sk_clear++; g_rule_on = 0; g_rh_rule_press = g_ui_mouse_field = 0; g_in_side = -1;
     for (int i = 0; i < 20; i++) ar_team_name_put(i,"");   /* artillery tags: not the last match's players */
     g_rh_timer_view = 0;   /* a new match starts on the countdown */
     memset(&g_rh_roster,0,sizeof g_rh_roster);
@@ -516,9 +519,19 @@ static void rh_action(int action)
     if (action == RH_RULER) {
         static u32 turned;
         g_rule_on = g_rule_on ? 0 : ++turned;
+        sk_off();
         g_rh_rule_press = 0;
         return;
     }
+    if (action == RH_DRAW) {
+        g_sk_on = !g_sk_on; g_sk_down = 0;
+        g_rule_on = 0; g_rh_rule_press = 0;      /* one of the two has the left button */
+        return;
+    }
+    if (action == RH_PEN || action == RH_MARKER) { g_sk_tool = (u32)(action-RH_PEN); return; }
+    if (action >= RH_INK0 && action < RH_INK0+SK_INKS) { g_sk_ink = (u32)(action-RH_INK0); return; }
+    if (action == RH_UNDO) { g_sk_undo++; return; }
+    if (action == RH_CLEAR) { g_sk_clear++; return; }
     if (action == RH_PLAYERS_TOGGLE) {
         g_rh_open = rh_cycle(g_rh_open,g_events_active);
         g_rh_event_press = 0; return;
@@ -588,7 +601,7 @@ static void rh_input_ours(void *root, u8 *event)
         if (action) rh_action(action);
         u8 *edit = rh_editor();
         int in_editor = edit && rh_contains((float *)(edit+0x14),x,y);
-        if (!blocked && !in_editor && (rh_contains(g_rh_layout.rect,x,y) ||
+        if (!blocked && !in_editor && (rh_contains(g_rh_layout.rect,x,y) || rh_contains(g_rh_layout.tools,x,y) ||
             (g_rh_layout.open && rh_contains(g_rh_layout.players,x,y)))) {
             event[0x33] = 1; *(u32 *)(event+0x34) = 0;
             return;
@@ -617,6 +630,17 @@ static void rh_rule_input(u8 *event)
     if (ours) { event[0x33] = 1; *(u32 *)(event+0x34) = 0; }
 }
 
+/* Drawing's share: while DRAW is on, a left press on the battlefield starts a stroke and its release ends it, wherever. */
+static void rh_draw_input(u8 *event)
+{
+    if (!readable(event,0x40)) return;
+    int left = *(int *)(event+0x38), ours = 0;
+    if (!g_sk_on || !g_rh_visible) { g_sk_down = 0; return; }
+    if (left == 1 && g_ui_mouse_field) { g_sk_down = 1; g_sk_press++; ours = 1; }
+    else if (left == 2 && g_sk_down) { g_sk_down = 0; ours = !event[0x2C]; }
+    if (ours) { event[0x33] = 1; *(u32 *)(event+0x34) = 0; }
+}
+
 static void rh_follow_click(u8 *event)
 {
     if (readable(event,0x40))
@@ -634,6 +658,7 @@ static void THISCALL rh_input_main(void *root, void *input, u8 *event)
     WG_GUARD(WF_PANEL) { rh_input_panel(root,input,event); }     /* also where the mouse is, for the tiles and tabs */
     WG_GUARD(WF_RAIL) { rh_input_ours(root,event); }
     WG_GUARD(WF_RAIL) { rh_rule_input(event); }
+    WG_GUARD(WF_RAIL) { rh_draw_input(event); }
     /* Let native widgets, the panel and our rail act first: a press any of them
      * consumed is passed as over_ui, which LoS tracking ignores. */
     WG_GUARD(WF_LOS) { rh_follow_click(event); }

@@ -1226,7 +1226,41 @@ static int orders_test_main(void)
         g_rule_marks++; refresh(); mouse[0] = 30; mouse[1] = 1240; refresh(); CHECK(!memcmp(p->text[0].s,"1200 m",7));
         *(u32 *)mouse = 0x7F800000; refresh(); CHECK(!p->h.strips);   /* off the map */
         mouse[0] = 0; g_rule_on = 2; refresh(); CHECK(!p->h.strips);  /* turned off and on again: nothing left of it */
-        g_rule_on = 0; g_orders = 1;
+        g_rule_on = 0;
+
+        /* Drawing: a stroke follows the mouse, a click is a dot, UNDO and CLEAR, off the map, no room, another match. */
+        memset(&g_sk,0,sizeof g_sk); g_sk_on = 1; g_sk_press = g_sk_undo = g_sk_clear = 0; g_sk_tool = SK_PEN; g_sk_ink = 1;
+        mouse[0] = mouse[1] = 0; mouse[2] = 1000; refresh(); CHECK(!g_sk_strokes);
+        g_sk_press++; g_sk_down = 1; refresh(); CHECK(g_sk_strokes == 1 && g_sk.drawing && g_sk_stroke[0].count == 1);
+        for (u32 i = 1; i <= 40; i++) { mouse[0] = (float)i*60; mouse[1] = (float)(i > 20 ? 40-i : i)*60; refresh(); }
+        sk_stroke *stroke = &g_sk_stroke[0];
+        float *end = g_sk_point[stroke->start+stroke->count-1];
+        CHECK(stroke->count > 40 && end[0] == 2400 && end[1] == 0);      /* as far as the mouse, before it is let go */
+        u32 laid = stroke->count;
+        g_sk_down = 0; refresh(); end = g_sk_point[stroke->start+stroke->count-1];
+        CHECK(!g_sk.drawing && stroke->count > 2 && stroke->count < laid/2 && end[0] == 2400 && end[1] == 0 && g_sk.next == stroke->count);
+        mouse[0] = 9000; refresh(); CHECK(g_sk.next == stroke->count);
+        for (u32 i = 0; i < stroke->count; i++) {       /* nowhere far from the way the mouse went */
+            float *q = g_sk_point[i], way = q[0] < 1200 ? q[0] : 2400-q[0];
+            CHECK(q[1]-way < 40 && way-q[1] < 40);
+        }
+        render(); CHECK(quads_submitted >= stroke->count-1 && submitted_colour(co_argb(0xF0,CO_DRAW_2)));
+        g_sk_press++; refresh(); CHECK(g_sk_strokes == 2 && !g_sk.drawing && g_sk_stroke[1].count == 2);      /* pressed and let go at once */
+        g_sk_tool = SK_MARKER; g_sk_press++; g_sk_down = 1; refresh(); mouse[0] = 9500; refresh(); g_sk_down = 0; refresh();
+        CHECK(g_sk_strokes == 3 && g_sk_stroke[2].tool == SK_MARKER && g_sk_stroke[2].half > 0);
+        render(); CHECK(submitted_colour(co_argb(0x70,CO_DRAW_2)));
+        g_sk_undo++; refresh(); CHECK(g_sk_strokes == 2 && g_sk.next == g_sk_stroke[1].start+2);
+        g_sk_undo += 5; refresh(); CHECK(!g_sk_strokes && !g_sk.next);
+        { u32 bad = 0x7F800000; memcpy(mouse,&bad,4); g_sk_press++; refresh(); mouse[0] = 5; refresh(); CHECK(!g_sk_strokes); }
+        for (u32 i = 0; i < SK_STROKES+9; i++) { g_sk_press++; refresh(); }
+        CHECK(g_sk_strokes == SK_STROKES && g_sk_full);
+        g_sk_clear++; refresh(); refresh(); CHECK(!g_sk_strokes && !g_sk_full);
+        g_sk_press++; g_sk_down = 1; refresh();
+        for (u32 i = 0; i < 4000 && g_sk.drawing; i++) { mouse[0] = i & 1 ? 9000 : 0; mouse[1] = (float)(i%50)*90; refresh(); }
+        CHECK(!g_sk.drawing && g_sk.next <= SK_POINTS && g_sk_stroke[0].count <= SK_POINTS);     /* the room ends within a stroke */
+        g_sk_down = 0; refresh(); render();
+        od_match_over(); CHECK(!g_sk_strokes && !g_sk.next && !sk_shown()); g_sk_on = 0;
+        g_orders = 1;
     }
     puts("orders: route, WARNO looks per order, Shift queue, ownership, target sight, height cache, fade and submission pass");
     return 0;

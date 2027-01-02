@@ -29,6 +29,7 @@ static void live_apply(void)
     if (!eyes) uw_clear_set(UW_EYES);
     g_uw[UW_BELL].ready = bell; g_uw[UW_EYES].ready = eyes;
     if (!g_rail_redraw || !g_los_overlay || !g_rail_ruler) g_rule_on = 0;
+    if (!g_rail_redraw || !g_los_overlay || !g_rail_draw) sk_off();
     g_zone_names = (int)g_st_objectives-1;
     pf_choose(g_st_font ? g_st_font_file : "");
 }

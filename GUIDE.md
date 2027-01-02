@@ -2,7 +2,7 @@
 
 What everything on screen means and how to use it.
 
-- **[Part 1: new in the Karolcha edition](#part-1-new-in-the-karolcha-edition)**: [targets](#squares-around-targets) · [order lines](#order-lines) · [bought units](#bought-units) · [aircraft](#aircraft) · [bell and binoculars](#bell-and-binoculars) · [banners](#banners) · [ruler](#ruler) · [layers without Alt](#sight-and-range-layers-without-alt) · [status tiles](#status-tiles) · [start of a match](#start-of-a-match) · [arrows](#arrows) · [colours](#colours) · [sounds](#sounds) · [switching off](#switching-the-additions-off) · [options page](#options-page)
+- **[Part 1: new in the Karolcha edition](#part-1-new-in-the-karolcha-edition)**: [targets](#squares-around-targets) · [order lines](#order-lines) · [bought units](#bought-units) · [aircraft](#aircraft) · [bell and binoculars](#bell-and-binoculars) · [banners](#banners) · [ruler](#ruler) · [drawing](#drawing-on-the-map) · [layers without Alt](#sight-and-range-layers-without-alt) · [status tiles](#status-tiles) · [start of a match](#start-of-a-match) · [arrows](#arrows) · [colours](#colours) · [sounds](#sounds) · [switching off](#switching-the-additions-off) · [options page](#options-page)
 - **[Part 2: everything from the original DUI](#part-2-everything-from-the-original-dui)**: [keys](#keys-and-clicks) · [line of sight](#line-of-sight) · [orders](#orders-on-the-ground) · [artillery ring](#artillery-ring) · [unit panel](#unit-panel) · [unit labels](#unit-labels) · [tabs](#unit-group-and-airport-tabs) · [right-side rail](#right-side-rail) · [event log](#event-log) · [small changes](#small-changes)
 - **[If something is wrong](#if-something-is-wrong)**
 
@@ -73,6 +73,15 @@ Enemy planes, attacks and contacts each put up a banner beside the rail, one und
 ## Ruler
 Click **DIST** on the rail, then two points on the map, or drag between them. You get metres, the same ones weapon ranges use. Click again for a new measurement, or DIST to stop. While it is on, left clicks do not select units; right clicks still give orders.
 
+### Drawing on the map
+Click **DRAW** on the rail. A toolbox opens beside it:
+
+- **PEN** draws a thin line, as wide on the screen from any distance. **MARK** is a highlighter: wide, and you see the ground through it.
+- Five **colours**. Change them on the *COLORS* tab; what is already drawn changes with them.
+- **UNDO** removes the last stroke, **CLEAR** all of them.
+
+Hold the left button on the battlefield and draw. Click DRAW again to put the tool away; the drawing stays until you clear it or the match ends. Only you see it, your teammates do not. While the tool is on, the left button does not select units; right clicks still give orders.
+
 ## Sight and range layers without Alt
 SLT, OPT, WPN, FA and MESH have their own column on the rail. Click one to keep that layer on for the selected unit, or the first one of a stack. A bar marks it. WPN can be combined with OPT or SLT here. What each one shows is in [part 2](#line-of-sight).
 
@@ -112,7 +121,7 @@ With **SET FOR ALL** only what you change is set for every arrow; the rest of ea
 ## Colours
 <img width="800" alt="The COLORS tab: a colour, a palette and RESET for each kind of order" src="docs/screenshots/17-colors-tab.png" />
 
-The *COLORS* tab has a row for each thing the mod draws on the ground: every kind of order, target squares, bought units, flight paths, bombing markers, artillery rings, the line of sight mesh and the ruler.
+The *COLORS* tab has a row for each thing the mod draws on the ground: every kind of order, target squares, bought units, flight paths, bombing markers, artillery rings, the line of sight mesh, the ruler and the colours to draw with.
 
 1. Click a colour in the row's palette. It shows on the ground at once, and the box beside the palette is the colour in use.
 2. **RESET** brings the default back. It is grey when the row already has it.
@@ -132,7 +141,7 @@ The sounds of the three alerts are on the *ALERTS* tab as well.
 
 The game's own sounds can only be heard in the tab during a battle.
 
-The mod comes with three sounds, used by default: `air-alarm` for enemy aircraft, `unit-attacked` for the bell and `enemy-detected` for the binoculars. If you kept your old `dui.ini`, pick them here.
+The mod comes with eight sounds. Three are used by default: `air-alarm` for enemy aircraft, `unit-attacked` for the bell and `enemy-detected` for the binoculars. The others are there to pick: `aaaaaa-2sec`, `afafafaf`, `alarm-low`, `alarm-medium` and `going-up`. If you kept your old `dui.ini`, pick them here.
 
 **To add your own,** put `.wav` files into the folder `sounds` beside `dui.dll` and open the tab again. Convert MP3 and OGG files to WAV first. Their volume follows Windows, not the game's sound settings. If a chosen file is missing, the game's alarm plays instead.
 
@@ -152,6 +161,7 @@ Each of them has its own switch, and works or stops as soon as you click.
 | Smooth line of sight | *SIGHT > "Mode"* |
 | True colours | *COLORS > "True colours on the ground"* |
 | Ruler | *PANELS > "Ruler (DIST)"* |
+| Drawing on the map | *PANELS > "Drawing (DRAW)"* |
 | Layers without Alt | *SIGHT > "Layers always on the rail"* |
 | Enemy aircraft warning | *ALERTS > "Warn of enemy aircraft"* |
 | Bell, binoculars | *ALERTS > "Bell button"*, *"Binoculars button"* |

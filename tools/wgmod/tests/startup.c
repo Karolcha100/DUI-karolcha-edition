@@ -1337,6 +1337,25 @@ static void los_root_input_checks(void)
     g_rule_on = 0; assert(!ruler(1,100,0) && g_rule_marks == marks+3);
     g_rule_on = 1; g_rh_visible = 0; assert(!ruler(1,100,0)); g_rule_on = 0;
 #undef ruler
+    /* Drawing: a free press starts a stroke and stops there, its release ends it wherever; the HUD's stay the HUD's. */
+#define draws(b,ui) (memset(event,0,sizeof event), *(int *)(event+0x38) = (b), follow_native_consumed = (ui), \
+        rh_input_ours_off(event), rh_draw_input(event), (int)event[0x33])
+    g_sk_on = 1; g_rh_visible = 1;
+    u32 presses = g_sk_press;
+    assert(draws(1,0) && g_sk_down && g_sk_press == presses+1);
+    assert(!draws(0,0) && g_sk_down);
+    draws(2,1); assert(!g_sk_down);
+    draws(1,1); assert(!g_sk_down && g_sk_press == presses+1);
+    assert(!draws(2,0));
+    draws(1,0); assert(g_sk_down); g_rh_visible = 0; assert(!draws(0,0) && !g_sk_down); g_rh_visible = 1;
+    /* one of the two tools at a time; the toolbox's buttons */
+    g_rule_on = 1; g_sk_on = 0; rh_action(RH_DRAW); assert(g_sk_on && !g_rule_on);
+    rh_action(RH_MARKER); rh_action(RH_INK0+3); assert(g_sk_tool == SK_MARKER && g_sk_ink == 3);
+    { u32 undo = g_sk_undo, clear = g_sk_clear; rh_action(RH_UNDO); rh_action(RH_CLEAR); assert(g_sk_undo == undo+1 && g_sk_clear == clear+1); }
+    rh_action(RH_RULER); assert(g_rule_on && !g_sk_on); rh_action(RH_RULER);
+    g_sk_on = 1; live_apply(); assert(g_sk_on); g_rail_draw = 0; live_apply(); assert(!g_sk_on); g_rail_draw = 1;
+    g_sk_tool = g_sk_ink = 0; g_rh_visible = 0;
+#undef draws
     follow_native_consumed = 0;
     g_los_controls = 0; rh_main_input = saved_input;
     fixture();

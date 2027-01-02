@@ -4,6 +4,7 @@
 
 #include "colors.h"
 #include "line_style.h"
+#include "sketch_state.h"
 
 static int g_countdown = 1;   /* [airport] countdown */
 static int g_label_redesign;     /* [labels] redesign: the redesigned label status elements (labels.h) */
@@ -223,6 +224,13 @@ static void load_settings(const char *path)
     g_start_airport = (int)GetPrivateProfileIntA("selection", "start_airport", 1, path) != 0;
     g_rail_redraw = (int)GetPrivateProfileIntA("rail", "redraw", 1, path);
     g_rail_ruler = (int)GetPrivateProfileIntA("rail", "ruler", 1, path) != 0;
+    g_rail_draw = (int)GetPrivateProfileIntA("rail", "draw", 1, path) != 0;
+    g_draw_pen_width = GetPrivateProfileIntA("draw", "pen_width", 100, path);
+    if (g_draw_pen_width < 50 || g_draw_pen_width > 300) g_draw_pen_width = 100;
+    g_draw_marker_width = GetPrivateProfileIntA("draw", "marker_width", 100, path);
+    if (g_draw_marker_width < 50 || g_draw_marker_width > 300) g_draw_marker_width = 100;
+    g_draw_marker_opacity = GetPrivateProfileIntA("draw", "marker_opacity", 100, path);
+    if (g_draw_marker_opacity < 50 || g_draw_marker_opacity > 200) g_draw_marker_opacity = 100;
     g_rail_timer = (int)GetPrivateProfileIntA("rail", "timer", 1, path);
     g_rail_wide = (int)GetPrivateProfileIntA("rail", "wide", 1, path) != 0;
     g_minimap_compass = (int)GetPrivateProfileIntA("minimap", "compass", 0, path);

@@ -395,6 +395,27 @@ static void test_wide_rail(const rh_model *base)
         CHECK(!narrow.button[RH_RULER][2] && !memcmp(w.button[RH_MESH],l.button[RH_MESH],sizeof l.button[0]));
         u.ruler_on = 1; render_rail_h(&u,1.5f,"ruler",RH_RULER);
         u.wide = 0; render_rail_h(&u,1,"ruler-narrow",0);
+        /* DRAW under it, and its toolbox beside the rail or what is open there */
+        static const u32 inks[SK_INKS] = {0xFF2020,0xFFE600,0x1FD61F,0x1E8CFF,0xFFFFFF};
+        u.draw = 1; memcpy(u.draw_rgb,inks,sizeof inks);
+        for (int k = 0; k < 8; k++) {
+            rh_layout t;
+            u.wide = k & 1; u.draw_on = k >> 1 & 1; u.open = k >> 2 ? 2 : 0;
+            CHECK(rh_arrange(&t,W-8,24,H-24,1,&u));
+            CHECK(t.button[RH_DRAW][1] >= t.button[RH_RULER][3] && t.button[RH_DRAW][3] < t.rect[3]);
+            CHECK((t.tools[2] > 0) == u.draw_on && (t.button[RH_PEN][2] > 0) == u.draw_on);
+            if (!u.draw_on) continue;
+            CHECK(t.tools[2] <= (u.open ? t.players[0] : t.rect[0]) && t.tools[1] >= t.rect[1]+30*BN_MAX && t.tools[3] <= t.rect[3]);
+            for (int id = RH_PEN; id <= RH_CLEAR; id++) {
+                const float *q = t.button[id];
+                CHECK(q[0] > t.tools[0] && q[2] < t.tools[2] && q[1] > t.tools[1] && q[3] < t.tools[3]);
+                CHECK(id == RH_PEN || q[1] >= t.button[id-1][3]);
+                CHECK(rh_hit(&t,(q[0]+q[2])/2,(q[1]+q[3])/2) == id);
+            }
+        }
+        u.open = 0; u.wide = 1; u.draw_on = 1; u.ruler_on = 0; u.draw_ink = 1; u.draw_strokes = 3;
+        render_rail_h(&u,1.5f,"draw",RH_UNDO);
+        u.wide = 0; u.draw_tool = 1; u.draw_strokes = 0; render_rail_h(&u,1,"draw-narrow",0);
     }
     g_rail_wide = 1; g_los_controls = LOS_CONTROL_MESH << LOS_CONTROL_SAVED_SHIFT;
     CHECK(!los_controls_shown_of(g_los_controls));
@@ -532,7 +553,7 @@ int main(void)
     m.dim[0] = m.dim[1] = 0;
     render_rail_h(&m,1,"hover-speed",RH_FASTER);
     render_rail_h(&m,1,"hover-players",RH_PLAYERS_TOGGLE);
-    for (int id = RH_FASTER; id <= RH_RULER; id++) CHECK(rh_tip(id) != 0);
+    for (int id = RH_FASTER; id < RH_EVENT0; id++) CHECK(rh_tip(id) != 0);
     CHECK(rh_tip(RH_NONE) == 0);
     m.open = 1; render_rail(&m,1,"roster-s100");
     render_rail(&m,1.5f,"roster-s150");

@@ -117,6 +117,10 @@ asked once per leg, from where the one before it ends, within about 0.5 ms a ref
 
 **Ruler.** A DIST button on the rail: two clicks, or a drag, give the ground distance in metres.
 
+**Drawing** (`src/sketch.h`, `src/sketch_state.h`). A DRAW button on the rail with a toolbox: pen, highlighter, five colours, undo, clear. The
+UI thread takes the left button, the IA thread lays a curve over the ground under the mouse, the render thread draws it. It is kept in the
+mod's own memory and never reaches the game or the network. It has a fault guard of its own (`drawing`).
+
 **Tile names** (`[labels] tile_name_ms=500`, 0 = off). Resting the mouse on a status or lock-on tile shows what it means, on
 the battlefield labels and in the selection panel.
 
@@ -159,8 +163,9 @@ a few pixels high from a high camera. Now it grows as the camera goes up, at 100
   chosen from a grid, the game's green and the player's blue. A choice plays at once and is saved; PLAY plays it again.
 - The folder is made, and read, when the tab is opened. The game's own cues are only heard there during a battle.
 - `_red` voices and `[objective:...]` sounds stay in the file. Choosing own files and hearing them has been tried in the game, on Linux.
-- Three sounds come with the mod, in `tools/wgmod/sounds` and the package's folder `sounds`: `air-alarm`, `unit-attacked` (the bell) and
-  `enemy-detected` (the binoculars), made by the edition's owner. They are the defaults of those three events.
+- Eight sounds come with the mod, in `tools/wgmod/sounds` and the package's folder `sounds`: `air-alarm`, `unit-attacked` (the bell) and
+  `enemy-detected` (the binoculars), made by the edition's owner. These three are the defaults of their events; the other five are
+  there to pick.
 - A file that is missing or cannot be played is now replaced by the game's alarm; before, the event was silent.
 
 **Settings without a restart** (`src/live.h`). The options page marked 18 of your settings AFTER RESTART. Your hooks already read their
@@ -257,7 +262,7 @@ out-of-sync error and no faults in `dui.log`.
 - Reverse-engineering notes: `tools/re/aircraft-notes.md` (bomb release, airplane and helicopter paths) and
   "Bought units" in `order-display-notes.md`, mouse input in `options-menu-notes.md`, and `sync-notes.md`.
 - New sources: `src/aircraft.h`, `src/los_record.h`, `src/unit_watch.h`, `src/contacts.h`,
-  `src/unit_ids.h`, `src/incoming.h`, `src/targets.h`, `src/ruler.h`, `src/banners.h`, `src/tile_names.h`, `src/sync_log.h`.
+  `src/unit_ids.h`, `src/incoming.h`, `src/targets.h`, `src/ruler.h`, `src/sketch.h`, `src/sketch_state.h`, `src/banners.h`, `src/tile_names.h`, `src/sync_log.h`.
 - New patch sites: none. The features run in the existing LoS, order and rail hooks, behind their own fingerprints and
   fault guard.
 - The emulator check needs `pip install unicorn` and is skipped without it.

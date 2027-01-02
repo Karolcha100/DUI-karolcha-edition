@@ -34,12 +34,13 @@ static void feature_disable(u32 feature)
 {
     switch (feature) {
     case WF_LABELS: g_label_redesign = 0; break;
-    case WF_LOS: g_los_overlay = 0; g_rule_ok = 0; g_rule_on = 0; g_orders = 0; g_artillery = 0; g_air_ok = g_ct_ok = g_uw[UW_EYES].ready = 0; break;   /* all ride on the LoS hooks */
+    case WF_LOS: g_los_overlay = 0; g_sk_ok = 0; sk_off(); g_rule_ok = 0; g_rule_on = 0; g_orders = 0; g_artillery = 0; g_air_ok = g_ct_ok = g_uw[UW_EYES].ready = 0; break;   /* all ride on the LoS hooks */
     case WF_ORDERS: g_orders = 0; break;
     case WF_ARTILLERY: g_artillery = 0; break;
     case WF_AIRCRAFT: g_air_ok = 0; break;
     case WF_CONTACTS: g_ct_ok = g_uw[UW_EYES].ready = 0; break;
     case WF_RULER: g_rule_ok = 0; g_rule_on = 0; break;
+    case WF_DRAW: g_sk_ok = 0; sk_off(); break;
     case WF_SYNC_LOG: g_sync_log = 0; break;
     case WF_PANEL: g_panel_redraw = 0; break;
     case WF_RAIL: g_rail_redraw = 0; g_events_active = 0; g_uw[UW_BELL].ready = g_uw[UW_EYES].ready = 0; break;           /* the event log is drawn by the rail */

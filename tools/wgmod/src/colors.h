@@ -34,7 +34,12 @@
     X(RESUPPLY,"los_supply",0xCDD700) \
     X(RULER,"ruler",0xFFE060) \
     X(SIGHT_UNIT,"los_unit",0xFFE600) \
-    X(SPOTS,"los_spotting",0xFF5454)
+    X(SPOTS,"los_spotting",0xFF5454) \
+    X(DRAW_1,"draw_1",0xFF2020) \
+    X(DRAW_2,"draw_2",0xFFE600) \
+    X(DRAW_3,"draw_3",0x1FD61F) \
+    X(DRAW_4,"draw_4",0x1E8CFF) \
+    X(DRAW_5,"draw_5",0xFFFFFF)
 
 #define CO_ENUM(name,key,rgb) CO_##name,
 enum { CO_LIST(CO_ENUM) CO_COUNT };

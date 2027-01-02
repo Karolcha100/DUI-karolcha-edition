@@ -526,7 +526,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `los_fan.h` / `los_eyes.h` / `los_builder.h` | Visibility from one line query per direction instead of one per point, also from many firing positions; quads made on a thread of their own |
 | `los_world.h` / `los_smooth.h` | `[los] mode=smooth`: a copy of the heights, zones and smoke; from it, on one to four threads (`[los] threads`), the hidden ground as one surface whose edge glides |
 | `los_mark.h` | The double ring under the unit whose sight is shown, where the game draws its model |
-| `incoming.h` / `queued.h` / `targets.h` / `ruler.h` | Bought units' way in; queued orders' routes; squares around the selected units' targets; the distance tool |
+| `incoming.h` / `queued.h` / `targets.h` / `ruler.h` / `sketch.h` | Bought units' way in; queued orders' routes; squares around the selected units' targets; the distance tool; drawing on the map |
 | `tile_names.h` | The name of the status tile under the mouse |
 | `unit_watch.h` / `contacts.h` | The units whose bell or binoculars are on; what a watched unit sees |
 | `los_record.h` | The LoS mesh kept as finished quads; joined grid lines; off-screen culling |

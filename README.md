@@ -33,7 +33,7 @@ Order lines and arrows keep their width when you zoom out, stay whole with many 
 <img width="500" alt="A dashed line along the road that a bought unit will take" src="docs/screenshots/07-bought-units.png" />
 
 ### Ruler and always-on layers
-The side rail has a second column. Exposure, optics, weapon ranges, front armor and the line of sight mesh can stay on without holding Alt. **DIST** measures the distance between two points.
+The side rail has a second column. Exposure, optics, weapon ranges, front armor and the line of sight mesh can stay on without holding Alt. **DIST** measures the distance between two points, and **DRAW** lets you draw on the map with a pen or a highlighter.
 
 <img width="1000" alt="The ruler: 1377 m between two points, with DIST lit on the rail" src="docs/screenshots/08-ruler.png" />
 

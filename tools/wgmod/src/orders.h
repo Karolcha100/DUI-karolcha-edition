@@ -32,6 +32,7 @@
  * attack line never tracks a unit that has gone out of sight.
  */
 
+#include "sketch_state.h"
 #include "text.h"
 #include "line_style.h"
 #include "sim_modules.h"
@@ -1000,7 +1001,8 @@ static struct { const u8 *world, *player; u32 team; } g_od_round;
 /* Forgets everything that belongs to one match. The next can have its world at the same address, so an absent player
  * and a sim clock that went back mean a new one as well. */
 static int g_od_clock;
-static void od_match_over(void) { g_ct_enemies = 0; g_od_world = g_ar_world = 0; g_od_tracked = 0; g_od_clock = 0; air_forget(); in_forget(); qr_forget(); }
+static void sk_forget(void);      /* sketch.h */
+static void od_match_over(void) { sk_forget(); g_ct_enemies = 0; g_od_world = g_ar_world = 0; g_od_tracked = 0; g_od_clock = 0; air_forget(); in_forget(); qr_forget(); }
 
 /* The match's world, the local player and team; forgets tracked ids when the match or the distance scale changed.
  * Leaves g_od_round.player 0 when there is nothing to show. */
@@ -1058,6 +1060,7 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
 }
 
 #include "los_mark.h"
+static void sk_update(const u8 *cursor);
 
 /* IA thread, inside the LoS cursor hooks: rebuild the order lines of the tracked units. Orders and artillery are
  * guarded apart (a faulting one is skipped, or switched off, without the other), and publishing is not guarded:
@@ -1073,7 +1076,9 @@ static void od_update(void *cursor)
     g_mk_wanted = mark_of != 0xFFFFFFFFu;
     u32 tick = GetTickCount();
     if (g_mk_wanted) { WG_GUARD(WF_RULER) { los_mark_track(mark_of,tick); } }
-    if (!g_orders && !g_artillery && !aircraft && !contacts && !g_rule_on) return;
+    int drawing = g_sk_ok && (g_sk_on || g_sk_strokes);
+    if (drawing) { WG_GUARD(WF_DRAW) { sk_update(cursor); } }
+    if (!g_orders && !g_artillery && !aircraft && !contacts && !g_rule_on && !drawing) return;
     if (tick-g_od_last < OD_PERIOD_MS) return;
     g_od_last = tick;
     od_log_once(OD_DIAG_PRODUCER,"dui: orders: producer reached\n");
@@ -1458,10 +1463,12 @@ static void od_draw_mark(void *batch)
     if (quads) los_overlay_flush(batch,quads);
 }
 
+#include "sketch.h"
+
 /* Render thread, in the LoS render task: draw the newest published lines, queued legs under current ones. */
 static void od_render(void *batch)
 {
-    if ((!g_orders && !g_artillery && !g_air_ok && !g_rule_on && !od_sight_marked()) || !los_render_enter()) return;
+    if ((!g_orders && !g_artillery && !g_air_ok && !g_rule_on && !sk_shown() && !od_sight_marked()) || !los_render_enter()) return;
     od_frame *f = &g_od_render;
     g_los_text = 0;     /* a fault may have left it on */
     /* A busy exchange keeps this thread's previous copy, as los_render_overlay. */
@@ -1469,6 +1476,7 @@ static void od_render(void *batch)
         if (f->h.sequence != g_od_published.h.sequence) od_copy_frame(f,&g_od_published);
         __sync_lock_release(&g_od_exchange);
     }
+    if (sk_shown()) { WG_GUARD(WF_DRAW) { sk_render(batch); } }
     if ((f->h.strips || f->h.texts) && GetTickCount()-f->h.tick <= OD_EXPIRY_MS) {
         od_log_once(OD_DIAG_RENDER,"dui: orders: render received order lines\n");
         g_od_pull = view_eye(g_od_eye,GetTickCount());
