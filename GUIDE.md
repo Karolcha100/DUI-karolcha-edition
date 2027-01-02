@@ -125,7 +125,7 @@ Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its
 *PANELS > "TABS ON THE LEFT"* picks what is open: the airport tab (once you have planes), the control groups or the 3D view. The first two share one place.
 
 ## Arrows
-<img width="800" alt="The ARROWS tab: a list of arrows, each with a sample of its style" src="docs/screenshots/18-arrows-tab.png" />
+<img width="800" alt="The ARROWS tab: a list of arrows, each with a sample of its style" src="docs/screenshots/38-arrows-tab.png" />
 
 The *ARROWS* tab lists every kind of arrow with a sample of it. Click one, or **SET FOR ALL**, to change it; **BACK** returns to the list.
 
@@ -141,7 +141,7 @@ The *ARROWS* tab lists every kind of arrow with a sample of it. Click one, or **
 With **SET FOR ALL** only what you change is set for every arrow; the rest of each stays. The sample at the bottom shows it from close by and from far away. Colours are on the *COLORS* tab. **RESET THIS TAB** resets every arrow, not only the one picked.
 
 ## Colours
-<img width="800" alt="The COLORS tab: a colour, a palette and RESET for each kind of order" src="docs/screenshots/17-colors-tab.png" />
+<img width="800" alt="The COLORS tab: a colour, a palette and RESET for each kind of order" src="docs/screenshots/49-colors-tab.png" />
 
 The *COLORS* tab has a row for each thing the mod draws on the ground: every kind of order, target squares, bought units, flight paths, bombing markers, artillery rings, the line of sight mesh, the ruler and the colours to draw with.
 
@@ -154,6 +154,8 @@ Any other colour can be written in `dui.ini` under `[colors]`, as six hex digits
 
 ## Sounds
 The *SOUNDS* tab has a row for each of 39 events: the enemy aircraft alarm, the bell, the binoculars, losses, zones, the match.
+
+<img width="800" alt="The grid of sounds for the enemy aircraft alarm" src="docs/screenshots/51-sounds-grid.png" />
 
 1. Click the sound in a row. A grid of all sounds opens: **green** are the game's, **blue** those in the folder `sounds`, and OFF is silence.
 2. Click one. It plays, is chosen and saved; the white frame marks it. **BACK** returns to the list.
@@ -193,7 +195,7 @@ Each of them has its own switch, and works or stops as soon as you click.
 The original's features have theirs on the same tabs. One that you switch off gives way to the game's own version.
 
 ## Options page
-<img width="800" alt="The ALERTS tab: switch, banner time and sound of each alert" src="docs/screenshots/16-alerts.png" />
+<img width="800" alt="The ALERTS tab: switch, banner time and sound of each alert" src="docs/screenshots/48-alerts.png" />
 
 The tabs stand in a column on the left:
 

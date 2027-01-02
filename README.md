@@ -9,16 +9,16 @@ A version of [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui) with 
 ### Aircraft
 A red X marks where your or a teammate's planes will bomb, with the seconds until the drop and until impact. White lines show the flight paths of your planes (dotted) and helicopters (dashed), a helicopter's Shift orders included. When your side spots an enemy plane, you get an alarm and a banner.
 
-<img width="460" alt="Bomb marker: a red X on the target as the bombs land" src="docs/screenshots/01-bomb-marker.png" />
+<img width="700" alt="A bomb marker counts down to the hit; the tank beside it is stunned, with stripes on its label" src="docs/screenshots/30-bomb.gif" />
 
-<img width="1000" alt="White dashed flight paths of a Tornado and a Supercobra" src="docs/screenshots/02-flight-paths.png" />
+<img width="1000" alt="The dotted flight path of a Tornado that has dropped its bombs, and their marker: five seconds to the hit" src="docs/screenshots/31-plane-path.jpg" />
 
 ### Bell and binoculars
 Two buttons beside the unit panel. With the bell on, you are told when that unit is attacked. With the binoculars on, you are told when it sees an enemy. Alerts stack up beside the rail, and Space takes you to the newest.
 
-<img width="600" alt="The binoculars and the bell, both on, at the left edge of the unit panel" src="docs/screenshots/03-bell-binoculars.png" />
+<img width="560" alt="The binoculars and the bell, both on, at the left edge of the unit panel" src="docs/screenshots/32-bell-binoculars.png" />
 
-<img width="435" alt="Two banners under each other: a contact of a watched unit and an enemy aircraft" src="docs/screenshots/04-banners.png" />
+<img width="340" alt="Two banners beside the rail warn of enemy aircraft" src="docs/screenshots/33-banners.png" />
 
 ### What your units are firing at
 Select a unit and a red square marks each enemy it is firing at.
@@ -28,9 +28,9 @@ Select a unit and a red square marks each enemy it is firing at.
 ### Orders you can read from any height
 Order lines and arrows keep their width when you zoom out, stay whole with many units on the move, and follow the road all the way on long drives. The orders of all your units can stay on screen. Units you have bought get a dashed arrow along the way they will take, until they arrive.
 
-<img width="1000" alt="Orders of several units seen from a high camera: moves, reverses in violet and hunts as dashed lines" src="docs/screenshots/06-orders-from-afar.png" />
+<img width="1000" alt="Orders of many units from a high camera: moves, attack-moves, helicopters and two mortar salvos" src="docs/screenshots/34-orders.jpg" />
 
-<img width="500" alt="A dashed line along the road that a bought unit will take" src="docs/screenshots/07-bought-units.png" />
+<img width="900" alt="A bought transport that has not arrived yet: a dashed line along the road it will take" src="docs/screenshots/35-bought-unit.jpg" />
 
 <img width="977" alt="Arrows on the battlefield: a violet reverse with three arrowheads, a dashed amber attack-move, a dark blue fast move along the road" src="docs/screenshots/19-arrows.png" />
 
@@ -42,12 +42,14 @@ Hidden ground is one surface whose edge glides along with a moving unit, worked 
 ### Drawing on the map
 **DRAW** on the rail gives you a pen, a highlighter, five colours, undo and redo. Only you see the drawing.
 
-<img width="713" alt="A drawing on the battlefield: a yellow circle and red lines around a bombing marker, a green arrow from a helicopter and a blue line from a tank" src="docs/screenshots/22-drawing.png" />
+<img width="760" alt="Drawing with the highlighter: a circle around a tank, and an arrow to it" src="docs/screenshots/39-drawing.gif" />
 
 ### Your own arrows, colours and sounds
 Pick the style, arrowheads and colour of every kind of order from samples. Each of 39 events can have its own sound, one of the game's, one of the eight that come with the mod, or a `.wav` file of yours.
 
-<img width="800" alt="The ARROWS tab: a list of arrows, each with a sample of its style" src="docs/screenshots/18-arrows-tab.png" />
+<img width="800" alt="The ARROWS tab: a list of arrows, each with a sample of its style" src="docs/screenshots/38-arrows-tab.png" />
+
+<img width="800" alt="The sounds to pick from: the game's in green, those of the mod and your own in blue" src="docs/screenshots/51-sounds-grid.png" />
 
 ### Ready-made settings for older computers
 BEST, BALANCED or OLDER PC on the first settings tab. In one battle, OLDER PC left the line of sight with about a fifth of the processor work of BEST. **With OLDER PC the line of sight tool only reaches 2500 m**, instead of 3500 m, and only selected units show their orders.
@@ -57,9 +59,9 @@ BEST, BALANCED or OLDER PC on the first settings tab. In one battle, OLDER PC le
 ### Ruler and always-on layers
 The side rail has a second column. Exposure, optics, weapon ranges, front armor and the line of sight mesh can stay on without holding Alt. **DIST** measures the distance between two points.
 
-<img width="1000" alt="The ruler: 1377 m between two points, with DIST lit on the rail" src="docs/screenshots/08-ruler.png" />
+<img width="720" alt="The ruler: a click on a tank, and the distance in metres follows the mouse" src="docs/screenshots/36-ruler.gif" />
 
-<img width="1000" alt="Weapon range and front armor kept on from the wide rail" src="docs/screenshots/09-wide-rail.png" />
+<img width="1000" alt="The front armor cone of a tank, kept on without Alt" src="docs/screenshots/37-front-armor.jpg" />
 
 ### Smaller things
 - An options page with larger text, scrolling and sliders
@@ -68,7 +70,7 @@ The side rail has a second column. Exposure, optics, weapon ranges, front armor 
 - Choose which tabs are open when a match starts
 - A DEV tab with a benchmark and self-tests, hidden until you switch it on
 
-<img width="800" alt="The options page: a column of tabs, and START with the switches of whole features" src="docs/screenshots/10-options.png" />
+<img width="800" alt="The options page: a column of tabs, and ALERTS with a switch, banner time and sound for each alert" src="docs/screenshots/48-alerts.png" />
 
 <img width="463" alt="The name of a status tile: LOW MISSILES" src="docs/screenshots/11-tile-name.png" />
 
@@ -169,12 +171,12 @@ Hold down Alt to see a mesh showing the unit's exact line of sight. Double tap t
 
 Note: with several units selected it shows one of them. Pick a stack in the unit panel, or press Tab before you hold Alt, to see another. Layers clicked on in the sidebar without Alt stay on for the same unit.
 
-<img width="1522" height="1191" alt="image" src="https://github.com/user-attachments/assets/97479ae2-a11d-4309-8512-2da6958b1ed6" />
+<img width="1000" alt="Line of sight of a transport: the ground it cannot see is shaded, a ring marks its spotting range" src="docs/screenshots/40-line-of-sight.jpg" />
 
 ### Visible orders
 Move/unload/attack/whatever orders will now visibly show on the ground, including queued orders. Styles/logic ported from Warno. No more wondering if your transports are about to travel through an ATGM killzone unintentionally.
 
-<img width="1292" height="1169" alt="image" src="https://github.com/user-attachments/assets/e2b6b453-4f7b-4285-9210-f24cfeb49188" />
+<img width="760" alt="Orders on the ground: moves, a helicopter's path and mortars firing" src="docs/screenshots/47-orders-close.jpg" />
 
 ### Redesigned unit view UI
 Wargame's HUD is actually really good out of the box (unlike Warno's) but there are still certain things that are either arbitrarily hidden from the player, unclear, or require you to have a pre-existing understanding of game mechanics to interpret correctly. All that's been fixed:
@@ -185,8 +187,7 @@ Wargame's HUD is actually really good out of the box (unlike Warno's) but there 
 - Muted color palette for healthy stats and bright one for damaged ones, so urgent things pop out immediately
 - It now takes the same amount of space regardless of how many units are selected
 
-<img width="888" height="826" alt="image" src="https://github.com/user-attachments/assets/72fb73cb-1b94-4410-bb7c-b4ac274e748c" />
-<img width="1522" height="1191" alt="image" src="https://github.com/user-attachments/assets/06d4afc5-550e-4ac9-a109-cb1b5839547a" />
+<img width="700" alt="The unit panel of two vehicles firing: each gun's aim in percent and seconds, ammunition, strength and fuel" src="docs/screenshots/41-unit-panel.gif" />
 
 ### Redesigned siderail
 The base game's right side of HUD is atrocious. It takes up an enormous amount of space and never goes away, despite that most of the space is functionally useless. That part has been replaced with a slim siderail with an optional collapsible player list. The player list also clearly separates surrendered players from ones in-game and highlights players with high ping.
@@ -199,19 +200,19 @@ Base game's unit labels were done quite well, but certain things were inefficien
 - Crits now show a one-word description indicating exactly what the effect is instead of a lore-friendly-but-abstract effect
 - Stunned units now have a dashed label, with a timer indicating the duration of the stun
 
-<img width="1522" height="1191" alt="image" src="https://github.com/user-attachments/assets/006894e2-6d1e-4b5f-8cdf-72dca7889b1c" />
+<img width="900" alt="Unit labels: lock-on tiles beside them and the word HARDENED after a hit that did nothing" src="docs/screenshots/42-labels.jpg" />
+
+<img width="560" alt="A stunned tank: stripes on its label" src="docs/screenshots/43-stunned.jpg" />
 
 ### Improved multi-unit selection
 Redesigned the UI for multi-unit selection. Now, it shows you unit health and actions, stays out the way, and allows you to select the same kinds of unit easily and quickly. Also, shows graphically view your command groups.
 
-<img width="1902" height="1200" alt="image" src="https://github.com/user-attachments/assets/7f5ab94d-edc2-48ed-a477-240a98d9bc61" />
-<img width="1009" height="610" alt="image" src="https://github.com/user-attachments/assets/c6cc1440-c688-4121-8457-4351a24e46fb" />
+<img width="350" alt="The UNITS tab: two kinds of units, the strength of each stack and what it is doing" src="docs/screenshots/44-units-tab.png" />
 
 ### Artillery ring
 When either you or a player places down an artillery order, a ring is put on the map, showing the radius, exact number of shots, HE, and travel time for each round. No more having to remember where exactly you placed the order down.
 
-<img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/a13fae23-5318-4b2a-9a28-ae8998837490" />
-<img width="1009" height="610" alt="image" src="https://github.com/user-attachments/assets/ef645b52-610d-4fc4-9072-b82328493543" />
+<img width="630" alt="Two mortar salvos being aimed: rounds, damage and seconds left under each ring" src="docs/screenshots/46-artillery.gif" />
 
 ### Event log
 A fully configurable events/notification system that lets you see all important events at a glance and control if they make a sound. Custom sounds are supported, with a good deal of configurability. Yes, you can make exact voice-acted lines for when a specific objective is taken now.
@@ -221,7 +222,7 @@ A fully configurable events/notification system that lets you see all important 
 ### Airport panel shows exact seconds until planes are resupplied
 Self-explanatory.
 
-<img width="427" height="380" alt="image" src="https://github.com/user-attachments/assets/5b82e527-0355-495b-8f89-4996f48a8c45" />
+<img width="350" alt="The airport tab: 51 seconds until the F-15D is ready" src="docs/screenshots/45-airport.png" />
 
 ### Point counter shows decimals points for income/stored points in team games
 Self-explanatory.
