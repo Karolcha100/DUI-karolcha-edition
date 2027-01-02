@@ -615,6 +615,24 @@ static int aircraft_test(void)
           AT(waits,0x20,u32) = 5000; sim(2); CHECK(dashes(published()));   /* a junk count: the current leg alone */
           for (u32 i = 0; i < 5; i++) a_span[K_AIR_GROUP][9+i] = 0;
           a_span[K_AIR_STATE][CHOPPER] = a_span[K_AIR_QUEUE][CHOPPER] = a_span[K_AIR_GROUP][8] = 0; }
+        /* Many helicopters and a moving camera: no questions about the ground left for this refresh. The line is whole all the same,
+         * after the last answer there was, and on the ground itself once there is a copy of the map. */
+        {
+            static air_path way2; static float copy[64*64];
+            od_frame *w = &g_od_work; u32 was_n = g_world.w, was_h = g_world.h, was_ready = g_world.ready; float *was = g_world_height;
+            way2.n = 2; way2.loops = 0; way2.p[0][0] = 40000; way2.p[0][1] = 40000; way2.p[0][2] = 500; way2.p[1][0] = 60000; way2.p[1][1] = 40000; way2.p[1][2] = 500;
+            for (u32 k = 0; k < 2; k++) {
+                u32 whole = 0, near = 0;
+                if (k) { g_world.w = g_world.h = 64; g_world.low[0] = 30000; g_world.low[1] = 20000; g_world_height = copy; g_world.battle = g_los_battle;
+                         for (u32 i = 0; i < 64*64; i++) copy[i] = terrain(30000+(float)(i%64)*LOS_WORLD_STEP,20000+(float)(i/64)*LOS_WORLD_STEP); g_world.ready = 1; }
+                w->h.strips = w->h.next = 0; g_od_queries = OD_QUERIES-!k; memset(g_od_heights,0,sizeof g_od_heights);
+                air_emit_path(w,&way2,100,0xC0,CO_HELICOPTER);
+                const od_strip *l = w->h.strips ? &w->strip[w->h.strips-1] : 0; CHECK(l && l->pairs > 20);
+                for (u32 i = 0; l && i < l->pairs; i++) { const los_overlay_point *q = &w->p[l->start+i*2]; whole += (q->state & 0xFF) == 1; near += los_close(q->position[2],terrain(q->position[0],q->position[1])+100,40); }
+                CHECK(l && whole == l->pairs && (!k || near == l->pairs) && g_od_queries == OD_QUERIES);
+            }
+            g_world.w = was_n; g_world.h = was_h; g_world.ready = was_ready; g_world_height = was; w->h.strips = w->h.next = 0;
+        }
         AT(way,0x24,u32) = 5000; sim(2); CHECK(!published()->h.strips);
         AT(way,0x24,u32) = 1; points[0][0] = 1001; sim(2); CHECK(!published()->h.strips); points[0][0] = 2000;
         g_air_heli_path = 0; sim(2); CHECK(!published()->h.strips); g_air_heli_path = 1;

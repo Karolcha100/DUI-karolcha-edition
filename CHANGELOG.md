@@ -2,6 +2,9 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
+## Next version
+- Fixed: with many helicopters on the move, their lines in the air flickered and broke into pieces while the camera moved.
+
 ## v1.0-karolcha.12
 - **A DEV tab for testing**, off until you switch it on under START > "Developer tab" (`[dev] tab`). The package's `DEV-README.txt` says exactly what each option does and which files it writes. Nothing is sent anywhere. In it:
   - how detailed and how large `dui.log` may get

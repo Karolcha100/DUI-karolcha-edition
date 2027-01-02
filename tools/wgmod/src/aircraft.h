@@ -662,11 +662,26 @@ static void air_emit_marker(od_frame *f, const air_marker *m)
 
 /* ---- the path's dashes ---- */
 
-/* The height of a path at (x,y): z, or with over >= 0 that far above the ground there (z where there is none). */
-static float air_path_height(float x, float y, float z, float over, int *known)
+/* The ground under a helicopter's line. From the copy of the map when there is one, which costs no question to the game: questions are
+ * limited for each refresh, orders on the ground ask first, and with a dozen helicopters and a moving camera most of each line went
+ * without an answer and was left out, other parts of it every time (recording of 2027-01-02). */
+static float air_ground(float x, float y, float fallback, int *known)
+{
+    if (g_world.ready && g_world.battle == g_los_battle) {
+        float z = los_world_height(x,y);
+        if (z < LOS_WORLD_NONE) { *known = 1; return z; }
+    }
+    return ar_ground(x,y,fallback,known);
+}
+/* The height of a path at (x,y): z, or with over >= 0 that far above the ground there (z where there is none). *last: the ground at the
+ * point before, which stands in for one not answered yet; LOS_WORLD_NONE while there is none. */
+static float air_path_height(float x, float y, float z, float over, float *last, int *known)
 {
     *known = 1;
-    return over < 0 ? z : ar_ground(x,y,z-over,known)+over;
+    if (over < 0) return z;
+    float ground = air_ground(x,y,z-over,known);
+    if (*known) *last = ground; else if (*last < LOS_WORLD_NONE) { ground = *last; *known = 1; }
+    return ground+over;
 }
 
 /* A ribbon, dashed unless chosen otherwise, at the path's own height, or `over` the ground, with an arrowhead where it ends (not for a patrol,
@@ -674,7 +689,7 @@ static float air_path_height(float x, float y, float z, float over, int *known)
  * along them. */
 static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alpha, u32 color)
 {
-    float total = 0, step = g_od_units*AIR_PATH_STEP_M, half = g_od_units*AIR_PATH_HALF_M;
+    float last = LOS_WORLD_NONE, total = 0, step = g_od_units*AIR_PATH_STEP_M, half = g_od_units*AIR_PATH_HALF_M;
     for (u32 i = 0; i+1 < path->n; i++) total += od_length(path->p[i+1][0]-path->p[i][0],path->p[i+1][1]-path->p[i][1]);
     const float *end = path->p[path->n-1];
     u32 look = color == CO_PLANE ? LN_PLANE : LN_HELICOPTER;
@@ -684,7 +699,8 @@ static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alp
     float zoom = od_zoom(end[0],end[1],end[2]);     /* seen from afar everything grows, as orders' lines (orders.h) */
     u32 heads = path->loops ? 0 : ln->heads;
     float one = g_od_units*AIR_HEAD_M*zoom*tall, head = one*(float)heads;
-    step *= zoom;
+    /* whole doublings: the points stay where they are while the camera moves, and so do the answers about the ground there */
+    for (float far = zoom; far >= 2; far /= 2) step *= 2;
     if (!(total > head+step)) return;
     for (u32 h = heads; h-- > 0 && od_room(f,2);) {       /* the one next to the line first */
         const float *tip = path->p[path->n-1];
@@ -693,7 +709,7 @@ static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alp
         float dx = tip[0]-path->p[k-1][0], dy = tip[1]-path->p[k-1][1], l = od_length(dx,dy);
         float bx = tip[0]-dx/l*one*(float)(h+1), by = tip[1]-dy/l*one*(float)(h+1), px = tip[0]-dx/l*one*(float)h, py = tip[1]-dy/l*one*(float)h, wide = g_od_units*AIR_HEAD_HALF_M*zoom*tall;
         int base_ok, tip_ok;
-        float base_z = air_path_height(bx,by,tip[2],over,&base_ok), tip_z = air_path_height(px,py,tip[2],over,&tip_ok);
+        float base_z = air_path_height(bx,by,tip[2],over,&last,&base_ok), tip_z = air_path_height(px,py,tip[2],over,&last,&tip_ok);
         od_strip *a = od_new_strip(f,2,co_argb(alpha,color),OD_HEAD,look,tip[0],tip[1],tip_z,zoom);
         a->arrow = h+1 == heads; a->half = half*ln_width(ln); a->px = OD_MIN_HALF_PX*ln_width(ln);
         od_point(&f->p[f->h.next++],bx-dy/l*wide,by+dx/l*wide,base_z,base_ok && tip_ok);
@@ -724,7 +740,7 @@ static void air_emit_path(od_frame *f, const air_path *path, float over, u32 alp
         float wide = od_half(x,y,z,half,OD_MIN_HALF_PX)*ln_width(ln);
         float nx = length > 0 ? -dy/length*wide : 0, ny = length > 0 ? dx/length*wide : 0;
         int known;
-        z = air_path_height(x,y,z,over,&known);
+        z = air_path_height(x,y,z,over,&last,&known);
         /* Back to front, so the sides are swapped to face up like every other ribbon. */
         f->back[f->h.next/2] = back;
         od_point(&f->p[f->h.next++],x-nx,y-ny,z,known);
@@ -773,7 +789,7 @@ static void air_helicopter(od_frame *f, u32 id, u32 team, air_path *path)
     u32 count = air_helicopter_now(id,h,front,path);
     if (path->n < 2 && queued < 2) return;
     int known;
-    float over = at[2]-ar_ground(at[0],at[1],at[2],&known), least = g_od_units*AIR_HOVER_M;
+    float over = at[2]-air_ground(at[0],at[1],at[2],&known), least = g_od_units*AIR_HOVER_M;
     if (!known) return;   /* the ground below it is asked for; next refresh */
     float height = over > least ? over : least;
     if (path->n > 1) {
