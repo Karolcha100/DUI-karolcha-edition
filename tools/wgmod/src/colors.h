@@ -32,6 +32,11 @@
     X(EDGE,"los_edge",0xFFFFFF) \
     X(ARMOR,"los_armor",0xFFFFFF) \
     X(RESUPPLY,"los_supply",0xCDD700) \
+    X(WEAPONS,"los_weapons",0xFFFFFF) \
+    X(POOR,"los_poor",0xFF5454) \
+    X(MEDIUM,"los_medium",0xFFA845) \
+    X(GOOD,"los_good",0x7FFF75) \
+    X(BEST,"los_best",0x75FFFF) \
     X(RULER,"ruler",0xFFE060) \
     X(SIGHT_UNIT,"los_unit",0xFFE600) \
     X(SPOTS,"los_spotting",0xFF5454) \

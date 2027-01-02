@@ -34,6 +34,8 @@ static u32 g_los_pictures = 100; /* [los] pictures: of the smooth sight a second
 static u32 g_los_threads = 2; /* [los] threads: how many work on it, 1..4 (los_smooth.h) */
 static u32 g_los_mark_size = 70, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
 static u32 g_los_range_m = 3500; /* [los] range_m: how far hidden ground is drawn, past what the unit itself can spot; 0: that far */
+static u32 g_los_weapons_width = 100, g_los_armor_width = 100, g_los_optics_width = 100, g_los_stealth_width = 100;   /* [los] *_width: percent of 4 m, the lines of each layer */
+static u32 g_los_name_size = 100, g_los_name_scaling;   /* [los] name_size, name_scaling: percent, the names on those rings (los_caption_grow) */
 static u32 g_los_spots_width = 150; /* [los] spots_width: percent of 4 m, the ring at the spotting range */
 static int g_los_end_ring = 1;  /* [los] end_ring: a circle where the smooth picture ends */
 static u32 g_los_overlay_cells = 512;
@@ -61,6 +63,7 @@ static int g_bell_once = 1;      /* [events] bell_once: a stack's bell goes off 
 static int g_eyes_once = 1;      /* [events] binoculars_once: the same for the binoculars */
 static u32 g_orders_always_opacity = 100;   /* [orders] always_opacity: percent, of units that are not selected */
 static int g_orders_always = 1;  /* [orders] always: every own unit's orders, not only the selected ones' */
+static u32 g_orders_target_width = 100;     /* [orders] target_width: percent, that square's line */
 static int g_orders_targets = 1;  /* [orders] targets: a square around what the selected units fire at (targets.h) */
 static int g_orders_queued_routes = 1; /* [orders] queued_routes: Shift orders along the way the unit will take (queued.h) */
 static int g_orders_incoming = 1; /* [orders] incoming: arrows for bought units that have not come yet (incoming.h) */
@@ -181,6 +184,18 @@ static void load_settings(const char *path)
     if (!config_old("full_range",1,path) && !config_has("range_m",path)) g_los_range_m = 0;
     g_los_spots_width = GetPrivateProfileIntA("los", "spots_width", 150, path);
     if (g_los_spots_width < 50 || g_los_spots_width > 500) g_los_spots_width = 150;
+    g_los_weapons_width = GetPrivateProfileIntA("los", "weapons_width", 100, path);
+    if (g_los_weapons_width < 50 || g_los_weapons_width > 500) g_los_weapons_width = 100;
+    g_los_armor_width = GetPrivateProfileIntA("los", "armor_width", 100, path);
+    if (g_los_armor_width < 50 || g_los_armor_width > 500) g_los_armor_width = 100;
+    g_los_optics_width = GetPrivateProfileIntA("los", "optics_width", 100, path);
+    if (g_los_optics_width < 50 || g_los_optics_width > 500) g_los_optics_width = 100;
+    g_los_stealth_width = GetPrivateProfileIntA("los", "stealth_width", 100, path);
+    if (g_los_stealth_width < 50 || g_los_stealth_width > 500) g_los_stealth_width = 100;
+    g_los_name_size = GetPrivateProfileIntA("los", "name_size", 100, path);
+    if (g_los_name_size < 50 || g_los_name_size > 300) g_los_name_size = 100;
+    g_los_name_scaling = GetPrivateProfileIntA("los", "name_scaling", 0, path);
+    if (g_los_name_scaling > 100) g_los_name_scaling = 0;
     g_los_end_ring = (int)GetPrivateProfileIntA("los", "end_ring", 1, path) != 0;
     g_los_overlay_cells = GetPrivateProfileIntA("los", "cells", 512, path);
     g_los_overlay_budget = GetPrivateProfileIntA("los", "budget_us", 3000, path);
@@ -203,6 +218,8 @@ static void load_settings(const char *path)
     g_orders_always = (int)GetPrivateProfileIntA("orders", "always", 1, path) != 0;
     g_orders_always_opacity = GetPrivateProfileIntA("orders", "always_opacity", 100, path);
     if (g_orders_always_opacity < 10 || g_orders_always_opacity > 100) g_orders_always_opacity = 100;
+    g_orders_target_width = GetPrivateProfileIntA("orders", "target_width", 100, path);
+    if (g_orders_target_width < 50 || g_orders_target_width > 500) g_orders_target_width = 100;
     g_orders_targets = (int)GetPrivateProfileIntA("orders", "targets", 1, path) != 0;
     g_orders_queued_routes = (int)GetPrivateProfileIntA("orders", "queued_routes", 1, path) != 0;
     g_orders_incoming = (int)GetPrivateProfileIntA("orders", "incoming", 1, path) != 0;

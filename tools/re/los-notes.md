@@ -190,6 +190,10 @@ Interpolator: up to six places from `+40`, 60 bytes each (XYZ first, time `+50`)
 a place at `+290` (not `+2AC`, which a match showed to be something else). `src/los_mark.h` hooks `982A30`, only reads, and knows a unit's interpolator by the places it
 shares with the unit's last ones in the simulation. Spatial `+80` is the visual unit's id; its table was not looked for.
 
+How far the model is behind goes with the speed: 140 m for a plane (log of 2027-01-02), two of its steps. A fixed limit of 120 m
+took that for somebody else's interpolator, and a plane's rings jumped; the limit is now 120 m and four steps. The targets of the
+selected units are followed the same way (`targets.h`), each by a follower of its own while it is seen.
+
 Rings and captions are laid out around the simulation's place as before and moved while drawn (`los_glide_begin`), so a frame
 costs no terrain queries. Their heights shift by the difference in the copy of the world.
 

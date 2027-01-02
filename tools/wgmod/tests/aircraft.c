@@ -139,26 +139,26 @@ static void a_path_through(u32 plane, float (*node)[5], u32 nodes, float (*item)
 }
 
 /* ---- squares around what the selected units fire at ---- */
+static view_lens squares_lens;      /* none: as large as on the ground */
 static u32 squares(const od_frame *f, float *at, float *side, float *height)
 {
-    u32 n = 0;
-    for (u32 i = 0; i < f->h.orders; i++) {
-        const od_strip *s = &f->strip[i];
-        if (s->colour != co_argb(TG_ALPHA,CO_TARGET)) continue;
-        if (!n) {    /* its first two sides lie across from each other */
-            const od_strip *o = s+1;
-            for (u32 k = 0; k < 2; k++) at[k] = (centre(f,s,3,k)+centre(f,o,3,k))/2;
-            *side = od_length(centre(f,s,3,0)-centre(f,o,3,0),centre(f,s,3,1)-centre(f,o,3,1));
-            *height = centre(f,s,3,2);
+    static los_overlay_point p[4][TG_SAMPLES*2];
+    for (u32 i = 0; i < f->h.targets; i++) {
+        float seen[3];
+        tg_at(&f->target[i],tick,seen); tg_lay(&f->target[i],seen,&squares_lens,p);
+        for (u32 s = 0; s < 4; s++) for (u32 k = 0; k < TG_SAMPLES*2; k++) CHECK(p[s][k].state == 1);
+        if (!i) {    /* its first two sides lie across from each other */
+            float c[2][3];
+            for (u32 s = 0; s < 2; s++) for (u32 k = 0; k < 3; k++) c[s][k] = (p[s][6].position[k]+p[s][7].position[k])/2;
+            for (u32 k = 0; k < 2; k++) at[k] = (c[0][k]+c[1][k])/2;
+            *side = od_length(c[0][0]-c[1][0],c[0][1]-c[1][1]); *height = c[0][2];
         }
-        for (u32 k = 0; k+1 < s->pairs; k++) {   /* every quad faces up, as an order's ribbon does */
-            const float *l = f->p[s->start+k*2].position, *r = f->p[s->start+k*2+1].position, *m = f->p[s->start+k*2+2].position;
+        for (u32 s = 0; s < 4; s++) for (u32 k = 0; k+1 < TG_SAMPLES; k++) {   /* every quad faces up, as an order's ribbon does */
+            const float *l = p[s][k*2].position, *r = p[s][k*2+1].position, *m = p[s][k*2+2].position;
             CHECK((r[0]-l[0])*(m[1]-l[1])-(r[1]-l[1])*(m[0]-l[0]) > 0);
         }
-        CHECK(strip_known(f,s)); n++;
     }
-    CHECK(!(n%4));
-    return n/4;
+    return f->h.targets;
 }
 /* A camera `metres` away from the origin, looking at it 40 degrees down, on a 1920x1080 screen. */
 static void look_from(float metres)
@@ -263,6 +263,26 @@ static void ring_shades_test(void)
     g_los_true_colours = 0; CHECK(ar_ring_shades(1).aim == GP_ARGB(GP_PLAYER_SELF) && ar_ring_shades(0).base == GP_ARGB(GP_PLAYER_ALLY_DARK));
 }
 
+/* A ring's name from ever further away: with name_scaling 100 it stays readable, without jumps; with 0 it shrinks with the ground. */
+static void ring_names_test(void)
+{
+    float u = los_units_per_metre(), axes[4] = {1,0,0,1}, middle[3] = {0,0,0}, width = los_overlay_label_width("Bushmaster"), before = 0, least = 1e9f;
+    for (u32 scaling = 0; scaling <= 100; scaling += 100) {
+        g_los_name_scaling = scaling; before = 0; least = 1e9f;
+        for (float from = 1500; from < 8000; from *= 1.02f) {
+            los_overlay_point c[4];
+            look_from(from);
+            for (u32 i = 0; i < 4; i++) { los_label_offset(u,3000*u,0,"Bushmaster",axes,i,c[i].position); c[i].position[2] = terrain(0,0); c[i].state = 1; }
+            g_los_name_size = 110; los_caption_grow(c,width,middle);
+            float l = c[2].position[0]-c[0].position[0], wide = view_screen_distance(c[0].position,c[2].position,tick)/width*14;
+            CHECK(c[2].position[0] < 3000*u && c[0].position[0] > 0);
+            if (before > 0) CHECK(scaling ? l >= before*.999f && l < before*1.06f : los_close(l,before,.01f*u));
+            before = l; if (wide < least) least = wide;
+        }
+        CHECK(scaling ? least > AR_TEXT_PX*.9f : least < AR_TEXT_PX*.8f);
+    }
+    g_los_name_size = 100; g_los_name_scaling = 0;
+}
 static void targets_test(void)
 {
     const od_frame *f = published();
@@ -295,11 +315,45 @@ static void targets_test(void)
     set_selection(2,(u32)a_units[MINE],(u32)a_units[ALLY]);
     AT(T,0x120,u32) = AT(T2,0x120,u32) = TANK; sim(1); CHECK(squares(f,at,&side,&height) == 1);
     AT(T2,0x120,u32) = CHOPPER; sim(4); CHECK(squares(f,at,&side,&height) == 2);
+    /* one that drives: in every frame a little further, a step behind the simulation, never a jump; then it stands where it is */
+    AT(T,0x120,u32) = AT(T2,0x120,u32) = TANK; sim(4);
+    {
+        float last = 0, longest = 0, x = 1500;
+        for (u32 ms = 0; ms < 3000; ms += 10) {
+            tick += 10;
+            if (!(ms%200) && ms < 2400) { x += 4; a_unit(TANK,x,800,terrain(x,800),18); }
+            od_update(cursor);
+            CHECK(squares(f,at,&side,&height) == 1 && los_close(at[1],800,.1f) && los_close(height,terrain(at[0],816),4));
+            if (ms > 700) { CHECK(at[0] >= last-.01f && at[0] <= x+.01f); if (at[0]-last > longest) longest = at[0]-last; }
+            last = at[0];
+        }
+        CHECK(longest < .5f && longest > .1f && los_close(last,x,.01f));
+        /* its model is known: there, wherever the simulation has it */
+        mk_one *m = 0; for (u32 i = 1; i < MK_MOST; i++) if (g_mks[i].n) { CHECK(!m); m = &g_mks[i]; }
+        CHECK(m && m->id == TANK && g_mk_used == (u32)(m-g_mks)+1);
+        static u8 model[0x310] __attribute__((aligned(16)));
+        float *now = (float *)(model+MK_RESULT); *(u32 *)(model+0x280) = 1;
+        x += 4; a_unit(TANK,x,800,terrain(x,800),18); tick += 40; od_update(cursor);
+        ((float *)(model+0x40))[0] = x; ((float *)(model+0x40))[1] = 800; now[0] = x-7; now[1] = 801; now[2] = terrain(x,800);
+        los_mark_hear(model); CHECK(squares(f,at,&side,&height) == 1 && los_close(at[0],x-7,.01f) && los_close(at[1],801,.01f));
+        /* gone from sight: followed no longer, and back it does not glide over from where it was */
+        *seen = 0; sim(1); CHECK(!squares(f,at,&side,&height) && !m->n && g_mk_used == 1);
+        a_unit(TANK,1500,800,terrain(1500,800),18); *seen = 2; sim(1);
+        CHECK(squares(f,at,&side,&height) == 1 && los_close(at[0],1500,.1f));
+    }
+    AT(T2,0x120,u32) = CHOPPER; sim(4); CHECK(squares(f,at,&side,&height) == 2);
     /* from afar it stays 32 pixels; a camera is needed for that, put in place by hand */
-    g_od_lens.ok = 1; g_od_lens.k = 1; memset(g_od_lens.w,0,sizeof g_od_lens.w); g_od_lens.w[3] = 4;
-    { static od_frame one; one.h.strips = one.h.next = 0; tg_square(&one,(const float [3]){1500,800,terrain(1500,800)});
-      one.h.orders = one.h.strips; CHECK(squares(&one,at,&side,&height) == 1 && los_close(side,2*TG_HALF_PX*4,.2f)); }
-    g_od_lens.ok = 0;
+    squares_lens.ok = 1; squares_lens.k = 1; squares_lens.w[3] = 4;
+    CHECK(squares(f,at,&side,&height) == 2 && los_close(side,2*TG_HALF_PX*4,.2f));
+    squares_lens.ok = 0;
+    /* its line as wide as asked for, the square as large as before */
+    for (u32 wide = 50; wide <= 500; wide += 150) {
+        static los_overlay_point p[4][TG_SAMPLES*2];
+        g_orders_target_width = wide; tg_lay(&f->target[0],f->target[0].at,&squares_lens,p);
+        CHECK(los_close(od_length(p[0][0].position[0]-p[0][1].position[0],p[0][0].position[1]-p[0][1].position[1]),2*TG_STROKE_M*(float)wide/100,.01f));
+        CHECK(squares(f,at,&side,&height) == 2 && los_close(side,2*TG_HALF_M,.1f));
+    }
+    g_orders_target_width = 100;
     /* deselected, or switched off: nothing at once */
     set_selection(1,(u32)a_units[ALLY],0); sim(1); CHECK(squares(f,at,&side,&height) == 1 && los_close(at[0],900,.1f));
     g_orders_targets = 0; sim(1); CHECK(!squares(f,at,&side,&height)); g_orders_targets = 1;
@@ -650,7 +704,7 @@ static int aircraft_test(void)
     for (u32 i = 0; i < 40; i++) sim(3);
     CHECK(g_od_tracked == 1);
     g_orders_always = 0; sim(3); CHECK(!g_od_tracked);
-    targets_test(); g_orders = 0; contacts_test();
+    ring_names_test(); targets_test(); g_orders = 0; contacts_test();
     if (!failed) puts("aircraft: bomb countdowns, impacts, allies, path arcs, spotting, always-on orders and the binoculars pass");
     else printf("aircraft tests FAILED at line %d\n",failed);
     return failed != 0;

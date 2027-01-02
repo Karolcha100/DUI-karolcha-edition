@@ -782,7 +782,7 @@ static float ar_at_least(float size, float need) { return ar_at_least_by(size,ne
 static float ar_caption_fit(const ar_caption *c, u32 now, float *tall)
 {
     const float *at = c->at, *axes = c->axes;
-    float reach = g_od_units*20, x[3] = {at[0]+axes[0]*reach,at[1]+axes[1]*reach,at[2]}, y[3] = {at[0]+axes[2]*reach,at[1]+axes[3]*reach,at[2]};
+    float reach = los_units_per_metre()*20, x[3] = {at[0]+axes[0]*reach,at[1]+axes[1]*reach,at[2]}, y[3] = {at[0]+axes[2]*reach,at[1]+axes[3]*reach,at[2]};
     float across = view_screen_distance(at,x,now)/reach, down = view_screen_distance(at,y,now)/reach, px = c->base;
     if (!(across > 0) || !(down > 0) || !(px > 0)) return 0;
     float want = (float)(AR_TEXT_PX*c->size)/1400/across, room = 2-px/want;     /* text twice as large as asked for lies flat */

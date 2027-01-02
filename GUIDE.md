@@ -143,7 +143,7 @@ With **SET FOR ALL** only what you change is set for every arrow; the rest of ea
 ## Colours
 <img width="800" alt="The COLORS tab: a colour, a palette and RESET for each kind of order" src="docs/screenshots/49-colors-tab.png" />
 
-The *COLORS* tab has a row for each thing the mod draws on the ground: every kind of order, target squares, bought units, flight paths, bombing markers, artillery rings, the line of sight mesh, the ruler and the colours to draw with.
+The *COLORS* tab has a row for each thing the mod draws on the ground: every kind of order, bought units, flight paths, bombing markers, artillery rings, the line of sight mesh, the ruler and the colours to draw with. The rings around a unit and the square around targets have theirs on the *RANGES* tab.
 
 1. Click a colour in the row's palette. It shows on the ground at once, and the box beside the palette is the colour in use.
 2. **RESET** brings the default back. It is grey when the row already has it.
@@ -205,6 +205,7 @@ The tabs stand in a column on the left:
 | **PANELS** | Unit panel, tabs on the left, right-side rail, small changes |
 | **LABELS** | Labels over the units |
 | **SIGHT** | Line of sight |
+| **RANGES** | Rings of weapon ranges, optics, stealth and front armor, their names, and the square around targets: widths, colours, sizes |
 | **ORDERS** | Order lines, squares around targets, bought units |
 | **STRIKES** | Artillery, bombing, flight paths |
 | **ALERTS** | Enemy aircraft, bell, binoculars, banners |
@@ -271,7 +272,7 @@ Hold left Alt with a unit selected. Ground under a light wash is hidden from the
 - Several stacks: **Tab** picks the next stack, and your next order goes to that stack alone.
 - One stack of several units: **Tab** goes to its next unit, and the whole stack stays selected. For this, keep line of sight open with a double tap of Alt, since Alt+Tab switches windows.
 
-**The ring "Spotting range"** shows how far the unit itself can spot an enemy with poor stealth, where that is less than 3500 m. Past it the picture still tells you which ground is hidden: another unit may spot for it, and its weapons may reach. Recon units with the best optics have no such ring. *SIGHT > "Drawing range"* at SPOTS ends the picture there. The width and colour of the ring are on the same tab.
+**The ring "Spotting range"** shows how far the unit itself can spot an enemy with poor stealth, where that is less than 3500 m. Past it the picture still tells you which ground is hidden: another unit may spot for it, and its weapons may reach. Recon units with the best optics have no such ring. *SIGHT > "Drawing range"* at SPOTS ends the picture there. The width and colour of the ring are on the *RANGES* tab, with those of weapon ranges, optics, stealth and front armor, and the size of the names on them.
 
 High-flying helicopters look over most things, so they have only a few hidden patches, behind woods and towns.
 

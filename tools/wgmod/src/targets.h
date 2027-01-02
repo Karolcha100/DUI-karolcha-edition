@@ -1,11 +1,11 @@
 /* The enemies the selected units are firing at ([orders] targets): a red square around each. Part of the order display
- * (orders.h): same thread, same published frame, own selected units only.
+ * (orders.h): found on its thread and published in its frame, own selected units only. Where it is drawn is worked out in every
+ * frame (tg_draw), as the rings of los_mark.h are.
  *
  * A unit's weapon manager (key +208, artillery.h) has its turrets; a turret is engaged when bit 7 of its +1C8 is set and it
  * has an active weapon (+1B8 not -1), which stays so while it reloads, and +120 is the id of what it is engaged with
  * (labels.h, "lock-on tile"). Only enemies the local team sees are marked: a turret may go on aiming at one that is
  * gone from sight, and the player must not learn from it where that is. */
-#define TG_MAX       64
 #define TG_HOLD_MS   500        /* a turret between two bursts can let go of its target for a moment */
 #define TG_HALF_M    16.0f
 #define TG_HALF_PX   16.0f      /* half a side on screen, at least */
@@ -39,11 +39,18 @@ static void tg_unit(u32 id, u32 tick)
     }
 }
 
-static void tg_square(od_frame *f, const float *at)
+/* The square as the camera stands now, around `at`, where the target is seen: four sides of TG_SAMPLES pairs. */
+static void tg_lay(const tg_mark *m, const float *at, const view_lens *lens, los_overlay_point out[4][TG_SAMPLES*2])
 {
-    float u = g_od_units, axes[4], ground = at[2], pixel = view_pixel(&g_od_lens,at[0],at[1],at[2]);
-    int flying = od_height(at[0],at[1],&ground) == 1 && at[2]-ground > u*TG_FLYING_M;
-    float half = u*TG_HALF_M, stroke = od_half(at[0],at[1],at[2],u*TG_STROKE_M,TG_STROKE_PX);
+    float u = los_units_per_metre(), axes[4], pixel = view_pixel(lens,at[0],at[1],at[2]), wide = (float)g_orders_target_width/100;
+    int shape = g_world.ready && g_world.battle == g_los_battle;
+    /* the ground: from the copy of the world, else the slope the producer found around the target */
+    #define TG_GROUND(x,y) (shape ? los_world_height(x,y) : m->known ? m->ground+m->slope[0]*((x)-m->at[0])+m->slope[1]*((y)-m->at[1]) : LOS_WORLD_NONE)
+    float ground = TG_GROUND(at[0],at[1]);
+    int flying = ground < LOS_WORLD_NONE && at[2]-ground > u*TG_FLYING_M;
+    float half = u*TG_HALF_M, stroke = u*TG_STROKE_M*wide;
+    if (pixel*TG_STROKE_PX*wide > stroke) stroke = pixel*TG_STROKE_PX*wide;
+    if (stroke > u*TG_STROKE_M*wide*OD_MAX_ZOOM) stroke = u*TG_STROKE_M*wide*OD_MAX_ZOOM;
     if (pixel*TG_HALF_PX > half) half = pixel*TG_HALF_PX;
     if (half > u*TG_HALF_M*OD_MAX_ZOOM) half = u*TG_HALF_M*OD_MAX_ZOOM;
     view_axes(axes);
@@ -51,20 +58,75 @@ static void tg_square(od_frame *f, const float *at)
         /* along: the side's direction; out: away from the target; upright on screen at any map rotation */
         float sign = side & 1 ? -1.0f : 1.0f;
         const float *a = side < 2 ? axes : axes+2, *o = side < 2 ? axes+2 : axes;
-        if (!od_room(f,TG_SAMPLES)) return;
-        od_strip *s = &f->strip[f->h.strips++]; s->kind = OD_AS_IS;
-        s->start = f->h.next; s->pairs = TG_SAMPLES; s->colour = co_argb(TG_ALPHA,CO_TARGET);
         for (u32 i = 0; i < TG_SAMPLES; i++) {
             /* two sides reach over the corners, the other two stop at them: nothing is drawn twice */
             float reach = side < 2 ? half+stroke : half-stroke, t = reach*((float)i/(TG_SAMPLES-1)*2-1);
-            float x = at[0]+o[0]*sign*half+a[0]*t, y = at[1]+o[1]*sign*half+a[1]*t, z = at[2];
-            if (!flying && od_height(x,y,&z) != 1) z = at[2];
+            float x = at[0]+o[0]*sign*half+a[0]*t, y = at[1]+o[1]*sign*half+a[1]*t, z = flying ? at[2] : TG_GROUND(x,y);
+            if (!(z < LOS_WORLD_NONE)) z = at[2];
             /* left, then right of the direction walked, so that every side faces up as the ribbons do */
             float nx = -a[1]*stroke, ny = a[0]*stroke;
-            od_point(&f->p[f->h.next++],x+nx,y+ny,z,1);
-            od_point(&f->p[f->h.next++],x-nx,y-ny,z,1);
+            od_point(&out[side][i*2],x+nx,y+ny,z,1);
+            od_point(&out[side][i*2+1],x-nx,y-ny,z,1);
         }
     }
+    #undef TG_GROUND
+}
+
+/* Render thread, in every frame: the simulation moves a target five times a second, the square goes with its model. */
+static void tg_at(const tg_mark *m, u32 now, float *at)
+{
+    static mk_copy copy[MK_MOST];
+    float ground; int grounded;
+    if (m->slot >= MK_MOST || !los_mark_place_of(&g_mks[m->slot],&copy[m->slot],m->id,now,at,&ground,&grounded)) memcpy(at,m->at,12);
+}
+static int tg_draw(void *batch, const od_frame *f, const view_lens *lens, u32 *quads)
+{
+    u32 now = GetTickCount(), ink = co_argb(TG_ALPHA,CO_TARGET), colour[4] = {ink,ink,ink,ink};
+    for (u32 i = 0; i < f->h.targets; i++) {
+        static los_overlay_point side[4][TG_SAMPLES*2];
+        float at[3];
+        tg_at(&f->target[i],now,at); tg_lay(&f->target[i],at,lens,side);
+        for (u32 k = 0; k < 4; k++) for (u32 s = 0; s+1 < TG_SAMPLES; s++) if (!od_add_quad(batch,&side[k][s*2],colour,quads)) return 0;
+    }
+    return 1;
+}
+
+/* The follower of target id, a free one if it has none yet; 0 with none left. Those not asked for in a refresh are freed (tg_rest). */
+static u32 g_tg_used[MK_MOST];
+static u32 tg_slot(u32 id, u32 tick)
+{
+    u32 spare = 0;
+    for (u32 i = 1; i < MK_MOST; i++) {
+        if (g_mks[i].n && g_mks[i].id == id) { g_tg_used[i] = tick; return i; }
+        if (!g_mks[i].n && !spare) spare = i;
+    }
+    if (spare) g_tg_used[spare] = tick;
+    return spare;
+}
+static void tg_rest(u32 tick, int all)
+{
+    u32 used = 1;
+    for (u32 i = 1; i < MK_MOST; i++) {
+        if (g_mks[i].n && (all || g_tg_used[i] != tick)) los_mark_drop(&g_mks[i]);
+        if (g_mks[i].n) used = i+1;
+    }
+    g_mk_used = used;
+}
+static void tg_forget(void) { if (g_tg_n || g_mk_used > 1) tg_rest(0,1); g_tg_n = 0; }
+
+static void tg_follow(od_frame *f, u32 id, const float *at, u32 tick)
+{
+    if (f->h.targets == TG_MAX) return;
+    tg_mark *m = &f->target[f->h.targets];
+    m->id = id; memcpy(m->at,at,12); m->slope[0] = m->slope[1] = 0;
+    m->known = od_height(at[0],at[1],&m->ground) == 1;
+    if (m->known && !(g_world.ready && g_world.battle == g_los_battle)) for (u32 k = 0; k < 2; k++) {
+        float by = g_od_units*TG_HALF_M, a, b;
+        if (od_height(at[0]+(k ? 0 : by),at[1]+(k ? by : 0),&a) == 1 && od_height(at[0]-(k ? 0 : by),at[1]-(k ? by : 0),&b) == 1) m->slope[k] = (a-b)/(2*by);
+    }
+    m->slot = tg_slot(id,tick);
+    if (m->slot) los_mark_note(&g_mks[m->slot],id,at,tick); else m->slot = MK_MOST;
+    f->h.targets++;
 }
 
 /* The tracked units are up to date: those selected now have seen == tick. */
@@ -84,7 +146,7 @@ static void tg_update(od_frame *f, u32 team, u32 tick)
         if (k < i) continue;                       /* one square, however many fire at it */
         const u8 *owner = od_owner(id);
         if (!mapped_ptr(owner,0x60) || ar_relation(team,*(const u32 *)(owner+0x5C)) != 2 || !od_target_position(id,team,at)) continue;
-        tg_square(f,at);
+        tg_follow(f,id,at,tick);
         if (logged < 8) {
             logged++;
             sbuf b = SBUF(120);
@@ -92,4 +154,5 @@ static void tg_update(od_frame *f, u32 team, u32 tick)
             sb_log(&b);
         }
     }
+    tg_rest(tick,0);
 }

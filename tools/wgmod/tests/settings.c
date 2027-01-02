@@ -44,6 +44,7 @@ static HANDLE GetModuleHandleA(const char *n) { (void)n; return 0; }
 static void *GetProcAddress(HANDLE h, const char *n) { (void)h; (void)n; return 0; }
 static int g_panel_redraw = 1;
 static int g_los_true_colours = 1;
+static u32 g_los_weapons_width = 100, g_los_armor_width = 100, g_los_optics_width = 100, g_los_stealth_width = 100, g_los_name_size = 100, g_los_name_scaling, g_orders_target_width = 100;
 static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100, g_menu_scale = 150, g_orders_always_opacity = 100;
 static int g_panel_batch = 1;
 #define PANEL_NO_GAME
@@ -636,6 +637,15 @@ int main(void)
     show((float[4]){20, 840, 620, 1500}, 1, 1, ST_SIGHT, ST_UP0+(int)opacity, (int)opacity, 0);
     show((float[4]){650, 840, 1250, 1500}, 1, 1, ST_ALERTS, ST_NONE, -1, 1);
     save("build/settings.ppm");
+    /* RANGES, from the top and from the end, with the column as full as it gets */
+    g_los_overlay = 1; g_st_want[los] = 1;
+    for (int k = 0; k < 2; k++) {
+        st_layout r; static const float seen[4] = {25, 25, 802, 627}, whole[4] = {0, 0, 827, 652};
+        CHECK(st_arrange(&r, whole, seen, 1.26f, 1, ST_RANGES, k*99) && r.row[at("los",k ? "name_scaling" : "weapons_width")][2] > 0);
+        fill(0, 0, W, H, 0x5B6650);
+        pdraw d = {0, 0, r.s, 0, 0}; g_pb_n = g_pb_dropped = 0;
+        st_draw(&d, &r, ST_NONE, (int)at("colors","los_weapons"), 0, 0, 0); CHECK(!g_pb_dropped); flush(); save(k ? "build/settings-ranges-end.ppm" : "build/settings-ranges.ppm");
+    }
     /* as in a 1600x1200 or so game: the picture of the laptop's screen is 777x602 at the HUD scale 0.9 */
     static const float seen[4] = {25, 25, 802, 627}, whole[4] = {0, 0, 827, 652};
     st_remember("BOMBARD_.ttf", -1); g_los_overlay = 1; g_st_want[los] = 1; g_los_overlay_grid_metres = 100;

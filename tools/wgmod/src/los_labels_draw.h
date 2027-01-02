@@ -38,15 +38,18 @@ static int los_overlay_label_glyph(void *batch, const los_overlay_point *corners
 }
 
 static void los_glide_point(float *p, int turns);      /* los_mark.h */
-/* One caption on its four ground corners, moved along with its unit: the dark plate, then the text in rgb. */
+static void los_caption_grow(los_overlay_point *corners, float width, const float *middle);
+/* One caption on its four ground corners, moved along with its unit: the dark plate, then the text in rgb. origin: the middle
+ * of its ring, where the frame has it. */
 static int los_overlay_draw_label(void *batch, const los_overlay_point *at, const char *text,
-                                  u32 rgb, u32 *quads)
+                                  u32 rgb, const float *origin, u32 *quads)
 {
     los_overlay_point corners[4];
     for (u32 i = 0; i < 4; i++) { corners[i] = at[i]; if (los_overlay_surface(&at[i])) los_glide_point(corners[i].position,0); }
     const pf_size *font = &pf_sizes[14-PF_MIN_PX];
     for (u32 i = 0; i < 4; i++) if (!los_overlay_surface(&corners[i])) return 1;
-    float width = los_overlay_label_width(text), pen = 3;
+    float width = los_overlay_label_width(text), pen = 3, middle[3] = {origin[0],origin[1],0};
+    los_glide_point(middle,0); los_caption_grow(corners,width,middle);
     if (!los_overlay_label_rect(batch,corners,width,0,0,width,LOS_OVERLAY_LABEL_HEIGHT,GP_ARGB(GP_BLOCK_4),0,quads)) return 0;
     rgb &= 0xFFFFFF;
     for (; *text; text++) {
@@ -62,6 +65,6 @@ static int los_overlay_draw_labels(void *batch, const los_overlay_frame *frame, 
     for (u32 ring = 0; ring < frame->header.detection.count; ring++)
         if (!los_overlay_draw_label(batch,&frame->labels[ring*4],
                 los_ring_label(&frame->header.detection,ring),
-                los_ring_colour(&frame->header.detection,ring),quads)) return 0;
+                los_ring_colour(&frame->header.detection,ring),frame->header.origin,quads)) return 0;
     return 1;
 }

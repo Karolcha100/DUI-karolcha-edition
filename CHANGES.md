@@ -148,7 +148,9 @@ the resupply radius and the ruler.
 - The defaults are the colours from before, except fast move (dark blue `1E2894`), reverse (violet `9A3DFF`) and attack-move (amber
   `FFB000`), which the edition's owner picked in the game. The artillery ring's darker and lighter shades follow the one picked; the ring
   itself is a brighter blue (an ally's: green), as the label colour it had is nearly black once it is shown as it is.
-- Detection rings and weapon rings keep their colours, which carry a meaning. Tried in the game, on Linux.
+- Tried in the game, on Linux.
+- Since v1.0-karolcha.13 detection rings and weapon rings have theirs too, on the tab RANGES with the widths of their lines, the
+  size of their names and the look of the square around targets. The defaults are the game's colours from before.
 
 **Markers readable from afar** (`[artillery] text_size`, `text_scaling`, `[aircraft] bomb_text_size`, `bomb_text_scaling`; 120 % and 50 %). The text of salvo and bombing markers had a fixed size on the ground and was
 a few pixels high from a high camera. Now it grows as the camera goes up, at 100 % scaling enough for a least size on screen, and is drawn

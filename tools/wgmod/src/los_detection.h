@@ -12,15 +12,12 @@ static const float *g_los_stealth_distance_scale = (const float *)0x2026264;
 static const float g_los_reference_stealth[5] = {1,1.5f,2,2.5f,3};
 static const float g_los_reference_optics[6] = {40,60,80,120,170,220};
 
-/* Stock UI text palette: Poor/Bad red, Medium orange, Good/Very Good green,
+/* [colors] los_poor.. los_best, as the stock UI's text palette has them: Poor/Bad red, Medium orange, Good/Very Good green,
  * Exceptional cyan-blue. Stored as the mesh's ARGB, not UI RGBA. */
 static u32 los_detection_colour(u32 mode, u32 index)
 {
-    static const u32 stealth[5] = {GP_ARGB(GP_TEXT_6),GP_ARGB(GP_TEXT_3),GP_ARGB(GP_TEXT_12),GP_ARGB(GP_TEXT_12),
-                                   GP_ARGB(GP_TEXT_9)};
-    static const u32 optics[6] = {GP_ARGB(GP_TEXT_6),GP_ARGB(GP_TEXT_6),GP_ARGB(GP_TEXT_3),GP_ARGB(GP_TEXT_12),
-                                  GP_ARGB(GP_TEXT_12),GP_ARGB(GP_TEXT_9)};
-    return mode == LOS_MODE_EXPOSURE ? optics[index] : stealth[index];
+    static const u8 stealth[5] = {CO_POOR,CO_MEDIUM,CO_GOOD,CO_GOOD,CO_BEST}, optics[6] = {CO_POOR,CO_POOR,CO_MEDIUM,CO_GOOD,CO_GOOD,CO_BEST};
+    return co_argb(0xFF,mode == LOS_MODE_EXPOSURE ? optics[index] : stealth[index]);
 }
 
 static int los_detection_prepare(los_detection_profile *out, u32 mode, const u8 *unit,
@@ -28,6 +25,7 @@ static int los_detection_prepare(los_detection_profile *out, u32 mode, const u8 
 {
     memset(out,0,sizeof *out);
     out->mode = mode;
+    out->width = mode == LOS_MODE_EXPOSURE ? g_los_stealth_width : g_los_optics_width;     /* the rings' lines; a lone ring has its own */
     float scale = *g_los_stealth_distance_scale, visibility = 0;
     if (!los_finite(scale) || scale <= 0) return 0;
     if (mode == LOS_MODE_EXPOSURE) {

@@ -3,6 +3,13 @@
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
 ## Next version
+- **A RANGES tab** for the rings around a unit:
+  - the **width and colour** of weapon ranges, optics, stealth, front armor and the spotting range. The first weapon has the colour you pick, the others darker shades of it. Optics and stealth have a colour for each name: bad and poor, medium, good, exceptional
+  - the **size of the names** on the rings, and how much they grow when you zoom out (`[los] name_size`, `name_scaling`)
+  - the width and colour of the **square around targets** (`[orders] target_width`)
+  - as it comes, everything looks as before. The ring "Spotting range", the front armor cone, the resupply radius and the square moved here from SIGHT and COLORS
+- **The square around targets moves smoothly** with its target. It used to jump five times a second.
+- Fixed: the rings around a **plane** jumped instead of moving with it.
 - Fixed: with many helicopters on the move, their lines in the air flickered and broke into pieces while the camera moved.
 
 ## v1.0-karolcha.12

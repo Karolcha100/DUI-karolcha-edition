@@ -128,19 +128,23 @@ enum { OD_AS_IS, OD_LINE, OD_HEAD, OD_RING };
 typedef struct { u32 start, pairs, colour; u8 kind, look, arrow; float at[3], zoom, most, end, half, px, scale; } od_strip;
 /* strips [0,orders) are orders', [orders,rings) artillery's, [rings,air) aircraft's and the rest the ruler's; texts
  * [0,ring_texts) artillery's, [ring_texts,air_texts) aircraft's, the rest the ruler's */
-typedef struct { u32 tick, strips, next, sequence, texts, orders, rings, ring_texts, air, air_texts; } od_header;
+typedef struct { u32 tick, strips, next, sequence, texts, orders, rings, ring_texts, air, air_texts, targets; } od_header;
 /* How a caption is sized. base: world units per layout unit (the layout is the 14 px font's) before it grows; size: percent, in
  * base already; scaling: percent of the growth that it takes to stay readable, 0 leaves it a fixed size on the ground.
  * edge: how far from the marker's centre the text starts, which its growth leaves alone. */
 typedef struct { float at[3], axes[4], base, edge; u32 size, scaling; } ar_caption;
 /* px, tall: what c was laid out with; fit.base 0: it stays as it is (artillery.h). */
 typedef struct { los_overlay_point c[4]; u32 plate, rgb[3]; char s[24]; u8 colour[24]; float px, tall; ar_caption fit; } od_text;
+#define TG_MAX 64
+/* An enemy that gets a square (targets.h): where the simulation has it, the ground there, and which follower knows its model. */
+typedef struct { u32 id, slot; float at[3], ground, slope[2]; int known; } tg_mark;
 typedef struct {
     od_header h;
     od_strip strip[OD_MAX_STRIPS];
     los_overlay_point p[OD_MAX_POINTS];    /* each strip: left/right pairs, state 1 = drawable */
     float back[OD_MAX_POINTS/2];           /* by pair: OD_LINE */
     od_text text[OD_MAX_TEXTS];
+    tg_mark target[TG_MAX];
 } od_frame;
 static od_frame g_od_work, g_od_published, g_od_render;
 static volatile u32 g_od_exchange;
@@ -951,6 +955,9 @@ static int g_ct_ok;   /* the scan's code is the one contacts.h comes from */
 #include "incoming.h"
 #include "queued.h"
 #include "ruler.h"
+
+#include "los_mark.h"
+static int od_add_quad(void *batch, const los_overlay_point *p, const u32 *colour, u32 *quads);
 #include "targets.h"
 
 /* [orders] always: every own unit is tracked, found through its stack module as ar_scan does. */
@@ -980,6 +987,7 @@ static void od_copy_frame(od_frame *to, const od_frame *from)
     memcpy(to->p,from->p,from->h.next*sizeof from->p[0]);
     memcpy(to->back,from->back,from->h.next/2*sizeof from->back[0]);
     memcpy(to->text,from->text,from->h.texts*sizeof from->text[0]);
+    memcpy(to->target,from->target,from->h.targets*sizeof from->target[0]);
 }
 
 static void od_publish(u32 tick)
@@ -1043,7 +1051,7 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
     }
     if (g_orders_always) od_track_all(tick,player);
     qr_begin();
-    if (g_orders_targets && g_tg_ok) tg_update(f,team,tick); else g_tg_n = 0;
+    if (g_orders_targets && g_tg_ok) tg_update(f,team,tick); else tg_forget();
     if (g_orders_incoming && g_in_ok) { in_scan(player,tick); in_draw(f,player); } else g_in_n = 0;
     for (u32 i = 0; i < g_od_tracked;) {
         od_track *t = &g_od_track[i];
@@ -1060,7 +1068,6 @@ static void od_orders(void *cursor, od_frame *f, u32 tick)
     }
 }
 
-#include "los_mark.h"
 static void sk_update(const u8 *cursor);
 static const float *los_mouse(const void *cursor);      /* los.h */
 
@@ -1075,9 +1082,9 @@ static void od_update(void *cursor)
     int aircraft = g_air_ok && (g_air_bombs || g_air_path || g_air_heli_path || g_air_alert);
     int contacts = g_ct_ok && g_uw[UW_EYES].count;
     u32 mark_of = los_mark_unit();
-    g_mk_wanted = mark_of != 0xFFFFFFFFu;
+    g_mk_wanted = mark_of != 0xFFFFFFFFu || (g_orders && g_tg_n);
     u32 tick = GetTickCount();
-    if (g_mk_wanted) { WG_GUARD(WF_RULER) { los_mark_track(mark_of,tick); } }
+    if (mark_of != 0xFFFFFFFFu) { WG_GUARD(WF_RULER) { los_mark_track(mark_of,tick); } }
     int drawing = g_sk_ok && (g_sk_on || g_sk_strokes);
     if (drawing) { WG_GUARD(WF_DRAW) { sk_update(cursor); } }
     if (!g_orders && !g_artillery && !aircraft && !contacts && !g_rule_on && !drawing) return;
@@ -1085,15 +1092,15 @@ static void od_update(void *cursor)
     g_od_last = tick;
     od_log_once(OD_DIAG_PRODUCER,"dui: orders: producer reached\n");
     od_frame *f = &g_od_work;
-    f->h.strips = f->h.next = f->h.texts = f->h.orders = f->h.rings = f->h.ring_texts = f->h.air = f->h.air_texts = 0;
+    f->h.strips = f->h.next = f->h.texts = f->h.orders = f->h.rings = f->h.ring_texts = f->h.air = f->h.air_texts = f->h.targets = 0;
     view_lens_get(&g_od_lens,tick);
     g_od_queries = 0;   /* one budget per refresh, shared by both producers */
     g_od_round.player = 0;
     WG_GUARD(OD_OWNER) { od_round_begin(); }
-    if (!g_od_round.player) { od_match_over(); od_publish(tick); return; }
+    if (!g_od_round.player) { od_match_over(); tg_forget(); od_publish(tick); return; }
     if (g_od_round_also) g_od_round_also();
     if (g_orders) { WG_GUARD(WF_ORDERS) { od_orders(cursor,f,tick); } }
-    else g_od_tracked = 0;
+    else { g_od_tracked = 0; tg_forget(); }
     f->h.orders = f->h.strips;
     if (g_artillery) {
         WG_GUARD(WF_ARTILLERY) { ar_update(f,g_od_round.world,g_od_round.player,g_od_round.team,tick); }
@@ -1479,7 +1486,7 @@ static void od_render(void *batch)
         __sync_lock_release(&g_od_exchange);
     }
     if (sk_shown()) { WG_GUARD(WF_DRAW) { sk_render(batch); } }
-    if ((f->h.strips || f->h.texts) && GetTickCount()-f->h.tick <= OD_EXPIRY_MS) {
+    if ((f->h.strips || f->h.texts || f->h.targets) && GetTickCount()-f->h.tick <= OD_EXPIRY_MS) {
         od_log_once(OD_DIAG_RENDER,"dui: orders: render received order lines\n");
         g_od_pull = view_eye(g_od_eye,GetTickCount());
         od_sight_get(&g_od_sight,GetTickCount()); g_od_pieces = 0;
@@ -1501,6 +1508,7 @@ static void od_render(void *batch)
             WG_GUARD(WF_ORDERS) {
                 for (u32 i = f->h.orders; i-- > 0;)
                     if (!od_draw_strip(batch,f,&f->strip[i],&quads)) { quads = 0; break; }
+                if (!tg_draw(batch,f,&g_od_sight.lens,&quads)) quads = 0;
             }
         }
         if (g_artillery) {

@@ -42,6 +42,7 @@ typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 0; }
 enum { LOS_LOW, LOS_MEDIUM, LOS_HIGH }; static u32 g_los_precision = LOS_HIGH; static u32 g_los_pictures = 100; static u32 g_los_spots_width = 100, g_los_threads = 1, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_smooth, g_los_overlay, g_los_several = 1, g_los_end_ring, g_los_mark_unit = 1; enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH }; static u32 g_los_mode = LOS_GRID, g_los_range_m;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
+static u32 g_los_weapons_width = 100, g_los_armor_width = 100, g_los_optics_width = 100, g_los_stealth_width = 100, g_los_name_size = 100, g_los_name_scaling, g_orders_target_width = 100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
 static u32 g_orders_always_opacity = 100;
@@ -1910,6 +1911,20 @@ static void check_extra_features(void)
         CHECK(los_weapon_ring_colour(&invalid.rings[0]) == 0xFFFFFFFF &&
               los_weapon_ring_colour(&invalid.rings[1]) == 0xFFFFFFFF &&
               los_weapon_ring_colour(&invalid.rings[2]) == 0xFFBABABA);
+        g_co[CO_WEAPONS] = 0xFF8000;      /* another colour: the same shades of it */
+        CHECK(los_weapon_ring_colour(&invalid.rings[0]) == 0xFFFF8000 && los_weapon_ring_colour(&invalid.rings[2]) == 0xFFBA5E00);
+        g_co[CO_WEAPONS] = g_co_default[CO_WEAPONS];
+        {   /* another width is another frame */
+            los_extras_header wide = invalid; CHECK(los_extras_equal(&wide,&invalid)); wide.width = 250; CHECK(!los_extras_equal(&wide,&invalid));
+            g_los_weapons_width = 250; g_los_armor_width = 50; CHECK(los_extras_prepare(&wide,shooter,LOS_CONTROL_WEAPONS) && wide.width == 250 && wide.cone == 50);
+            g_los_weapons_width = g_los_armor_width = 100;
+        }
+        /* optics and stealth: the game's own colours until others are picked, each by its name */
+        CHECK(los_detection_colour(LOS_MODE_SPOTTING,0) == GP_ARGB(GP_TEXT_6) && los_detection_colour(LOS_MODE_SPOTTING,1) == GP_ARGB(GP_TEXT_3) &&
+              los_detection_colour(LOS_MODE_SPOTTING,3) == GP_ARGB(GP_TEXT_12) && los_detection_colour(LOS_MODE_SPOTTING,4) == GP_ARGB(GP_TEXT_9) &&
+              los_detection_colour(LOS_MODE_EXPOSURE,1) == GP_ARGB(GP_TEXT_6) && los_detection_colour(LOS_MODE_EXPOSURE,2) == GP_ARGB(GP_TEXT_3) &&
+              los_detection_colour(LOS_MODE_EXPOSURE,5) == GP_ARGB(GP_TEXT_9));
+        g_co[CO_GOOD] = 0x123456; CHECK(los_detection_colour(LOS_MODE_EXPOSURE,4) == 0xFF123456); g_co[CO_GOOD] = g_co_default[CO_GOOD];
         set_weapon_name(1,long_name);
         CHECK(los_extras_prepare(&invalid,shooter,LOS_CONTROL_WEAPONS) &&
               same_text(invalid.names[1],"Mistral Ete-2"));

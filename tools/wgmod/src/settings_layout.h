@@ -16,8 +16,8 @@
 
 enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR, ST_SOUND, ST_ARROW, ST_CELLS, ST_MODES, ST_BUTTON, ST_INFO };
 enum { ST_LIVE, ST_HOOKED };
-enum { ST_START, ST_PANELS, ST_LABELS, ST_SIGHT, ST_ORDERS, ST_STRIKES, ST_ALERTS, ST_LOG, ST_ARROWS, ST_COLORS, ST_SOUNDS, ST_DEV, ST_SUBS };
-static const char *const g_st_subs[ST_SUBS] = {"START","PANELS","LABELS","SIGHT","ORDERS","STRIKES","ALERTS","LOG","ARROWS","COLORS","SOUNDS","DEV"};
+enum { ST_START, ST_PANELS, ST_LABELS, ST_SIGHT, ST_RANGES, ST_ORDERS, ST_STRIKES, ST_ALERTS, ST_LOG, ST_ARROWS, ST_COLORS, ST_SOUNDS, ST_DEV, ST_SUBS };
+static const char *const g_st_subs[ST_SUBS] = {"START","PANELS","LABELS","SIGHT","RANGES","ORDERS","STRIKES","ALERTS","LOG","ARROWS","COLORS","SOUNDS","DEV"};
 /* DEV is the last, and only there when START has it switched on. */
 static int st_subs(void) { return g_dev_tab ? ST_SUBS : ST_SUBS-1; }
 /* The tabs with RESET THIS TAB and its dots. */
@@ -161,8 +161,6 @@ static const st_row g_st_rows[] = {
     ST_STEPS(ST_SIGHT,0,"los","budget_us","Time per frame","More makes it follow faster and may lower the frame rate.",ST_THOUSANDTHS,g_los_overlay_budget,&g_los_overlay,0," ms",1000,10000,1000),
     ST_STEPS(ST_SIGHT,0,"los","opacity","Shading strength","Hidden ground only; rings and outlines stay as they are.",ST_PERCENT,g_los_overlay_opacity,&g_los_overlay,0,0,10,100,10),
     ST_LIST(ST_SIGHT,0,"los","grid_m","Grid spacing","The grid over hidden ground.",ST_METRES,g_los_overlay_grid_metres,&g_los_overlay,"OFF",0,8,0,25,50,100,200,250,500,1000),
-    ST_STEPS(ST_SIGHT,"RING AT THE SPOTTING RANGE","los","spots_width","Width of its line","How far the unit itself spots, where the drawing goes on past that. 100% is 4 m on the ground.",ST_PERCENT,g_los_spots_width,&g_los_overlay,0,0,50,500,50),
-    ST_TINT(ST_SIGHT,0,"colors","los_spotting","Its colour","Of the line and its name.",CO_SPOTS,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,"WHEN AND WHOSE","los","alt_double_tap","Double-tap left Alt keeps it open","Double-tap again to close it.",ST_LIVE,g_los_alt_double_tap,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,0,"los","several","With several units selected","Shows what one of them sees; Tab goes to the next stack. Off: follows the mouse.",ST_LIVE,g_los_several,&g_los_overlay),
     ST_SWITCH(ST_SIGHT,0,"rail","wide","Layers always on the rail","A second column: a layer clicked on stays on for the selected unit without Alt.",ST_LIVE,g_rail_wide,&g_rail_redraw),
@@ -170,11 +168,29 @@ static const st_row g_st_rows[] = {
     ST_STEPS(ST_SIGHT,0,"los","mark_size","Size of the ring","Of the double ring, near and far.",ST_PERCENT,g_los_mark_size,&g_los_mark_unit,0,0,50,300,10),
     ST_STEPS(ST_SIGHT,0,"los","mark_scaling","Ring grows with distance","100%: stays as large when you zoom out. 0%: shrinks with the ground.",ST_PERCENT,g_los_mark_scaling,&g_los_mark_unit,"0%",0,0,100,10),
 
+    ST_STEPS(ST_RANGES,"WEAPON RANGES (WPN)","los","weapons_width","Width of the lines","100% is 4 m on the ground.",ST_PERCENT,g_los_weapons_width,&g_los_overlay,0,0,50,500,50),
+    ST_TINT(ST_RANGES,0,"colors","los_weapons","Colour","Of the first weapon's rings and their names. The other weapons have darker shades of it.",CO_WEAPONS,&g_los_overlay),
+    ST_TINT(ST_RANGES,0,"colors","los_supply","Resupply radius","Of supply units, with the WPN layer.",CO_RESUPPLY,&g_los_overlay),
+    ST_STEPS(ST_RANGES,"OPTICS (OPT) AND STEALTH (SLT)","los","optics_width","Optics: width of the lines","100% is 4 m on the ground.",ST_PERCENT,g_los_optics_width,&g_los_overlay,0,0,50,500,50),
+    ST_STEPS(ST_RANGES,0,"los","stealth_width","Stealth: width of the lines","100% is 4 m on the ground.",ST_PERCENT,g_los_stealth_width,&g_los_overlay,0,0,50,500,50),
+    ST_TINT(ST_RANGES,0,"colors","los_poor","Bad and poor","Rings named so, in both layers.",CO_POOR,&g_los_overlay),
+    ST_TINT(ST_RANGES,0,"colors","los_medium","Medium","The ring named so, in both layers.",CO_MEDIUM,&g_los_overlay),
+    ST_TINT(ST_RANGES,0,"colors","los_good","Good and very good","Rings named so, in both layers.",CO_GOOD,&g_los_overlay),
+    ST_TINT(ST_RANGES,0,"colors","los_best","Exceptional","The ring named so, in both layers.",CO_BEST,&g_los_overlay),
+    ST_STEPS(ST_RANGES,"RING AT THE SPOTTING RANGE","los","spots_width","Width of its line","How far the unit itself spots, where the drawing goes on past that. 100% is 4 m on the ground.",ST_PERCENT,g_los_spots_width,&g_los_overlay,0,0,50,500,50),
+    ST_TINT(ST_RANGES,0,"colors","los_spotting","Its colour","Of the line and its name.",CO_SPOTS,&g_los_overlay),
+    ST_STEPS(ST_RANGES,"FRONT ARMOR (FA)","los","armor_width","Width of the lines","100% is 4 m on the ground.",ST_PERCENT,g_los_armor_width,&g_los_overlay,0,0,50,500,50),
+    ST_TINT(ST_RANGES,0,"colors","los_armor","Colour","Of the cone in front of the unit.",CO_ARMOR,&g_los_overlay),
+    ST_STEPS(ST_RANGES,"NAMES ON THE RINGS","los","name_size","Text size","Of weapons, optics, stealth and the spotting range. Small rings keep theirs small.",ST_PERCENT,g_los_name_size,&g_los_overlay,0,0,50,300,10),
+    ST_STEPS(ST_RANGES,0,"los","name_scaling","Text grows with distance","100%: stays readable when you zoom out. 0%: shrinks with the ground.",ST_PERCENT,g_los_name_scaling,&g_los_overlay,"0%",0,0,100,10),
+    ST_STEPS(ST_RANGES,"SQUARE AROUND TARGETS","orders","target_width","Width of its line","On the ground, and the least width on the screen from afar.",ST_PERCENT,g_orders_target_width,&g_orders_targets,0,0,50,500,50),
+    ST_TINT(ST_RANGES,0,"colors","target","Its colour","Around enemies the selected units are firing at. Switched on under ORDERS.",CO_TARGET,&g_orders_targets),
+
     ST_SWITCH(ST_ORDERS,0,"orders","enabled","Orders of selected units","The current order's route, then the queued ones.",ST_HOOKED,g_orders,&g_los_overlay),
     ST_SWITCH(ST_ORDERS,0,"orders","always","Orders of all your units, always","Routes and arrows stay when nothing is selected.",ST_LIVE,g_orders_always,&g_orders),
     ST_STEPS(ST_ORDERS,0,"orders","always_opacity","Strength when not selected","Lower values make the orders of units that are not selected fainter.",ST_PERCENT,g_orders_always_opacity,&g_orders_always,0,0,20,100,10),
     ST_SWITCH(ST_ORDERS,0,"orders","queued_routes","Shift orders along their route","The way the unit will take, by road for a fast move. Off: straight lines.",ST_LIVE,g_orders_queued_routes,&g_orders),
-    ST_SWITCH(ST_ORDERS,"ALSO SHOW","orders","targets","Square around their targets","A red square around the enemies the selected units are firing at, while your side sees them.",ST_LIVE,g_orders_targets,&g_orders),
+    ST_SWITCH(ST_ORDERS,"ALSO SHOW","orders","targets","Square around their targets","Around the enemies the selected units are firing at, while your side sees them. Its look is set under RANGES.",ST_LIVE,g_orders_targets,&g_orders),
     ST_SWITCH(ST_ORDERS,0,"orders","incoming","Bought units on their way","A dashed arrow, blue or red as your side, from where they will enter to where you sent them.",ST_LIVE,g_orders_incoming,&g_orders),
 
     ST_SWITCH(ST_STRIKES,"ARTILLERY","artillery","enabled","Artillery markers","Your own and allied salvos: aim, rounds in the air, rounds landed.",ST_HOOKED,g_artillery,&g_los_overlay),
@@ -240,18 +256,15 @@ static const st_row g_st_rows[] = {
     ST_TINT(ST_COLORS,0,"colors","evacuate","Evacuate","The circle where a plane is sent home.",CO_EVACUATE,&g_orders),
     ST_TINT(ST_COLORS,0,"colors","supply","Supply","On the way to resupply.",CO_SUPPLY,&g_orders),
     ST_TINT(ST_COLORS,0,"colors","other","Any other order","Orders without a colour of their own.",CO_OTHER,&g_orders),
-    ST_TINT(ST_COLORS,"TARGETS AND BOUGHT UNITS","colors","target","Square around targets","Enemies the selected units are firing at.",CO_TARGET,&g_orders_targets),
-    ST_TINT(ST_COLORS,0,"colors","bought_blue","Bought units, left side","When your team is on the left of the score.",CO_BOUGHT_BLUE,&g_orders_incoming),
+    ST_TINT(ST_COLORS,"BOUGHT UNITS","colors","bought_blue","Bought units, left side","When your team is on the left of the score.",CO_BOUGHT_BLUE,&g_orders_incoming),
     ST_TINT(ST_COLORS,0,"colors","bought_red","Bought units, right side","When your team is on the right of the score.",CO_BOUGHT_RED,&g_orders_incoming),
     ST_TINT(ST_COLORS,"AIRCRAFT AND ARTILLERY","colors","plane_path","Planes' flight paths","The dashes along their planned path.",CO_PLANE,&g_air_path),
     ST_TINT(ST_COLORS,0,"colors","helicopter_path","Helicopters' paths","The dashes in the air, Shift orders included.",CO_HELICOPTER,&g_air_heli_path),
     ST_TINT(ST_COLORS,0,"colors","bombs","Bombing markers","The X, and the bombs under it.",CO_BOMBS,&g_air_bombs),
     ST_TINT(ST_COLORS,0,"colors","salvo_own","Your artillery","The ring of your salvos. Its darker and lighter shades follow.",CO_SALVO_OWN,&g_artillery),
     ST_TINT(ST_COLORS,0,"colors","salvo_ally","Allies' artillery","The ring of their salvos. Its darker and lighter shades follow.",CO_SALVO_ALLY,&g_artillery),
-    ST_TINT(ST_COLORS,"LINE OF SIGHT","colors","los_hidden","Hidden ground","The shading and the grid. Their strength is set under SIGHT.",CO_GRID,&g_los_overlay),
+    ST_TINT(ST_COLORS,"LINE OF SIGHT","colors","los_hidden","Hidden ground","The shading and the grid. Their strength is set under SIGHT, the rings under RANGES.",CO_GRID,&g_los_overlay),
     ST_TINT(ST_COLORS,0,"colors","los_edge","Edge of sight","The line between seen and hidden ground.",CO_EDGE,&g_los_overlay),
-    ST_TINT(ST_COLORS,0,"colors","los_armor","Front armor cone","The FA layer.",CO_ARMOR,&g_los_overlay),
-    ST_TINT(ST_COLORS,0,"colors","los_supply","Resupply radius","Of supply units, with the WPN layer.",CO_RESUPPLY,&g_los_overlay),
     ST_TINT(ST_COLORS,0,"colors","ruler","Ruler","The line and the distance at its end.",CO_RULER,&g_los_overlay),
     ST_TINT(ST_COLORS,0,"colors","los_unit","Ring around the unit shown","With several units selected, the one the line of sight is from.",CO_SIGHT_UNIT,&g_los_mark_unit),
     ST_TINT(ST_COLORS,"DRAWING ON THE MAP","colors","draw_1","Colour 1","Of the DRAW toolbox. What is already drawn with it changes too.",CO_DRAW_1,&g_rail_draw),
@@ -377,7 +390,7 @@ static int st_is_main(u32 i)
 #define ST_HEAD   36
 #define ST_LOAD   24     /* how much the settings cost, under the title */
 #define ST_TOP    (ST_HEAD+ST_LOAD)
-#define ST_SUB_H  (g_dev_tab ? 23 : 26)   /* one of the tabs in the column on the left; with DEV they stand closer, so that the page keeps its size */
+#define ST_SUB_H  (g_dev_tab ? 22 : 24)   /* one of the tabs in the column on the left; with DEV they stand closer, so that the page keeps its size */
 #define ST_SIDE   96     /* that column */
 #define ST_GROUP  24
 #define ST_ROW    30

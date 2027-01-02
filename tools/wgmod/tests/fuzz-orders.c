@@ -141,7 +141,7 @@ static void on_signal(int sig, siginfo_t *info, void *uc_)
 }
 
 #ifdef FUZZ_AIRCRAFT
-#define DRAWN 14  /* a plane's and a helicopter's dashes and arrowheads, its queued leg's, one X of two arms and their edges, a target's square */
+#define DRAWN 14  /* a plane's and a helicopter's dashes and arrowheads, its queued leg's, one X of two arms and their edges, a target's square of four */
 static void reset_world(void)
 {
     for (u32 i = 0; i < NREGIONS; i++) memset(regions[i].p,0,regions[i].n);
@@ -241,7 +241,7 @@ static int fuzz_main(int argc, char **argv)
 #else
     ar_correction base = ar_corrected(ENEMY,3);
 #endif
-    if (published()->h.strips != DRAWN || !quads_submitted || base.relation != 2 || base.sight != 2 || base.corrected != 1) {
+    if (published()->h.strips+4*published()->h.targets != DRAWN || !quads_submitted || base.relation != 2 || base.sight != 2 || base.corrected != 1) {
         printf("fuzz orders: the uncorrupted world does not exercise the code (strips %u, quads %u, relation %u, sight %u)\n",
                published()->h.strips,quads_submitted,base.relation,base.sight);
         return 1;
@@ -281,7 +281,7 @@ static int fuzz_main(int argc, char **argv)
             for (u32 k = 0; k < n; k++)
                 if (regions[i].p[k] != snapshot[i][k]) { outcome = FAULT_WRITE; fault_rip = 0; fault_addr = (unsigned long)(regions[i].p+k); break; }
         }
-        if (outcome == OK) { runs_ok++; if (published()->h.strips == DRAWN) drawn++; continue; }
+        if (outcome == OK) { runs_ok++; if (published()->h.strips+4*published()->h.targets == DRAWN) drawn++; continue; }
         runs_faulted++;
         if (outcome == HANG) { if (!hangs++) hang_seed = seed; continue; }
         if (outcome == FAULT_WRITE && fault_rip && junk_method()) { bad_calls++; continue; }

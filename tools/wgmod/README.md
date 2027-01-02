@@ -525,7 +525,7 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `aircraft.h` | Bomb markers, flight paths and enemy planes coming into sight |
 | `los_fan.h` / `los_eyes.h` / `los_builder.h` | Visibility from one line query per direction instead of one per point, also from many firing positions; quads made on a thread of their own |
 | `los_world.h` / `los_smooth.h` | `[los] mode=smooth`: a copy of the heights, zones and smoke; from it, on one to four threads (`[los] threads`), the hidden ground as one surface whose edge glides |
-| `los_mark.h` | The double ring under the unit whose sight is shown, where the game draws its model |
+| `los_mark.h` | Where the game draws the models of the unit shown and of its targets; the double ring; the size of the rings' names |
 | `incoming.h` / `queued.h` / `targets.h` / `ruler.h` / `sketch.h` | Bought units' way in; queued orders' routes; squares around the selected units' targets; the distance tool; drawing on the map |
 | `tile_names.h` | The name of the status tile under the mouse |
 | `unit_watch.h` / `contacts.h` | The units whose bell or binoculars are on; what a watched unit sees |
@@ -887,7 +887,7 @@ checks the executable's fingerprints, clicks, Tab order and how the list follows
 ### Options page
 
 A **DOSTOYEVSKY UI** tab in the top right corner of the game's options pages, inside the laptop's screen, opens the mod's
-own page, from the main menu and from the Escape menu in battle. Its tabs (START, PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS, LOG, ARROWS, COLORS, SOUNDS) hold every
+own page, from the main menu and from the Escape menu in battle. Its tabs (START, PANELS, LABELS, SIGHT, RANGES, ORDERS, STRIKES, ALERTS, LOG, ARROWS, COLORS, SOUNDS) hold every
 setting except `_red` sounds, the `[objective:...]` overrides, `[los] profile` and `[panel] font_face`, which stay in
 `dui.ini`.
 

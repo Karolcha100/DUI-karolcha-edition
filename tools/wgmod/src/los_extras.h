@@ -17,6 +17,7 @@ typedef struct { float radius; u32 weapon, minimum; } los_weapon_ring;
 typedef struct {
     u32 flags, id, tick, started, next, total, count, overflow, armor, supply, weapons;
     float origin[3], forward[2], threshold, units;
+    u32 width, cone; /* percent of 4 m: the rings' lines, the armor cone's */
     float axes[4]; /* view axes (view.h) of the captions; not part of los_extras_equal */
     los_weapon_ring rings[LOS_WEAPON_MAX_RINGS];
     char names[LOS_WEAPON_MAX][LOS_WEAPON_NAME]; /* per weapon; supply has none */
@@ -213,6 +214,7 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
     out->flags = flags & (LOS_CONTROL_WEAPONS | LOS_CONTROL_ARMOR);
     if (!out->flags) return 0;
     out->units = los_units_per_metre();
+    out->width = g_los_weapons_width; out->cone = g_los_armor_width;
     view_axes(out->axes);
     if (!unit.has_position || !(out->units > 0)) return 0;
     for (u32 i = 0; i < 3; i++) if (!los_finite(unit.position[i])) return 0;
@@ -259,7 +261,7 @@ static int los_extras_prepare(los_extras_header *out, const u8 *shooter, u32 fla
 static int los_extras_equal(const los_extras_header *a, const los_extras_header *b)
 {
     if (a->flags != b->flags || a->id != b->id || a->count != b->count || a->weapons != b->weapons ||
-        a->armor != b->armor || a->supply != b->supply ||
+        a->armor != b->armor || a->supply != b->supply || a->width != b->width || a->cone != b->cone ||
         a->units != b->units || a->threshold != b->threshold) return 0;
     for (u32 i = 0; i < 3; i++) if (!los_close(a->origin[i],b->origin[i],a->units)) return 0;
     for (u32 i = 0; i < 2; i++) if (!los_close(a->forward[i],b->forward[i],.002f)) return 0;
@@ -280,8 +282,9 @@ static void los_extras_sample(los_extras_frame *frame, u32 index)
 {
     const los_extras_header *h = &frame->header;
     los_overlay_point *p = &frame->points[index];
-    float x, y, width = h->units*2;
+    float x, y, width = h->units*2*(float)h->width/100;
     if (h->armor && index < LOS_ARMOR_POINTS) {
+        width = h->units*2*(float)h->cone/100;
         /* Fixed LOS_ARMOR_LENGTH display extent; only the opening describes armor.
          * Interpolate sin(angle), derive cos: endpoints exactly obey the live
          * sector threshold without needing inverse trig or a runtime CRT. */

@@ -37,6 +37,7 @@ typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 1; }
 enum { LOS_LOW, LOS_MEDIUM, LOS_HIGH }; static u32 g_los_precision = LOS_HIGH; static u32 g_los_pictures = 100; static u32 g_los_spots_width = 100, g_los_threads = 1, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_smooth, g_los_overlay = 1, g_los_several = 1, g_los_end_ring, g_los_mark_unit = 1; enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH }; static u32 g_los_mode = LOS_GRID, g_los_range_m;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
+static u32 g_los_weapons_width = 100, g_los_armor_width = 100, g_los_optics_width = 100, g_los_stealth_width = 100, g_los_name_size = 100, g_los_name_scaling, g_orders_target_width = 100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
 static u32 g_orders_always_opacity = 100;
@@ -415,11 +416,11 @@ static void frame_checks(void)
     /* the ring around the unit shown: it goes with the model, found by its places; on its own a step behind the simulation */
     {
         u32 was = tick, saved = g_los_authorized_id; float keep[3]; memcpy(keep,spatial[0]+0x30,12);
-        g_los_authorized_id = OWN; memset(&g_mk,0,sizeof g_mk); g_mk.id = 0xFFFFFFFFu;
+        g_los_authorized_id = OWN; memset(&g_mks[0],0,sizeof g_mks[0]); g_mks[0].id = 0xFFFFFFFFu;
         float *sim = (float *)(spatial[0]+0x30), at[3], ground; int grounded;
         static mk_copy seen; static u8 model[2][0x310] __attribute__((aligned(16)));
         for (u32 k = 0; k < 6; k++) { sim[0] = 1000+100*(float)k; sim[1] = 500; sim[2] = 20; los_mark_track(OWN,tick); if (k < 5) tick += 100; }
-        CHECK(g_mk.n == 6 && g_mk.place[0].at[0] == 1500 && los_mark_place(&seen,g_los_authorized_id,tick,at,&ground,&grounded));
+        CHECK(g_mks[0].n == 6 && g_mks[0].place[0].at[0] == 1500 && los_mark_place(&seen,g_los_authorized_id,tick,at,&ground,&grounded));
         CHECK(los_close(at[0],1395,2) && at[1] == 500);               /* 105 ms behind, between two places */
         float last = at[0];
         for (u32 k = 0; k < 11; k++) { tick += 10; CHECK(los_mark_place(&seen,g_los_authorized_id,tick,at,&ground,&grounded) && at[0] >= last && at[0]-last < 11); last = at[0]; }
@@ -434,7 +435,7 @@ static void frame_checks(void)
             los_glide_begin(OWN,origin,fore); los_glide_end();            /* seen facing x */
             fore[0] = .8f; fore[1] = .6f;
             for (u32 k = 0; k < 60; k++) {
-                tick += 10; g_mk.seen = tick; p[0] = 1480+80; p[1] = 500+60; los_glide_begin(OWN,origin,fore); los_glide_point(p,1); los_glide_end();
+                tick += 10; g_mks[0].seen = tick; p[0] = 1480+80; p[1] = 500+60; los_glide_begin(OWN,origin,fore); los_glide_point(p,1); los_glide_end();
                 CHECK(p[1] >= 500+was-.01f && p[1]-500-was < 15); was = p[1]-500;
             }
             CHECK(los_close(was,60,.5f) && los_close(p[0],1580,.5f));
@@ -444,13 +445,48 @@ static void frame_checks(void)
         *(float *)(model[0]+0x290) = 1450; *(float *)(model[0]+0x294) = 700;
         *(u32 *)(model[1]+0x280) = 2; *(float *)(model[1]+0x40) = 1400; *(float *)(model[1]+0x44) = 500; *(float *)(model[1]+0xA0) = 1500; *(float *)(model[1]+0xA4) = 500;
         *(float *)(model[1]+0x290) = 1423; *(float *)(model[1]+0x294) = 500; *(float *)(model[1]+0x298) = 21;
-        g_mk.seen = tick; los_mark_hear(model[0]); CHECK(g_mk_of_id != OWN);
-        los_mark_hear(model[1]); CHECK(g_mk_of_id == OWN && g_mk_of == model[1]);
+        g_mks[0].seen = tick; los_mark_hear(model[0]); CHECK(g_mks[0].of_id != OWN);
+        los_mark_hear(model[1]); CHECK(g_mks[0].of_id == OWN && g_mks[0].of == model[1]);
         CHECK(los_mark_place(&seen,g_los_authorized_id,tick,at,&ground,&grounded) && at[0] == 1423 && at[2] == 21);
-        los_mark_hear(model[0]); CHECK(g_mk_of == model[1]);
-        tick += 50; *(float *)(model[1]+0x290) = 1e6f; g_mk.seen = tick; los_mark_hear(model[1]); CHECK(g_mk_of_id != OWN);       /* somebody else's by now */
+        los_mark_hear(model[0]); CHECK(g_mks[0].of == model[1]);
+        tick += 50; *(float *)(model[1]+0x290) = 1e6f; g_mks[0].seen = tick; los_mark_hear(model[1]); CHECK(g_mks[0].of_id != OWN);       /* somebody else's by now */
         tick += 200; CHECK(los_mark_place(&seen,g_los_authorized_id,tick,at,&ground,&grounded) && at[0] == 1500);
         g_los_authorized_id = OWN+1; CHECK(!los_mark_place(&seen,g_los_authorized_id,tick,at,&ground,&grounded));
+        /* a plane: its steps are long and its model two of them behind, which is further than a slow unit's may be */
+        {
+            g_los_authorized_id = OWN; memset(&g_mks[0],0,sizeof g_mks[0]); g_mks[0].id = 0xFFFFFFFFu;
+            float u = los_units_per_metre(), step = 70*u, *ahead = (float *)(model[1]+0x40), *now = (float *)(model[1]+0x290), origin[3], last = 0;
+            CHECK(2*step > u*MK_FAR_M);
+            *(u32 *)(model[1]+0x280) = 1; now[1] = ahead[1] = 500; now[2] = 20;
+            for (u32 k = 0; k < 8; k++) {
+                sim[0] = 1000+step*(float)k; sim[1] = 500; sim[2] = 20; los_mark_track(OWN,tick);
+                memcpy(origin,sim,12); ahead[0] = k ? sim[0]-step : 5e6f;
+                for (u32 i = 0; i < 20; i++) {
+                    tick += 10; now[0] = sim[0]-2*step+step*(float)(i+1)/20; g_mks[0].seen = tick; los_mark_hear(model[1]);
+                    if (k < 3) { last = now[0]; continue; }
+                    float p[3] = {origin[0]+300*u,500,20};
+                    los_glide_begin(OWN,origin,0); los_glide_point(p,0); los_glide_end();
+                    CHECK(los_close(p[0]-300*u,now[0],u) && p[0]-300*u >= last-u && p[0]-300*u-last < step/10); last = p[0]-300*u;
+                }
+            }
+        }
+        /* names on rings: as laid out while nothing is asked for; larger, they keep their outer edge and stay in the ring */
+        {
+            float u = los_units_per_metre(), axes[4] = {1,0,0,1}, middle[3] = {3000,4000,0}, width = los_overlay_label_width("Bushmaster");
+            los_overlay_point c[4], was[4];
+            for (u32 small = 0; small < 2; small++) for (u32 size = 50; size <= 300; size += 50) {
+                float range = (small ? 200 : 2000)*u, outer[2];
+                for (u32 i = 0; i < 4; i++) { los_label_offset(u,range,0,"Bushmaster",axes,i,c[i].position); c[i].position[0] += middle[0]; c[i].position[1] += middle[1]; c[i].position[2] = 50; c[i].state = 1; }
+                memcpy(was,c,sizeof c); g_los_name_size = size; los_caption_grow(c,width,middle);
+                if (size == 100) { CHECK(!memcmp(was,c,sizeof c)); continue; }
+                float grown = (c[2].position[0]-c[0].position[0])/(was[2].position[0]-was[0].position[0]), high = (c[1].position[1]-c[0].position[1])/(was[1].position[1]-was[0].position[1]);
+                CHECK(los_close(grown,high,.01f) && (small ? grown <= (float)size/100+.01f && grown > .49f : los_close(grown,(float)size/100,.01f)));
+                outer[0] = was[2].position[0]-middle[0]; outer[1] = c[2].position[0]-middle[0];
+                CHECK(outer[1] < range && outer[0] < range && c[0].position[0] > middle[0]-range && c[3].state == 1);
+                for (u32 i = 0; i < 4; i++) CHECK(los_finite(c[i].position[2]) && los_close(c[i].position[2],50,200*u));
+            }
+            g_los_name_size = 100;
+        }
         /* its size: from afar it keeps mark_scaling of its size on screen */
         g_los_mark_size = 100; g_los_mark_scaling = 0; float near = los_mark_radius(.01f,1), far = los_mark_radius(10,1); CHECK(near == 19 && far == 19);
         g_los_mark_scaling = 100; CHECK(los_mark_radius(10,1) == 260); g_los_mark_scaling = 50; CHECK(los_mark_radius(10,1) == 139.5f);
