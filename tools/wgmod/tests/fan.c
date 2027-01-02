@@ -6,6 +6,7 @@
 static __thread unsigned int this_thread = 1;
 #define WG_HOST_THREAD this_thread
 #define main los_regression_main
+#define LOS_WORLD_MOST (587u*1280)      /* less than the map here: its window moves */
 #include "los.c"
 #undef main
 #include <time.h>
@@ -252,7 +253,7 @@ static void world_main(void)
     los_smooth_thread(); CHECK(!g_smooth_event); g_smooth_event = zone_map;       /* no thread here: its rounds are called */
     u32 calls = 0; float middle[3] = {0,0,0};
     while (!g_world.ready && !g_world.failed && calls < 200000) { los_world_step(middle); calls++; }
-    CHECK(g_world.ready && g_world.w == 587 && g_world.h == LOS_WORLD_SIDE && g_world_zones == LOS_ZONES_BY_POINT);
+    CHECK(g_world.ready && g_world.w == 587 && g_world.h == 1280 && g_world_zones == LOS_ZONES_BY_POINT);
     printf("world: copied in %u slices, heights %u ms, zones one by one %u ms with these mocks\n",g_world.slices,g_world.us_heights/1000,g_world.us_zones/1000);
     CHECK(!g_world.holes && g_world.slices > 10);
     static los_ground_context g;

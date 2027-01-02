@@ -684,7 +684,7 @@ static int aircraft_test(void)
             way2.n = 2; way2.loops = 0; way2.p[0][0] = 40000; way2.p[0][1] = 40000; way2.p[0][2] = 500; way2.p[1][0] = 60000; way2.p[1][1] = 40000; way2.p[1][2] = 500;
             for (u32 k = 0; k < 2; k++) {
                 u32 whole = 0, near = 0;
-                if (k) { g_world.w = g_world.h = 64; g_world.low[0] = 30000; g_world.low[1] = 20000; g_world_height = copy; g_world.battle = g_los_battle;
+                if (k) { g_world.w = g_world.h = 64; g_world.low[0] = 30000; g_world.low[1] = 20000; g_world_height = copy; g_world_most = 64*64; g_world.battle = g_los_battle;
                          for (u32 i = 0; i < 64*64; i++) copy[i] = terrain(30000+(float)(i%64)*LOS_WORLD_STEP,20000+(float)(i/64)*LOS_WORLD_STEP); g_world.ready = 1; }
                 w->h.strips = w->h.next = 0; g_od_queries = OD_QUERIES-!k; memset(g_od_heights,0,sizeof g_od_heights);
                 air_emit_path(w,&way2,100,0xC0,CO_HELICOPTER);

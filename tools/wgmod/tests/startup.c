@@ -2009,6 +2009,26 @@ static void config_checks(void)
     puts("dui.ini: words in any case");
 }
 
+/* The copy of the map for LoS holds the largest maps seen whole: 17.7 x 26.5 km, either way round (match of 2027-01-02). */
+static void world_size_checks(void)
+{
+    static const u32 maps[][2] = {{1284,1925},{1925,1284},{400,600},{3000,4000},{9000,500}};
+    for (u32 i = 0; i < 5; i++) for (u32 least = 0; least < 2; least++) {
+        u32 side[2], most = least ? LOS_WORLD_LEAST : LOS_WORLD_MOST;
+        los_world_size(maps[i],most,side);
+        assert(side[0]*side[1] <= most && side[0] <= maps[i][0] && side[1] <= maps[i][1]);
+        if (i < 3 && !(least && i < 2)) assert(side[0] == maps[i][0] && side[1] == maps[i][1]);
+        else assert(side[0]*side[1] > most*99/100);
+    }
+    /* Another thread may find one map's width with another's height: never a height outside of what there is. */
+    static float room[16]; float *was = g_world_height;
+    g_world_height = room; g_world_most = 16; g_world.low[0] = g_world.low[1] = 0;
+    g_world.w = g_world.h = 4; assert(los_world_height(2.5f*LOS_WORLD_STEP,2.5f*LOS_WORLD_STEP) == 0);
+    g_world.h = 5; assert(los_world_height(2.5f*LOS_WORLD_STEP,3.5f*LOS_WORLD_STEP) == LOS_WORLD_NONE);
+    g_world_height = was; g_world_most = 0; memset(&g_world,0,sizeof g_world);
+    puts("LoS map copy: whole for every map seen");
+}
+
 int main(void)
 {
     assert(sizeof(void *) == 4);
@@ -2017,7 +2037,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); live_checks(); self_test_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); facts_checks(); smoke_checks(); sync_checks(); config_checks();
+    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); facts_checks(); smoke_checks(); sync_checks(); config_checks(); world_size_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

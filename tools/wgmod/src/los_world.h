@@ -1,8 +1,8 @@
 /* A copy of what sight depends on: the ground's height, the kind of zone everywhere, and the smoke.
  *
  * With it the whole circle around an eye can be worked out without asking the game anything, so on a thread of our own
- * (los_smooth.h). Heights and zones do not change during a match and are read once, for a window of 17.6 km, first the
- * middle of the game's own map of zones, which goes on far past the playable part. Heights: in slices on the thread that may
+ * (los_smooth.h). Heights and zones do not change during a match and are read once, for the whole of the
+ * game's own map of zones, which goes on far past the playable part, or a window of it if it is larger than any seen. Heights: in slices on the thread that may
  * ask the game. Zones: the game keeps triangles; they are copied in one go and drawn into our cells on our thread. Should
  * that not agree with the game, every cell is asked for instead. Smoke is a short list, read anew for every job.
  * Notes: tools/re/los-notes.md, "A copy of the world". */
@@ -16,7 +16,10 @@ IMPORT BOOL WINAPI VirtualFree(void *, u32, u32);
 #define LOS_WORLD_STEP    1024.0f       /* 13.8 m between heights: as the 512-cell lattice, which agrees with the game */
 #define LOS_WORLD_FINE    4             /* zone cells per height step: 3.4 m */
 #define LOS_WORLD_CELL    (LOS_WORLD_STEP/LOS_WORLD_FINE)
-#define LOS_WORLD_SIDE    1280          /* heights a side: 17.6 km, 6 MB, and 26 MB of zones */
+#ifndef LOS_WORLD_MOST                  /* tests/fan.c has a smaller one */
+#define LOS_WORLD_MOST    (1300u*1940)  /* heights: a map of 17.7 x 26.5 km, either way round; 10 MB, and 40 MB of zones */
+#endif
+#define LOS_WORLD_LEAST   (1280u*1280)  /* when there is no room for that */
 #define LOS_WORLD_US      1000          /* of the game's thread per callback, until the copy is whole */
 #define LOS_WORLD_KINDS   128
 #define LOS_WORLD_NONE    2e9f          /* no ground there */
@@ -44,6 +47,7 @@ static struct {
     u32 triangles, corners, mask; u8 *raw;    /* corner indices, types, corners' XY, as copied; the types that count */
 } g_world;
 static float *g_world_height; static u8 *g_world_zone;
+static u32 g_world_most;                /* heights there is room for */
 static volatile u32 g_world_zones;      /* LOS_ZONES_*: ASKED is the thread's to work on */
 static volatile u32 g_world_lock;       /* the thread reads the copy, or the game's thread starts it again */
 
@@ -106,6 +110,25 @@ static int los_world_take(const u8 *layer)
     return 1;
 }
 
+/* Room for `most` heights and their zones. All of it, for any match: other threads read the heights, so it is never given back. */
+static int los_world_room(u32 most)
+{
+    float *height = VirtualAlloc(0,most*(u32)sizeof(float),0x3000,4);
+    u8 *zone = height ? VirtualAlloc(0,most*LOS_WORLD_FINE*LOS_WORLD_FINE,0x3000,4) : 0;
+    if (height && !zone) VirtualFree(height,0,0x8000);
+    if (!zone) return 0;
+    g_world_height = height; g_world_zone = zone; g_world_most = most;
+    return 1;
+}
+/* How much of a map of full[0] x full[1] heights is copied: all of it, or else its shorter side whole when that can be. */
+static void los_world_size(const u32 *full, u32 most, u32 *side)
+{
+    u32 k = full[1] < full[0], root = (u32)wg_sqrt((float)most);      /* k: the shorter side */
+    while (root*root > most) root--;
+    side[k] = full[k] < root ? full[k] : root;
+    side[!k] = full[!k] < most/side[k] ? full[!k] : most/side[k];
+}
+
 /* A new match, another map or scale, or a place outside the window: the copy starts again. The lock is held. */
 static void los_world_begin(const u8 *map, float units, const float *around)
 {
@@ -113,21 +136,23 @@ static void los_world_begin(const u8 *map, float units, const float *around)
     memset(&g_world,0,sizeof g_world);
     g_world_zones = LOS_ZONES_NONE;
     g_world.battle = g_los_battle; g_world.map = map; g_world.units = units;
-    if (!g_world_height) g_world_height = VirtualAlloc(0,LOS_WORLD_SIDE*LOS_WORLD_SIDE*(u32)sizeof(float),0x3000,4);
-    if (!g_world_zone) g_world_zone = VirtualAlloc(0,LOS_WORLD_SIDE*LOS_WORLD_SIDE*LOS_WORLD_FINE*LOS_WORLD_FINE,0x3000,4);
+    if (!g_world_height && !los_world_room(LOS_WORLD_MOST)) los_world_room(LOS_WORLD_LEAST);
     if (!g_world_spoke) g_world_spoke = VirtualAlloc(0,LOS_WORLD_SPOKES*(u32)sizeof(los_world_spoke),0x3000,4);
     if (!g_world_height || !g_world_zone || !g_world_spoke) { los_world_give_up("no memory"); return; }
     const u8 *layer = los_world_layer(map,los_world_mask());
     if (!layer) { los_world_give_up("no zone layer"); return; }
     memcpy(g_world.box,layer,sizeof g_world.box);
-    u32 side[2];
+    u32 side[2], full[2]; int from[2];
     for (u32 i = 0; i < 2; i++) {
         float low = g_world.box[i], high = g_world.box[i+2];
         if (!los_finite(low) || !los_finite(high) || !(high-low > 4*LOS_WORLD_STEP) || !(low > -1e8f && high < 1e8f)) { los_world_give_up("bounds"); return; }
-        int from = los_world_floor(low/LOS_WORLD_STEP), to = los_world_floor(high/LOS_WORLD_STEP)+2, at = los_world_floor(around[i]/LOS_WORLD_STEP)-LOS_WORLD_SIDE/2;
-        side[i] = to-from > LOS_WORLD_SIDE ? LOS_WORLD_SIDE : (u32)(to-from);
-        if (at > to-(int)side[i]) at = to-(int)side[i];
-        if (at < from) at = from;
+        from[i] = los_world_floor(low/LOS_WORLD_STEP); full[i] = (u32)(los_world_floor(high/LOS_WORLD_STEP)+2-from[i]);
+    }
+    los_world_size(full,g_world_most,side);
+    for (u32 i = 0; i < 2; i++) {
+        int at = los_world_floor(around[i]/LOS_WORLD_STEP)-(int)side[i]/2, last = from[i]+(int)(full[i]-side[i]);
+        if (at > last) at = last;
+        if (at < from[i]) at = from[i];
         g_world.first[i] = at; g_world.low[i] = (float)at*LOS_WORLD_STEP;
     }
     g_world.w = side[0]; g_world.h = side[1];
@@ -322,7 +347,7 @@ static float los_world_height(float x, float y)
     /* The renderer comes here too (los_mark.h), also while the copy starts again: what it finds then is wrong, never outside. */
     u32 w = g_world.w, h = g_world.h;
     float u = (x-g_world.low[0])/LOS_WORLD_STEP, v = (y-g_world.low[1])/LOS_WORLD_STEP;
-    if (w < 2 || h < 2 || w > LOS_WORLD_SIDE || h > LOS_WORLD_SIDE || !(u >= 0 && v >= 0 && u < (float)(w-1) && v < (float)(h-1))) return LOS_WORLD_NONE;
+    if (w < 2 || h < 2 || w > g_world_most/h || !(u >= 0 && v >= 0 && u < (float)(w-1) && v < (float)(h-1))) return LOS_WORLD_NONE;
     u32 i = (u32)u, j = (u32)v;
     const float *p = &g_world_height[j*w+i], *q = p+w;
     u -= (float)i; v -= (float)j;

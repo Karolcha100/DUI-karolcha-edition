@@ -167,7 +167,7 @@ Read from the code and compared with it in an emulator (`tests/check-fan.py`):
 ### A copy of the world
 
 `src/los_world.h` (2027-01-01) reads everything sight depends on, so that a circle can be worked out without the game. The
-zone map reaches far past the playable part (the first try, 2^21 heights, was too small for it), so a window of 17.6 km is read:
+zone map reaches far past the playable part (the first try, 2^21 heights, was too small for it), so a window is read, since v1.0-karolcha.14 large enough for 17.7 x 26.5 km, all of it on every map seen (17.6 km before, and it had to be copied again for the other end):
 
 - Ground: `BAED80` every 1024 units (13.8 m).
 - Zones: slot 4 of `[2026E74]` (`F6EB50`), thiscall(out type, XY, mask), or the triangles themselves drawn into cells of 256 units (3.4 m). `F6C020` takes the first layer
