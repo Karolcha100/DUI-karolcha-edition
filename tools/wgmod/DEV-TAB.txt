@@ -3,17 +3,18 @@ Dostoyevsky UI, Karolcha edition: the DEV tab
 Nothing here is needed to play. It is for finding out what is wrong, and for
 measuring. To get the tab: options menu > DOSTOYEVSKY UI > START >
 "Developer tab" (dui.ini: [dev] tab=1). Everything in it is off or on its
-normal setting until you change it, and RESET THIS TAB puts it back.
+shipped setting until you change it, and RESET THIS TAB puts it back.
 
 None of it changes the battle itself, gives orders, or sends anything over the
-network or the internet. All files it writes are beside WarGame3.exe, and stay
+network or the internet. As shipped, everything that collects information is
+off, except the small log. All files it writes are beside WarGame3.exe, and stay
 there until you delete them.
 
 
 LOG
 
 "Detail of dui.log"                                     [dev] log
-  SMALL    What was installed at the start, changes of settings, faults and
+  SMALL    (as shipped) What was installed at the start, changes of settings, faults and
            problems. Leaves out the lines that come again and again: how long
            drawing took, labels, orders and line of sight measurements.
   NORMAL   Those measurements as well, some of them only a limited number of
@@ -103,6 +104,13 @@ The steps and what went wrong are on the screen and in dui.log.
   For each kind: a unit of it in the deck you are playing, how many more kinds
   there are, and how many of yours are on the map. Only your own deck and
   units are read.
+
+
+"Example deck with all of them"                         a button
+  Copies the code of a US deck with every kind of unit the test wants to the
+  clipboard, replacing what was there. In the game's armoury choose to import a deck and paste it
+  with Ctrl+V. It becomes one more deck; yours stay as they are. The code:
+  @AM+AicckBG0SAmJIlgxck+JPyoQkCJDCQUk4JfilEpKKyAs0
 
 
 THIS COMPUTER

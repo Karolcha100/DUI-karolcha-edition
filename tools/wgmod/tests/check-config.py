@@ -25,4 +25,7 @@ shipped = {(s, k): v for s in ini.sections() for k, v in ini[s].items()}
 assert set(read) == set(shipped), set(read) ^ set(shipped)
 for key, value in shipped.items():
     assert read[key] == value, f'{key}: dui.ini ships {value}, the code falls back to {read[key]}'
+# As shipped, nothing is collected beyond the small log.
+assert {k: shipped['dev', k] for k in ('tab', 'log', 'sync_code', 'frames')} == {'tab': '0', 'log': 'small', 'sync_code': '0', 'frames': '0'}
+assert shipped['debug', 'sync_log'] == shipped['los', 'profile'] == '0'
 print(f'config: all {len(shipped)} shipped settings are also the defaults')

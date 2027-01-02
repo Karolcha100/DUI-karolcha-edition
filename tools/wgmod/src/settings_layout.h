@@ -315,6 +315,7 @@ static const st_row g_st_rows[] = {
     ST_TELL(0,"Artillery (support)",DK_SUPPORT),
     ST_TELL(0,"Supply",DK_SUPPLY),
     ST_TELL(0,"Plane",DK_PLANE),
+    ST_PRESS(0,"Example deck with all of them","Copies the code of a US deck. In the game's armoury: import a deck, and paste it with Ctrl+V. Your own decks stay as they are.",DV_DECK),
     ST_PRESS("THIS COMPUTER","Write dui-system.txt","COLLECTS: processor, memory, graphics card and driver, screen, Windows or Proton, changed settings. No names, files or addresses. Nothing is sent.",DV_SYSTEM),
 };
 #define ST_ROWS (sizeof g_st_rows/sizeof g_st_rows[0])

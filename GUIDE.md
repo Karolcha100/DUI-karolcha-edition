@@ -365,7 +365,9 @@ Useful settings under *LOG*:
 
 # If something is wrong
 
-**Let the mod check itself.** In a battle against bots, or while watching a replay, have a few units of yours on the map. Press Escape, open the options and the **DOSTOYEVSKY UI** tab, click **SELF-TEST** in its title bar, and close the menu. For a minute and a half it selects units, opens the line of sight tool and switches every feature off and on. Keep your hands off the keyboard, and move the mouse when it asks. The result is shown at the top of the screen, with details in `dui.log`. Your settings are put back afterwards; opening the options stops it. It gives no orders.
+**Let the mod check itself.** Switch on *START > "Developer tab"*. In a battle against bots, or while watching a replay, have a few units of yours on the map, open the tab **DEV**, click **START** beside "Self-test", and close the menu. For two to three minutes it selects units, opens the line of sight tool and switches every feature off and on. At the end it says what did not work, on the screen and in `dui.log`, and puts your settings back. "Test everything" goes further and needs one unit of each kind; "Example deck with all of them" copies a deck code for the game's import. `DEV-TAB.txt` in the package explains the whole tab.
+
+**Before you report something**, set *DEV > "Detail of dui.log"* to NORMAL and play until it happens again. "Write dui-system.txt" adds what your computer is, without names or addresses; read it before you send it.
 
 | Problem | Try |
 |---|---|

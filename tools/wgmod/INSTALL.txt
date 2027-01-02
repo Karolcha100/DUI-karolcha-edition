@@ -31,7 +31,7 @@ FONT (optional)
 
 UNINSTALL
   Delete version.dll, dui.dll, dui.ini and the folder sounds (and the Proton launch option).
-  dui.log, dui-previous.log and dui.fault can go too.
+  DEV-TAB.txt, dui.log, dui-previous.log, dui-system.txt and dui.fault can go too.
 
 PROBLEMS
   If part of the mod stays off after a crash, delete dui.fault to turn it back

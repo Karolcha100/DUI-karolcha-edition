@@ -3,6 +3,7 @@
 #ifndef WGMOD_DEV_H
 #define WGMOD_DEV_H
 
+static int g_dv_copied;         /* 1: the deck is on the clipboard, -1: refused */
 static int g_dv_written;        /* 1: dui-system.txt is there, -1: could not be written */
 
 static void dv_put(int k, const char *say, int can, int lit) { eq_copy(g_dv_say[k],say,sizeof g_dv_say[k]); g_dv_can[k] = (u8)can; g_dv_lit[k] = (u8)lit; }
@@ -15,6 +16,7 @@ static void dv_refresh(void)
         int mine = g_ts.mode == runs[i].mode, armed = mine && g_ts.state == TS_ARMED, waits = mine && g_ts.state == TS_NEED;
         dv_put(runs[i].button,!g_st_battle ? "ONLY DURING A BATTLE" : waits ? g_ts.force ? "CLOSE THE MENU TO START" : "START WITHOUT THE REST" : armed ? "CLOSE THE MENU TO START" : "START",g_st_battle,armed || waits);
     }
+    dv_put(DV_DECK,g_dv_copied > 0 ? "COPIED" : g_dv_copied ? "NO CLIPBOARD: SEE DEV-TAB.TXT" : "COPY THE CODE",1,0);
     dv_put(DV_SYSTEM,g_dv_sure ? "COLLECT IT? CLICK AGAIN" : g_dv_written > 0 ? "WRITTEN. AGAIN?" : g_dv_written ? "COULD NOT BE WRITTEN" : "WRITE",1,g_dv_sure);
     for (u32 k = 0; k < DK_KINDS; k++) {
         sbuf b = {g_dk_say[k],0,sizeof g_dk_say[k]};
@@ -27,11 +29,34 @@ static void dv_refresh(void)
     }
 }
 
+/* Text for other programs and the game's own fields. The one time the mod touches the clipboard, and only on that click. */
+static int dv_copy(const char *text)
+{
+    typedef BOOL (WINAPI *open_fn)(HANDLE); typedef BOOL (WINAPI *plain_fn)(void); typedef HANDLE (WINAPI *set_fn)(u32, HANDLE);
+    typedef HANDLE (WINAPI *window_fn)(void); typedef HANDLE (WINAPI *alloc_fn)(u32, u32); typedef void *(WINAPI *lock_fn)(HANDLE); typedef BOOL (WINAPI *unlock_fn)(HANDLE);
+    open_fn open = (open_fn)si_proc("user32.dll","OpenClipboard");
+    plain_fn empty = (plain_fn)si_proc("user32.dll","EmptyClipboard"), close = (plain_fn)si_proc("user32.dll","CloseClipboard");
+    set_fn set = (set_fn)si_proc("user32.dll","SetClipboardData");
+    window_fn window = (window_fn)si_proc("user32.dll","GetForegroundWindow");
+    alloc_fn alloc = (alloc_fn)si_proc("kernel32.dll","GlobalAlloc");
+    lock_fn lock = (lock_fn)si_proc("kernel32.dll","GlobalLock");
+    unlock_fn unlock = (unlock_fn)si_proc("kernel32.dll","GlobalUnlock");
+    if (!open || !empty || !close || !set || !window || !alloc || !lock || !unlock || !open(window())) return 0;
+    u32 n = slen(text)+1;
+    HANDLE block = alloc(2 /*GMEM_MOVEABLE*/,n);
+    void *at = block ? lock(block) : 0;
+    int done = 0;
+    if (at) { memcpy(at,text,n); unlock(block); empty(); done = set(1 /*CF_TEXT*/,block) != 0; }     /* the system's from here on */
+    close();
+    return done;
+}
+
 static void dv_press(int button)
 {
     if (button == DV_SELFTEST) ts_arm(TS_QUICK);
     else if (button == DV_ALL) ts_arm(TS_FULL);
     else if (button == DV_BENCH) ts_arm(TS_BENCH);
+    else if (button == DV_DECK) g_dv_copied = dv_copy(DV_DECK_CODE) ? 1 : -1;
     else if (!g_dv_sure) g_dv_sure = 1;
     else { g_dv_sure = 0; g_dv_written = si_write() ? 1 : -1; }
 }

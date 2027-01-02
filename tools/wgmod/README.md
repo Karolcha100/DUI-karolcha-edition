@@ -543,7 +543,8 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
 | `labels.h` | Unit-label hooks and status rendering |
 | `zone_names.h` | Objective names from a chosen camp's list |
-| `selftest.h` | The self-test: its steps, what it checks, the lines on the screen |
+| `selftest.h` | The self-tests and the benchmark: their steps, what they check, the lines on the screen |
+| `dev.h` / `dev_state.h` / `deck.h` / `sysinfo.h` / `log_level.h` | The DEV tab: buttons and overlays; its state; the player's deck; `dui-system.txt`; how much is logged |
 | `line_style.h` | Arrows' patterns, widths and borders: `[arrows]`, and how a pattern grows with the zoom |
 | `live.h` | Features switched on and off while the game runs |
 | `settings.h` / `settings_layout.h` | The mod's page in the options menu: native integration and saving; its rows, drawing and hit geometry |

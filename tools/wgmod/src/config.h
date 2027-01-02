@@ -185,8 +185,8 @@ static void load_settings(const char *path)
     g_dev_frames = (int)GetPrivateProfileIntA("dev", "frames", 0, path) != 0;
     g_dev_sync = (int)GetPrivateProfileIntA("dev", "sync_code", 0, path) != 0;
     char level[16];
-    GetPrivateProfileStringA("dev", "log", "normal", level, sizeof level, path);
-    g_log_level = LOG_NORMAL;
+    GetPrivateProfileStringA("dev", "log", "small", level, sizeof level, path);
+    g_log_level = LOG_SMALL;
     for (u32 i = 0; i < 3; i++) { const char *a = level, *b = g_log_ini[i]; while (*a && *a == *b) a++, b++; if (!*a && !*b) g_log_level = i; }
     g_log_mb = GetPrivateProfileIntA("dev", "log_mb", 20, path);
     if (g_log_mb > 1000) g_log_mb = 20;

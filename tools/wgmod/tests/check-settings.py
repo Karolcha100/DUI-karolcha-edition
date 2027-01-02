@@ -90,7 +90,9 @@ assert read - offered == {('panel', 'font_face')}, read - offered
 about = (root / 'DEV-TAB.txt').read_text()
 dev = re.findall(r'^    ST_(?:SWITCH|LIST|PICK)\(ST_DEV,[^,]+,"(\w+)","(\w+)","([^"]+)"', layout, re.M)
 press = re.findall(r'^    ST_PRESS\([^,]+,"([^"]+)"', layout, re.M)
-assert len(dev) == 6 and len(press) == 4
+assert len(dev) == 6 and len(press) == 5
+code = re.search(r'DV_DECK_CODE "(@[A-Za-z0-9+/=]+)"', (src / 'dev_state.h').read_text())[1]
+assert code in about.split()
 for section, key, label in dev:
     assert re.search(rf'^"{re.escape(label)}" +\[{section}\] {key}$', about, re.M), label
 for label in press:

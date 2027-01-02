@@ -591,7 +591,7 @@ static void dev(void)
     for (float y = 0; y < 650; y += 5) CHECK(st_hit(&without, without.sub[0][0]+5, y) != ST_SUB0+ST_DEV);
     g_dev_tab = 1;
     for (u32 k = 0; k < DV_BUTTONS; k++) { strcpy(g_dv_say[k], k == DV_ALL ? "CLOSE THE MENU TO START" : "START"); g_dv_can[k] = 1; g_dv_lit[k] = k == DV_ALL; }
-    strcpy(g_dv_say[DV_SYSTEM], "COLLECT IT? CLICK AGAIN");
+    strcpy(g_dv_say[DV_DECK], "COPY THE CODE"); strcpy(g_dv_say[DV_SYSTEM], "COLLECT IT? CLICK AGAIN");
     for (u32 k = 0; k < DK_KINDS; k++) strcpy(g_dk_say[k], k == DK_SUPPLY ? "NOT IN YOUR DECK; ON THE MAP: 0" : "IN YOUR DECK: CHALLENGER 2 MK.II +3; ON THE MAP: 1");
     int last = 0;
     for (int scroll = 0; scroll <= last; scroll++) {
@@ -610,7 +610,7 @@ static void dev(void)
         st_draw(&d, &l, ST_NONE, row, 0, 0, 0); CHECK(!g_pb_dropped); flush(); save(scroll ? "build/settings-dev-end.ppm" : "build/settings-dev.ppm");
     }
     CHECK(pressed == (1u << DV_BUTTONS)-1 && told == (1u << DK_KINDS)-1);
-    CHECK(!st_tab_differs(ST_DEV)); g_log_level = LOG_FULL; CHECK(st_tab_differs(ST_DEV)); g_log_level = LOG_NORMAL;
+    CHECK(!st_tab_differs(ST_DEV)); g_log_level = LOG_FULL; CHECK(st_tab_differs(ST_DEV)); g_log_level = LOG_SMALL;
     CHECK(st_apply(ST_UP0+(int)tab) == (int)tab && !g_dev_tab); g_dev_tab = 1;
     /* a choice made in the menu counts at once, without a restart */
     u32 names = at("objectives","names"); CHECK(g_st_objectives == 0 && st_apply(ST_UP0+(int)names) == (int)names && g_st_objectives == 1); g_st_objectives = 0;
@@ -618,7 +618,7 @@ static void dev(void)
     g_log_level = LOG_SMALL; CHECK(!log_wanted("dui: LOS smooth: threads 2; 646 pictures\n", 9) && log_wanted("dui: options page: [los] fine=0\n", 9) == 1);
     g_log_level = LOG_NORMAL; CHECK(log_wanted("dui: LOS smooth: threads 2; 646 pictures\n", 9) == 1);
     g_log_mb = 1; g_log_bytes = 1048570; CHECK(log_wanted("dui: x\n", 5) == 1 && log_wanted("dui: x\n", 7) == 2 && !log_wanted("dui: x\n", 1) && log_wanted("dui: FAULT 0x\n", 900) == 1);
-    g_log_mb = 20; g_log_bytes = g_log_stopped = 0;
+    g_log_mb = 20; g_log_bytes = g_log_stopped = 0; g_log_level = LOG_SMALL;
 }
 
 int main(void)

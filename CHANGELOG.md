@@ -2,6 +2,18 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
+## Next version
+- **A DEV tab for testing**, off until you switch it on under START > "Developer tab" (`[dev] tab`). The package's `DEV-TAB.txt` says exactly what each option does and which files it writes. Nothing is sent anywhere. In it:
+  - how detailed and how large `dui.log` may get
+  - a **sync code** on the screen: two players who both have it on should see the same one at the same time. In a replay watched right after the battle, it says whether both ran the same
+  - frame times on the screen, and a **graphics benchmark** of 45 seconds: the mod's drawing off and on, and the line of sight settings one after the other
+  - the **self-test**, which used to be in the page's title bar, and **"Test everything"**: every setting, all line of sight modes, drawing, and orders it asks you to give. It lists the kinds of units it needs, and whether your deck has them
+  - the code of an **example deck** with all of those units, to paste into the game's deck import
+  - **`dui-system.txt`**: processor, memory, graphics card, driver, screen and system, for reports. Only after a second click, with a list of what it collects
+- **`dui.log` is smaller.** As shipped it has the start, changes, faults and problems. The regular measurements are now off; DEV > "Detail of dui.log" brings them back.
+- Fixed: Ctrl+Z with nothing left to undo, as when you hold it, lost the strokes that Ctrl+Shift+Z could have brought back.
+- Fixed: a new font or other objective names picked on the options page only counted after a restart.
+
 ## v1.0-karolcha.11
 - **Ready-made settings for stronger and older computers.** START > "Ready-made settings": BEST is what the mod comes with, BALANCED works the line of sight out with less detail, and OLDER PC also draws it less often and less far, and shows orders of selected units only. Each setting can still be changed by itself.
 

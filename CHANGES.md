@@ -186,11 +186,17 @@ PANELS, LABELS, SIGHT, ORDERS, STRIKES, ALERTS, LOG, COLORS, SOUNDS. START repea
 - A dot marks what differs from the shipped settings, and RESET THIS TAB puts them back after a second click. The defaults come from
   reading the settings once from a file that does not exist (`load_settings`), so they are not written down twice.
 
-**Self-test** (`src/selftest.h`, the button in the options page's title bar). During a battle it selects own units, opens the LoS layers and the
+**Self-test** (`src/selftest.h`, on the DEV tab). During a battle it selects own units, opens the LoS layers and the
 ruler, flips every toggle and plays three alerts. It checks what can be told from the mod's side: faults, whether the rail, panel,
 tabs and labels are drawn or gone, whether a LoS picture arrives, and each step's longest frame. It calls the same selection
 function as your unit tabs and sends no orders. In a battle against bots on 2027-01-01 it went through 113 steps
 without a problem; each feature was switched off and on in it.
+
+**DEV tab** (`src/dev.h`, `src/dev_state.h`, `src/deck.h`, `src/sysinfo.h`, `src/log_level.h`), hidden until `[dev] tab=1`. Log level and size, a sync code on the screen, frame times,
+a benchmark, the self-test and a full one, and a file about the computer. All of it is off as shipped and explained in `tools/wgmod/DEV-TAB.txt`.
+- The full test reads the player's own deck from memory to say which units to bring. Layout, and the format of the armoury's deck codes: `tools/re/deck-notes.md`.
+- The benchmark moves an imaginary observer round a square, so that every scene has the same sight to work out.
+- None of it has been tried in the game yet.
 
 **Arrow styles** (`src/line_style.h`, `[arrows]` in `dui.ini`, the options page's tab ARROWS). Pattern, number of arrowheads, width, strength and border for
 twelve kinds of arrow, one line each in the file. The defaults are the edition owner's: as before, with a border, three heads

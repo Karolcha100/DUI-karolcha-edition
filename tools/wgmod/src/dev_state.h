@@ -10,7 +10,11 @@ static int g_dev_frames;        /* [dev] frames: frame times on the battle's scr
 static int g_dev_sync;          /* [dev] sync_code: the sync code on the battle's screen */
 static const char *const g_log_names[] = {"SMALL","NORMAL","FULL"}, *const g_log_ini[] = {"small","normal","full"};
 
-enum { DV_SELFTEST, DV_ALL, DV_BENCH, DV_SYSTEM, DV_BUTTONS };
+/* A deck with every kind of unit the full test wants, for the game's own import in the armoury: US, no specialisation, 17 cards, 26
+ * of 60 activation points, only units with a place in the shipped game. Its format and contents: tools/re/deck-notes.md. */
+#define DV_DECK_CODE "@AM+AicckBG0SAmJIlgxck+JPyoQkCJDCQUk4JfilEpKKyAs0"
+
+enum { DV_SELFTEST, DV_ALL, DV_BENCH, DV_DECK, DV_SYSTEM, DV_BUTTONS };
 static u32 g_dv_button[DV_BUTTONS];             /* the rows' values; never change */
 static char g_dv_say[DV_BUTTONS][40];           /* on the button */
 static u8 g_dv_can[DV_BUTTONS], g_dv_lit[DV_BUTTONS];

@@ -6,7 +6,7 @@
 #define WGMOD_LOG_LEVEL_H
 
 enum { LOG_SMALL, LOG_NORMAL, LOG_FULL };
-static u32 g_log_level = LOG_NORMAL;
+static u32 g_log_level = LOG_SMALL;
 static u32 g_log_mb = 20;               /* 0: no limit */
 static u32 g_log_bytes, g_log_stopped;
 
