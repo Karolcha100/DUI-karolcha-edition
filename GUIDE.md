@@ -112,7 +112,7 @@ How hidden ground is drawn is up to you, under *SIGHT > "Mode"*:
 | **BALANCED** | Medium precision, up to 60 pictures a second, drawn to 3500 m | Of all your units |
 | **OLDER PC** | Medium precision, up to 30 pictures a second, drawn to 3500 m | Of selected units only; Shift orders as straight lines |
 
-All three draw hidden ground as far as anybody can spot, 3500 m. A shorter range, and more than one processor thread, can only be set while the [DEV tab](#dev-tab) is on. Does the smooth picture move in steps on your computer? Two threads help the most: on that laptop one thread renewed it 10 to 17 times a second.
+All three draw hidden ground as far as anybody can spot, 3500 m. A shorter range, and more than one processor thread, can only be set while the [DEV tab](#dev-tab) is on. Does the smooth picture move in steps on your computer? Try two threads: on that laptop one thread renewed it 10 to 17 times a second, and a similar one had 43 to 50 with two (version `.10`).
 
 They set several rows at once, and you can still change each by itself:
 
