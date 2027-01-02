@@ -16,6 +16,7 @@ static long long g_los_frequency;
 #define LOS_CURSOR_ID 0xFFFFFFFEu
 enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
 #include "util.h"
+#include "log_level.h"
 #include "sim_modules.h"
 #include "game_palette.h"
 #include "colors.h"
@@ -195,6 +196,26 @@ static int los_ground_height(float x, float y, float *height)
 
 /* The selected-feedback observer's update: a mouse override samples the mouse, a selection follows the feedback
  * position. */
+/* The benchmark's observer: goes round a square of 300 m at 40 m/s from where the mouse was, so that every run works out
+ * the same kind of sight. Else the mouse itself. */
+static volatile u32 g_bench_on;
+static const float *los_mouse(const void *cursor)
+{
+    static float from[3], at[3]; static u32 run, began;
+    const float *mouse = (const float *)((const u8 *)cursor+0x0C);
+    u32 on = g_bench_on, now = GetTickCount();
+    float units = los_units_per_metre();
+    if (!on || !(units > 0)) { run = 0; return mouse; }
+    if (run != on) {
+        if (!los_finite(mouse[0]) || !los_finite(mouse[1]) || !los_finite(mouse[2])) return mouse;
+        run = on; began = now; memcpy(from,mouse,12);
+    }
+    float way = (float)((now-began)%30000)*.04f, x = way < 300 ? way : way < 600 ? 300 : way < 900 ? 900-way : 0, y = way < 300 ? 0 : way < 600 ? way-300 : way < 900 ? 300 : 1200-way;
+    at[0] = from[0]+x*units; at[1] = from[1]+y*units;
+    if (!los_ground_height(at[0],at[1],&at[2])) at[2] = from[2];
+    return at;
+}
+
 static void los_mode_apply(void) { g_los_smooth = g_los_mode == LOS_SMOOTH; g_los_fast = g_los_mode != LOS_EXACT; }
 
 static void los_feedback_update(void *cursor, void *position)
@@ -204,7 +225,7 @@ static void los_feedback_update(void *cursor, void *position)
      * A mouse override uses the cursor observer, so sample the mouse. */
     int readable = mapped_ptr(selected,0x34);
     if (!readable || *(u32 *)(selected+0x30))
-        los_update(cursor,!readable || (!g_los_several && *(u32 *)(selected+0x30) > 1) || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? c+0x0C : position);
+        los_update(cursor,!readable || (!g_los_several && *(u32 *)(selected+0x30) > 1) || los_controls_raw() & LOS_CONTROL_FOLLOW_MOUSE ? (const void *)los_mouse(c) : position);
 }
 
 static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, void *position, int flag)
@@ -232,7 +253,7 @@ static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *u
      * has already copied/clamped the mouse's world XYZ into cursor+0C. */
     /* Produce once for either observer, after the under-mouse list is refreshed.
      * Selected feedback can carry a unit/order position instead of mouse XYZ. */
-    WG_GUARD(WF_LOS) { los_mode_apply(); los_world_step((const float *)((u8 *)cursor+0x0C)); los_update(cursor,(const float *)((u8 *)cursor+0x0C)); }
+    WG_GUARD(WF_LOS) { los_mode_apply(); los_world_step((const float *)((u8 *)cursor+0x0C)); los_update(cursor,los_mouse(cursor)); }
     od_update(cursor);   /* guards its own steps */
     __sync_lock_release(&g_los_overlay_worker);
     return result;

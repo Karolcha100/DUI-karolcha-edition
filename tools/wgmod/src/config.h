@@ -5,6 +5,7 @@
 #include "colors.h"
 #include "line_style.h"
 #include "sketch_state.h"
+#include "dev_state.h"
 
 static int g_countdown = 1;   /* [airport] countdown */
 static int g_label_redesign;     /* [labels] redesign: the redesigned label status elements (labels.h) */
@@ -178,8 +179,17 @@ static void load_settings(const char *path)
     g_los_overlay_opacity = GetPrivateProfileIntA("los", "opacity", 50, path);
     g_los_overlay_grid_metres = GetPrivateProfileIntA("los", "grid_m", 0, path);
     g_los_true_colours = (int)GetPrivateProfileIntA("los", "true_colours", 1, path) != 0;
-    g_los_profile = (int)GetPrivateProfileIntA("los", "profile", 0, path);
+    g_los_profile = (int)GetPrivateProfileIntA("los", "profile", 0, path) != 0;
     g_sync_log = (int)GetPrivateProfileIntA("debug", "sync_log", 0, path) != 0;
+    g_dev_tab = (int)GetPrivateProfileIntA("dev", "tab", 0, path) != 0;
+    g_dev_frames = (int)GetPrivateProfileIntA("dev", "frames", 0, path) != 0;
+    g_dev_sync = (int)GetPrivateProfileIntA("dev", "sync_code", 0, path) != 0;
+    char level[16];
+    GetPrivateProfileStringA("dev", "log", "normal", level, sizeof level, path);
+    g_log_level = LOG_NORMAL;
+    for (u32 i = 0; i < 3; i++) { const char *a = level, *b = g_log_ini[i]; while (*a && *a == *b) a++, b++; if (!*a && !*b) g_log_level = i; }
+    g_log_mb = GetPrivateProfileIntA("dev", "log_mb", 20, path);
+    if (g_log_mb > 1000) g_log_mb = 20;
     g_los_alt_double_tap = (int)GetPrivateProfileIntA("los", "alt_double_tap", 1, path) != 0;
     g_orders = (int)GetPrivateProfileIntA("orders", "enabled", 1, path) != 0;
     g_orders_always = (int)GetPrivateProfileIntA("orders", "always", 1, path) != 0;

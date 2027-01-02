@@ -65,6 +65,7 @@ static u32 st_page_index(const void *w)
 static void st_close(void) { g_st.open = g_st.pressed = g_st.hover = g_st.drag = g_st.wheel = g_st.picking = g_st_sure = 0; g_ln_open = 0; g_st.row = -1; }
 /* What the wheel and the scroll bar move. */
 static int *st_scroll(void) { return g_st.l.pick >= 0 ? &g_st.grid : &g_st.scroll[g_st.sub]; }
+static int g_dv_sure;       /* DEV: the computer's data wait for the second click */
 static int st_lay_out(void)
 {
     int ok = st_arrange(&g_st.l,g_st.rect,g_st.seen,g_st.s*(float)g_menu_scale/100,g_st.open,g_st.sub,g_st.scroll[g_st.sub]);
@@ -124,14 +125,14 @@ static void st_log_page(u32 page, const float *r, const float *seen, const float
     sb_log(&b);
 }
 
-static int st_test_armed(void);       /* selftest.h */
+static void dv_refresh(void);       /* dev.h */
+static void dv_press(int button);
 /* Before the native draw: notices another page, or the menu opened again. */
 static void st_follow(const void *w)
 {
     u32 now = GetTickCount();
     if (w != g_st.page || now-g_st.tick > 1000) { st_close(); g_st.page = w; g_st.unsaved = 0; }
     g_st.tick = now; g_st.drawn = 0;
-    g_st_test = st_test_armed();
 }
 
 static void st_draw_page(u8 *w, void *ctx)
@@ -144,7 +145,7 @@ static void st_draw_page(u8 *w, void *ctx)
     if (!drawer || !(s > 0 && s <= 8) || !st_visible(w,s,seen,g_st.at)) return;
     memcpy(g_st.rect,r,16); memcpy(g_st.seen,seen,16); g_st.s = s;
     if (!st_lay_out()) return;
-    g_load_us = g_los_load_us; st_preset_now();
+    g_load_us = g_los_load_us; st_preset_now(); dv_refresh();
     st_log_page(page,r,seen,g_st.at,s);
     pf_load_once();
     pdraw d = {drawer,ctx,g_st.l.s,0,0};
@@ -201,6 +202,7 @@ static void st_hear(u32 kind)
 }
 
 #include "live.h"
+#include "deck.h"
 #include "selftest.h"
 
 /* One arrow's line in dui.ini. */
@@ -322,7 +324,7 @@ static int st_input(const void *w, u8 *event)
         if (g_st_sure == g_st.sub+1) { g_st_sure = 0; st_reset_tab(); } else g_st_sure = st_tab_differs(g_st.sub) ? g_st.sub+1 : 0;
         return ours;
     }
-    if (action) g_st_sure = 0;
+    if (action) { g_st_sure = 0; if (st_presses(action) != DV_SYSTEM) g_dv_sure = 0; }
     if (action == ST_TAB) { int open = !g_st.open; st_close(); g_st.open = open; g_st.drawn = 0; }
     else if (action >= ST_SUB0 && action < ST_DOWN0) {
         g_st.sub = action-ST_SUB0; g_st.picking = 0; g_ln_open = 0; g_st.row = -1; g_st.drawn = 0;
@@ -335,7 +337,7 @@ static int st_input(const void *w, u8 *event)
         g_st.grid = (int)g_sd_choice[g_st.picking-1]/ST_ACROSS-2;       /* the chosen one in sight */
         g_st.row = -1; st_lay_out();
     }
-    else if (action == ST_TEST) { ts_arm(); g_st_test = g_ts.state == TS_ARMED; }
+    else if (st_presses(action) >= 0) dv_press(st_presses(action));
     else if (st_opens_arrow(action)) { g_ln_open = st_opens_arrow(action); st_ln_load(); g_st.scroll[ST_ARROWS] = 0; g_st.row = -1; st_lay_out(); }
     else if (action == ST_BACK) { g_st.picking = 0; g_ln_open = 0; st_lay_out(); }
     else if (action >= ST_CELL0 && action < ST_CELL0+2*ST_LINE_CELLS && g_st.sub == ST_ARROWS && g_ln_open) {
@@ -361,12 +363,13 @@ static int st_input(const void *w, u8 *event)
     else if (st_plays(action)) st_hear((u32)(g_st_rows[action-ST_TRACK0].value-g_sd_choice));
     else {
         int row = st_apply(action);
-        if (row >= 0) { live_apply(); st_save(row); }
+        if (row >= 0) { live_apply(); st_save(row); if (g_st_rows[row].value == (u32 *)&g_dev_tab) st_lay_out(); }
     }
     return ours;
 }
 
-static int st_test_armed(void) { return g_ts.state == TS_ARMED; }
+#include "sysinfo.h"
+#include "dev.h"
 
 static void THISCALL st_page_input(void *w, void *input, u8 *event)
 {

@@ -4,6 +4,11 @@
  * Keep shared infrastructure before features; the installation order below also
  * preserves patch transactions and feature lifecycle dependencies.
  */
+/* The release tag, from build.sh. */
+#ifndef WG_VERSION
+#define WG_VERSION "dev"
+#endif
+
 #include "runtime.h"
 #include "event_queue.h"
 static void events_config(const char *path);
@@ -41,7 +46,7 @@ static void feature_disable(u32 feature)
     case WF_CONTACTS: g_ct_ok = g_uw[UW_EYES].ready = 0; break;
     case WF_RULER: g_rule_ok = 0; g_rule_on = 0; break;
     case WF_DRAW: g_sk_ok = 0; sk_off(); break;
-    case WF_SYNC_LOG: g_sync_log = 0; break;
+    case WF_SYNC_LOG: g_sync_ok = 0; break;
     case WF_PANEL: g_panel_redraw = 0; break;
     case WF_RAIL: g_rail_redraw = 0; g_events_active = 0; g_uw[UW_BELL].ready = g_uw[UW_EYES].ready = 0; break;           /* the event log is drawn by the rail */
     case WF_EVENTS: g_events_enabled = 0; g_events_active = 0; g_uw[UW_BELL].ready = g_uw[UW_EYES].ready = 0; break;
@@ -54,11 +59,6 @@ static void feature_disable(u32 feature)
     }
     live_faulted();
 }
-
-/* The release tag, from build.sh. */
-#ifndef WG_VERSION
-#define WG_VERSION "dev"
-#endif
 
 static void install_game_features(void)
 {

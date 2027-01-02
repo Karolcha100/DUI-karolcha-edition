@@ -65,6 +65,8 @@ static u32 GetFileAttributesA(const char *p) { (void)p; return 0x20; }
 static HANDLE LoadLibraryA(const char *n) { (void)n; return 0; }
 #include "../src/event_sound.h"
 #include "../src/sound_choice.h"
+#include "../src/dev_state.h"
+static int g_sync_log, g_los_profile;
 static int g_rail_wide = 1;
 #include "../src/los_controls.h"
 #include "../src/rail_layout.h"
@@ -170,6 +172,7 @@ static void steps(void)
         const st_row *r = &g_st_rows[i];
         if (r->kind == ST_MODES) { CHECK(st_next(r, 2, 1) == 2 && r->hi < ST_MODES_MOST && (r->value == &g_los_mode || r->value == &g_st_preset)); continue; }
         if (r->kind == ST_ARROW || r->kind == ST_CELLS) { CHECK(st_next(r, 2, 1) == 2 && r->sub == ST_ARROWS); continue; }
+        if (r->kind == ST_BUTTON || r->kind == ST_INFO) { CHECK(st_next(r, 0, 1) == 0 && !r->section[0]); continue; }
         if (r->kind == ST_TOGGLE) { CHECK(st_next(r, 0, 1) == 1 && st_next(r, 1, 1) == 0); continue; }
         if (r->kind == ST_SOUND) {
             u32 k = (u32)(r->value-g_sd_choice);
@@ -202,8 +205,8 @@ static void defaults(void)
     u32 chosen = g_sd_choice[EQ_ENEMY_AIRCRAFT]; g_sd_choice[EQ_ENEMY_AIRCRAFT] = 1; CHECK(st_changed(plane)); g_sd_choice[EQ_ENEMY_AIRCRAFT] = chosen;
     g_sd_files = 0; sd_refresh();
     for (int sub = 0; sub < ST_SUBS; sub++) {
-        CHECK(st_arrange(&o, page, screen, 1, 1, sub, 0) && (o.defaults[2] > 0) == (sub < ST_COLORS));
-        if (sub < ST_COLORS) CHECK(click(&o, o.defaults) == ST_DEFAULTS && o.defaults[0] > o.body[0]+150 && o.defaults[2] < o.test[0]);
+        CHECK(st_arrange(&o, page, screen, 1, 1, sub, 0) && (o.defaults[2] > 0) == st_resets(sub));
+        if (st_resets(sub)) CHECK(click(&o, o.defaults) == ST_DEFAULTS && o.defaults[0] > o.body[0]+150);
     }
     /* each alert's sound stands under its banner on ALERTS */
     for (int k = 0, i; (i = st_row_of(ST_ALERTS, k)) >= 0; k++) for (u32 b = 0; b < 3; b++) if (g_st_rows[i].value == &g_banner_ms[b])
@@ -221,7 +224,7 @@ static void clicks(void)
         CHECK(!memcmp(l.tab, o.tab, sizeof l.tab));      /* the tab stays under the mouse */
         CHECK(l.tab[3] <= page[1] && click(&l, l.tab) == ST_TAB && click(&o, o.tab) == ST_TAB);
         CHECK(!st_over(&l, 960, 500) && st_over(&o, 960, 500));
-        CHECK(click(&o, o.test) == ST_TEST && click(&l, o.test) == ST_NONE && o.test[3] <= o.sub[0][1] && o.test[2] <= o.body[2] && st_apply(ST_TEST) == -1);
+        CHECK(o.defaults[3] <= o.sub[0][1] && o.defaults[2] <= o.body[2]);
         for (int k = 0; k < ST_SUBS; k++) {
             CHECK(click(&o, o.sub[k]) == ST_SUB0+k && click(&l, o.sub[k]) == ST_NONE && st_apply(ST_SUB0+k) == -1);
             CHECK(o.sub[k][0] >= o.body[0] && o.sub[k][2] <= o.body[2] && (!k || o.sub[k][1] >= o.sub[k-1][3]) && o.sub[k][3] <= o.body[3]-ST_FOOT);
@@ -232,6 +235,7 @@ static void clicks(void)
             if (r->sub != sub && on_tab(sub, i)) continue;
             if (r->sub == sub && (st_hidden(i) || r->kind == ST_MODES)) { seen++; continue; }      /* modes() */
             if (r->sub == sub && sub == ST_ARROWS) { seen++; continue; }      /* arrows() */
+            if (r->sub == sub && (r->kind == ST_BUTTON || r->kind == ST_INFO)) { seen++; continue; }      /* dev() */
             if (r->sub != sub) { CHECK(o.row[i][2] == 0 && o.up[i][2] == 0 && o.down[i][2] == 0); continue; }
             if (!o.row[i][2]) {      /* longer than the screen: scrolled to */
                 int k = 0; while (st_row_of(sub, k) != (int)i) k++;
@@ -417,12 +421,12 @@ static void words(void)
     g_los_overlay = 1;
     /* two levels up */
     g_rail_redraw = 0; CHECK(st_blocker(hits, 1) == (int)rail && st_blocker(log, 0) < 0); g_rail_redraw = 1;
-    g_st_want[font] = 0; CHECK(ini_is(font, "") && shows(font, "BUILT-IN"));
-    g_st_want[font] = 1; CHECK(ini_is(font, "BOMBARD_.ttf") && shows(font, "BOMBARDIER"));
-    CHECK(ini_is(names, "0")); g_st_want[names] = 1; CHECK(ini_is(names, "blue")); g_st_want[names] = 2; CHECK(ini_is(names, "red"));
+    g_st_font = 0; CHECK(ini_is(font, "") && shows(font, "BUILT-IN"));
+    g_st_font = 1; CHECK(ini_is(font, "BOMBARD_.ttf") && shows(font, "BOMBARDIER"));
+    CHECK(ini_is(names, "0")); g_st_objectives = 1; CHECK(ini_is(names, "blue")); g_st_objectives = 2; CHECK(ini_is(names, "red"));
     st_remember("own.ttf", 1); CHECK(ini_is(font, "own.ttf") && ini_is(names, "red"));
     st_remember("", -1); CHECK(ini_is(font, "") && ini_is(names, "0"));
-    g_st_want[font] = 1; CHECK(ini_is(font, "own.ttf"));
+    g_st_font = 1; CHECK(ini_is(font, "own.ttf"));
     memcpy(g_st_font_file, "BOMBARD_.ttf", 13); st_remember("BOMBARD_.ttf", -1);
     CHECK(shows(at("events","merge_ms"), "15 s") && shows(at("events","sound_cooldown_ms"), "1.5 s") && shows(at("los","budget_us"), "3 ms"));
     u32 keep = g_events_merge_ms; g_events_merge_ms = 0; CHECK(shows(at("events","merge_ms"), "OFF")); g_events_merge_ms = keep;
@@ -577,15 +581,55 @@ static void modes(void)
     }
 }
 
+/* The DEV tab: there only when it is switched on; its buttons are no settings; the unit lines cannot be clicked. */
+static void dev(void)
+{
+    static const float seen[4] = {25, 25, 802, 627}, whole[4] = {0, 0, 827, 652};
+    st_layout l, without;
+    u32 tab = at("dev","tab"), pressed = 0, told = 0;
+    g_dev_tab = 0; CHECK(st_arrange(&without, whole, seen, 1.26f, 1, ST_START, 0) && !(without.sub[ST_DEV][2] > 0) && without.sub[ST_SOUNDS][2] > 0);
+    for (float y = 0; y < 650; y += 5) CHECK(st_hit(&without, without.sub[0][0]+5, y) != ST_SUB0+ST_DEV);
+    g_dev_tab = 1;
+    for (u32 k = 0; k < DV_BUTTONS; k++) { strcpy(g_dv_say[k], k == DV_ALL ? "CLOSE THE MENU TO START" : "START"); g_dv_can[k] = 1; g_dv_lit[k] = k == DV_ALL; }
+    strcpy(g_dv_say[DV_SYSTEM], "COLLECT IT? CLICK AGAIN");
+    for (u32 k = 0; k < DK_KINDS; k++) strcpy(g_dk_say[k], k == DK_SUPPLY ? "NOT IN YOUR DECK; ON THE MAP: 0" : "IN YOUR DECK: CHALLENGER 2 MK.II +3; ON THE MAP: 1");
+    int last = 0;
+    for (int scroll = 0; scroll <= last; scroll++) {
+        CHECK(st_arrange(&l, whole, seen, 1.26f, 1, ST_DEV, scroll)); last = l.scrolls;
+        for (u32 i = 0; i < ST_ROWS; i++) if (l.row[i][2] > 0) {
+            if (g_st_rows[i].kind == ST_BUTTON) { int h = click(&l, l.up[i]); CHECK(st_presses(h) == (int)(g_st_rows[i].value-g_dv_button) && st_apply(h) == -1); pressed |= 1u << st_presses(h); }
+            else if (g_st_rows[i].kind == ST_INFO) { CHECK(!(l.up[i][2] > 0) && st_hit(&l, l.row[i][2]-5, l.row[i][1]+5) == ST_NONE && st_row_at(&l, l.row[i][0]+5, l.row[i][1]+5) == (int)i); told |= 1u << (g_st_rows[i].value-g_dk_row); }
+            else CHECK(st_presses(ST_UP0+(int)i) == -1);
+        }
+        if (scroll && scroll != last) continue;
+        fill(0, 0, W, H, 0x5B6650);
+        pdraw d = {0, 0, l.s, 0, 0};
+        g_st_battle = 1; g_pb_n = g_pb_dropped = 0;
+        int row = scroll ? (int)at("dev","tab") : -1;
+        for (u32 i = 0; scroll && i < ST_ROWS; i++) if (g_st_rows[i].value == &g_dv_button[DV_SYSTEM]) row = (int)i;
+        st_draw(&d, &l, ST_NONE, row, 0, 0, 0); CHECK(!g_pb_dropped); flush(); save(scroll ? "build/settings-dev-end.ppm" : "build/settings-dev.ppm");
+    }
+    CHECK(pressed == (1u << DV_BUTTONS)-1 && told == (1u << DK_KINDS)-1);
+    CHECK(!st_tab_differs(ST_DEV)); g_log_level = LOG_FULL; CHECK(st_tab_differs(ST_DEV)); g_log_level = LOG_NORMAL;
+    CHECK(st_apply(ST_UP0+(int)tab) == (int)tab && !g_dev_tab); g_dev_tab = 1;
+    /* a choice made in the menu counts at once, without a restart */
+    u32 names = at("objectives","names"); CHECK(g_st_objectives == 0 && st_apply(ST_UP0+(int)names) == (int)names && g_st_objectives == 1); g_st_objectives = 0;
+    /* what the log's levels leave out; faults always go through, also past the limit */
+    g_log_level = LOG_SMALL; CHECK(!log_wanted("dui: LOS smooth: threads 2; 646 pictures\n", 9) && log_wanted("dui: options page: [los] fine=0\n", 9) == 1);
+    g_log_level = LOG_NORMAL; CHECK(log_wanted("dui: LOS smooth: threads 2; 646 pictures\n", 9) == 1);
+    g_log_mb = 1; g_log_bytes = 1048570; CHECK(log_wanted("dui: x\n", 5) == 1 && log_wanted("dui: x\n", 7) == 2 && !log_wanted("dui: x\n", 1) && log_wanted("dui: FAULT 0x\n", 900) == 1);
+    g_log_mb = 20; g_log_bytes = g_log_stopped = 0;
+}
+
 int main(void)
 {
     for (u32 k = 0; k < EQ_KINDS; k++) es_parse(&g_events_sound[k], k, eq_default_sounds[k], g_dir);
     sd_refresh();
-    st_remember("BOMBARD_.ttf", -1); st_note_defaults(); ln_defaults(g_ln); st_ln_load();
-    steps(); defaults(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds(); modes(); presets();
+    g_dev_tab = 1; st_remember("BOMBARD_.ttf", -1); st_note_defaults(); ln_defaults(g_ln); st_ln_load();
+    steps(); defaults(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds(); modes(); presets(); dev();
     fill(0, 0, W, H, 0x5B6650);
     u32 compass = at("minimap","compass"), los = at("los","enabled"), opacity = at("los","opacity");
-    g_st_want[compass] = 0; g_st_want[at("panel","font")] = 0;
+    g_st_want[compass] = 0; g_st_font = 0;
     show((float[4]){20, 30, 620, 700}, 1, 1, ST_START, ST_UP0+(int)compass, (int)compass, 0);
     show((float[4]){650, 30, 1250, 700}, 1, 1, ST_LABELS, ST_SUB0+ST_SIGHT, -1, 0);
     g_st_want[los] = 0; g_los_overlay = 0; g_los_overlay_grid_metres = 0;

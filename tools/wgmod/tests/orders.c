@@ -65,6 +65,15 @@ static const u8 *g_ar_test_clock;
 #include "../src/los.h"
 extern int puts(const char *);
 extern int printf(const char *,...);
+/* The deck (deck.h), without what names a unit. */
+#ifndef WG_FUZZ_PROBE
+#include "../src/dev_state.h"
+typedef void (THISCALL *fn_void_deck)(void *);
+#define fn_void fn_void_deck
+static void events_wstring(u32 *ref, char *out, u32 cap) { (void)ref; (void)cap; out[0] = 0; }
+#include "../src/deck.h"
+#undef fn_void
+#endif
 #define CHECK(c) do { if (!(c) && !failed) { failed=__LINE__; printf("Failed line %d: %s\n",__LINE__,#c); } } while(0)
 
 /* World: one unit metre (multiplier 26), terrain z = 1000 + x/10 + y/20, water (no terrain) beyond x = 5000. */
@@ -87,7 +96,7 @@ enum { K_STATE = 1, K_GROUPABLE, K_GROUP, K_HANDLER, K_LINK, K_GHOST, K_STACK };
 #define OTHER_TEAM_ID 17u
 #define GROUP0 0x10020u
 #define GROUP1 0x10021u
-static u8 keys[0x150];
+static u8 keys[0x220];
 static void *keys_ptr = keys;
 static u32 tables[0x202];
 static u8 world[0x70], player[0x60], other_player[0x60];
@@ -1273,7 +1282,29 @@ static int orders_test_main(void)
         g_sk_down = 0; refresh(); render();
         od_match_over(); CHECK(!g_sk_strokes && !g_sk.next && !sk_shown()); g_sk_on = 0;
         g_orders = 1;
+#ifndef WG_FUZZ_PROBE
+        /* The deck: kinds by Factory, what is left over all levels, nothing from a module or a deck of another class. */
+        {
+            static u8 team[0x40], deck_module[0x20], deck[0x40], entry[4*0x44], kind[4][0x100]; static u32 number[4][3] = {{1,2,0},{0,0,0},{5,0,20000},{1,1,1}};
+            static u32 deck_tables[0x303];
+            static const u8 factory[4] = {9,9,7,8};         /* two tanks, a plane, a vehicle the test has no use for */
+            u32 *was = g_module_tables, cards[DK_KINDS] = {0}, left[DK_KINDS] = {0}; const u8 *first[DK_KINDS] = {0};
+            memcpy(deck_tables,tables,sizeof tables);
+            *(u32 *)(team+0x20) = 3; *(u32 *)(keys+0x210) = K_LINK; deck_tables[0x202+K_LINK] = (u32)&collections[K_LINK]; g_module_tables = deck_tables;
+            u32 kept_slot = span_data[K_LINK][3]; span_data[K_LINK][3] = (u32)deck_module;
+            *(u32 *)deck_module = DK_VT_MODULE; *(u32 *)(deck_module+0x10) = (u32)deck; *(u32 *)deck = DK_VT_DECK;
+            *(u32 *)(deck+8) = 4 | 3u << 27; *(u32 *)(deck+0xC) = (u32)entry;
+            for (u32 i = 0; i < 4; i++) { *(u32 *)(entry+i*0x44) = (u32)kind[i]; *(u32 *)(kind[i]+0xA8) = factory[i]; *(u32 *)(entry+i*0x44+0xC) = (u32)number[i]; *(u32 *)(entry+i*0x44+0x10) = 3; }
+            dk_read(team,cards,left,first);
+            CHECK(cards[DK_TANK] == 2 && left[DK_TANK] == 3 && first[DK_TANK] == kind[0] && cards[DK_PLANE] == 1 && left[DK_PLANE] == 5 && !cards[DK_INFANTRY]);
+            *(u32 *)deck = 0; memset(cards,0,sizeof cards); dk_read(team,cards,left,first); CHECK(!cards[DK_TANK]);
+            *(u32 *)deck = DK_VT_DECK; *(u32 *)(deck+8) = 0x3FFFFFF; dk_read(team,cards,left,first); CHECK(!cards[DK_TANK]);
+            *(u32 *)deck_module = 0; *(u32 *)(deck+8) = 4; dk_read(team,cards,left,first); CHECK(!cards[DK_TANK]);
+            span_data[K_LINK][3] = kept_slot; g_module_tables = was; *(u32 *)(keys+0x210) = 0;
+        }
+#endif
     }
+    if (failed) { printf("orders regression tests FAILED at line %d\n",failed); return 1; }
     puts("orders: route, WARNO looks per order, Shift queue, ownership, target sight, height cache, fade and submission pass");
     return 0;
 }

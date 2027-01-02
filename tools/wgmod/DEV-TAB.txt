@@ -1,0 +1,121 @@
+Dostoyevsky UI, Karolcha edition: the DEV tab
+
+Nothing here is needed to play. It is for finding out what is wrong, and for
+measuring. To get the tab: options menu > DOSTOYEVSKY UI > START >
+"Developer tab" (dui.ini: [dev] tab=1). Everything in it is off or on its
+normal setting until you change it, and RESET THIS TAB puts it back.
+
+None of it changes the battle itself, gives orders, or sends anything over the
+network or the internet. All files it writes are beside WarGame3.exe, and stay
+there until you delete them.
+
+
+LOG
+
+"Detail of dui.log"                                     [dev] log
+  SMALL    What was installed at the start, changes of settings, faults and
+           problems. Leaves out the lines that come again and again: how long
+           drawing took, labels, orders and line of sight measurements.
+  NORMAL   Those measurements as well, some of them only a limited number of
+           times in each run of the game.
+  FULL     All measurements for as long as the game runs. The log grows by some
+           hundred KB an hour.
+  Changes what is written from then on, not what is in the file already.
+
+"Largest size of dui.log"                               [dev] log_mb
+  When the file reaches this size, one line says so and only faults are
+  written after it. NO LIMIT is 0. Every start of the game begins a new
+  dui.log and keeps the last one as dui-previous.log.
+
+
+SYNC IN MULTIPLAYER
+
+"Sync code on the screen"                               [dev] sync_code
+  At the top of the battle's screen: the game time and a code of six digits
+  and letters, a new one every 10 seconds of game time. It is made from the
+  position, damage and suppression of all units of both sides. Two players
+  who both have it on should see the same code at the same time. If the codes
+  differ and stay different, the two games have gone apart.
+  The code says nothing about the enemy: not how many units there are, nor
+  where.
+  Watch the replay right after a battle, without closing the game, and it
+  also says whether the replay is the same as the battle was.
+  Not yet tried between two computers. Costs next to nothing.
+
+"Sync numbers in the log"                               [debug] sync_log
+  Writes the same check to dui.log as three numbers every 10 seconds of game
+  time, for comparing two logs later.
+
+
+PERFORMANCE
+
+"Frame times on the screen"                             [dev] frames
+  At the top of the battle's screen, new every second: frames a second, the
+  average and the longest time of a frame, and how long the mod's drawing on
+  the ground takes in each frame, in milliseconds.
+
+"Line of sight timing in the log"                       [los] profile
+  Writes a line to dui.log every second while the line of sight is worked out
+  in the modes EXACT and GRID. SMOOTH writes its own line every 10 seconds
+  whatever is set here. The measuring itself makes EXACT a little slower.
+
+"Graphics benchmark"                                    a button
+  During a battle against bots or a replay. Put the mouse on open ground,
+  click the button, close the menu, and leave the camera and the mouse alone for 45 seconds.
+  It goes through seven scenes: the mod's drawing off, everything on, the line
+  of sight with the settings BEST, BALANCED and OLDER PC and in the mode GRID,
+  and everything off again. In the line of sight scenes an imaginary observer
+  goes round a square of 300 m from where the mouse was, so that each scene has the same work.
+  For each you get frames a second, the average frame, the time that the
+  slowest 1% of frames take, and the mod's own drawing. It is shown for a
+  minute and written to dui.log. Your settings are put back afterwards.
+  If all scenes give the same, a frame limit, vertical sync or the graphics
+  card decides, and the mod costs you no frames.
+
+
+TESTS
+
+Only during a battle, best against bots. Your settings are put back at the end,
+also when you open the menu or the battle ends in the middle.
+The steps and what went wrong are on the screen and in dui.log.
+
+"Self-test"                                             a button
+  Selects a few of your units, opens the line of sight and its layers, the
+  ruler and the GROUPS tab, switches every switch off and on, and plays three
+  sounds. Two to three minutes. Move the mouse when it says so. Works in
+  replays as well.
+
+"Test everything"                                       a button
+  The same, and also: all three modes of the line of sight, the lists on the
+  rail, drawing with undo and redo, and every setting at its lowest and its
+  highest value. The screen flickers while it does. What you have drawn
+  yourself stays; only strokes you had undone cannot be brought back.
+  At the end it asks you for orders: move, send a helicopter, fire artillery at
+  the ground, call in a plane. It looks whether their lines and markers show. It
+  gives no orders itself; what you do not do within 45 seconds counts as "not
+  tested", not as a problem.
+  Before it starts, it lists the kinds of units it wants on the map and waits
+  for those your deck has. To start without the rest, open the menu and click
+  the button again.
+  It cannot tell whether something looks right, only whether it is there.
+
+"Units for "Test everything""                           lines to read
+  For each kind: a unit of it in the deck you are playing, how many more kinds
+  there are, and how many of yours are on the map. Only your own deck and
+  units are read.
+
+
+THIS COMPUTER
+
+"Write dui-system.txt"                                  a button, two clicks
+  WARNING: THIS COLLECTS INFORMATION ABOUT YOUR COMPUTER. It is written to the
+  file dui-system.txt beside WarGame3.exe and sent nowhere. Read it before you
+  give it to anyone.
+  In it are: the mod's version; the processor's name and number of threads;
+  the size of the memory and how much is free; the graphics card's name,
+  memory and driver version; the size and rate of your screens; the version of
+  Windows, and of Wine or Proton; which graphics libraries the game has loaded;
+  how long the mod's drawing took in the last battle; and the mod's settings
+  you have changed.
+  Not in it: your name or the computer's, folders and files, network
+  addresses, serial numbers and ids, and other programs.

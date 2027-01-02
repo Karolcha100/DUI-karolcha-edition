@@ -1,0 +1,24 @@
+/* The DEV tab ([dev] in dui.ini, shown with [dev] tab): what its rows set and what its buttons say. dev.h and selftest.h do the
+ * work; DEV-TAB.txt, in the package, tells players what each row does. Pure: no game, no windows.h. Requires u32, u8. */
+#ifndef WGMOD_DEV_STATE_H
+#define WGMOD_DEV_STATE_H
+
+#include "log_level.h"
+
+static int g_dev_tab;           /* [dev] tab */
+static int g_dev_frames;        /* [dev] frames: frame times on the battle's screen */
+static int g_dev_sync;          /* [dev] sync_code: the sync code on the battle's screen */
+static const char *const g_log_names[] = {"SMALL","NORMAL","FULL"}, *const g_log_ini[] = {"small","normal","full"};
+
+enum { DV_SELFTEST, DV_ALL, DV_BENCH, DV_SYSTEM, DV_BUTTONS };
+static u32 g_dv_button[DV_BUTTONS];             /* the rows' values; never change */
+static char g_dv_say[DV_BUTTONS][40];           /* on the button */
+static u8 g_dv_can[DV_BUTTONS], g_dv_lit[DV_BUTTONS];
+
+/* Kinds of units the full test wants, by the descriptor's Factory: the deck's categories. */
+enum { DK_TANK, DK_INFANTRY, DK_HELICOPTER, DK_RECON, DK_SUPPORT, DK_SUPPLY, DK_PLANE, DK_KINDS };
+static const u8 g_dk_factory[DK_KINDS] = {9,6,11,10,13,3,7};
+static const char *const g_dk_names[DK_KINDS] = {"TANK","INFANTRY","HELICOPTER","RECON","ARTILLERY (SUPPORT)","SUPPLY","PLANE"};
+static u32 g_dk_row[DK_KINDS];
+static char g_dk_say[DK_KINDS][80];             /* "M1A2: 4 IN YOUR DECK, 1 ON THE MAP" */
+#endif

@@ -31,6 +31,7 @@ for button in range(5):
     at = pe.va2off(pe.u32(0x1238FFC + 4 * button))
     assert pe.d[at + 0x11:at + 0x14] == bytes([0x50, 0x6A, button + 1]), button
 
+root = src.parent
 layout = (src / 'settings_layout.h').read_text()
 config = (src / 'config.h').read_text() + (src / 'events.h').read_text()
 text = r'"[^"]*"'
@@ -39,8 +40,8 @@ for kind, args in re.findall(r'^    ST_(SWITCH|STEPS|LIST|PICK|MODE|TINT|CUE)\((
     a = re.findall(rf'{text}|[^,]+', args)
     rows.append((kind, a[2].strip('"'), a[3].strip('"'), a[6:]))
 body = layout[layout.index('g_st_rows[] = {'):layout.index('#define ST_ROWS')]
-assert len(rows) + body.count('\n    ST_EDIT_') == body.count('\n    ST_')     # ARROWS: [arrows], check-config.py
-kept = {'pen_width': lambda v: 50 <= v <= 300, 'marker_width': lambda v: 50 <= v <= 300, 'marker_opacity': lambda v: 10 <= v <= 100, 'pen_opacity': lambda v: 10 <= v <= 100, 'pictures': lambda v: 15 <= v <= 100, 'range_m': lambda v: v == 0 or 500 <= v <= 7000, 'threads': lambda v: 1 <= v <= 4, 'spots_width': lambda v: 50 <= v <= 500, 'mark_size': lambda v: 50 <= v <= 300, 'mark_scaling': lambda v: v <= 100, 'text_size': lambda v: 50 <= v <= 300, 'bomb_text_size': lambda v: 50 <= v <= 300, 'text_scaling': lambda v: v <= 100, 'bomb_text_scaling': lambda v: v <= 100, **dict.fromkeys(('banner_aircraft_ms', 'banner_attack_ms', 'banner_contact_ms'), lambda v: v <= 60000), 'always_opacity': lambda v: 10 <= v <= 100, 'menu_scale': lambda v: 100 <= v <= 200, 'watch_pause_ms': lambda v: v <= 60000, 'tile_name_ms': lambda v: v <= 10000, 'tile_scale': lambda v: 50 <= v <= 300, 'scale': lambda v: 75 <= v <= 200, 'opacity': lambda v: 1 <= v <= 100, 'budget_us': lambda v: 1000 <= v <= 10000,
+assert len(rows) + body.count('\n    ST_EDIT_') + body.count('\n    ST_PRESS(') + body.count('\n    ST_TELL(') == body.count('\n    ST_')     # ARROWS: [arrows], check-config.py
+kept = {'log_mb': lambda v: v <= 1000, 'pen_width': lambda v: 50 <= v <= 300, 'marker_width': lambda v: 50 <= v <= 300, 'marker_opacity': lambda v: 10 <= v <= 100, 'pen_opacity': lambda v: 10 <= v <= 100, 'pictures': lambda v: 15 <= v <= 100, 'range_m': lambda v: v == 0 or 500 <= v <= 7000, 'threads': lambda v: 1 <= v <= 4, 'spots_width': lambda v: 50 <= v <= 500, 'mark_size': lambda v: 50 <= v <= 300, 'mark_scaling': lambda v: v <= 100, 'text_size': lambda v: 50 <= v <= 300, 'bomb_text_size': lambda v: 50 <= v <= 300, 'text_scaling': lambda v: v <= 100, 'bomb_text_scaling': lambda v: v <= 100, **dict.fromkeys(('banner_aircraft_ms', 'banner_attack_ms', 'banner_contact_ms'), lambda v: v <= 60000), 'always_opacity': lambda v: 10 <= v <= 100, 'menu_scale': lambda v: 100 <= v <= 200, 'watch_pause_ms': lambda v: v <= 60000, 'tile_name_ms': lambda v: v <= 10000, 'tile_scale': lambda v: 50 <= v <= 300, 'scale': lambda v: 75 <= v <= 200, 'opacity': lambda v: 1 <= v <= 100, 'budget_us': lambda v: 1000 <= v <= 10000,
         'grid_m': lambda v: v == 0 or 25 <= v <= 1000, 'cells': lambda v: 16 <= v <= 512 and v % 2 == 0,
         'merge_ms': lambda v: v <= 60000, 'sound_cooldown_ms': lambda v: v <= 60000,
         'threshold_window_ms': lambda v: 1 <= v <= 60000, 'damage_threshold': lambda v: v <= 1000000,
@@ -54,7 +55,7 @@ colors = {k: n for n, k in re.findall(r'X\((\w+),"(\w+)"', (src / 'colors.h').re
 assert {k for kind, _, k, _ in rows if kind == 'TINT'} == set(colors)
 for kind, section, key, rest in rows:
     if kind == 'PICK':
-        assert (section, key) in {('panel', 'font'), ('objectives', 'names')}
+        assert (section, key) in {('panel', 'font'), ('objectives', 'names'), ('dev', 'log')}
         continue
     if kind == 'MODE':
         assert (section, key) in {('los', 'mode'), ('', '')}
@@ -84,5 +85,14 @@ offered = {(section, key) for _, section, key, _ in rows}
 assert len(offered) == len(rows)
 offered = {o for o in offered if o[0] not in ('colors', 'event_sounds', '')}
 read = set(re.findall(r'GetPrivateProfile(?:Int|String)A\(\s*"(\w+)"\s*,\s*"(\w+)"', config))
-assert read - offered == {('los', 'profile'), ('panel', 'font_face'), ('debug', 'sync_log')}, read - offered
+assert read - offered == {('panel', 'font_face')}, read - offered
+# Everything on the DEV tab is explained in the file players get, with its name in dui.ini; the lines about units share one entry.
+about = (root / 'DEV-TAB.txt').read_text()
+dev = re.findall(r'^    ST_(?:SWITCH|LIST|PICK)\(ST_DEV,[^,]+,"(\w+)","(\w+)","([^"]+)"', layout, re.M)
+press = re.findall(r'^    ST_PRESS\([^,]+,"([^"]+)"', layout, re.M)
+assert len(dev) == 6 and len(press) == 4
+for section, key, label in dev:
+    assert re.search(rf'^"{re.escape(label)}" +\[{section}\] {key}$', about, re.M), label
+for label in press:
+    assert re.search(rf'^"{re.escape(label)}" +a button', about, re.M), label
 print(f'options page: {len(guards)} native fingerprints, {len(pages)} pages and {len(rows)} rows match')

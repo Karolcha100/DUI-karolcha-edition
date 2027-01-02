@@ -97,6 +97,9 @@ HANDLE WINAPI FindFirstFileA(const char *p, void *f) { assert(strstr(p,"sounds\\
 BOOL WINAPI FindNextFileA(HANDLE h, void *f) { assert(h == (HANDLE)7); if (folder_at >= folder_count) return 0; folder_next(f); return 1; }
 BOOL WINAPI FindClose(HANDLE h) { assert(h == (HANDLE)7); return 1; }
 BOOL WINAPI CreateDirectoryA(const char *p, void *a) { (void)a; assert(strstr(p,"sounds")); folder_made++; return 1; }
+HANDLE WINAPI CreateFileA(const char *p, u32 a, u32 b, void *c, u32 d, u32 e, HANDLE f) { (void)p; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return (HANDLE)-1; }
+BOOL WINAPI GlobalMemoryStatusEx(si_memory *m) { (void)m; return 0; }
+void WINAPI GetNativeSystemInfo(si_system *s) { (void)s; }
 BOOL WINAPI DeleteFileA(const char *p) { (void)p; return 1; }
 
 static const u32 sites[] = {0xC95E00,0xCA04C0};
@@ -719,10 +722,10 @@ static void self_test_checks(void)
     live_apply();
     for (u32 i = 0; i < ST_ROWS; i++) { kept[i] = *st_value(i); ran[i] = *g_st_rows[i].value; }
     u32 controls = g_los_controls;
-    g_st_battle = 0; ts_arm(); assert(g_ts.state == TS_IDLE);
-    g_st_battle = 1; ts_arm(); assert(g_ts.state == TS_ARMED); ts_arm(); assert(g_ts.state == TS_IDLE);
+    g_st_battle = 0; ts_arm(TS_QUICK); assert(g_ts.state == TS_IDLE);
+    g_st_battle = 1; ts_arm(TS_QUICK); assert(g_ts.state == TS_ARMED); ts_arm(TS_QUICK); assert(g_ts.state == TS_IDLE);
     /* waits for the menu to close and for the units, then goes without them */
-    ts_arm(); g_st.open = 1; g_st.page = root; g_st.tick = test_ms; ts_rounds(root,3); assert(g_ts.state == TS_ARMED);
+    ts_arm(TS_QUICK); g_st.open = 1; g_st.page = root; g_st.tick = test_ms; ts_rounds(root,3); assert(g_ts.state == TS_ARMED);
     g_st.open = 0; ts_rounds(root,15); assert(g_ts.state == TS_FIND);
     while (g_ts.state == TS_FIND) ts_rounds(root,1);
     assert(g_ts.state == TS_RUN && !g_ts.units && g_ts.at == -1);
@@ -738,21 +741,54 @@ static void self_test_checks(void)
     /* a feature that cannot run is found; the menu in the middle puts everything back */
     u32 labels = 0; while (g_st_rows[labels].value != (u32 *)&g_label_redesign) labels++;
     g_live_ok[labels] = 0; g_st_want[labels] = 1; live_apply();
-    ts_arm(); ts_rounds(root,3000); assert(g_ts.state == TS_SHOW && g_ts.problems == 1 && strstr(g_ts.said[0],g_st_rows[labels].label));
+    ts_arm(TS_QUICK); ts_rounds(root,3000); assert(g_ts.state == TS_SHOW && g_ts.problems == 1 && strstr(g_ts.said[0],g_st_rows[labels].label));
     g_live_ok[labels] = 1; live_apply();
     for (u32 i = 0; i < ST_ROWS; i++) kept[i] = *st_value(i);
-    ts_arm(); while (g_ts.state != TS_RUN || g_ts.at < 0 || g_ts.step[g_ts.at].what != TS_OFF) ts_rounds(root,1);
+    ts_arm(TS_QUICK); while (g_ts.state != TS_RUN || g_ts.at < 0 || g_ts.step[g_ts.at].what != TS_OFF) ts_rounds(root,1);
     g_st.open = 1; g_st.tick = test_ms+100; ts_rounds(root,1); assert(g_ts.state == TS_IDLE);
     for (u32 i = 0; i < ST_ROWS; i++) assert(*st_value(i) == kept[i]);
     g_st.open = 0;
     /* and so does the end of the battle. With units: one helicopter and a group, each handed over, in the plan */
-    ts_arm(); while (g_ts.state != TS_RUN || g_ts.at < 0 || g_ts.step[g_ts.at].what != TS_OFF) ts_rounds(root,1);
+    ts_arm(TS_QUICK); while (g_ts.state != TS_RUN || g_ts.at < 0 || g_ts.step[g_ts.at].what != TS_OFF) ts_rounds(root,1);
     ts_hud(0,0); assert(g_ts.state == TS_IDLE); for (u32 i = 0; i < ST_ROWS; i++) assert(*st_value(i) == kept[i]);
-    g_ts.units = 3; ts_plan(); assert(g_ts.n < TS_STEPS && g_ts.step[0].what == TS_ALL && g_ts.step[1].what == TS_UNIT);
+    g_ts.units = g_ts.seeing = 3; ts_plan(); assert(g_ts.n < TS_STEPS && g_ts.step[0].what == TS_ALL && g_ts.step[1].what == TS_UNIT);
     u32 total = 0; for (int i = 0; i < g_ts.n; i++) total += g_ts.step[i].ms;
     u32 from, n; assert(ts_enter(&g_ts.step[0],&from,&n) && !from && n == 3 && ts_enter(&g_ts.step[3],&from,&n) && from == 1 && n == 1);
     for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].kind == ST_TOGGLE) *st_value(i) = 1;
-    live_apply(); g_st_battle = 0; memset(&g_ts,0,sizeof g_ts);
+    live_apply();
+    /* Everything: waits for what the deck has and the map lacks, goes on when it is there or when told to; every number and choice
+     * moves and is back at the end; orders nobody gives are not a problem. */
+    for (u32 i = 0; i < ST_ROWS; i++) kept[i] = *st_value(i);
+    memset(&g_ts,0,sizeof g_ts); memset(&g_dk,0,sizeof g_dk); g_dk.known = 1; g_dk.cards[DK_TANK] = 2; g_dk.cards[DK_PLANE] = 1;
+    g_sk_strokes = 7; g_sk_on = 0;
+    ts_arm(TS_FULL); ts_rounds(root,40); assert(g_ts.state == TS_NEED && ts_missing(DK_TANK) && ts_missing(DK_PLANE) && !ts_missing(DK_SUPPLY));
+    g_dk.map[DK_TANK] = 1; ts_rounds(root,5); assert(g_ts.state == TS_NEED);
+    g_st.open = 1; g_st.page = root; g_st.tick = test_ms+100; ts_rounds(root,1); assert(g_ts.state == TS_NEED);      /* the menu is how to say so */
+    dv_refresh(); assert(!strcmp(g_dv_say[DV_ALL],"START WITHOUT THE REST")); dv_press(DV_ALL); g_st.open = 0; test_ms += 1000;
+    ts_rounds(root,40); assert(g_ts.state == TS_RUN && g_ts.skipped == DK_KINDS-1);
+    u32 low = 0, high = 0, asks = 0, all = 0; for (int i = 0; i < g_ts.n; i++) { low += g_ts.step[i].what == TS_LOW; high += g_ts.step[i].what == TS_HIGH; asks += g_ts.step[i].what == TS_ASK; all += g_ts.step[i].ms; }
+    assert(low == high && low > 25 && g_ts.n < TS_STEPS-1);
+    while (g_ts.at < 0 || g_ts.step[g_ts.at].what != TS_HIGH) ts_rounds(root,1);
+    { u32 r = g_ts.step[g_ts.at].arg; assert(*st_value(r) == ts_end(r,1)); }
+    ts_rounds(root,9000); assert(g_ts.state == TS_SHOW && g_ts.skipped == (int)(DK_KINDS-1+asks));
+    for (u32 i = 0; i < ST_ROWS; i++) assert(*st_value(i) == kept[i]);
+    assert(!g_sk_on && !g_sk_down && !g_bench_on && g_los_controls == controls);
+    /* all of them there: no waiting */
+    g_dk.map[DK_PLANE] = 1; ts_arm(TS_FULL); ts_rounds(root,60); assert(g_ts.state == TS_RUN); ts_hud(0,0);
+    /* the benchmark: its numbers, and everything as it was, also when it is broken off in the middle */
+    ts_arm(TS_BENCH); while (g_ts.state != TS_RUN || g_ts.at != TS_OLDER) ts_rounds(root,1);
+    assert(g_bench_on && g_los_pictures == 30 && *g_st_main[0] && (g_los_controls & LOS_CONTROL_FOLLOW_MOUSE));
+    while (g_ts.at != TS_OFF_2) ts_rounds(root,1);
+    assert(!*g_st_main[0] && !g_rail_redraw); ts_rounds(root,200); assert(g_ts.state == TS_SHOW);
+    for (u32 i = 0; i < ST_ROWS; i++) assert(*st_value(i) == kept[i]);
+    assert(!g_bench_on && g_los_controls == controls);
+    memset(&g_ts_bench,0,sizeof g_ts_bench); for (int i = 0; i < 980; i++) ts_measure(5); for (int i = 0; i < 20; i++) ts_measure(21); ts_scene_done(0);
+    assert(g_ts_bench.of[0].ms > 5.31f && g_ts_bench.of[0].ms < 5.33f && g_ts_bench.of[0].slow >= 21 && g_ts_bench.of[0].slow < 21.6f && g_ts_bench.of[0].fps > 187 && g_ts_bench.of[0].fps < 189);
+    ts_arm(TS_BENCH); while (g_ts.state != TS_RUN || g_ts.at != TS_GRID) ts_rounds(root,1);
+    assert(g_los_mode == LOS_GRID); ts_hud(0,0); for (u32 i = 0; i < ST_ROWS; i++) assert(*st_value(i) == kept[i]);
+    printf("test everything: %d steps, at most %u seconds; benchmark %u seconds\n",g_ts.n,all/1000,TS_SCENES*65u/10);
+    g_sk_strokes = 0; memset(&g_dk,0,sizeof g_dk);
+    g_st_battle = 0; memset(&g_ts,0,sizeof g_ts);
     printf("self-test: %u seconds with units; every switch off and on, all back after the end, the menu and the battle's end\n",total/1000);
 }
 
@@ -1853,6 +1889,17 @@ static void sync_checks(void)
 {
     u32 base = sync_run(0,0,50);
     assert(base && base == sync_run(1,0,50) && base != sync_run(0,1,50));
+    /* for the screen: a replay is the same as the battle before, until it is not; another battle is neither */
+    memset(g_sync_seen,0,sizeof g_sync_seen); memset(&g_sync_view,0,sizeof g_sync_view);
+    u32 none[3] = {0,0,0};
+    for (int run = 0; run < 3; run++) for (int k = 1; k <= 20; k++) {
+        u32 sum[3] = {(u32)k*77+(run == 2 ? 5 : run == 1 && k > 15),3,0};
+        sync_compare(k*SYNC_TICKS,k < 3 ? none : sum,k == 1);
+        if (k < 3) assert(!g_sync_view.code);
+        if (run == 1 && k == 15) assert(g_sync_view.same == 13 && !g_sync_view.different);
+        if (run == 1 && k == 20) assert(g_sync_view.different == 160 && g_sync_view.code);
+    }
+    assert(g_sync_view.other && !g_sync_view.same && !g_sync_view.different);
     puts("sync log: order-independent, sensitive to one bit, one number per step");
 }
 

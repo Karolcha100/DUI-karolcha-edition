@@ -72,10 +72,14 @@ static HANDLE g_log = (HANDLE)-1;
 static u32 slen(const char *s) { u32 n = 0; while (s[n]) n++; return n; }
 static void scat(char *d, const char *s) { d += slen(d); while ((*d++ = *s++)); }
 
+#include "log_level.h"
 static void log_s(const char *s)
 {
     u32 w;
     OutputDebugStringA(s);
+    int wanted = log_wanted(s,slen(s));
+    if (!wanted) return;
+    if (wanted == 2) s = "dui: the log has reached its size ([dev] log_mb); only faults follow\n";
     if (g_log != (HANDLE)-1) WriteFile(g_log, s, slen(s), &w, 0);
 }
 

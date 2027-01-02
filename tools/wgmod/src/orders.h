@@ -33,6 +33,7 @@
  */
 
 #include "sketch_state.h"
+#include "log_level.h"
 #include "text.h"
 #include "line_style.h"
 #include "sim_modules.h"
@@ -1416,7 +1417,7 @@ static void od_render_cost(long long from)
     u32 us = los_elapsed_us(from,now);
     sum += us; if (us > most) most = us; if (g_od_pieces > lines) lines = g_od_pieces;
     if (++frames < 3000) return;
-    if (said < 20) {
+    if (said < 20 || g_log_level == LOG_FULL) {
         said++;
         sbuf b = SBUF(160);
         sb_s(&b,"dui: orders: drawing over 3000 frames: avg "); sb_u(&b,(u32)((u32)sum/3000)); sb_s(&b," us, max "); sb_u(&b,most); sb_s(&b," us, pieces at most "); sb_u(&b,lines);

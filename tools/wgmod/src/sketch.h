@@ -31,7 +31,8 @@ static void sk_forget(void)
 
 static void sk_undo(void)
 {
-    if (!g_sk_strokes) { g_sk_strokes = g_sk.top = g_sk.cleared; g_sk.cleared = 0; }
+    /* with nothing left to take back it does nothing: what was undone can still return */
+    if (!g_sk_strokes) { if (g_sk.cleared) { g_sk_strokes = g_sk.top = g_sk.cleared; g_sk.cleared = 0; } }
     else { g_sk_strokes--; g_sk.drawing = 0; }
 }
 static void sk_redo(void) { if (g_sk_strokes < g_sk.top) { g_sk_strokes++; g_sk.cleared = 0; } }
@@ -184,7 +185,7 @@ static void sk_cost(long long from, u32 drawn)
     u32 us = los_elapsed_us(from,now);
     sum += us; if (us > most) most = us; if (drawn > quads) quads = drawn;
     if (++frames < 1500) return;
-    if (said < 12) {
+    if (said < 12 || g_log_level == LOG_FULL) {
         said++;
         sbuf b = SBUF(200);
         sb_s(&b,"dui: drawing over 1500 frames: avg "); sb_u(&b,sum/1500); sb_s(&b," us, max "); sb_u(&b,most);

@@ -49,7 +49,8 @@ static int los_first_task(const void *task, const void *batch)
 
 /* What a frame's drawing takes, evened out over some seconds, for the options page; two lines of it in dui.log now and then. */
 static float g_los_load_us;
-static void los_load_note(u32 us) { g_los_load_us = g_los_load_us > 0 ? g_los_load_us+((float)us-g_los_load_us)*.004f : (float)us+.1f; }
+static u32 g_los_load_sum, g_los_load_n;      /* the benchmark's (selftest.h) */
+static void los_load_note(u32 us) { g_los_load_sum += us; g_los_load_n++; g_los_load_us = g_los_load_us > 0 ? g_los_load_us+((float)us-g_los_load_us)*.004f : (float)us+.1f; }
 
 static void THISCALL los_overlay_task_render(void *task)
 {

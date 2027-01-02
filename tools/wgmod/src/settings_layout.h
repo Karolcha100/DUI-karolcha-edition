@@ -14,10 +14,14 @@
 #ifndef WGMOD_SETTINGS_LAYOUT_H
 #define WGMOD_SETTINGS_LAYOUT_H
 
-enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR, ST_SOUND, ST_ARROW, ST_CELLS, ST_MODES };
+enum { ST_TOGGLE, ST_PERCENT, ST_METRES, ST_NUMBER, ST_THOUSANDTHS, ST_CHOICE, ST_COLOR, ST_SOUND, ST_ARROW, ST_CELLS, ST_MODES, ST_BUTTON, ST_INFO };
 enum { ST_LIVE, ST_HOOKED };
-enum { ST_START, ST_PANELS, ST_LABELS, ST_SIGHT, ST_ORDERS, ST_STRIKES, ST_ALERTS, ST_LOG, ST_ARROWS, ST_COLORS, ST_SOUNDS, ST_SUBS };
-static const char *const g_st_subs[ST_SUBS] = {"START","PANELS","LABELS","SIGHT","ORDERS","STRIKES","ALERTS","LOG","ARROWS","COLORS","SOUNDS"};
+enum { ST_START, ST_PANELS, ST_LABELS, ST_SIGHT, ST_ORDERS, ST_STRIKES, ST_ALERTS, ST_LOG, ST_ARROWS, ST_COLORS, ST_SOUNDS, ST_DEV, ST_SUBS };
+static const char *const g_st_subs[ST_SUBS] = {"START","PANELS","LABELS","SIGHT","ORDERS","STRIKES","ALERTS","LOG","ARROWS","COLORS","SOUNDS","DEV"};
+/* DEV is the last, and only there when START has it switched on. */
+static int st_subs(void) { return g_dev_tab ? ST_SUBS : ST_SUBS-1; }
+/* The tabs with RESET THIS TAB and its dots. */
+static int st_resets(int sub) { return sub < ST_COLORS || sub == ST_DEV; }
 
 typedef struct {
     int sub;                      /* the sub-tab it is on */
@@ -40,7 +44,6 @@ typedef struct {
 #define ST_CUE(sub,group,section,key,label,hint,which,needs) \
     {sub,group,section,key,label,hint,ST_SOUND,ST_LIVE,&g_sd_choice[which],needs,0,0,0,0,0,0,1,{0},0}
 
-static int g_st_test;       /* the self-test waits for the page to close */
 static int g_st_sure;       /* 1 + the tab whose RESET waits for the second click */
 static int g_st_battle;     /* settings.h: a battle is on, so the game's own cues can be heard */
 
@@ -50,6 +53,12 @@ static char g_st_font_file[64] = "BOMBARD_.ttf";
 static const char *const g_st_font_names[] = {"BUILT-IN","BOMBARDIER"}, *const g_st_font_ini[] = {"",g_st_font_file};
 static const char *const g_st_objective_names[] = {"BY SIDE","BLUE","RED"}, *const g_st_objective_ini[] = {"0","blue","red"};
 
+/* DEV: a button that does something, and a line that only tells (dev_state.h). Neither is a setting. */
+#define ST_PRESS(group,label,hint,which) \
+    {ST_DEV,group,"","",label,hint,ST_BUTTON,ST_LIVE,&g_dv_button[which],0,0,0,0,0,0,0,1,{0},0}
+#define ST_TELL(group,label,which) \
+    {ST_DEV,group,"","",label,"The full test needs one on the map. Without it, that part is left out.",ST_INFO,ST_LIVE,&g_dk_row[which],0,0,0,0,0,0,0,1,{0},0}
+
 /* tests/check-settings.py reads these lines: one macro per row, the arguments in this order. */
 #define ST_SWITCH(sub,group,section,key,label,hint,when,var,needs) \
     {sub,group,section,key,label,hint,ST_TOGGLE,when,(u32 *)&var,needs,0,0,0,0,0,1,1,{0},0}
@@ -58,7 +67,7 @@ static const char *const g_st_objective_names[] = {"BY SIDE","BLUE","RED"}, *con
 #define ST_LIST(sub,group,section,key,label,hint,kind,var,needs,zero,unit,count,...) \
     {sub,group,section,key,label,hint,kind,ST_LIVE,&var,needs,zero,unit,0,0,0,0,0,{__VA_ARGS__},count}
 #define ST_PICK(sub,group,section,key,label,hint,var,names,ini,last) \
-    {sub,group,section,key,label,hint,ST_CHOICE,ST_HOOKED,&var,0,0,0,names,ini,0,last,1,{0},0}
+    {sub,group,section,key,label,hint,ST_CHOICE,ST_LIVE,&var,0,0,0,names,ini,0,last,1,{0},0}
 
 /* One of a few, each a cell to click; which rows follow may depend on it (st_hidden). */
 #define ST_MODE(sub,group,section,key,label,hint,var,names,ini,last) \
@@ -109,6 +118,7 @@ static const st_row g_st_rows[] = {
     ST_STEPS(ST_START,"SIZE AND FONT","panel","menu_scale","Size of this menu","On top of the game's HUD size. The page scrolls: mouse wheel or the bar on the right.",ST_PERCENT,g_menu_scale,0,0,0,100,200,10),
     ST_STEPS(ST_START,0,"panel","scale","Panel and rail size","The unit panel and the right-side rail, on top of the game's HUD size.",ST_PERCENT,g_panel_scale,0,0,0,75,200,5),
     ST_PICK(ST_START,0,"panel","font","Font","Bombardier is the game's font. Its file is not included; without it the built-in font is used.",g_st_font,g_st_font_names,g_st_font_ini,1),
+    ST_SWITCH(ST_START,"FOR TESTING","dev","tab","Developer tab","Adds the tab DEV: the log's size, sync and speed checks, a benchmark and the self-tests. DEV-TAB.txt explains each of them.",ST_LIVE,g_dev_tab,0),
 
     ST_SWITCH(ST_PANELS,"UNIT PANEL","panel","redraw","Unit panel","Weapon ammo, unit tiles and firing details. Off: the game's panel.",ST_HOOKED,g_panel_redraw,0),
     ST_SWITCH(ST_PANELS,0,"panel","fire_detail","Always show firing details","Off: only while the weapon is engaged.",ST_LIVE,g_panel_detail_always,&g_panel_redraw),
@@ -288,6 +298,24 @@ static const st_row g_st_rows[] = {
     ST_CUE(ST_SOUNDS,0,"event_sounds","enemy_winning_lost","Enemy team no longer winning","Once it has stayed that way for a minute.",EQ_ENEMY_WINNING_LOST,&g_events_enabled),
     ST_CUE(ST_SOUNDS,0,"event_sounds","player_left","Player left","Any player.",EQ_PLAYER_LEFT,&g_events_enabled),
     ST_CUE(ST_SOUNDS,0,"event_sounds","player_surrendered","Player surrendered","Any player.",EQ_PLAYER_SURRENDERED,&g_events_enabled),
+
+    ST_PICK(ST_DEV,"LOG","dev","log","Detail of dui.log","Small: start, changes and problems. Normal: also measurements, some of them a limited number of times. Full: all of them, all the time.",g_log_level,g_log_names,g_log_ini,2),
+    ST_LIST(ST_DEV,0,"dev","log_mb","Largest size of dui.log","In megabytes. When it is reached, only faults are still written. Each start of the game begins a new log.",ST_NUMBER,g_log_mb,0,"NO LIMIT",0,7,0,1,5,10,20,50,100),
+    ST_SWITCH(ST_DEV,"SYNC IN MULTIPLAYER","dev","sync_code","Sync code on the screen","A code made of the whole simulation every 10 s. Two players with this on should see the same one at the same time.",ST_LIVE,g_dev_sync,0),
+    ST_SWITCH(ST_DEV,0,"debug","sync_log","Sync numbers in the log","Writes the same check to dui.log, to compare two players' logs or a match with its replay later.",ST_LIVE,g_sync_log,0),
+    ST_SWITCH(ST_DEV,"PERFORMANCE","dev","frames","Frame times on the screen","Frames a second, the average and the longest frame, and what the mod's drawing on the ground takes.",ST_LIVE,g_dev_frames,0),
+    ST_SWITCH(ST_DEV,0,"los","profile","Line of sight timing in the log","A line every second while the line of sight is worked out. For the modes EXACT and GRID.",ST_LIVE,g_los_profile,&g_los_overlay),
+    ST_PRESS(0,"Graphics benchmark","Measures 45 seconds with the mod's drawing off and on, and all line of sight settings. Click, close the menu, keep the camera still.",DV_BENCH),
+    ST_PRESS("TESTS","Self-test","Tries every feature by itself, in two minutes. Play against bots or watch a replay, have a few units on the map, click here and close the menu.",DV_SELFTEST),
+    ST_PRESS(0,"Test everything","As above, and every setting, drawing, and orders you are asked to give. About five minutes, against bots. Waits for the units below.",DV_ALL),
+    ST_TELL("UNITS FOR \"TEST EVERYTHING\"","Tank",DK_TANK),
+    ST_TELL(0,"Infantry",DK_INFANTRY),
+    ST_TELL(0,"Helicopter",DK_HELICOPTER),
+    ST_TELL(0,"Recon",DK_RECON),
+    ST_TELL(0,"Artillery (support)",DK_SUPPORT),
+    ST_TELL(0,"Supply",DK_SUPPLY),
+    ST_TELL(0,"Plane",DK_PLANE),
+    ST_PRESS("THIS COMPUTER","Write dui-system.txt","COLLECTS: processor, memory, graphics card and driver, screen, Windows or Proton, changed settings. No names, files or addresses. Nothing is sent.",DV_SYSTEM),
 };
 #define ST_ROWS (sizeof g_st_rows/sizeof g_st_rows[0])
 
@@ -347,7 +375,7 @@ static int st_is_main(u32 i)
 #define ST_HEAD   36
 #define ST_LOAD   24     /* how much the settings cost, under the title */
 #define ST_TOP    (ST_HEAD+ST_LOAD)
-#define ST_SUB_H  26     /* one of the tabs in the column on the left */
+#define ST_SUB_H  (g_dev_tab ? 23 : 26)   /* one of the tabs in the column on the left; with DEV they stand closer, so that the page keeps its size */
 #define ST_SIDE   96     /* that column */
 #define ST_GROUP  24
 #define ST_ROW    30
@@ -359,7 +387,6 @@ static int st_is_main(u32 i)
 #define ST_CONTROL_MAX 250
 #define ST_VALUE  56     /* a number's value, left of them */
 #define ST_PLAY   44     /* a sound's button to hear it */
-#define ST_TEST_W 230
 #define ST_DEFAULTS_W 150
 #define ST_CELL_X 96     /* where a row's cells begin */
 #define ST_RESET  52     /* a colour's reset button */
@@ -367,7 +394,7 @@ static int st_is_main(u32 i)
 #define ST_LEAST_ROWS 5  /* the page is never so large that fewer show */
 
 enum { ST_NONE, ST_TAB, ST_SUB0, ST_DOWN0 = ST_SUB0+ST_SUBS, ST_UP0 = ST_DOWN0+(int)ST_ROWS, ST_TRACK0 = ST_UP0+(int)ST_ROWS,
-       ST_SCROLL = ST_TRACK0+(int)ST_ROWS, ST_BACK, ST_TEST, ST_DEFAULTS, ST_CELL0, ST_HITS = ST_CELL0+SD_MOST };
+       ST_SCROLL = ST_TRACK0+(int)ST_ROWS, ST_BACK, ST_DEFAULTS, ST_CELL0, ST_HITS = ST_CELL0+SD_MOST };
 typedef struct {
     float s, tab[4], body[4], sub[ST_SUBS][4];
     /* A toggle has only `up`: the whole control. track: a number's slider. All 0 on the other sub-tabs and scrolled away. */
@@ -375,8 +402,7 @@ typedef struct {
     float bar[4], thumb[4];             /* the scroll bar; 0 when everything fits */
     int open, shown;                    /* shown: the sub-tab */
     int pick;                           /* the event whose sounds are shown in place of the rows, or -1 */
-    float defaults[4];                  /* puts the tab's settings back; left of */
-    float test[4];                      /* the self-test's button, in the title bar */
+    float defaults[4];                  /* puts the tab's settings back; in the title bar */
     float preview[4];                   /* on ARROWS, where there is room for it */
     float back[4], cell[SD_MOST][4];
     int scroll, scrolls;                /* rows scrolled away at the top, and how many can be */
@@ -453,7 +479,7 @@ static u32 st_step_near(const st_row *r, u32 v)
     }
     return best;
 }
-static int st_slides(const st_row *r) { return r->kind != ST_TOGGLE && r->kind != ST_CHOICE && r->kind != ST_COLOR && r->kind != ST_SOUND && r->kind != ST_ARROW && r->kind != ST_CELLS && r->kind != ST_MODES; }
+static int st_slides(const st_row *r) { return r->kind != ST_TOGGLE && r->kind != ST_CHOICE && r->kind != ST_COLOR && r->kind != ST_SOUND && r->kind != ST_ARROW && r->kind != ST_CELLS && r->kind != ST_MODES && r->kind != ST_BUTTON && r->kind != ST_INFO; }
 /* A sound's play button sits where others have their slider; it is clicked, not dragged. */
 static int st_plays(int hit);
 
@@ -462,7 +488,7 @@ static u32 st_next(const st_row *r, u32 v, int dir)
 {
     if (r->kind == ST_TOGGLE) return !v;
     if (r->kind == ST_COLOR) return st_color_default(r);      /* its one button puts the default back */
-    if (r->kind == ST_SOUND || r->kind == ST_ARROW || r->kind == ST_CELLS || r->kind == ST_MODES) return v;      /* chosen in the grid */
+    if (r->kind == ST_SOUND || r->kind == ST_ARROW || r->kind == ST_CELLS || r->kind == ST_MODES || r->kind == ST_BUTTON || r->kind == ST_INFO) return v;      /* chosen in the grid */
     if (r->listed) {
         if (dir > 0) { for (u32 i = 0; i < r->listed; i++) if (r->list[i] > v) return r->list[i]; }
         else for (u32 i = r->listed; i-- > 0;) if (r->list[i] < v) return r->list[i];
@@ -530,7 +556,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
     l->pick = -1;
     float sw = screen[2]-screen[0], sh = screen[3]-screen[1];
     if (!(s > 0) || !(sw > 0) || !(sh > 0)) return 0;
-    float least = ST_TAB_H+8+ST_TOP+ST_FOOT+ST_GROUP+ST_LEAST_ROWS*ST_ROW, side = ST_TAB_H+8+ST_TOP+ST_FOOT+ST_SUBS*ST_SUB_H+14;
+    float least = ST_TAB_H+8+ST_TOP+ST_FOOT+ST_GROUP+ST_LEAST_ROWS*ST_ROW, side = ST_TAB_H+8+ST_TOP+ST_FOOT+(float)(st_subs()*ST_SUB_H)+14+(g_dev_tab ? 8 : 0);
     if (least < side) least = side;
     if ((least+8)*s > sh) s = sh/(least+8);
     if (ST_WIDTH*s > sw) s = sw/ST_WIDTH;
@@ -538,7 +564,7 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
     l->s = s; l->open = open; l->shown = shown;
     /* room for the longest sub-tab, whichever is shown */
     float height = 0;
-    for (int k = 0; k < ST_SUBS; k++) {
+    for (int k = 0; k < st_subs(); k++) {
         float used = 0;
         for (int n = 0, i; (i = st_row_of(k,n)) >= 0; n++) used += st_row_height(l,k,i);
         if (used > height) height = used;
@@ -563,12 +589,11 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
     if (page[3]-y0 > h) h = snap(page[3]-y0);
     if (y0+h > screen[3]) h = snap(screen[3]-y0);
     pl_set(l->body,x0,y0,x0+w,y0+h);
-    pl_set(l->test,x0+w-st_px(l,ST_PAD)-st_px(l,ST_TEST_W),y0+st_px(l,6),x0+w-st_px(l,ST_PAD),y0+st_px(l,ST_HEAD-6));
-    if (shown < ST_COLORS) pl_set(l->defaults,l->test[0]-st_px(l,8)-st_px(l,ST_DEFAULTS_W),l->test[1],l->test[0]-st_px(l,8),l->test[3]);
+    if (st_resets(shown)) pl_set(l->defaults,x0+w-st_px(l,ST_PAD)-st_px(l,ST_DEFAULTS_W),y0+st_px(l,6),x0+w-st_px(l,ST_PAD),y0+st_px(l,ST_HEAD-6));
     float y = y0+st_px(l,ST_TOP), pad = st_px(l,ST_PAD), rh = st_px(l,ST_ROW), in = st_px(l,4), bw = st_px(l,26);
     float side_w = st_px(l,ST_SIDE), tall = st_px(l,ST_SUB_H);
-    for (int i = 0; i < ST_SUBS; i++) {
-        float at = y+st_px(l,4)+(float)i*tall+(i >= ST_ARROWS ? st_px(l,8) : 0);
+    for (int i = 0; i < st_subs(); i++) {
+        float at = y+st_px(l,4)+(float)i*tall+(i >= ST_ARROWS ? st_px(l,8) : 0)+(i == ST_DEV ? st_px(l,8) : 0);
         pl_set(l->sub[i],x0+in,at,x0+side_w,at+tall-snap(in/2));
     }
     y += st_px(l,6);
@@ -593,7 +618,8 @@ static int st_arrange(st_layout *l, const float *page, const float *screen, floa
         if (y+st_row_height(l,shown,i) > foot) break;
         if (st_group(shown,i)) y += st_px(l,ST_GROUP);
         pl_set(l->row[i],left,y,x1,y+rh);
-        if (g_st_rows[i].kind == ST_TOGGLE) pl_set(l->up[i],x1-cw,y+in,x1,y+rh-in);
+        if (g_st_rows[i].kind == ST_INFO) { y += rh; continue; }
+        if (g_st_rows[i].kind == ST_TOGGLE || g_st_rows[i].kind == ST_BUTTON) pl_set(l->up[i],x1-cw,y+in,x1,y+rh-in);
         else if (g_st_rows[i].kind == ST_ARROW) pl_set(l->up[i],x1-cw-st_px(l,ST_VALUE),y+in/2,x1,y+rh-in/2);
         else if (g_st_rows[i].kind == ST_MODES) {
             int n = (int)g_st_rows[i].hi+1;
@@ -694,8 +720,7 @@ static int st_scroll_at(const st_layout *l, float y)
 static int st_hit(const st_layout *l, float x, float y)
 {
     if (pl_in(l->tab,x,y)) return ST_TAB;
-    if (l->open) for (int i = 0; i < ST_SUBS; i++) if (pl_in(l->sub[i],x,y)) return ST_SUB0+i;
-    if (l->open && pl_in(l->test,x,y)) return ST_TEST;
+    if (l->open) for (int i = 0; i < st_subs(); i++) if (pl_in(l->sub[i],x,y)) return ST_SUB0+i;
     if (l->open && pl_in(l->defaults,x,y)) return ST_DEFAULTS;
     if (l->open && pl_in(l->bar,x,y)) return ST_SCROLL;
     if (l->open && l->pick >= 0) {
@@ -718,6 +743,9 @@ static int st_hit(const st_layout *l, float x, float y)
 }
 static int st_plays(int hit)
 { return hit >= ST_TRACK0 && hit < ST_SCROLL && g_st_rows[hit-ST_TRACK0].kind == ST_SOUND; }
+/* Which of DEV's buttons this is, or -1. */
+static int st_presses(int hit)
+{ return hit >= ST_UP0 && hit < ST_TRACK0 && g_st_rows[hit-ST_UP0].kind == ST_BUTTON ? (int)(g_st_rows[hit-ST_UP0].value-g_dv_button) : -1; }
 /* The event whose grid a click on this opens, or -1. */
 static int st_opens(int hit)
 {
@@ -1005,8 +1033,6 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         pd_rect(d,b[0],b[1],b[2],b[1]+st_px(l,ST_HEAD),PL_BTN);
         pd_frame(d,b[0],b[1],b[2],b[3],t,PL_EDGE);
         pd_text(d,title,b[0]+pad,pl_base(title,b[1],b[1]+st_px(l,ST_HEAD)),"DOSTOYEVSKY UI",PL_TEXT);
-        st_button(d,small,l->test,!g_st_battle ? "SELF-TEST: ONLY DURING A BATTLE" : g_st_test ? "CLOSE THE MENU TO START IT" : "SELF-TEST",t,g_st_test,
-                  g_st_battle && hover == ST_TEST,g_st_battle ? PL_TEXT : PL_OFF);
         int changes = st_tab_differs(l->shown);
         if (l->defaults[2] > 0)
             st_button(d,small,l->defaults,g_st_sure == l->shown+1 ? "SURE? CLICK AGAIN" : "RESET THIS TAB",t,changes && g_st_sure == l->shown+1,
@@ -1014,7 +1040,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         st_draw_load(d,l);
         float column = l->sub[0][2]+st_px(l,ST_PAD)/2;
         pd_rect(d,column,b[1]+st_px(l,ST_TOP),column+t,b[3]-st_px(l,ST_FOOT),PL_LINE);
-        for (int i = 0; i < ST_SUBS; i++)
+        for (int i = 0; i < st_subs(); i++)
             st_button(d,text,l->sub[i],g_st_subs[i],t,l->shown == i,hover == ST_SUB0+i,l->shown == i ? PL_TEXT : PL_MUTE);
         for (u32 i = 0; i < ST_ROWS; i++) {
             const st_row *r = &g_st_rows[i];
@@ -1033,11 +1059,11 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             const float *up = l->up[i], *down = l->down[i];
             int slides = st_slides(r);
             int color = r->kind == ST_COLOR;
-            float room = (r->kind == ST_TOGGLE || r->kind == ST_SOUND || r->kind == ST_ARROW ? up[0] : r->kind == ST_MODES ? l->cell[0][0] : r->kind == ST_CELLS ? q[0]+st_px(l,ST_CELL_X)+pad : color ? l->track[i][0] : down[0])-q[0]-pad-(slides || color ? st_px(l,ST_VALUE) : 0);
+            float room = (r->kind == ST_INFO ? q[0]+pl_text_w(text,r->label)+2*pad : r->kind == ST_TOGGLE || r->kind == ST_BUTTON || r->kind == ST_SOUND || r->kind == ST_ARROW ? up[0] : r->kind == ST_MODES ? l->cell[0][0] : r->kind == ST_CELLS ? q[0]+st_px(l,ST_CELL_X)+pad : color ? l->track[i][0] : down[0])-q[0]-pad-(slides || color ? st_px(l,ST_VALUE) : 0);
             const pf_size *font = large ? title : text;
             if (large && pl_text_w(title,r->label) > room) font = text;
             const char *label = there && l->shown == ST_ALERTS ? "Sound" : r->label;
-            if (l->shown < ST_COLORS && st_changed(i)) {       /* a dot: not as shipped */
+            if (st_resets(l->shown) && st_changed(i)) {       /* a dot: not as shipped */
                 float size = st_px(l,5), mid = snap((q[1]+q[3]-size)/2), at = q[0]-pad/2-size/2;
                 pd_rect(d,at,mid,at+size,mid+size,GP_BLOCK_30);
             }
@@ -1057,6 +1083,17 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             }
             sbuf b2 = SBUF(24);
             st_value_text(&b2,i);
+            if (r->kind == ST_BUTTON) {
+                u32 k = (u32)(r->value-g_dv_button);
+                st_button(d,small,up,g_dv_say[k],t,g_dv_lit[k],g_dv_can[k] && hover == ST_UP0+(int)i,g_dv_can[k] ? PL_TEXT : PL_OFF);
+                continue;
+            }
+            if (r->kind == ST_INFO) {
+                const char *say = g_dk_say[r->value-g_dk_row];
+                float from = q[0]+st_px(l,120), w = pl_text_w(small,say), most = q[2]-from;
+                pl_text_fit(d,small,w < most ? q[2]-w : from,pl_base(small,q[1],q[3]),say,most,PL_MUTE);
+                continue;
+            }
             if (r->kind == ST_TOGGLE) { st_button(d,text,up,b2.b,t,v != 0,hover == ST_UP0+(int)i,v ? PL_TEXT : PL_MUTE); continue; }
             if (color) { st_draw_color(d,l,i,v,hover,drag == ST_TRACK0+(int)i,drag_step,off); continue; }
             if (r->kind == ST_SOUND) { st_draw_sound(d,l,i,hover); continue; }
@@ -1103,12 +1140,11 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
         pd_rect(d,b[0]+pad,fy,b[2]-pad,fy+t,PL_LINE);
         sbuf hint = SBUF(240);
         if (hover == ST_DEFAULTS && !unsaved) sb_s(&hint,"Puts every setting on this tab back to what the mod comes with. A dot marks those that differ.");
-        else if (hover == ST_TEST && !unsaved)
-            sb_s(&hint,"Tries every feature by itself, in a minute and a half. Play against bots or watch a replay, have a few units on the map, click here and close the menu.");
         else if ((l->shown == ST_SOUNDS || l->pick >= 0) && row < 0 && !unsaved)
             sb_s(&hint,l->pick >= 0 && !g_st_battle ? "Green: the game's, heard here only during a battle. Blue: your own, .wav files from the folder \"" SD_FOLDER "\"." :
                  "Green: the game's. Blue: your own: put .wav files into the folder \"" SD_FOLDER "\" beside dui.dll and open this tab again.");
         else if (l->shown == ST_ARROWS && row < 0 && !unsaved) sb_s(&hint,g_ln_open ? "Click a sample to choose it. Colours are on the COLORS tab." : "Click an arrow to change how it looks. Colours are on the COLORS tab.");
+        else if (l->shown == ST_DEV && row < 0 && !unsaved) sb_s(&hint,"Nothing here is needed to play. DEV-TAB.txt beside dui.dll says exactly what each of these does.");
         else if (l->shown == ST_START && row < 0 && !unsaved) sb_s(&hint,"Click a name for the rest of its settings. Changes show at once and are saved to dui.ini.");
         else st_hint(&hint,row,unsaved);
         /* one line, or two */

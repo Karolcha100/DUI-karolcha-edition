@@ -1,4 +1,4 @@
-/* [debug] sync_log=1: a check that the mod leaves the simulation alone. Every 10 seconds of game time dui.log gets three
+/* [debug] sync_log and [dev] sync_code, both on the DEV tab: a check that the mod leaves the simulation alone. Every 10 seconds of game time dui.log gets three
  * numbers: one made of every unit's position, one of the damage, one of the suppression. A replay runs the match again from its orders alone, so
  * the same numbers in the match and in its replay (tests/compare-sync.py) mean that nothing but orders steered it.
  *
@@ -14,12 +14,36 @@
 
 #define SYNC_TICKS 50   /* sim steps of 0.2 s */
 static struct { int tick, last; u32 sum[3]; } g_sync = {-1,-1,{0,0,0}};
+static int g_sync_ok = 1;       /* 0: another build, or faults */
+/* For the screen (dev.h): the three numbers as one, and how those of this battle compare with the last one's in the same run
+ * of the game, which are the same when this is its replay. at, different: seconds. */
+#define SYNC_KEEP 1200          /* 200 minutes */
+static u32 g_sync_seen[2][SYNC_KEEP];
+static struct { volatile u32 code; u32 now, same, different, other; int at; } g_sync_view;
 
 static u32 sync_mix(u32 h, u32 v) { h = (h ^ v)*16777619u; return h ^ h >> 15; }
+
+static void sync_compare(int tick, const u32 *sum, int fresh)
+{
+    if (fresh) { g_sync_view.now ^= 1; memset(g_sync_seen[g_sync_view.now],0,sizeof g_sync_seen[0]); g_sync_view.same = g_sync_view.different = g_sync_view.other = g_sync_view.code = 0; }
+    u32 k = (u32)(tick/SYNC_TICKS-1), code = sync_mix(sync_mix(sync_mix(2166136261u,sum[0]),sum[1]),sum[2]) | 1;
+    g_sync_view.at = tick/5;
+    if (!(sum[0] | sum[1] | sum[2])) return;        /* nobody on the map yet */
+    g_sync_view.code = code;
+    if (k >= SYNC_KEEP) return;
+    g_sync_seen[g_sync_view.now][k] = code;
+    u32 before = g_sync_seen[!g_sync_view.now][k];
+    if (!before || g_sync_view.other || g_sync_view.different) return;
+    if (before == code) g_sync_view.same++;
+    else if (!g_sync_view.same) g_sync_view.other = 1;      /* another battle altogether */
+    else g_sync_view.different = (u32)tick/5;
+}
 
 static void sync_write(void)
 {
     if (g_sync.tick < 0) return;
+    sync_compare(g_sync.tick,g_sync.sum,g_sync.tick <= g_sync.last);
+    if (!g_sync_log) { memset(g_sync.sum,0,sizeof g_sync.sum); g_sync.last = g_sync.tick; g_sync.tick = -1; return; }
     sbuf b = SBUF(100);
     if (g_sync.tick <= g_sync.last) sb_s(&b,"dui: sync: a new match\n");
     sb_s(&b,"dui: sync: "); sb_i(&b,g_sync.tick/5); sb_s(&b," s");

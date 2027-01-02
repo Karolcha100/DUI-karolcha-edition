@@ -46,3 +46,5 @@ EXPORTS
     MoveFileExA@12
     VirtualFree@12
     Sleep@4
+    GlobalMemoryStatusEx@4
+    GetNativeSystemInfo@4

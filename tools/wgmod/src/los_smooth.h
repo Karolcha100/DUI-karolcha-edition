@@ -467,7 +467,7 @@ static void los_smooth_report(void)
     u32 now = GetTickCount(), n = g_sm_stat.rounds, k = g_sm_stat.sights ? g_sm_stat.sights : 1;
     if (!g_sm_stat.from) g_sm_stat.from = now | 1;
     if ((int)(now-g_sm_stat.from) < 10000 || n < 20) return;
-    if (said++ < 60) {
+    if (said++ < 60 || g_log_level == LOG_FULL) {
         sbuf b = SBUF(560);
         sb_s(&b,"dui: LOS smooth: threads "); sb_u(&b,los_smooth_threads()); sb_s(&b,"; "); sb_u(&b,n); sb_s(&b," pictures in s "); sb_f(&b,(float)(now-g_sm_stat.from)/1000,1);
         sb_s(&b,", us each "); sb_u(&b,g_sm_stat.mesh/n); sb_s(&b,", the longest "); sb_u(&b,g_sm_stat.most); sb_s(&b,", the longest wait ms "); sb_u(&b,g_sm_stat.gap);
