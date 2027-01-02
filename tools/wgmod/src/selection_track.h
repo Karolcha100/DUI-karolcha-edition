@@ -19,6 +19,16 @@ typedef struct {
 } sl_track;
 enum { SL_KEPT, SL_CHANGED, SL_NEW };
 
+/* A stack's load at the last look, and when it last handed some out (stamp_ms): it went down, with as many trucks as before. */
+#define SL_SUPPLY_MS 3000            /* shown this long after */
+typedef struct { float supply; int size; u32 handed; } sl_load;
+static int sl_handing_out(sl_load *l, float supply, int size, u32 tick)
+{
+    if (supply >= 0 && supply < l->supply && size == l->size) l->handed = stamp_ms(tick);
+    l->supply = supply; l->size = size;
+    return l->handed && stamp_age(l->handed,tick) < SL_SUPPLY_MS;
+}
+
 static void sl_sort(u32 *id, u32 n)
 {
     for (u32 i = 1; i < n; i++) {

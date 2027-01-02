@@ -56,13 +56,12 @@ typedef void (THISCALL *sl_select_fn)(void *handler, const u32 *mode, const sl_i
 #define SL_KEY_LABEL   0x174
 
 #define SL_WAIT_MS   1000             /* longest a handed over selection may take to be the game's */
-#define SL_SUPPLY_MS 3000
 #define SL_GROUPS_MS 250
 
 /* ---- UI thread: state ---- */
 
 typedef struct { const void *map; char name[64]; u32 nato, rts; int plane; } sl_known;   /* a unit type */
-typedef struct { u32 stack, seen, supply_ms; float supply; int size; lr_aim_mem aim; } sl_memory;   /* a card's, between frames */
+typedef struct { u32 stack, seen; sl_load load; lr_aim_mem aim; } sl_memory;   /* a card's, between frames */
 
 static u8 *g_sl_left;                  /* the block this state belongs to: one per match */
 static sl_track g_sl;                  /* the whole selection and what of it is picked */
@@ -229,7 +228,7 @@ static void sl_follow(const sl_game *g)
     static u32 now[SL_UNITS];
     u32 n = sl_committed(g,now);
     int what = sl_track_follow(&g_sl,now,n,sl_alive,sl_is_group,g,GetTickCount());
-    if (what == SL_NEW) { g_sl_order_n = 0; g_sl_since = GetTickCount() | 1; }
+    if (what == SL_NEW) { g_sl_order_n = 0; g_sl_since = stamp_ms(GetTickCount()); }
     if (what || g_sl_watched_n != g_sl.n) sl_watch();
 }
 
@@ -305,11 +304,11 @@ static sl_memory *sl_remember(u32 stack, u32 tick)
     sl_memory *old = &g_sl_memory[0];
     for (u32 i = 0; i < sizeof g_sl_memory/sizeof g_sl_memory[0]; i++) {
         sl_memory *m = &g_sl_memory[i];
-        if (m->seen && m->stack == stack) { m->seen = tick | 1; return m; }
-        if (!m->seen || (old->seen && tick-m->seen > tick-old->seen)) old = m;
+        if (m->seen && m->stack == stack) { m->seen = stamp_ms(tick); return m; }
+        if (!m->seen || (old->seen && stamp_age(m->seen,tick) > stamp_age(old->seen,tick))) old = m;
     }
     memset(old,0,sizeof *old);
-    old->stack = stack; old->seen = tick | 1; old->supply = -1;
+    old->stack = stack; old->seen = stamp_ms(tick); old->load.supply = -1;
     return old;
 }
 
@@ -463,10 +462,7 @@ static void sl_collect(const sl_game *g, sl_model *m)
         for (u32 i = 0; i < g_sl.n; i++)
             if (of[i] == best) sl_card_unit(g,c,mem,&engaged,&supply,sl_own(g,g_sl.unit[i].id),g_sl.unit[i].id,now);
         sl_card_label(g,c,&engaged,now);
-        /* handing out supply: the stack's load went down a moment ago, with as many trucks as before */
-        if (supply >= 0 && supply < mem->supply && c->size == mem->size) mem->supply_ms = tick | 1;
-        mem->supply = supply; mem->size = c->size;
-        if (mem->supply_ms && tick-mem->supply_ms < SL_SUPPLY_MS) c->status.state = sl_first(c->status.state,SL_SUPPLY);
+        if (sl_handing_out(&mem->load,supply,c->size,tick)) c->status.state = sl_first(c->status.state,SL_SUPPLY);
         lr_aim_in in;
         memset(&in,0,sizeof in);
         in.now = now; in.ms = tick;
@@ -497,7 +493,7 @@ static void sl_say_status(const sl_model *m)
 /* One line a second after the first selection, and again if it was bad: whether the units' states arrive. */
 static void sl_check_states(const sl_model *m)
 {
-    if (!g_sl_since || !m->cards || GetTickCount()-g_sl_since < 1000) return;
+    if (!g_sl_since || !m->cards || stamp_age(g_sl_since,GetTickCount()) < 1000) return;
     g_sl_since = 0;
     sl_say(g_sl_seen == 7 ? SL_SAY_STATES : SL_SAY_NO_STATES,"unit states: orders 1, turrets 2, labels 4; there: ","",(int)g_sl_seen);
 }
@@ -705,8 +701,8 @@ static void sl_draw_place(u8 *l, void *ctx)
         sl_check_states(m);
         if (m->tab == SL_UNITS_TAB && sl_choice(m)) sl_say_status(m);
         u32 tick = GetTickCount();
-        if (g_sl_tab == SL_GROUPS_TAB && (!g_sl_groups_tick || tick-g_sl_groups_tick >= SL_GROUPS_MS)) {
-            g_sl_groups_tick = tick | 1;
+        if (g_sl_tab == SL_GROUPS_TAB && (!g_sl_groups_tick || stamp_age(g_sl_groups_tick,tick) >= SL_GROUPS_MS)) {
+            g_sl_groups_tick = stamp_ms(tick);
             sl_collect_groups(&g,m);
         }
     } else { m->cards = m->types = m->size = m->partial = m->more = 0; memset(m->group,0,sizeof m->group); }

@@ -405,8 +405,22 @@ static void tile_names(void)
     fclose(f);
 }
 
+/* SUPPLY stays for three seconds after the last load handed out, whatever millisecond that was. */
+static void supply(void)
+{
+    for (u32 t = 1000; t < 1002; t++) {
+        sl_load l = {-1,0,0};
+        CHECK(!sl_handing_out(&l,500,2,t));
+        CHECK(!sl_handing_out(&l,500,2,t));
+        for (u32 i = 0; i < 20; i++) CHECK(sl_handing_out(&l,490-(float)i,2,t+i));
+        CHECK(sl_handing_out(&l,471,2,t+19+SL_SUPPLY_MS-1) && !sl_handing_out(&l,471,2,t+19+SL_SUPPLY_MS));
+        CHECK(!sl_handing_out(&l,300,1,t+9000));       /* a truck less, not a load */
+    }
+}
+
 int main(void)
 {
+    supply();
     tracking();
     airport_start();
     tile_names();
