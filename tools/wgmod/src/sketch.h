@@ -1,5 +1,5 @@
-/* Drawing on the battlefield with the mouse: DRAW on the rail opens a toolbox with a pen, a highlighter, five colours, UNDO and
- * CLEAR. Only this player sees it: nothing goes to the game or over the network, and it is gone when the match ends.
+/* Drawing on the battlefield with the mouse: DRAW on the rail opens a toolbox with a pen, a highlighter, five colours, UNDO,
+ * REDO and CLEAR (Ctrl+Z, Ctrl+Shift+Z). Only this player sees it: nothing goes to the game or over the network, and it is gone when the match ends.
  *
  * The UI thread (rail.h) takes the left button from the battlefield and says when it is down (sketch_state.h). The producer on
  * the IA thread takes the game's ground point under the mouse (cursor +0C, as the ruler) every time it runs, and lays a smooth
@@ -17,13 +17,24 @@
 #define SK_PIECES    256           /* of one movement of the mouse at most; OD_QUERIES allows more */
 #define SK_JOIN      24
 
-typedef struct { u32 start, count; float half; u8 tool, ink; } sk_stroke;      /* half: the highlighter's, on the ground */
+typedef struct { u32 start, count; float half; u8 tool, ink, alpha; } sk_stroke;      /* half: the highlighter's on the ground, the pen's in pixels */
 static float g_sk_point[SK_POINTS][3];
 static sk_stroke g_sk_stroke[SK_STROKES];
-/* IA thread. solid: points of the stroke being drawn that stay; those after it lead to the mouse and are laid anew. */
-static struct { u32 press, undo, clear, next, drawing, solid; float at[3], last[3], tip[3], pixel; } g_sk;
+/* IA thread. Strokes from g_sk_strokes to top were taken back and can return; cleared: as many as CLEAR took, until the next one. solid: points of the stroke being drawn that stay; those after it lead to the mouse and are laid anew. */
+static struct { u32 press, undo, redo, clear, wipe, top, cleared, next, drawing, solid; float at[3], last[3], tip[3], pixel; } g_sk;
 
-static void sk_forget(void) { g_sk_strokes = 0; g_sk.next = g_sk.drawing = 0; g_sk_full = 0; }
+static void sk_forget(void)
+{
+    if (g_sk.top) { sbuf b = SBUF(100); sb_s(&b,"dui: drawing: strokes forgotten with the match: "); sb_u(&b,g_sk.top); sb_log(&b); }
+    g_sk_strokes = 0; g_sk.next = g_sk.drawing = g_sk.top = g_sk.cleared = 0; g_sk_full = g_sk_can_undo = g_sk_can_redo = 0;
+}
+
+static void sk_undo(void)
+{
+    if (!g_sk_strokes) { g_sk_strokes = g_sk.top = g_sk.cleared; g_sk.cleared = 0; }
+    else { g_sk_strokes--; g_sk.drawing = 0; }
+}
+static void sk_redo(void) { if (g_sk_strokes < g_sk.top) { g_sk_strokes++; g_sk.cleared = 0; } }
 
 static float sk_between(float v, float lo, float hi) { return !(v > lo) ? lo : v > hi ? hi : v; }
 
@@ -81,13 +92,17 @@ static void sk_finish(void)
 /* IA thread, whenever the LoS hooks run, which is more often than the other producers draw anew. */
 static void sk_update(const u8 *cursor)
 {
-    u32 press = g_sk_press, undo = g_sk_undo, clear = g_sk_clear, down = g_sk_down;
-    if (clear != g_sk.clear) { g_sk.clear = clear; g_sk.undo = undo; g_sk.press = press; sk_forget(); return; }
+    u32 press = g_sk_press, undo = g_sk_undo, redo = g_sk_redo, clear = g_sk_clear, wipe = g_sk_wipe, down = g_sk_down;
+    if (wipe != g_sk.wipe) { g_sk.wipe = wipe; g_sk.clear = clear; g_sk.undo = undo; g_sk.redo = redo; g_sk.press = press; sk_forget(); return; }
     if (g_sk.drawing && (!down || press != g_sk.press)) sk_finish();
-    if (undo != g_sk.undo) {
-        for (u32 n = undo-g_sk.undo; n && g_sk_strokes; n--) { g_sk.next = g_sk_stroke[g_sk_strokes-1].start; g_sk_strokes--; }
-        g_sk.undo = undo; g_sk.drawing = 0;
+    for (u32 n = 0; undo != g_sk.undo && n < SK_STROKES; n++) { g_sk.undo++; sk_undo(); }
+    for (u32 n = 0; redo != g_sk.redo && n < SK_STROKES; n++) { g_sk.redo++; sk_redo(); }
+    if (clear != g_sk.clear) {
+        g_sk.clear = clear; g_sk.drawing = 0;
+        if (g_sk_strokes) { g_sk.cleared = g_sk_strokes; g_sk_strokes = g_sk.top = 0; }
     }
+    if (!g_sk.drawing) g_sk.next = g_sk_strokes ? g_sk_stroke[g_sk_strokes-1].start+g_sk_stroke[g_sk_strokes-1].count : 0;
+    g_sk_can_undo = g_sk_strokes || g_sk.cleared; g_sk_can_redo = g_sk_strokes < g_sk.top;
     g_sk_full = g_sk_strokes == SK_STROKES || g_sk.next+SK_PIECES > SK_POINTS;
     float at[3];
     int there = g_od_world && g_od_world == (const void *)*g_los_terrain_manager && g_od_units > 0 && mapped_ptr(cursor,0x18);
@@ -99,10 +114,11 @@ static void sk_update(const u8 *cursor)
         sk_stroke *s = &g_sk_stroke[g_sk_strokes];
         float pixel = view_pixel(&g_od_lens,at[0],at[1],at[2]);
         g_sk.pixel = pixel > 0 ? pixel : g_od_units;
-        s->start = g_sk.next; s->count = 1; s->tool = (u8)g_sk_tool; s->ink = (u8)(g_sk_ink < SK_INKS ? g_sk_ink : 0);
-        s->half = g_sk.pixel*SK_MARKER_PX*(float)g_draw_marker_width/100;
+        s->start = g_sk.next; s->count = 1; s->tool = g_sk_tool == SK_MARKER; s->ink = (u8)(g_sk_ink < SK_INKS ? g_sk_ink : 0);
+        s->half = (s->tool == SK_MARKER ? g_sk.pixel*SK_MARKER_PX : SK_PEN_PX)*(float)g_draw_width[s->tool]/100;
+        s->alpha = (u8)(g_draw_opacity[s->tool]*255/100);
         memcpy(g_sk_point[s->start],at,12); memcpy(g_sk.at,at,12); memcpy(g_sk.last,at,12); memcpy(g_sk.tip,at,12);
-        g_sk.solid = 1; g_sk.drawing = 1; g_sk_strokes++;
+        g_sk.solid = 1; g_sk.drawing = 1; g_sk.top = ++g_sk_strokes; g_sk.cleared = 0; g_sk_can_undo = 1; g_sk_can_redo = 0;
         if (!down) { sk_finish(); return; }          /* pressed and let go since the last time */
     }
     if (!g_sk.drawing || (at[0] == g_sk.tip[0] && at[1] == g_sk.tip[1])) return;
@@ -127,12 +143,12 @@ static float sk_half(const sk_stroke *s, const float *p)
 {
     float pixel = view_pixel(&g_od_sight.lens,p[0],p[1],p[2]);
     if (s->tool == SK_MARKER) return s->half > pixel*SK_LEAST_PX ? s->half : pixel*SK_LEAST_PX;
-    return pixel > 0 ? pixel*SK_PEN_PX*(float)g_draw_pen_width/100 : g_od_units*3;
+    return pixel > 0 ? pixel*s->half : g_od_units*3;
 }
 
 static int sk_draw(void *batch, const sk_stroke *s, u32 *quads)
 {
-    u32 n = s->count, alpha = s->tool == SK_MARKER ? 0x70*g_draw_marker_opacity/100 : 0xF0, ink = co_argb(alpha,CO_DRAW_1+s->ink);
+    u32 n = s->count, ink = co_argb(s->alpha,CO_DRAW_1+s->ink);
     if (n < 2 || s->start >= SK_POINTS || n > SK_POINTS-s->start) return 1;
     const float (*p)[3] = (const float (*)[3])&g_sk_point[s->start];
     const u32 colour[4] = {ink,ink,ink,ink};
@@ -159,16 +175,39 @@ static int sk_draw(void *batch, const sk_stroke *s, u32 *quads)
 
 static int sk_shown(void) { return g_sk_ok && g_rail_draw && g_sk_strokes; }
 
+/* What it costs, now and then. */
+static void sk_cost(long long from, u32 drawn)
+{
+    static u32 frames, sum, most, quads, said;
+    long long now = 0;
+    QueryPerformanceCounter(&now);
+    u32 us = los_elapsed_us(from,now);
+    sum += us; if (us > most) most = us; if (drawn > quads) quads = drawn;
+    if (++frames < 1500) return;
+    if (said < 12) {
+        said++;
+        sbuf b = SBUF(200);
+        sb_s(&b,"dui: drawing over 1500 frames: avg "); sb_u(&b,sum/1500); sb_s(&b," us, max "); sb_u(&b,most);
+        sb_s(&b," us; strokes "); sb_u(&b,g_sk_strokes); sb_s(&b,", points "); sb_u(&b,g_sk.next); sb_s(&b,", points drawn at most "); sb_u(&b,quads);
+        sb_log(&b);
+    }
+    frames = sum = most = quads = 0;
+}
+
 /* Under the order lines and everything else of theirs. */
 static void sk_render(void *batch)
 {
-    static u32 quads;
+    static u32 quads, drawn;
     u32 now = GetTickCount();
+    long long started = 0;
+    QueryPerformanceCounter(&started);
+    drawn = 0;
     g_od_pull = view_eye(g_od_eye,now); od_sight_get(&g_od_sight,now);
     quads = 0;
     /* highlighters first, so that what is written on them stays clear */
     for (u32 tool = SK_MARKER+1; tool-- > SK_PEN;)
         for (u32 i = 0, n = g_sk_strokes; i < n && i < SK_STROKES; i++)
-            if (g_sk_stroke[i].tool == tool && !sk_draw(batch,&g_sk_stroke[i],&quads)) return;
+            if (g_sk_stroke[i].tool == tool) { drawn += g_sk_stroke[i].count; if (!sk_draw(batch,&g_sk_stroke[i],&quads)) return; }
     if (quads) los_overlay_flush(batch,quads);
+    sk_cost(started,drawn);
 }

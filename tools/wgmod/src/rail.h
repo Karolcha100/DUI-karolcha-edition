@@ -277,7 +277,9 @@ static int rh_collect(rh_model *m)
     if (m->own >= 0) g_in_side = m->own;
     m->ruler = g_los_overlay && g_rule_ok && g_rail_ruler; m->ruler_on = g_rule_on != 0;
     m->draw = g_los_overlay && g_sk_ok && g_rail_draw; m->draw_on = g_sk_on != 0;
-    m->draw_tool = (int)g_sk_tool; m->draw_ink = (int)g_sk_ink; m->draw_full = g_sk_full != 0; m->draw_strokes = g_sk_strokes;
+    m->draw_tool = (int)g_sk_tool; m->draw_ink = (int)g_sk_ink; m->draw_full = g_sk_full != 0; m->draw_clear = g_sk_strokes != 0;
+    m->draw_undo = g_sk_can_undo != 0; m->draw_redo = g_sk_can_redo != 0;
+    m->draw_width = g_draw_width[g_sk_tool == SK_MARKER]; m->draw_opacity = g_draw_opacity[g_sk_tool == SK_MARKER];
     for (u32 i = 0; i < SK_INKS; i++) m->draw_rgb[i] = g_co[CO_DRAW_1+i] & 0xFFFFFF;
     float margin = sides == 2 ? events_win_margin() : 0;
     if (margin) {
@@ -371,7 +373,7 @@ static void rh_reset(void)
     g_rh_visible = g_rh_replacing = g_rh_open = g_rh_pressed = g_rh_hover = g_rh_custom_placing = 0;
     g_rh_los_open = 0;
     g_rh_clock_ran = 0;
-    sk_off(); g_sk_clear++; g_rule_on = 0; g_rh_rule_press = g_ui_mouse_field = 0; g_in_side = -1;
+    sk_off(); g_sk_wipe++; g_rule_on = 0; g_rh_rule_press = g_ui_mouse_field = 0; g_in_side = -1;
     for (int i = 0; i < 20; i++) ar_team_name_put(i,"");   /* artillery tags: not the last match's players */
     g_rh_timer_view = 0;   /* a new match starts on the countdown */
     memset(&g_rh_roster,0,sizeof g_rh_roster);
@@ -505,6 +507,7 @@ static void THISCALL rh_draw_main(void *root, void *ctx)
     if (g_rh_also) g_rh_also(root,ctx);
 }
 
+static void st_save_value(const u32 *value);      /* settings.h: into dui.ini */
 static void rh_action(int action)
 {
     if (rh_wide() && (action == RH_MESH || (action >= RH_LOS0 && action <= RH_LOS3))) {
@@ -530,7 +533,15 @@ static void rh_action(int action)
     }
     if (action == RH_PEN || action == RH_MARKER) { g_sk_tool = (u32)(action-RH_PEN); return; }
     if (action >= RH_INK0 && action < RH_INK0+SK_INKS) { g_sk_ink = (u32)(action-RH_INK0); return; }
-    if (action == RH_UNDO) { g_sk_undo++; return; }
+    if (action >= RH_THIN && action <= RH_STRONG) {
+        u32 tool = g_sk_tool == SK_MARKER, *v = action <= RH_THICK ? &g_draw_width[tool] : &g_draw_opacity[tool], was = *v;
+        *v = action <= RH_THICK ? sk_step(was,action == RH_THICK,SK_WIDTH_LEAST,SK_WIDTH_MOST,SK_WIDTH_STEP) :
+            sk_step(was,action == RH_STRONG,SK_OPACITY_LEAST,SK_OPACITY_MOST,SK_OPACITY_STEP);
+        if (*v != was) st_save_value(v);
+        return;
+    }
+    if (action == RH_UNDO) { __sync_fetch_and_add(&g_sk_undo,1); return; }
+    if (action == RH_REDO) { __sync_fetch_and_add(&g_sk_redo,1); return; }
     if (action == RH_CLEAR) { g_sk_clear++; return; }
     if (action == RH_PLAYERS_TOGGLE) {
         g_rh_open = rh_cycle(g_rh_open,g_events_active);
@@ -692,6 +703,32 @@ static void *THISCALL rh_destroy_main(void *root, int flags)
     return rh_main_dtor(root,flags);
 }
 
+/* Every key the game hands to its layers goes through one call (0x7CB6B7), on the way from the window's messages. Its event: +4
+ * what (4 pressed, 8 repeating, 0x10 let go), +8 the game's key, which is a place on a French keyboard, +C the key as Windows
+ * names it, +10 3 for a key, +18 Shift, Ctrl, Alt. A shortcut of the drawing stops here, or the game would act on its Z too. */
+#define RH_KEY_CALL 0x7CB6B7u
+typedef void (THISCALL *rh_key_fn)(void *, const u8 *);
+#define RH_KEY_NATIVE ((rh_key_fn)0x7D3490)
+static void THISCALL rh_key(void *layers, const u8 *event)
+{
+    volatile int ours = 0;
+    if (g_sk_ok && g_rh_visible) { WG_GUARD(WF_DRAW) {
+        if (readable(event,0x24) && *(const u32 *)(event+0x10) == 3)
+            ours = sk_key(*(const u32 *)(event+4),*(const u32 *)(event+0xC),event[0x18]);
+    } }
+    if (!ours) RH_KEY_NATIVE(layers,event);
+}
+static void install_draw_keys(void)
+{
+    static const wg_fingerprint guards[] = {
+        /* The dispatch with the call, the events of a press, a repeat and a release, their modifiers, what the call goes to. */
+        {0x7CB5F0,0xE2,0x2D4164B0u}, {0x7CB31A,0xA6,0xC5A9372Cu}, {0x7CB371,0x4F,0x05FFFBE4u}, {0x7C9800,0x5F,0x44663EC6u}, {0x7D3490,0x2F,0x2B118F53u},
+    };
+    if (!images_match(guards,sizeof guards/sizeof guards[0])) { log_s("dui: drawing: no keyboard shortcuts (fingerprint mismatch)\n"); return; }
+    patch_call(RH_KEY_CALL,(void *)rh_key);
+    log_s("dui: drawing: Ctrl+Z and Ctrl+Shift+Z ready\n");
+}
+
 static void install_rail(void)
 {
     /* Root input also feeds panel hover and LoS tracking, even without a HUD redraw. */
@@ -792,6 +829,7 @@ static void install_rail(void)
     patch_u32(RH_SCORE_VT+12,(u32)rh_input_score);
     patch_u32(RH_FLARE_VT+12,(u32)rh_input_flare);
     patch_u32(RH_SPEED_VT+12,(u32)rh_input_speed);
+    install_draw_keys();
     static const u32 calls[] = {0x11E48F1,0x11E38F4,0x120FD4B};
     for (u32 i = 0; i < 3; i++) patch_call(calls[i],(void *)rh_score_children);
     log_s("dui: right HUD enabled (icon rail, game clock, collapsible roster, LoS controls)\n");

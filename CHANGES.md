@@ -117,9 +117,10 @@ asked once per leg, from where the one before it ends, within about 0.5 ms a ref
 
 **Ruler.** A DIST button on the rail: two clicks, or a drag, give the ground distance in metres.
 
-**Drawing** (`src/sketch.h`, `src/sketch_state.h`). A DRAW button on the rail with a toolbox: pen, highlighter, five colours, undo, clear. The
+**Drawing** (`src/sketch.h`, `src/sketch_state.h`). A DRAW button on the rail with a toolbox: pen, highlighter, five colours, width, opacity, undo, redo, clear. The
 UI thread takes the left button, the IA thread lays a curve over the ground under the mouse, the render thread draws it. It is kept in the
 mod's own memory and never reaches the game or the network. It has a fault guard of its own (`drawing`).
+Ctrl+Z and Ctrl+Shift+Z are taken from the one call that hands key events to the game's layers (`0x7CB6B7`), only while DRAW is on.
 
 **Tile names** (`[labels] tile_name_ms=500`, 0 = off). Resting the mouse on a status or lock-on tile shows what it means, on
 the battlefield labels and in the selection panel.

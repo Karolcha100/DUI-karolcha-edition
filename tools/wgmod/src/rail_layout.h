@@ -4,12 +4,13 @@
 #include "banners.h"
 #include "sketch_state.h"
 #define RH_PLAYERS 20
+#define RH_TOOLS_H 211                /* the toolbox of DRAW */
 #define RH_PING_HIGH 250              /* ms; from here the roster's ping turns red */
 #define RH_PING_HIGH_INK GP_BLOCK_18  /* dull red #8C5151: close to the muted ping, just warmer */
 #define RH_GONE_INK GP_TEXT_21        /* grey #878787, the panel's "off" text (PX_DIM) */
 enum { RH_NONE, RH_FASTER, RH_SLOWER, RH_MARK0, RH_MARK1, RH_MARK2, RH_MARK3,
        RH_LOS0, RH_LOS1, RH_LOS2, RH_LOS3, RH_PLAYERS_TOGGLE, RH_MESH, RH_TIMER, RH_RULER,
-       RH_DRAW, RH_PEN, RH_MARKER, RH_INK0, RH_UNDO = RH_INK0+SK_INKS, RH_CLEAR, RH_EVENT0 };     /* the toolbox of DRAW from RH_PEN on */
+       RH_DRAW, RH_PEN, RH_MARKER, RH_INK0, RH_THIN = RH_INK0+SK_INKS, RH_THICK, RH_FAINT, RH_STRONG, RH_UNDO, RH_REDO, RH_CLEAR, RH_EVENT0 };     /* the toolbox of DRAW from RH_PEN on */
 /* state: the player's TTeam+0x13C (RH_TEAM_*), or -1 when the rail could not link the row to its team. */
 #define RH_NAME 100   /* bytes: 32 characters of three */
 typedef struct { char name[RH_NAME]; int score, ping, state, gone; } rh_player;
@@ -26,7 +27,8 @@ typedef struct {
     u32 pinned;     /* those that stay on without Alt */
     int ruler, ruler_on;   /* the distance tool: there, in use */
     int draw, draw_on, draw_tool, draw_ink, draw_full;  /* drawing (sketch.h): there, in use, and what with */
-    u32 draw_strokes, draw_rgb[SK_INKS];
+    int draw_undo, draw_redo, draw_clear;       /* there is something to take back, to return, to remove */
+    u32 draw_width, draw_opacity, draw_rgb[SK_INKS];
     int events_enabled;
     bn_list banners;   /* warnings beside the rail, from the top down */
     int own;   /* the local player's side (0 or 1), or -1 */
@@ -225,16 +227,17 @@ static int rh_arrange(rh_layout *l, float right, float top, float bottom, float 
             if (m->events->row[i].located) l->navigable |= 1u<<i;
     }
     if (m->draw && m->draw_on) {        /* as low as the rail goes: the banners are at its top */
-        float q = (m->open ? l->players[0] : l->rect[0])-4*s, h = (float)(20+4*27+SK_INKS*21+10)*s, by = l->rect[3]-h;
-        float b[4] = {q-46*s,by,q,l->rect[3]};
+        float q = (m->open ? l->players[0] : l->rect[0])-4*s, x0 = q-98*s, by = l->rect[3]-RH_TOOLS_H*s;
+        float b[4] = {x0,by,q,l->rect[3]};
         memcpy(l->tools, b, sizeof b);
-        float at = by+20*s;
+        /* left, top, width, height in the box */
+        static const unsigned char at[RH_EVENT0-RH_PEN][4] = {
+            {5,20,43,24},{50,20,43,24}, {5,50,16,20},{23,50,16,20},{41,50,16,20},{59,50,16,20},{77,50,16,20},
+            {5,90,24,20},{69,90,24,20}, {5,128,24,20},{69,128,24,20}, {5,155,43,24},{50,155,43,24}, {5,182,88,24}};
         for (int id = RH_PEN; id <= RH_CLEAR; id++) {
-            int ink = id >= RH_INK0 && id < RH_INK0+SK_INKS;
-            if (id == RH_INK0 || id == RH_UNDO) at += 3*s;
-            float c[4] = {b[0]+5*s,at,b[2]-5*s,at+(ink ? 18 : 24)*s};
-            memcpy(l->button[id], c, sizeof c);
-            at += (ink ? 21 : 27)*s;
+            const unsigned char *c = at[id-RH_PEN];
+            float r[4] = {x0+c[0]*s,by+c[1]*s,x0+(c[0]+c[2])*s,by+(c[1]+c[3])*s};
+            memcpy(l->button[id], r, sizeof r);
         }
     }
     return 1;
@@ -304,7 +307,8 @@ static const char *rh_tip(int id)
     static const char *const tip[] = {"FASTER","SLOWER","ATTACK","DEFEND","HELP","CUSTOM MESSAGE",
                                       "STEALTH / EXPOSURE","OPTICS / SPOTTING","WEAPON RANGES","FRONT ARMOR",
                                       "PLAYERS","LINE OF SIGHT MESH","TIME","MEASURE DISTANCE","DRAW ON THE MAP","PEN","HIGHLIGHTER","COLOUR 1","COLOUR 2",
-                                      "COLOUR 3","COLOUR 4","COLOUR 5","REMOVE THE LAST ONE","REMOVE ALL"};
+                                      "COLOUR 3","COLOUR 4","COLOUR 5","THINNER","THICKER","MORE SEE-THROUGH","LESS SEE-THROUGH",
+                                      "UNDO: CTRL+Z","REDO: CTRL+SHIFT+Z","REMOVE ALL"};
     _Static_assert(sizeof tip/sizeof *tip == RH_EVENT0-RH_FASTER,"a tip for each button");
     return id >= RH_FASTER && id < RH_EVENT0 ? tip[id-RH_FASTER] : 0;
 }
@@ -348,27 +352,35 @@ static void rh_draw_layers(pdraw *d, const rh_layout *l, const rh_model *m, int 
     }
 }
 
-/* What DRAW opens: the two tools, the colours, UNDO and CLEAR. Lit: the one in use. */
+/* What DRAW opens: the two tools, the colours, width and opacity of the tool in use, and what takes strokes back. */
 static void rh_draw_tools(pdraw *d, const rh_layout *l, const rh_model *m, int hover)
 {
-    static const char *const name[2] = {"PEN","MARK"}, *const act[2] = {"UNDO","CLEAR"};
+    static const char *const name[RH_EVENT0-RH_PEN] = {"PEN","MARK",0,0,0,0,0,"-","+","-","+","UNDO","REDO","CLEAR"};
     float s = l->s;
     const float *t = l->tools;
     rh_rect(d,t[0],t[1],t[2],t[3],PL_BG);
     rh_frame(d,t[0],t[1],t[2],t[3],s,PL_EDGE);
     rh_text(d,t[0],t[1]+14*s,t[2]-t[0],10,"DRAW",PL_MUTE,1);
+    for (int k = 0; k < 2; k++) {
+        const float *a = l->button[k ? RH_FAINT : RH_THIN], *b = l->button[k ? RH_STRONG : RH_THICK];
+        sbuf v = SBUF(16);
+        sb_u(&v,k ? m->draw_opacity : m->draw_width); sb_s(&v,"%");
+        rh_text(d,t[0],a[1]-4*s,t[2]-t[0],9,k ? "OPACITY" : "WIDTH",PL_MUTE,1);
+        rh_num(d,a[2],a[1]+14*s,b[0]-a[2],10,v.b,PL_TEXT,1);
+    }
     for (int id = RH_PEN; id <= RH_CLEAR; id++) {
         const float *r = l->button[id];
         if (id >= RH_INK0 && id < RH_INK0+SK_INKS) {
-            int k = id-RH_INK0;
-            /* the one in use fills its cell, with a frame; the others are smaller */
-            float in = (m->draw_ink == k ? 3 : 6)*s, up = (m->draw_ink == k ? 3 : 4)*s;
-            rh_rect(d,r[0]+in,r[1]+up,r[2]-in,r[3]-up,m->draw_rgb[k] << 8 | 0xFF);
-            if (m->draw_ink == k) rh_frame(d,r[0],r[1],r[2],r[3],2*s,PL_TEXT);
+            int k = id-RH_INK0, in = m->draw_ink == k;       /* the one in use fills its cell, with a frame; the others are smaller */
+            float x = (in ? 2 : 3)*s, y = (in ? 2 : 5)*s;
+            rh_rect(d,r[0]+x,r[1]+y,r[2]-x,r[3]-y,m->draw_rgb[k] << 8 | 0xFF);
+            if (in) rh_frame(d,r[0],r[1],r[2],r[3],s,PL_TEXT);
         } else {
-            int tool = id <= RH_MARKER, on = tool ? m->draw_tool == id-RH_PEN : m->draw_strokes != 0;
+            int on = id <= RH_MARKER ? m->draw_tool == id-RH_PEN : id == RH_THIN ? m->draw_width > SK_WIDTH_LEAST :
+                id == RH_THICK ? m->draw_width < SK_WIDTH_MOST : id == RH_FAINT ? m->draw_opacity > SK_OPACITY_LEAST :
+                id == RH_STRONG ? m->draw_opacity < SK_OPACITY_MOST : id == RH_UNDO ? m->draw_undo : id == RH_REDO ? m->draw_redo : m->draw_clear;
             rh_button(d,r[0],r[1],r[2],r[3],s,!on);
-            rh_text(d,r[0],r[1]+16*s,r[2]-r[0],10,tool ? name[id-RH_PEN] : act[id-RH_UNDO],on ? PL_TEXT : PL_OFF_T,1);
+            rh_text(d,r[0],(r[1]+r[3])/2+4*s,r[2]-r[0],10,name[id-RH_PEN],on ? PL_TEXT : PL_OFF_T,1);
         }
         if (hover == id) rh_hover(d,r,s);
     }

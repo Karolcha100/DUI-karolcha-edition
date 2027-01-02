@@ -1244,13 +1244,25 @@ static int orders_test_main(void)
             float *q = g_sk_point[i], way = q[0] < 1200 ? q[0] : 2400-q[0];
             CHECK(q[1]-way < 40 && way-q[1] < 40);
         }
-        render(); CHECK(quads_submitted >= stroke->count-1 && submitted_colour(co_argb(0xF0,CO_DRAW_2)));
+        render(); CHECK(quads_submitted >= stroke->count-1 && submitted_colour(co_argb(95*255/100,CO_DRAW_2)));
+        u32 laid2 = stroke->count;
         g_sk_press++; refresh(); CHECK(g_sk_strokes == 2 && !g_sk.drawing && g_sk_stroke[1].count == 2);      /* pressed and let go at once */
         g_sk_tool = SK_MARKER; g_sk_press++; g_sk_down = 1; refresh(); mouse[0] = 9500; refresh(); g_sk_down = 0; refresh();
         CHECK(g_sk_strokes == 3 && g_sk_stroke[2].tool == SK_MARKER && g_sk_stroke[2].half > 0);
-        render(); CHECK(submitted_colour(co_argb(0x70,CO_DRAW_2)));
+        render(); CHECK(submitted_colour(co_argb(45*255/100,CO_DRAW_2)));
         g_sk_undo++; refresh(); CHECK(g_sk_strokes == 2 && g_sk.next == g_sk_stroke[1].start+2);
-        g_sk_undo += 5; refresh(); CHECK(!g_sk_strokes && !g_sk.next);
+        g_sk_undo += 5; refresh(); CHECK(!g_sk_strokes && !g_sk.next && g_sk_can_redo && !g_sk_can_undo);
+        g_sk_redo++; refresh(); CHECK(g_sk_strokes == 1 && g_sk.next == laid2);
+        g_sk_redo += 9; refresh(); CHECK(g_sk_strokes == 3 && !g_sk_can_redo && g_sk_can_undo);
+        g_sk_clear++; refresh(); CHECK(!g_sk_strokes && g_sk_can_undo && !g_sk_can_redo);      /* CLEAR can be taken back, once */
+        g_sk_undo++; refresh(); CHECK(g_sk_strokes == 3 && g_sk_stroke[2].tool == SK_MARKER);
+        g_sk_undo += 2; refresh(); g_sk_press++; refresh(); CHECK(g_sk_strokes == 2 && !g_sk_can_redo);     /* a new stroke takes their place */
+        /* a stroke keeps what it was drawn with */
+        float was = g_sk_stroke[1].half; g_draw_width[1] = 200; g_draw_opacity[1] = 10; g_sk_press++; refresh();
+        CHECK(g_sk_stroke[1].half == was && g_sk_stroke[2].half == 2*was && g_sk_stroke[2].alpha == 25);
+        g_draw_width[1] = 100; g_draw_opacity[1] = 45;
+        g_sk_wipe++; refresh(); CHECK(!g_sk_strokes && !g_sk_can_undo && !g_sk_can_redo);
+        g_sk_undo++; g_sk_redo++; refresh(); CHECK(!g_sk_strokes);
         { u32 bad = 0x7F800000; memcpy(mouse,&bad,4); g_sk_press++; refresh(); mouse[0] = 5; refresh(); CHECK(!g_sk_strokes); }
         for (u32 i = 0; i < SK_STROKES+9; i++) { g_sk_press++; refresh(); }
         CHECK(g_sk_strokes == SK_STROKES && g_sk_full);

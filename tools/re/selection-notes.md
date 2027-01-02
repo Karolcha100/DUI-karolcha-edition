@@ -29,6 +29,10 @@ game's own code is marked (run). Used by `tools/wgmod/src/selection*.h`.
   layer (`0x7D3490`), and the selection's listener (`0x99B0B0`) calls `H->vt[3]` for each keyboard event, used up or not.
   The hook left no line in the log of the third test, but did in the fourth, where Tab works. The panel also looks at the
   key table once a frame.
+- The key table and +8 of a queued event name keys by their place on a French keyboard: scan code 0x10 is `A`, 0x11 `Z`, 0x2C `W`.
+  The event also has the key as Windows names it: 0x24 bytes, +4 what (4 pressed, 8 repeating, 0x10 let go), +8 the game's key,
+  +0xC the message's wParam, +0x10 3 for a key, +0x18 modifiers (1 Shift, 2 Ctrl, 4 Alt). `0x7CB6B7` is the only call of `0x7D3490`;
+  the drawing's shortcuts are taken there (`rh_key`, rail.h).
 - The key table has the left and right Shift (0xA0, 0xA1) only; 0x10 is never set.
 
 A unit is the player's own when its link-team proxy (key table offset 0x88) +0x18 is the local team's id.

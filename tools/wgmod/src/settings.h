@@ -239,6 +239,12 @@ static void st_save(int row)
     sb_log(&b);
 }
 
+/* A setting changed outside the page (rail.h). */
+static void st_save_value(const u32 *value)
+{
+    for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == value) { st_save((int)i); return; }
+}
+
 /* Every setting shown on this tab back to its default, and into dui.ini. */
 static void st_reset_tab(void)
 {

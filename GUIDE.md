@@ -78,7 +78,8 @@ Click **DRAW** on the rail. A toolbox opens beside it:
 
 - **PEN** draws a thin line, as wide on the screen from any distance. **MARK** is a highlighter: wide, and you see the ground through it.
 - Five **colours**. Change them on the *COLORS* tab; what is already drawn changes with them.
-- **UNDO** removes the last stroke, **CLEAR** all of them.
+- **WIDTH** and **OPACITY** of the tool you have picked. Each tool keeps its own, also for the next match; strokes you have drawn stay as they are.
+- **UNDO** (Ctrl+Z) removes the last stroke, **REDO** (Ctrl+Shift+Z) brings it back. **CLEAR** removes all of them; UNDO right after it brings them back. The shortcuts work while DRAW is on.
 
 Hold the left button on the battlefield and draw. Click DRAW again to put the tool away; the drawing stays until you clear it or the match ends. Only you see it, your teammates do not. While the tool is on, the left button does not select units; right clicks still give orders.
 

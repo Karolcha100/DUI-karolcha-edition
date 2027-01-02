@@ -225,12 +225,14 @@ static void load_settings(const char *path)
     g_rail_redraw = (int)GetPrivateProfileIntA("rail", "redraw", 1, path);
     g_rail_ruler = (int)GetPrivateProfileIntA("rail", "ruler", 1, path) != 0;
     g_rail_draw = (int)GetPrivateProfileIntA("rail", "draw", 1, path) != 0;
-    g_draw_pen_width = GetPrivateProfileIntA("draw", "pen_width", 100, path);
-    if (g_draw_pen_width < 50 || g_draw_pen_width > 300) g_draw_pen_width = 100;
-    g_draw_marker_width = GetPrivateProfileIntA("draw", "marker_width", 100, path);
-    if (g_draw_marker_width < 50 || g_draw_marker_width > 300) g_draw_marker_width = 100;
-    g_draw_marker_opacity = GetPrivateProfileIntA("draw", "marker_opacity", 100, path);
-    if (g_draw_marker_opacity < 50 || g_draw_marker_opacity > 200) g_draw_marker_opacity = 100;
+    g_draw_width[0] = GetPrivateProfileIntA("draw", "pen_width", 100, path);
+    g_draw_width[1] = GetPrivateProfileIntA("draw", "marker_width", 100, path);
+    g_draw_opacity[0] = GetPrivateProfileIntA("draw", "pen_opacity", 95, path);
+    g_draw_opacity[1] = GetPrivateProfileIntA("draw", "marker_opacity", 45, path);
+    for (u32 i = 0; i < 2; i++) {
+        if (g_draw_width[i] < SK_WIDTH_LEAST || g_draw_width[i] > SK_WIDTH_MOST) g_draw_width[i] = 100;
+        if (g_draw_opacity[i] < SK_OPACITY_LEAST || g_draw_opacity[i] > SK_OPACITY_MOST) g_draw_opacity[i] = i ? 45 : 95;
+    }
     g_rail_timer = (int)GetPrivateProfileIntA("rail", "timer", 1, path);
     g_rail_wide = (int)GetPrivateProfileIntA("rail", "wide", 1, path) != 0;
     g_minimap_compass = (int)GetPrivateProfileIntA("minimap", "compass", 0, path);

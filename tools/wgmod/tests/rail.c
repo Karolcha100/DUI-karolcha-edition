@@ -409,13 +409,13 @@ static void test_wide_rail(const rh_model *base)
             for (int id = RH_PEN; id <= RH_CLEAR; id++) {
                 const float *q = t.button[id];
                 CHECK(q[0] > t.tools[0] && q[2] < t.tools[2] && q[1] > t.tools[1] && q[3] < t.tools[3]);
-                CHECK(id == RH_PEN || q[1] >= t.button[id-1][3]);
+                for (int k2 = RH_PEN; k2 < id; k2++) { const float *z = t.button[k2]; CHECK(q[0] >= z[2] || q[2] <= z[0] || q[1] >= z[3] || q[3] <= z[1]); }
                 CHECK(rh_hit(&t,(q[0]+q[2])/2,(q[1]+q[3])/2) == id);
             }
         }
-        u.open = 0; u.wide = 1; u.draw_on = 1; u.ruler_on = 0; u.draw_ink = 1; u.draw_strokes = 3;
+        u.open = 0; u.wide = 1; u.draw_on = 1; u.ruler_on = 0; u.draw_ink = 1; u.draw_undo = u.draw_clear = 1; u.draw_width = 125; u.draw_opacity = 95;
         render_rail_h(&u,1.5f,"draw",RH_UNDO);
-        u.wide = 0; u.draw_tool = 1; u.draw_strokes = 0; render_rail_h(&u,1,"draw-narrow",0);
+        u.wide = 0; u.draw_tool = 1; u.draw_undo = u.draw_clear = 0; u.draw_width = 50; u.draw_opacity = 45; render_rail_h(&u,1,"draw-narrow",0);
     }
     g_rail_wide = 1; g_los_controls = LOS_CONTROL_MESH << LOS_CONTROL_SAVED_SHIFT;
     CHECK(!los_controls_shown_of(g_los_controls));

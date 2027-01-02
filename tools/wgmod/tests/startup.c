@@ -1353,6 +1353,16 @@ static void los_root_input_checks(void)
     rh_action(RH_MARKER); rh_action(RH_INK0+3); assert(g_sk_tool == SK_MARKER && g_sk_ink == 3);
     { u32 undo = g_sk_undo, clear = g_sk_clear; rh_action(RH_UNDO); rh_action(RH_CLEAR); assert(g_sk_undo == undo+1 && g_sk_clear == clear+1); }
     rh_action(RH_RULER); assert(g_rule_on && !g_sk_on); rh_action(RH_RULER);
+    /* width and opacity are those of the tool in use, and stop at their ends */
+    g_sk_tool = SK_MARKER; rh_action(RH_THICK); rh_action(RH_FAINT); assert(g_draw_width[1] == 125 && g_draw_opacity[1] == 40 && g_draw_width[0] == 100);
+    g_sk_tool = SK_PEN; for (int i = 0; i < 30; i++) { rh_action(RH_THIN); rh_action(RH_STRONG); } assert(g_draw_width[0] == 50 && g_draw_opacity[0] == 100);
+    g_draw_width[0] = g_draw_width[1] = 100; g_draw_opacity[0] = 95; g_draw_opacity[1] = 45;
+    /* the shortcuts: only with DRAW on, Ctrl and without Alt; the release of a taken press is taken too */
+    { u32 undo = g_sk_undo, redo = g_sk_redo;
+    g_sk_on = 0; assert(!sk_key(4,'Z',2) && !sk_key(0x10,'Z',2)); g_sk_on = 1;
+    assert(!sk_key(4,'Z',0) && !sk_key(0x10,'Z',0) && !sk_key(4,'Z',6) && !sk_key(4,'W',2) && g_sk_undo == undo);
+    assert(sk_key(4,'Z',2) && sk_key(8,'Z',2) && g_sk_undo == undo+2 && sk_key(8,'Z',0) && sk_key(0x10,'Z',0) && !sk_key(0x10,'Z',0));
+    assert(sk_key(4,'Z',3) && sk_key(0x10,'Z',3) && g_sk_redo == redo+1 && g_sk_undo == undo+2); }
     g_sk_on = 1; live_apply(); assert(g_sk_on); g_rail_draw = 0; live_apply(); assert(!g_sk_on); g_rail_draw = 1;
     g_sk_tool = g_sk_ink = 0; g_rh_visible = 0;
 #undef draws

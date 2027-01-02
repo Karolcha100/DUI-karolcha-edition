@@ -24,6 +24,10 @@ for call in (0x11E48F1, 0x11E38F4, 0x120FD4B):
     assert pe.d[off] == 0xe8
     assert call + 5 + struct.unpack_from('<i', pe.d, off + 1)[0] == 0x10C4B90
 
+# The one call that hands input events to the game's layers, redirected for the drawing's shortcuts.
+off = pe.va2off(0x7CB6B7)
+assert pe.d[off] == 0xe8 and 0x7CB6B7 + 5 + struct.unpack_from('<i', pe.d, off + 1)[0] == 0x7D3490
+
 # The match rules factory call that rail.h redirects to capture the game clock's rules object.
 off = pe.va2off(0xAAA26A)
 assert pe.d[off] == 0xe8
