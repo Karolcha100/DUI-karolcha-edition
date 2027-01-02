@@ -97,6 +97,8 @@ How hidden ground is drawn is up to you, under *SIGHT > "Mode"*:
 
 *"Drawing range"* goes from 3500 to 7000 m. Nobody spots ground units past 3500 m. Further out only SMOOTH goes on, and shows what a clear line would reach. A white circle marks the end. The last step, SPOTS, ends the picture where the unit itself stops spotting.
 
+<img width="800" alt="The SIGHT tab: drawing range at 3500 m, one processor thread, and the explanation at the bottom" src="docs/screenshots/55-drawing-range.png" />
+
 ## Older computers
 <img width="760" alt="The START tab: BEST, BALANCED and OLDER PC under Performance, the cost bar above" src="docs/screenshots/23-ready-made-settings.png" />
 
