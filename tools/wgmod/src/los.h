@@ -16,6 +16,7 @@ static long long g_los_frequency;
 #define LOS_CURSOR_ID 0xFFFFFFFEu
 enum { LOS_MODE_NONE, LOS_MODE_SPOTTING, LOS_MODE_EXPOSURE };
 #include "util.h"
+#include "cost.h"
 #include "log_level.h"
 #include "sim_modules.h"
 #include "game_palette.h"
@@ -236,8 +237,11 @@ static void THISCALL hk_cursor_feedback(void *cursor, u32 event, void *order, vo
         orig_cursor_feedback(cursor,event,order,position,flag); return;
     }
     orig_cursor_feedback(cursor,event,order,position,flag);
+    long long from = cost_begin();
     WG_GUARD(WF_LOS) { los_mode_apply(); los_world_step((const float *)((u8 *)cursor+0x0C)); los_feedback_update(cursor,position); }
+    cost_end(COST_SIGHT,from); from = cost_begin();
     od_update(cursor);   /* guards its own steps */
+    cost_end(COST_ORDERS,from);
     __sync_lock_release(&g_los_overlay_worker);
 }
 
@@ -253,8 +257,11 @@ static u32 THISCALL hk_cursor_input(void *cursor, const float *position, void *u
      * has already copied/clamped the mouse's world XYZ into cursor+0C. */
     /* Produce once for either observer, after the under-mouse list is refreshed.
      * Selected feedback can carry a unit/order position instead of mouse XYZ. */
+    long long from = cost_begin();
     WG_GUARD(WF_LOS) { los_mode_apply(); los_world_step((const float *)((u8 *)cursor+0x0C)); los_update(cursor,los_mouse(cursor)); }
+    cost_end(COST_SIGHT,from); from = cost_begin();
     od_update(cursor);   /* guards its own steps */
+    cost_end(COST_ORDERS,from);
     __sync_lock_release(&g_los_overlay_worker);
     return result;
 }

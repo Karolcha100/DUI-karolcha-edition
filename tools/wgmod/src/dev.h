@@ -79,6 +79,15 @@ static void dv_log_frame(float ms)
     sb_s(&b,", slowest 1% "); sb_f(&b,(float)(slow+1)/4,2); sb_s(&b,", longest "); sb_f(&b,g_dv_log.most,1);
     sb_s(&b,"; the mod's drawing on the ground "); sb_f(&b,g_los_load_us/1000,2);
     sb_log(&b);
+    static const char *const part[COST_PARTS] = {"right HUD","selection panel","LoS on the game's thread","orders and markers on the game's thread"};
+    b = (sbuf)SBUF(400);
+    sb_s(&b,"dui: the mod's parts, us a frame and the longest call: ");
+    for (u32 i = 0; i < COST_PARTS; i++) {
+        float us = g_pd_freq ? 1e6f/(float)g_pd_freq : 0;
+        sb_s(&b,i ? ", " : ""); sb_s(&b,part[i]); sb_s(&b," "); sb_f(&b,(float)g_cost[i].sum*us/(float)g_dv_log.frames,0); sb_s(&b,"/"); sb_f(&b,(float)g_cost[i].most*us,0);
+    }
+    sb_log(&b);
+    memset(g_cost,0,sizeof g_cost);
     memset(&g_dv_log,0,sizeof g_dv_log);
 }
 static void dv_count(void)

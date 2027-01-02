@@ -504,11 +504,15 @@ static void rh_draw_after(void *ctx)
 static void rh_draw_hud(void *root, void *ctx)
 {
     g_rh_replacing = g_rh_frame.done = 0; g_rh_frame.edit = 0;
+    long long from = cost_begin();
     WG_GUARD(WF_CAMERA) { rh_screen(root); }
     WG_GUARD(WF_RAIL) { if (g_rail_redraw) rh_draw_before(root,ctx); else rh_keep_facts(root); }
+    cost_end(COST_RAIL,from);
     rh_main_draw(root,ctx);
     if (!g_rh_replacing) { g_rh_visible = g_rh_pressed = 0; return; }
+    from = cost_begin();
     WG_GUARD(WF_RAIL) { rh_draw_after(ctx); }
+    cost_end(COST_RAIL,from);
     g_rh_replacing = 0;
     if (!g_rh_frame.done) {
         /* The native draw above skipped these. */

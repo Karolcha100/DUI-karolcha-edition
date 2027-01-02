@@ -767,7 +767,7 @@ static void THISCALL sl_left_draw(void *l, void *ctx)
     if (!on && was_on) { was_on = 0; if (readable(l,SL_L_SIZE)) sl_draw_undo(l); }
     if (!(((u8 *)l)[0x26] & 8)) SL_LAYOUT(l);
     SL_LEFT_UPDATE(l);
-    if (on) { was_on = 1; WG_GUARD(WF_SELECTION) { sl_draw_before(l); } }
+    if (on) { was_on = 1; long long from = cost_begin(); WG_GUARD(WF_SELECTION) { sl_draw_before(l); } cost_end(COST_SELECTION,from); }
     if (g_sl_frame.close) {
         SL_SET_CHECKED(*(void **)((u8 *)l+SL_L_BUTTON),0);
         SL_EMPTY_LIST(*(void **)((u8 *)l+SL_L_AIRPORT));
@@ -783,7 +783,9 @@ static void THISCALL sl_left_draw(void *l, void *ctx)
     RH_CHILDREN(l,ctx);
     if (hide) hide[0x26] |= 1;
     if (g_sl_frame.draw) {
+        long long from = cost_begin();
         WG_GUARD(WF_SELECTION) { sl_draw_panel(); }
+        cost_end(COST_SELECTION,from);
         if (g_sl_frame.view) {
             sl_move_list(g_sl_frame.view,g_sl_layout.view_at);
             ((fn_panel_draw)(*(void ***)g_sl_frame.view)[2])(g_sl_frame.view,ctx);
