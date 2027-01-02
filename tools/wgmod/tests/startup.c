@@ -1530,8 +1530,8 @@ static void options_page_checks(void)
         {
             u32 keep[ST_PRESET_PARTS]; for (u32 k = 0; k < ST_PRESET_PARTS; k++) keep[k] = *g_st_presets[k].value;
             saved[1][0] = 0; st_click(w,g_st.l.cell[2]); st_frame(w);
-            assert(g_st_preset == 2 && !g_los_fine && g_los_pictures == 30 && g_los_range_m == 2500 && !g_orders_always && saved[1][0]);
-            st_click(w,g_st.l.cell[0]); st_frame(w); assert(g_st_preset == 0 && g_los_fine && g_los_pictures == 100 && g_orders_always);
+            assert(g_st_preset == 2 && g_los_precision == LOS_MEDIUM && g_los_pictures == 30 && g_los_range_m == 2500 && !g_orders_always && saved[1][0]);
+            st_click(w,g_st.l.cell[0]); st_frame(w); assert(g_st_preset == 0 && g_los_precision == LOS_HIGH && g_los_pictures == 100 && g_orders_always);
             saved[1][0] = 0; st_click(w,g_st.l.cell[0]); assert(!saved[1][0]);      /* nothing to change */
             for (u32 k = 0; k < ST_PRESET_PARTS; k++) *g_st_presets[k].value = keep[k];
             st_frame(w);

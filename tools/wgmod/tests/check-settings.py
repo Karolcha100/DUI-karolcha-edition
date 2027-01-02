@@ -55,7 +55,7 @@ colors = {k: n for n, k in re.findall(r'X\((\w+),"(\w+)"', (src / 'colors.h').re
 assert {k for kind, _, k, _ in rows if kind == 'TINT'} == set(colors)
 for kind, section, key, rest in rows:
     if kind == 'PICK':
-        assert (section, key) in {('panel', 'font'), ('objectives', 'names'), ('dev', 'log')}
+        assert (section, key) in {('panel', 'font'), ('objectives', 'names'), ('dev', 'log'), ('los', 'precision')}
         continue
     if kind == 'MODE':
         assert (section, key) in {('los', 'mode'), ('', '')}

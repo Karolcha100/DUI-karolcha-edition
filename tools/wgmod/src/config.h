@@ -25,7 +25,11 @@ enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH };
 static u32 g_los_mode = LOS_SMOOTH;
 static const char *const g_los_mode_ini[] = {"exact","grid","smooth"};
 static int g_los_smooth = 1;    /* one surface with a gliding edge, from a copy of the world (los_smooth.h) */
-static int g_los_fine = 1;      /* [los] fine: the smooth sight at every point and in all directions; 0: some 40% less work (los_smooth.h) */
+/* [los] precision: at how many points, and in how many directions, the smooth sight is worked out: all, which is as fine as the game's own
+ * ground, a quarter of them or a sixteenth, and the rest only where those differ (los_smooth.h) */
+enum { LOS_LOW, LOS_MEDIUM, LOS_HIGH };
+static u32 g_los_precision = LOS_HIGH;
+static const char *const g_los_precision_ini[] = {"low","medium","high"};
 static u32 g_los_pictures = 100; /* [los] pictures: of the smooth sight a second, at most */
 static u32 g_los_threads = 2; /* [los] threads: how many work on it, 1..4 (los_smooth.h) */
 static u32 g_los_mark_size = 70, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
@@ -159,7 +163,11 @@ static void load_settings(const char *path)
     g_los_mode = LOS_SMOOTH;
     for (u32 i = 0; i < 3; i++) { const char *a = mode, *b = g_los_mode_ini[i]; while (*a && *a == *b) a++, b++; if (!*a && !*b) g_los_mode = i; }
     if (!config_has("mode",path)) g_los_mode = !config_old("fast",1,path) ? LOS_EXACT : !config_old("smooth",1,path) ? LOS_GRID : LOS_SMOOTH;
-    g_los_fine = (int)GetPrivateProfileIntA("los", "fine", 1, path) != 0;
+    char precision[16];
+    GetPrivateProfileStringA("los", "precision", "high", precision, sizeof precision, path);
+    g_los_precision = LOS_HIGH;
+    for (u32 i = 0; i < 3; i++) { const char *a = precision, *b = g_los_precision_ini[i]; while (*a && *a == *b) a++, b++; if (!*a && !*b) g_los_precision = i; }
+    if (!config_has("precision",path) && !config_old("fine",1,path)) g_los_precision = LOS_MEDIUM;        /* .11 */
     g_los_pictures = GetPrivateProfileIntA("los", "pictures", 100, path);
     if (g_los_pictures < 15 || g_los_pictures > 100) g_los_pictures = 100;
     g_los_threads = GetPrivateProfileIntA("los", "threads", 2, path);

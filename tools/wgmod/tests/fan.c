@@ -354,12 +354,12 @@ static void world_main(void)
     }
     /* shown for its unit only, and while it is asked for */
     CHECK(los_smooth_shown(5) && !los_smooth_shown(6)); tick += 1000; CHECK(!los_smooth_shown(5));
-    /* the quick way: how much quicker, and how far from whole rays */
-    for (u32 quick = 0; quick < 2; quick++) {
-        u32 asked = 0, wrong = 0, hid = 0; float at = 0; g_los_fine = !quick; memset(&g_sm_stat,0,sizeof g_sm_stat); memset(smoke_list,0,sizeof smoke_list); smoke[2] = -1;
+    /* lower precision: how much quicker, and how far from whole rays */
+    for (u32 quick = 0; quick < 3; quick++) {
+        u32 asked = 0, wrong = 0, hid = 0; float at = 0; g_los_precision = LOS_HIGH-quick; memset(&g_sm_stat,0,sizeof g_sm_stat); memset(smoke_list,0,sizeof smoke_list); smoke[2] = -1;
         for (u32 w = 0; w < 4; w++) {
             g.eye[0] = (float)w*23000-30000; g.eye[1] = (float)w*-17000+20000; g.eye[2] = land(g.eye[0],g.eye[1])+(w == 3 ? 90 : 7)*M; settle(&g,260000,200);
-            const los_smooth_sight *now = &g_sm_sight[g_sm_drawn]; CHECK(now->job.world.spokes == (quick ? 1024 : 2048));
+            const los_smooth_sight *now = &g_sm_sight[g_sm_drawn]; CHECK(now->job.world.spokes == 2048u >> quick);
             for (int y = now->centre[1]-now->n; y <= now->centre[1]+now->n; y += 7) for (int x = now->centre[0]-now->n; x <= now->centre[0]+now->n; x += 7) {
                 const los_smooth_point *p = &now->point[LOS_SM_AT(x,y)]; float q[3] = {(float)x*LOS_WORLD_STEP,(float)y*LOS_WORLD_STEP,0}, dx = q[0]-g.eye[0], dy = q[1]-g.eye[1];
                 if ((p->raw != 1 && p->raw != 2) || dx*dx+dy*dy > 255000.f*255000.f) continue;
@@ -367,10 +367,10 @@ static void world_main(void)
             }
         }
         at = 100.0f*(float)wrong/(float)asked;
-        printf("smooth: %s: lines %u us, points %u us; %.2f%% of points differ from whole rays (%u of %u seen and drawn hidden)\n",quick ? "quick" : "fine",g_sm_stat.lines/g_sm_stat.sights,g_sm_stat.points/g_sm_stat.sights,at,hid,wrong);
-        CHECK(at < (quick ? 3 : 1));
+        printf("smooth: %s: lines %u us, points %u us; %.2f%% of points differ from whole rays (%u of %u seen and drawn hidden)\n",quick == 2 ? "low" : quick ? "medium" : "high",g_sm_stat.lines/g_sm_stat.sights,g_sm_stat.points/g_sm_stat.sights,at,hid,wrong);
+        CHECK(at < (quick == 2 ? 6 : quick ? 3 : 1));
     }
-    g_los_fine = 1;
+    g_los_precision = LOS_HIGH;
     /* a squad in a block 60 m wide: what any of its positions sees */
     {
         static los_ground_context one; u32 asked = 0, wrong = 0, seen = 0, alone = 0;

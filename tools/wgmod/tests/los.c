@@ -40,7 +40,7 @@ static void *hook(u32 at,const u8 *expect,u32 n,void *to) { (void)at; (void)expe
 static void patch_bytes(u32 at,const u8 *bytes,u32 n) { (void)at; (void)bytes; (void)n; }
 typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 0; }
-static int g_los_fine = 1; static u32 g_los_pictures = 100; static u32 g_los_spots_width = 100, g_los_threads = 1, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_smooth, g_los_overlay, g_los_several = 1, g_los_end_ring, g_los_mark_unit = 1; enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH }; static u32 g_los_mode = LOS_GRID, g_los_range_m;
+enum { LOS_LOW, LOS_MEDIUM, LOS_HIGH }; static u32 g_los_precision = LOS_HIGH; static u32 g_los_pictures = 100; static u32 g_los_spots_width = 100, g_los_threads = 1, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_smooth, g_los_overlay, g_los_several = 1, g_los_end_ring, g_los_mark_unit = 1; enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH }; static u32 g_los_mode = LOS_GRID, g_los_range_m;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;

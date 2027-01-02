@@ -74,6 +74,7 @@ static const char *const g_st_objective_names[] = {"BY SIDE","BLUE","RED"}, *con
     {sub,group,section,key,label,hint,ST_MODES,ST_LIVE,&var,&g_los_overlay,0,0,names,ini,0,last,1,{0},0}
 #define ST_MODES_MOST 4
 static const char *const g_los_mode_names[] = {"EXACT","GRID","SMOOTH"};
+static const char *const g_los_precision_names[] = {"LOW","MEDIUM","HIGH"};
 
 /* START: settings for a stronger or a weaker computer, all at once. g_st_preset is the one that is set just now, worked out from
  * them (st_preset_now), or 3 when they are mixed; it has no line of its own in dui.ini. The first is what the mod comes with. */
@@ -81,7 +82,7 @@ static const char *const g_los_mode_names[] = {"EXACT","GRID","SMOOTH"};
 static u32 g_st_preset;
 static const char *const g_st_preset_names[] = {"BEST","BALANCED","OLDER PC","-"};
 static const struct { u32 *value; u32 set[ST_PRESETS]; } g_st_presets[] = {
-    {&g_los_mode,{LOS_SMOOTH,LOS_SMOOTH,LOS_SMOOTH}}, {(u32 *)&g_los_fine,{1,0,0}}, {&g_los_pictures,{100,60,30}}, {&g_los_threads,{2,2,2}},
+    {&g_los_mode,{LOS_SMOOTH,LOS_SMOOTH,LOS_SMOOTH}}, {&g_los_precision,{LOS_HIGH,LOS_MEDIUM,LOS_MEDIUM}}, {&g_los_pictures,{100,60,30}}, {&g_los_threads,{2,2,2}},
     {&g_los_range_m,{3500,3500,2500}}, {&g_los_overlay_grid_metres,{0,0,0}},
     {(u32 *)&g_orders_always,{1,1,0}}, {(u32 *)&g_orders_queued_routes,{1,1,0}},
 };
@@ -154,9 +155,9 @@ static const st_row g_st_rows[] = {
     ST_LIST(ST_SIGHT,0,"los","range_m","Drawing range","How far hidden ground is drawn. Nobody spots past 3500 m; only SMOOTH goes on from there. A ring marks how far the unit itself spots.",ST_METRES,g_los_range_m,&g_los_overlay,"SPOTS",0,8,0,2000,2500,3000,3500,4500,5500,7000),
     ST_SWITCH(ST_SIGHT,0,"los","end_ring","Circle where it ends","Around everything that is drawn.",ST_LIVE,g_los_end_ring,&g_los_overlay),
     ST_STEPS(ST_SIGHT,0,"los","threads","Processor threads","1: one does it all. 2: smoother. 3 and 4 share the work of a large circle, for processors with cores to spare.",ST_NUMBER,g_los_threads,&g_los_overlay,0,0,1,4,1),
-    ST_SWITCH(ST_SIGHT,0,"los","fine","Fine detail","Off: some 40% less work for the processor. Hidden spots smaller than 28 m can be missed.",ST_LIVE,g_los_fine,&g_los_overlay),
+    ST_PICK(ST_SIGHT,0,"los","precision","Precision","How many points are worked out. High: every 14 m, as fine as the game's ground. Medium and low: every 28 or 55 m and the rest where those differ; smaller hidden spots can be missed.",g_los_precision,g_los_precision_names,g_los_precision_ini,2),
     ST_LIST(ST_SIGHT,0,"los","pictures","Pictures a second","At most. Fewer leave more of the processor to the game, and the edge glides less smoothly.",ST_NUMBER,g_los_pictures,&g_los_overlay,0,0,5,15,30,45,60,100),
-    ST_LIST(ST_SIGHT,0,"los","cells","Terrain detail","Lower values update faster, with coarser edges.",ST_NUMBER,g_los_overlay_cells,&g_los_overlay,0,0,6,64,128,192,256,384,512),
+    ST_LIST(ST_SIGHT,0,"los","cells","Precision","How many points the circle is across. Lower values update faster, with coarser edges.",ST_NUMBER,g_los_overlay_cells,&g_los_overlay,0,0,6,64,128,192,256,384,512),
     ST_STEPS(ST_SIGHT,0,"los","budget_us","Time per frame","More makes it follow faster and may lower the frame rate.",ST_THOUSANDTHS,g_los_overlay_budget,&g_los_overlay,0," ms",1000,10000,1000),
     ST_STEPS(ST_SIGHT,0,"los","opacity","Shading strength","Hidden ground only; rings and outlines stay as they are.",ST_PERCENT,g_los_overlay_opacity,&g_los_overlay,0,0,10,100,10),
     ST_LIST(ST_SIGHT,0,"los","grid_m","Grid spacing","The grid over hidden ground.",ST_METRES,g_los_overlay_grid_metres,&g_los_overlay,"OFF",0,8,0,25,50,100,200,250,500,1000),
@@ -330,7 +331,7 @@ static int st_load(u32 i, u32 v)
     if (var == &g_los_overlay_grid_metres) return !v ? 0 : v <= 25 ? 3 : v <= 50 ? 2 : 1;
     if (var == &g_los_mode) return v == LOS_EXACT ? 3 : 1;
     if (var == &g_los_range_m) return !v ? 0 : v <= 3500 || !smooth ? 1 : v <= 5500 ? 2 : 3;
-    if (var == (const u32 *)&g_los_fine) return !smooth ? 0 : v ? 1 : 0;
+    if (var == &g_los_precision) return !smooth ? 0 : v >= LOS_HIGH ? 1 : 0;
     if (var == &g_los_pictures) return !smooth ? 0 : v > 60 ? 1 : 0;
     if (var == &g_los_threads) return !smooth ? 0 : v > 2 ? 2 : 1;
     if (var == &g_los_overlay_cells) return smooth ? 0 : v > 256 ? 2 : v > 128 ? 1 : 0;
@@ -512,7 +513,7 @@ static int st_hidden(u32 i)
 {
     const u32 *var = g_st_rows[i].value;
     int smooth = g_los_mode == LOS_SMOOTH;
-    return var == &g_los_overlay_cells || var == &g_los_overlay_budget ? smooth : var == &g_los_threads || var == &g_los_pictures || var == (const u32 *)&g_los_fine || var == (const u32 *)&g_los_end_ring ? !smooth : 0;
+    return var == &g_los_overlay_cells || var == &g_los_overlay_budget ? smooth : var == &g_los_threads || var == &g_los_pictures || var == &g_los_precision || var == (const u32 *)&g_los_end_ring ? !smooth : 0;
 }
 /* The k-th row of the sub-tab, or -1. */
 static int st_row_of(int sub, int k)

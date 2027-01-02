@@ -236,7 +236,7 @@ Hold left Alt with a unit selected. Ground under a light wash is hidden from the
 
 High-flying helicopters look over most things, so they have only a few hidden patches, behind woods and towns.
 
-Slow to follow? Raise *SIGHT > "Time per frame"*, which may cost frame rate, or lower "Terrain detail".
+Slow to follow? Raise *SIGHT > "Time per frame"*, which may cost frame rate, or lower "Precision".
 
 ## Orders on the ground
 Select your units to see where they are going. The current order follows the planned route. Orders queued with Shift are fainter. In the original they were straight; [this edition](#order-lines) draws their route too.

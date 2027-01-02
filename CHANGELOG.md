@@ -10,6 +10,7 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
   - the **self-test**, which used to be in the page's title bar, and **"Test everything"**: every setting, all line of sight modes, drawing, and orders it asks you to give. It lists the kinds of units it needs, and whether your deck has them
   - the code of an **example deck** with all of those units, to paste into the game's deck import
   - **`dui-system.txt`**: processor, memory, graphics card, driver, screen and system, for reports. Only after a second click, with a list of what it collects
+- **Precision of the line of sight**: SIGHT > "Precision" (`[los] precision`) sets how many points are worked out: HIGH, MEDIUM or LOW. HIGH is every 14 m, as fine as the game's own ground. In a test on the developer's computer MEDIUM took about a third less work than HIGH, and LOW less than half of it; 0.4%, 0.5% and 0.8% of points differed from the exact answer. It replaces "Fine detail" (`fine`); an older `dui.ini` keeps what it had. In the modes GRID and EXACT, "Terrain detail" is now called Precision as well.
 - **`dui.log` is smaller.** As shipped it has the start, changes, faults and problems. The regular measurements are now off; DEV > "Detail of dui.log" brings them back.
 - Fixed: Ctrl+Z with nothing left to undo, as when you hold it, lost the strokes that Ctrl+Shift+Z could have brought back.
 - Fixed: a new font or other objective names picked on the options page only counted after a restart.
