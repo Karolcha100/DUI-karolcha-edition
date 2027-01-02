@@ -62,7 +62,7 @@ The cost is about 12 MB more static memory.
   for a few seconds when they disagree too much.
 
 **One smooth surface, worked out away from the game's threads** (`src/los_world.h`, `src/los_smooth.h`, `[los] mode=smooth`, the default)
-- Heights, zones and smoke are copied from the game once a match, in slices of 1 ms: 4.4 s on a map of 17.7 x 26.5 km. Everything after that
+- Heights, zones and smoke are copied from the game once a match, in slices of 1 ms: 4.4 s on a map of 17.7 x 26.5 km, 48 s on a laptop (Core i5-10300H). Everything after that
   asks the game nothing but the unit's place, and a few points a round to compare. In matches about 0.3% of those differed.
 - Since `.14` the copy holds the whole map (some 50 MB; about 100 MB with the rest). Before it was a window of 17.6 km, made again for the other end.
 - A circle of 3500 m takes one thread about 18 ms in a match. `[los] threads` gives it up to four, but since `.14` only with the DEV tab on, as does a

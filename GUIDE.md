@@ -102,7 +102,9 @@ How hidden ground is drawn is up to you, under *SIGHT > "Mode"*:
 ## Older computers
 <img width="760" alt="The START tab: BEST, BALANCED and OLDER PC under Performance, the cost bar above" src="docs/screenshots/23-ready-made-settings.png" />
 
-If the frame rate drops, start with *START > "Ready-made settings"*:
+**If the frame rate drops while the line of sight is open, switch *SIGHT > "Mode"* to GRID.** On a laptop with built-in graphics (Core i5-10300H) the game had 60 frames a second with GRID, and 42 to 47 with SMOOTH, whichever of the ready-made settings was on.
+
+*START > "Ready-made settings"* takes work off the processor:
 
 | | Line of sight | Orders |
 |---|---|---|
@@ -110,7 +112,7 @@ If the frame rate drops, start with *START > "Ready-made settings"*:
 | **BALANCED** | Medium precision, up to 60 pictures a second, drawn to 3500 m | Of all your units |
 | **OLDER PC** | Medium precision, up to 30 pictures a second, drawn to 3500 m | Of selected units only; Shift orders as straight lines |
 
-All three draw hidden ground as far as anybody can spot, 3500 m. A shorter range, and more than one processor thread, can only be set while the [DEV tab](#dev-tab) is on.
+All three draw hidden ground as far as anybody can spot, 3500 m. A shorter range, and more than one processor thread, can only be set while the [DEV tab](#dev-tab) is on. Does the smooth picture move in steps on your computer? Two threads help the most: on that laptop one thread renewed it 10 to 17 times a second.
 
 They set several rows at once, and you can still change each by itself:
 

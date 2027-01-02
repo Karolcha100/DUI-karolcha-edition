@@ -57,7 +57,7 @@ Width and colour of weapon ranges, optics, stealth and front armor, with a colou
 <img width="1000" alt="Weapon ranges of an AH-1W Supercobra: one ring each for its TOW 2, its gun and its Sidearm missiles" src="docs/screenshots/53-weapon-ranges.jpg" />
 
 ### Ready-made settings for older computers
-BEST, BALANCED or OLDER PC on the first settings tab. OLDER PC works the line of sight out with fewer points and pictures, and only selected units show their orders. Hidden ground is drawn to 3500 m with all of them.
+BEST, BALANCED or OLDER PC on the first settings tab. OLDER PC works the line of sight out with fewer points and pictures, and only selected units show their orders. Hidden ground is drawn to 3500 m with all of them. If the frame rate drops while the line of sight is open, also switch *SIGHT > "Mode"* to GRID: on a laptop with built-in graphics that brought it from about 45 back to 60, which the ready-made settings alone did not.
 
 <img width="760" alt="The START tab: BEST, BALANCED and OLDER PC under Performance, the cost bar above" src="docs/screenshots/23-ready-made-settings.png" />
 
@@ -253,7 +253,7 @@ All the features are configurable and can be enabled/disabled at will in the gam
 What may come next is in [ROADMAP.md](ROADMAP.md).
 
 ## Stability and Disclaimer
-The original mod has received fairly thorough testing from about a dozen individuals throughout its development. What this edition adds has been played by one person in a handful of matches on Linux, and by another in one match against bots on Windows. Due to the intrusive nature of how it works, it may cause bugs, crashes, corruption, etc. Your use of the mod is at your own risk. Please report bugs in this edition [here](https://github.com/Karolcha100/DUI-karolcha-edition/issues).
+The original mod has received fairly thorough testing from about a dozen individuals throughout its development. What this edition adds has been played by one person in a handful of matches on Linux, and on Windows in one match and one short battle against bots. Due to the intrusive nature of how it works, it may cause bugs, crashes, corruption, etc. Your use of the mod is at your own risk. Please report bugs in this edition [here](https://github.com/Karolcha100/DUI-karolcha-edition/issues).
 
 
 ## Credits

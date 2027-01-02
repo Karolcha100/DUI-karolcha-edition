@@ -7,7 +7,7 @@ A release of fixes and speed: the whole mod was gone through, line by line.
 
 **Line of sight settings**
 - Hidden ground is now **always drawn to at least 3500 m**, as far as anybody can spot, also with OLDER PC, which used to stop at 2500 m.
-- **One processor thread** works the line of sight out, instead of two. It leaves more of the processor to the game, but while a unit moves the picture is renewed about half as often: some 40 times a second instead of 95 in the author's matches.
+- **One processor thread** works the line of sight out, instead of two. It leaves more of the processor to the game, but while a unit moves the picture is renewed about half as often: some 40 times a second instead of 95 in the author's matches, and 10 to 17 on a laptop (below). To have two again, switch the Developer tab on and set them under SIGHT.
 - A shorter range and up to four threads can still be set while the **Developer tab** is on (*START > "Developer tab"*). Such a row turns red, and switching the tab off puts both back. The same goes for `range_m` and `threads` in an older `dui.ini`.
 - **SPOTS**, the picture that ends where the unit itself stops spotting, is now the last step of *"Drawing range"*, after 7000 m. It needs no Developer tab.
 
@@ -17,7 +17,7 @@ A release of fixes and speed: the whole mod was gone through, line by line.
 
 **Faster**
 - The smooth line of sight takes less work to the same result: in matches, its sight lines took about 40% less time and its drawing in each frame about 20% less.
-- On long maps the copy of the map now holds all of it. Before, moving the line of sight to the other end made the copy again, and for some seconds you saw the coarse grid instead. This takes some 17 MB more memory.
+- On long maps the copy of the map now holds all of it. Before, moving the line of sight to the other end made the copy again, and for some seconds you saw the coarse grid instead. This takes some 17 MB more memory, and the one copy at the start takes longer: 4 seconds on the author's computer, 48 on the laptop below. Until it is done you see the grid.
 
 **Fixed**
 - The selection panel never showed that a unit was laying smoke.
@@ -30,6 +30,11 @@ A release of fixes and speed: the whole mod was gone through, line by line.
 - Words in `dui.ini` such as `mode=GRID` count in any case.
 
 `dui.log` with the detail NORMAL also says how long the right-side rail, the selection panel and the work on the game's own thread take.
+
+**How it runs on a Windows laptop** (Core i5-10300H, its built-in Intel graphics, 8 GB of memory, a 60 Hz screen). A friend tried this version there in a short battle against the computer and ran the benchmark twice. Every feature was installed, and there are no errors in the log.
+- With the line of sight closed the game kept its 60 frames a second. With it open in the mode **SMOOTH** there were 42 to 47, with BEST, BALANCED and OLDER PC alike. In the mode **GRID** it was 60 again.
+- So if your frame rate drops while the line of sight is open, switch *SIGHT > "Mode"* to GRID. OLDER PC renews the smooth picture more often there, but does not raise the frame rate.
+- With one thread the smooth picture was renewed 10 to 17 times a second, so it moves in visible steps. With two threads and version `.10`, a similar computer had 43 to 50.
 
 ## v1.0-karolcha.13
 - **A RANGES tab** for the rings around a unit:
