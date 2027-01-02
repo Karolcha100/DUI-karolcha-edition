@@ -217,7 +217,7 @@ on a reverse and dots for planes.
 - Stretches off the screen are skipped, and after 60,000 pieces in a frame the rest is drawn plainly. `dui.log` has the time it takes
   (`orders: drawing over 3000 frames`): before the joining 0.13 to 0.37 ms on average in two matches.
 
-**Whose line of sight** (`od_mark_sight`, `[los] mark_unit`). With several units selected, a double ring around the one shown. While one stack is
+**Whose line of sight** (`los_mark.h`, `[los] mark_unit`). With several units selected, a double ring around the one shown. While one stack is
 selected and the tool is open, Tab steps through its units (`g_los_step`, by id); before, that Tab was left to the game.
 
 ## Changed defaults

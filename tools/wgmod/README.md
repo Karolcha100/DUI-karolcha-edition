@@ -51,7 +51,7 @@ colour of its own. The morale colours are the ones the game's panel gives each s
 green, shaken orange, panicked red. The redrawn selected-unit panel uses normal HUD text green for calm
 morale instead of cyan, so the calm label and bar blend into the rest of the panel.
 
-The **selected-unit panel redesign** is in progress. `[panel] redraw=1` replaces the panel with the new layout
+**Selected-unit panel redesign**: `[panel] redraw=1` (the default) replaces the panel with the new layout
 (see *Panel redraw* below); set it to 0 to keep the game's panel. For the game's own HUD font, put `BOMBARD_.ttf`
 next to `dui.dll` (see *Panel font*); without it the panel uses its built-in font.
 
@@ -508,31 +508,37 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `config.h` | INI defaults, loading and validation |
 | `loader.c` | The `version.dll` loader: old-install check, loads `dui.dll` (a separate translation unit) |
 | `version_proxy.h` | Forwarded system `version.dll` exports, used by the loader |
+| `fault_guard.h` / `crash_log.h` | Guards around code that reads the game's objects, features switched off by faults; the crash report |
 | `patch.h` | Image validation, shared fingerprint checks and atomic patch transactions |
 | `game_api.h` | Shared game calling conventions, UI lookup and drawing primitives |
 | `util.h` / `text.h` | Small helpers with no game or Windows calls; the bounded text builder for log lines and captions |
 | `record_table.h` | Values the sim thread copies out for the UI, found by object or by bridge buffer |
 | `pointer_map.h` | Pointer-to-pointer map for one thread |
-| `sim_modules.h` | Checked lookup of a unit's sim modules by unit id |
+| `sim_modules.h` / `unit_ids.h` | Checked lookup of a unit's sim modules by unit id; the UI's ids against the sim's |
 | `view.h` / `camera.h` | Map rotation, eye and clip matrix as copied values; reading them from the game's camera |
 | `panel_damage.h` | Copied suppression values for the redesigned panel and their guarded sim hooks |
 | `income.h` | One-decimal purchase-button points/income formatting and native text ownership |
 | `airport.h` | Refit countdown state, rendering and installation |
 | `panel_lifecycle.h` | Panel destructor hook shared by click bindings and weapon prediction |
 | `weapon_icons.h` | Weapons-off icon prediction and installation |
-| `los*.h` | LOS input, native queries, progressive geometry and render-task ownership |
+| `los.h` / `los_controls.h` / `los_follow.h` / `los_selection.h` / `los_battle.h` | LOS input: the key, the layers, whose sight is shown, whether a battle is on |
+| `los_ground_query.h` / `los_garrison.h` / `los_detection.h` / `los_extras.h` | What is asked of the game: sight to a point, a squad's firing positions, ranges by stealth, weapon and supply ranges |
+| `los_overlay.h` / `los_update.h` / `los_adaptive.h` / `los_contour.h` | The grid of the modes GRID and EXACT, worked out within a budget per call |
+| `los_mesh.h` / `los_render_task.h` / `los_overlay_draw.h` / `los_extras_draw.h` / `los_contour_draw.h` / `los_labels_draw.h` | Drawing on the ground: the game's mesh batch, the task that draws, meshes, rings and their names |
+| `los_profile.h` / `cost.h` | Times for `dui.log`: the line of sight's with `[los] profile=1`, the mod's parts |
 | `orders.h` | Visible orders: sim-side order/route/queue capture, ground ribbons and their submission |
 | `aircraft.h` | Bomb markers, flight paths and enemy planes coming into sight |
 | `los_fan.h` / `los_eyes.h` / `los_builder.h` | Visibility from one line query per direction instead of one per point, also from many firing positions; quads made on a thread of their own |
 | `los_world.h` / `los_smooth.h` | `[los] mode=smooth`: a copy of the heights, zones and smoke; from it, on one to four threads (`[los] threads`), the hidden ground as one surface whose edge glides |
 | `los_mark.h` | Where the game draws the models of the unit shown and of its targets; the double ring; the size of the rings' names |
-| `incoming.h` / `queued.h` / `targets.h` / `ruler.h` / `sketch.h` | Bought units' way in; queued orders' routes; squares around the selected units' targets; the distance tool; drawing on the map |
+| `incoming.h` / `queued.h` / `targets.h` / `ruler.h` / `sketch.h` | Bought units' way in; queued orders' routes; squares around the selected units' targets; the distance tool; drawing on the map (its state: `sketch_state.h`) |
 | `tile_names.h` | The name of the status tile under the mouse |
 | `unit_watch.h` / `contacts.h` | The units whose bell or binoculars are on; what a watched unit sees |
 | `los_record.h` | The LoS mesh kept as finished quads; joined grid lines; off-screen culling |
 | `artillery.h` / `artillery_ring.h` | Artillery salvo marker: stack orders, guns and rounds; the ring's layout |
 | `panel*.h` | Selected-unit model, simulation snapshots, input, layout and rendering |
-| `events.h` / `event_queue.h` / `event_policy.h` | Native event collection, admission filters and bounded copied-data history |
+| `events.h` / `event_queue.h` / `event_policy.h` / `banners.h` | Native event collection, admission filters and bounded copied-data history; the warnings beside the rail |
+| `text_ascii.h` | The game's names in the letters the mod's fonts have |
 | `panel_glyphs.h` | Characters the panel font lacks (Chinese, Japanese, Korean, Cyrillic...), rendered through GDI from the installed fonts |
 | `damage_tick.h` | The sim-side damage tick shared by the panel's suppression and the labels' stun stripes |
 | `sound_choice.h` | The SOUNDS tab's list for each event: the game's cues, the folder's files, what `dui.ini` had |
@@ -541,10 +547,11 @@ in dependency order and owns feature installation and rollback. Shared infrastru
 | `selection.h` / `selection_layout.h` | Selection panel: native integration, clicks and Tab; its drawing and hit geometry |
 | `selection_track.h` / `selection_sim.h` | The whole selection against the picked part (pure); unit orders and helicopter heights (both need the LoS overlay on) and turrets, published by the sim |
 | `minimap.h` / `minimap_layout.h` | Native minimap compass hook, rotation and inset letter geometry |
-| `labels.h` | Unit-label hooks and status rendering |
+| `labels.h` / `label_draw.h` | Unit-label hooks; drawing of the labels and their tiles |
 | `zone_names.h` | Objective names from a chosen camp's list |
 | `selftest.h` | The self-tests and the benchmark: their steps, what they check, the lines on the screen |
 | `dev.h` / `dev_state.h` / `deck.h` / `sysinfo.h` / `log_level.h` | The DEV tab: buttons and overlays; its state; the player's deck; `dui-system.txt`; how much is logged |
+| `sync_log.h` | `[debug] sync_log` and `[dev] sync_code`: a check that the mod leaves the simulation alone |
 | `line_style.h` | Arrows' patterns, widths and borders: `[arrows]`, and how a pattern grows with the zoom |
 | `live.h` | Features switched on and off while the game runs |
 | `settings.h` / `settings_layout.h` | The mod's page in the options menu: native integration and saving; its rows, drawing and hit geometry |
@@ -577,7 +584,7 @@ The number is the game's value as published (3, 2, 1, ready). The panel's own up
 ready as soon as the published value reaches 0, so the icon never draws a refitting 0 and the last number is 1;
 showing the value + 1 instead (for a rounded-up timer) ended the count on 2.
 
-### Label redesign (test build)
+### Label redesign
 
 `[labels] redesign=1` (enabled in the shipped INI) draws the user's label design (`tools/re/label-notes.md`, "Redesign") over
 the vanilla plate. Everything comes from the label's own data except the stun timer and the crit names, which come
@@ -624,7 +631,7 @@ order does neither, so its icons wait for the simulation to report back.
 | `0x11E0040` | selected-unit panel: update | remember the panel (its weapon components are at `+0x124`) |
 | vtable `0x1A01210[0]` | selected-unit panel: destructor | forget it (also the panel redraw's click bindings; installed for either feature, and both stay off without it) |
 
-### Panel redraw (in progress)
+### Panel redraw
 
 The new panel follows the "hierarchy revision" mockup (`Unit overview panel – hierarchy revision.html`, drawn at
 1.52× the game's size): 750 px wide by default (`[panel] scale=125`, 25% larger than the original redesign),

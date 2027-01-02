@@ -1,5 +1,5 @@
 /* Where the unit whose sight or ranges are shown is seen: for the smooth line of sight's eye, for every ring around it and the
- * names on them (los_glide), and for the double ring when several are selected ([los] mark_unit; the game has its own white
+ * names on them (los_mark_shift), and for the double ring when several are selected ([los] mark_unit; the game has its own white
  * circle under every selected unit). Also where the enemies are seen that have a square around them (targets.h).
  *
  * The simulation moves a unit five times a second (log of 2027-01-01) and is ahead of the picture; the

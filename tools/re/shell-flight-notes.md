@@ -1,7 +1,6 @@
 # Artillery shells: flight time, impacts and scatter
 
-Static analysis of `WarGame3.exe` build 131544, 2026-12-12. It answers the open questions in
-`tools/wgtool/flight-time-spec.md` and gathers what the artillery salvo marker needs
+Static analysis of `WarGame3.exe` build 131544, 2026-12-12. It gathers what the artillery salvo marker needs
 (canvas "Artillery order marker"). No native playtest yet; *To confirm in game* lists the checks.
 `tools/re/flight_time.py` is a Python transcription of the flight-time code below.
 

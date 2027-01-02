@@ -8,7 +8,7 @@
  * stack that will come; +48 where it was sent; +A4 where it enters. The game picks the entry at once, when the unit is
  * bought (0xBD6480 -> 0xBD7EB0), so it is only read here.
  *
- * The route: the game asks its path finder when a unit sets off, so before that there is none to read. in_plan() puts the
+ * The route: the game asks its path finder when a unit sets off, so before that there is none to read. in_ask() puts the
  * same question for the unit that will drive, with the values 0xB81260 takes from it: the kind of ground it moves on, its
  * movement descriptor's numbers, roads allowed for a fast move only. The finder (0xB48700 on [world+2C], an object without
  * fields) answers in the caller's memory: what it has visited, its queue and the route are on its stack and in the result,

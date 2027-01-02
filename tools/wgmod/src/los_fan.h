@@ -11,8 +11,8 @@
  * Spokes are made when first asked for, inside the caller's budget.
  *
  * It is close, not exact: a point uses the nearest spoke (under 7 m aside at 3500 m, 14 on the move) and the lattice's heights between lattice
- * points. A unit at rest therefore still gets the engine's own answers after it (los_update.h), and los_fan_check compares
- * the two all the time; after too many differences the engine answers alone for a while (los_fan_rest). */
+ * points. A unit at rest therefore still gets the engine's own answers after it (los_update.h), and los_fan_compare compares
+ * the two all the time; after too many differences the engine answers alone for a while (g_fan_rest). */
 #ifndef WGMOD_LOS_FAN_H
 #define WGMOD_LOS_FAN_H
 #define LOS_FAN_SIDE     512                    /* spokes per side of a square around the eye: no angles needed */

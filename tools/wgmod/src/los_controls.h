@@ -10,7 +10,7 @@
  *
  * The wide rail ([rail] wide=1) also pins layers: the PINNED bits stay on for the selected unit without Alt, over
  * sessions and matches, until clicked off. What is on screen is the session's toggles and the pins together
- * (los_controls_shown). */
+ * (los_controls_shown_of). */
 enum {
     LOS_CONTROL_STEALTH = 1, LOS_CONTROL_OPTICS = 2,
     LOS_CONTROL_WEAPONS = 4, LOS_CONTROL_ARMOR = 8,

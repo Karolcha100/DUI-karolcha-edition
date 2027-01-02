@@ -780,7 +780,7 @@ static int orders_test_main(void)
     far[0] = 300; far[1] = 150;
     *(u32 *)(handler+0x260) = 3;
 
-    /* Hunt (MoveAndAttack) is orange and hatched: OD_DASH_M drawn, OD_GAP_M left out, counted back from the end, so
+    /* Hunt (MoveAndAttack) is orange and hatched: a dash drawn, a gap left out, counted back from the end, so
      * the quad at the arrow is drawn. */
     *(u32 *)(state[0]+0x10) = tokens[0x4C/4];
     refresh();
