@@ -1917,6 +1917,55 @@ static void sync_checks(void)
     puts("sync log: order-independent, sensitive to one bit, one number per step");
 }
 
+/* The right HUD off: the side, the allies' names and the screen's size are still found, and forgotten with the match. */
+static u32 facts_record[9];
+static u8 *THISCALL facts_local(void *game) { (void)game; static u8 me[0x60]; *(int *)(me+0x5C) = 4; return me; }
+static void *facts_player(const u32 *id, void *ctx) { (void)id; (void)ctx; facts_record[8] = 4; return facts_record; }
+static void *THISCALL facts_text(void *text, u32 *handle)
+{
+    static u32 node[9]; static const unsigned short name[] = {'A','n','n'};
+    (void)text; memcpy(node+3,name,sizeof name); node[7] = 3; node[8] = 7; *handle = (u32)node; return handle;
+}
+static void THISCALL facts_release(void *handle) { (void)handle; }
+static void facts_checks(void)
+{
+    static u8 score[0xF8], visual[0xEC], team[2][0xE0], list[0xCC], item[0xF4], data[0x30], world[0x48], ia[0x140], other[0x60];
+    static u8 *teams[2] = {team[0],team[1]}, *items[1] = {item}, *ias[1] = {ia};
+    static u32 pair[2];
+    fixture();
+    divert(0x70AC20,facts_local); divert(0x131B290,facts_player); divert(0x73D470,facts_text); divert(0x504300,facts_release);
+    assert(!mprotect((void *)0x201D000,4096,PROT_READ|PROT_WRITE));
+    *(u8 **)0x201D31C = world; *(u8 **)(world+0x40) = (u8 *)ias; *(u32 *)(world+0x44) = 1;
+    *(u32 *)ia = RH_TEAM_VT; *(int *)(ia+0x5C) = 4; *(int *)(ia+0x13C) = RH_TEAM_PLAYING;
+    *(u32 *)score = RH_SCORE_VT; *(u8 **)(score+0xC0) = visual; *(u8 **)(score+0xB4) = data; *(u8 **)(data+0x2C) = data;
+    *(u32 *)(score+0xD0) = 1; *(u32 **)(score+0xD4) = pair; pair[1] = (u32)item;
+    *(u32 *)visual = 0x1A00DCC; *(u8 ***)(visual+0xDC) = teams; *(u32 *)(visual+0xE0) = 2;
+    *(u32 *)team[0] = *(u32 *)team[1] = 0x19FC3B0; *(u8 **)(team[1]+0xC0) = list;
+    *(u32 *)list = 0x19FC364; *(u8 ***)(list+0xC4) = items; *(u32 *)(list+0xC8) = 1;
+    *(u32 *)item = 0x19FC294;
+    score[0x26] = item[0x26] = 1;
+    ((float *)(score+0x14))[2] = 2560; ((float *)(score+0x14))[3] = 1440;
+    fn_panel_draw saved = rh_main_draw; rh_main_draw = off_main_draw;
+    rh_input_fn saved_input = rh_main_input; rh_main_input = follow_native_input;
+    int had = g_rail_redraw, drawn = off_native_draws;
+    g_rail_redraw = 0; g_rh_root = 0; g_in_side = -1; g_view_screen[0] = g_view_screen[1] = 0; test_ms += 5000;
+    ar_team_name_put(7,"OLD");
+    rh_draw_main(score,0);
+    char name[AR_MAX_TAG+1];
+    ar_team_name_get(7,name);
+    assert(g_in_side == 1 && !name[0] && g_view_screen[0] == 2560 && g_view_screen[1] == 1440);
+    ar_team_name_get(4,name); assert(!strcmp(name,"ANN"));
+    assert(off_native_draws == drawn+1 && !g_rh_visible && !g_rh_score);
+    g_in_side = 0; rh_draw_main(score,0); assert(g_in_side == 0);          /* not every frame */
+    test_ms += 1000; rh_draw_main(score,0); assert(g_in_side == 1);
+    rh_draw_main(other,0); assert(g_in_side == -1);                        /* another match */
+    /* Without the draw hook the input has the size. */
+    static u8 event[0x40]; g_view_screen[0] = 0; rh_input_main(score,0,event); assert(g_view_screen[0] == 2560);
+    g_rail_redraw = had; g_rh_root = 0; rh_main_draw = saved; rh_main_input = saved_input;
+    fixture();
+    puts("right HUD off: side, names and screen size still known");
+}
+
 int main(void)
 {
     assert(sizeof(void *) == 4);
@@ -1925,7 +1974,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); live_checks(); self_test_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); sync_checks();
+    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); facts_checks(); sync_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

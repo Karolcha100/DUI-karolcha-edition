@@ -404,7 +404,6 @@ static void rh_draw_before(void *root, void *ctx)
     float s;
     g_rh_frame.drawer = pd_drawer(rh_widget(visual,0x1A00DCC,0xB4) ? *(u8 **)(visual+0xB0) : 0,&s,0);
     const float *screen = (const float *)((u8 *)root+0x14);
-    view_set_screen(screen[2]-screen[0],screen[3]-screen[1]);
     float top = g_rh_minimap ? ((float *)(g_rh_minimap+0x14))[3]+6*s
                             : g_rh_score ? ((float *)(g_rh_score+0x14))[1] : 0;
     float bottom = g_rh_orders ? ((float *)(g_rh_orders+0x14))[1]-6*s : screen[3]-190*s;
@@ -415,6 +414,30 @@ static void rh_draw_before(void *root, void *ctx)
     g_rh_frame.screen = screen; g_rh_frame.top = top; g_rh_frame.bottom = bottom; g_rh_frame.scale = rs;
     g_rh_replacing = ctx && s > 0 && s <= 8 && rh_collect(&preliminary) &&
         rh_arrange(&g_rh_layout,screen[2],top,bottom,rs,&preliminary);
+}
+
+/* The screen's size, for lines and captions on the ground. They need it whatever the rail does. */
+static void rh_screen(const u8 *root)
+{
+    if (!readable(root,0x24)) return;
+    const float *r = (const float *)(root+0x14);
+    view_set_screen(r[2]-r[0],r[3]-r[1]);
+}
+
+/* With the rail switched off: what other features learn from the score panel, the player's side (incoming.h) and the
+ * allies' names (artillery.h), and the new match itself. Once a second is enough for those. */
+static void rh_keep_facts(void *root)
+{
+    static rh_model model;   /* over a page: not for the stack */
+    static u32 kept;
+    u32 now = GetTickCount();
+    if (!readable(root,0x60) || (g_rh_root == root && now-kept < 1000)) return;
+    kept = now;
+    if (g_rh_root != root) { rh_reset(); g_rh_root = root; }
+    g_rh_nodes = 0;
+    rh_find(root,0,1);
+    rh_collect(&model);
+    g_rh_score = g_rh_flare = g_rh_speed = g_rh_minimap = g_rh_orders = 0;
 }
 
 /* After it: the rail itself. */
@@ -481,7 +504,8 @@ static void rh_draw_after(void *ctx)
 static void rh_draw_hud(void *root, void *ctx)
 {
     g_rh_replacing = g_rh_frame.done = 0; g_rh_frame.edit = 0;
-    if (g_rail_redraw) { WG_GUARD(WF_RAIL) { rh_draw_before(root,ctx); } }
+    WG_GUARD(WF_CAMERA) { rh_screen(root); }
+    WG_GUARD(WF_RAIL) { if (g_rail_redraw) rh_draw_before(root,ctx); else rh_keep_facts(root); }
     rh_main_draw(root,ctx);
     if (!g_rh_replacing) { g_rh_visible = g_rh_pressed = 0; return; }
     WG_GUARD(WF_RAIL) { rh_draw_after(ctx); }
@@ -666,6 +690,7 @@ static void THISCALL rh_input_main(void *root, void *input, u8 *event)
      * returning to the outer battlefield input layer. */
     g_ui_events++;
     rh_main_input(root,input,event);
+    WG_GUARD(WF_CAMERA) { rh_screen(root); }       /* the draw hook is not in after a fault of the rail */
     WG_GUARD(WF_PANEL) { rh_input_panel(root,input,event); }     /* also where the mouse is, for the tiles and tabs */
     WG_GUARD(WF_RAIL) { rh_input_ours(root,event); }
     WG_GUARD(WF_RAIL) { rh_rule_input(event); }
