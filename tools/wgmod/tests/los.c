@@ -1911,9 +1911,10 @@ static void check_extra_features(void)
         CHECK(los_weapon_ring_colour(&invalid.rings[0]) == 0xFFFFFFFF &&
               los_weapon_ring_colour(&invalid.rings[1]) == 0xFFFFFFFF &&
               los_weapon_ring_colour(&invalid.rings[2]) == 0xFFBABABA);
-        g_co[CO_WEAPONS] = 0xFF8000;      /* another colour: the same shades of it */
-        CHECK(los_weapon_ring_colour(&invalid.rings[0]) == 0xFFFF8000 && los_weapon_ring_colour(&invalid.rings[2]) == 0xFFBA5E00);
-        g_co[CO_WEAPONS] = g_co_default[CO_WEAPONS];
+        g_co[CO_WEAPON_2] = 0xFF8000;      /* a colour each: the minimum has its weapon's */
+        CHECK(los_weapon_ring_colour(&invalid.rings[0]) == 0xFFFFFFFF && los_weapon_ring_colour(&invalid.rings[2]) == 0xFFFF8000 && los_weapon_ring_colour(&invalid.rings[3]) == 0xFFFF8000);
+        g_co[CO_WEAPON_2] = g_co_default[CO_WEAPON_2];
+        for (u32 w = 0; w < 4; w++) { los_weapon_ring r = {1,w,0}; CHECK(los_weapon_ring_colour(&r) == co_argb(0xFF,CO_WEAPON_1+w%3)); }
         {   /* another width is another frame */
             los_extras_header wide = invalid; CHECK(los_extras_equal(&wide,&invalid)); wide.width = 250; CHECK(!los_extras_equal(&wide,&invalid));
             g_los_weapons_width = 250; g_los_armor_width = 50; CHECK(los_extras_prepare(&wide,shooter,LOS_CONTROL_WEAPONS) && wide.width == 250 && wide.cone == 50);

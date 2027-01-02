@@ -166,7 +166,9 @@ static const st_row g_st_rows[] = {
     ST_SWITCH(ST_SIGHT,0,"rail","wide","Layers always on the rail","A second column: a layer clicked on stays on for the selected unit without Alt.",ST_LIVE,g_rail_wide,&g_rail_redraw),
 
     ST_STEPS(ST_RANGES,"WEAPON RANGES (WPN)","los","weapons_width","Width of the lines","100% is 4 m on the ground.",ST_PERCENT,g_los_weapons_width,&g_los_overlay,0,0,50,500,50),
-    ST_TINT(ST_RANGES,0,"colors","los_weapons","Colour","Of the first weapon's rings and their names. The other weapons have darker shades of it.",CO_WEAPONS,&g_los_overlay),
+    ST_TINT(ST_RANGES,0,"colors","los_weapon_1","First weapon","The left one on the unit panel: its rings and their names.",CO_WEAPON_1,&g_los_overlay),
+    ST_TINT(ST_RANGES,0,"colors","los_weapon_2","Second weapon","The middle one on the unit panel: its rings and their names.",CO_WEAPON_2,&g_los_overlay),
+    ST_TINT(ST_RANGES,0,"colors","los_weapon_3","Third weapon","The right one on the unit panel: its rings and their names.",CO_WEAPON_3,&g_los_overlay),
     ST_TINT(ST_RANGES,0,"colors","los_supply","Resupply radius","Of supply units, with the WPN layer.",CO_RESUPPLY,&g_los_overlay),
     ST_STEPS(ST_RANGES,"OPTICS (OPT) AND STEALTH (SLT)","los","optics_width","Optics: width of the lines","100% is 4 m on the ground.",ST_PERCENT,g_los_optics_width,&g_los_overlay,0,0,50,500,50),
     ST_STEPS(ST_RANGES,0,"los","stealth_width","Stealth: width of the lines","100% is 4 m on the ground.",ST_PERCENT,g_los_stealth_width,&g_los_overlay,0,0,50,500,50),

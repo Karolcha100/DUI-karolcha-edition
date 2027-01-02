@@ -4,7 +4,7 @@ What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) c
 
 ## Next version
 - **A RANGES tab** for the rings around a unit:
-  - the **width and colour** of weapon ranges, optics, stealth, front armor and the spotting range. The first weapon has the colour you pick, the others darker shades of it. Optics and stealth have a colour for each name: bad and poor, medium, good, exceptional
+  - the **width and colour** of weapon ranges, optics, stealth, front armor and the spotting range. The first, second and third weapon have a colour each. Optics and stealth have a colour for each name: bad and poor, medium, good, exceptional
   - the **size of the names** on the rings, and how much they grow when you zoom out (`[los] name_size`, `name_scaling`)
   - the **yellow double ring** around the unit whose line of sight is shown: a width for its lines (`[los] mark_width`), with its colour, size and growth beside it
   - the width and colour of the **square around targets** (`[orders] target_width`)

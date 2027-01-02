@@ -463,12 +463,20 @@ static void frame_checks(void)
                 memcpy(origin,sim,12); ahead[0] = k ? sim[0]-step : 5e6f;
                 for (u32 i = 0; i < 20; i++) {
                     tick += 10; now[0] = sim[0]-2*step+step*(float)(i+1)/20; g_mks[0].seen = tick; los_mark_hear(model[1]);
-                    if (k < 3) { last = now[0]; continue; }
+                    if (!k) { last = now[0]; continue; }
                     float p[3] = {origin[0]+300*u,500,20};
                     los_glide_begin(OWN,origin,0); los_glide_point(p,0); los_glide_end();
                     CHECK(los_close(p[0]-300*u,now[0],u) && p[0]-300*u >= last-u && p[0]-300*u-last < step/10); last = p[0]-300*u;
                 }
             }
+        }
+        /* just picked, its model already 167 m behind (log of 2027-01-02): followed from the first frame */
+        {
+            float u = los_units_per_metre(), *ahead = (float *)(model[1]+0x40), *now = (float *)(model[1]+0x290), origin[3], p[3] = {0,500,20};
+            memset(&g_mks[0],0,sizeof g_mks[0]); g_mks[0].id = 0xFFFFFFFFu; tick += 1000;
+            sim[0] = 9000; sim[1] = 500; sim[2] = 20; memcpy(origin,sim,12); los_mark_track(OWN,tick);
+            ahead[0] = 9000; now[0] = 9000-167*u; los_mark_hear(model[1]); CHECK(g_mks[0].n == 1 && g_mks[0].of_id == OWN && g_mks[0].of == model[1]);
+            p[0] = 9000; los_glide_begin(OWN,origin,0); los_glide_point(p,0); los_glide_end(); CHECK(los_close(p[0],now[0],.1f));
         }
         /* names on rings: as laid out while nothing is asked for; larger, they keep their outer edge and stay in the ring */
         {

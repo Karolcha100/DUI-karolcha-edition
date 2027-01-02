@@ -32,7 +32,9 @@
     X(EDGE,"los_edge",0xFFFFFF) \
     X(ARMOR,"los_armor",0xFFFFFF) \
     X(RESUPPLY,"los_supply",0xCDD700) \
-    X(WEAPONS,"los_weapons",0xFFFFFF) \
+    X(WEAPON_1,"los_weapon_1",0xFFFFFF) \
+    X(WEAPON_2,"los_weapon_2",0xBABABA) \
+    X(WEAPON_3,"los_weapon_3",0x878787) \
     X(POOR,"los_poor",0xFF5454) \
     X(MEDIUM,"los_medium",0xFFA845) \
     X(GOOD,"los_good",0x7FFF75) \

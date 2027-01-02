@@ -644,7 +644,7 @@ int main(void)
         CHECK(st_arrange(&r, whole, seen, 1.26f, 1, ST_RANGES, k*99) && r.row[at("los",k ? "mark_width" : "weapons_width")][2] > 0);
         fill(0, 0, W, H, 0x5B6650);
         pdraw d = {0, 0, r.s, 0, 0}; g_pb_n = g_pb_dropped = 0;
-        st_draw(&d, &r, ST_NONE, (int)at("colors","los_weapons"), 0, 0, 0); CHECK(!g_pb_dropped); flush(); save(k ? "build/settings-ranges-end.ppm" : "build/settings-ranges.ppm");
+        st_draw(&d, &r, ST_NONE, (int)at("colors","los_weapon_2"), 0, 0, 0); CHECK(!g_pb_dropped); flush(); save(k ? "build/settings-ranges-end.ppm" : "build/settings-ranges.ppm");
     }
     /* as in a 1600x1200 or so game: the picture of the laptop's screen is 777x602 at the HUD scale 0.9 */
     static const float seen[4] = {25, 25, 802, 627}, whole[4] = {0, 0, 827, 652};

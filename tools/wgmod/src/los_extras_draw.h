@@ -1,14 +1,10 @@
 /* Uses the same mesh submission and render lock as the LOS consumer. */
 static los_extras_frame g_los_extras_render;
 
-/* One shade of [colors] los_weapons per weapon, in panel column order: as light as the palette's white, Text[4],
- * Text[21] and Text[8]; a fifth weapon starts over. A minimum is the same shade,
- * dashed. Darker palette grays vanish on terrain. */
+/* [colors] los_weapon_1.. 3: one per weapon, in the order of the panel's three columns; a fourth name (two in one column) starts
+ * over. A minimum has its weapon's colour, dashed. The defaults are the palette's white, Text[4] and Text[21]. */
 static u32 los_weapon_ring_colour(const los_weapon_ring *ring)
-{
-    static const u32 gray[4] = {GP_LINE_1 >> 8 & 255,GP_TEXT_4 >> 8 & 255,GP_TEXT_21 >> 8 & 255,GP_TEXT_8 >> 8 & 255};
-    return 0xFF000000u | co_shade(co_argb(0,CO_WEAPONS),(int)gray[ring->weapon%4]-255);
-}
+{ return co_argb(0xFF,CO_WEAPON_1+ring->weapon%LOS_WEAPON_COLUMNS); }
 
 static int los_extras_draw_strip(void *batch, const los_extras_frame *frame,
                                  u32 start, u32 pairs, u32 colour, int dashed, int turns, u32 *quads)

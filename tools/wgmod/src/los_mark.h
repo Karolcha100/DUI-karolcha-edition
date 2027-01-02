@@ -82,7 +82,7 @@ static void los_mark_track(u32 id, u32 tick)
 /* How far from its place in the simulation a unit with these places may be seen. */
 static float los_mark_far(const mk_place *place, u32 n)
 {
-    float units = los_units_per_metre(), longest = 0;
+    float units = los_units_per_metre(), longest = n < 2 ? units*MK_STEP_M/2 : 0;      /* just picked: its speed is not known yet */
     for (u32 i = 0; i+1 < n && i+1 < MK_PLACES; i++) {
         float l = od_length(place[i].at[0]-place[i+1].at[0],place[i].at[1]-place[i+1].at[1]);
         if (l > longest && l < units*MK_STEP_M) longest = l;
