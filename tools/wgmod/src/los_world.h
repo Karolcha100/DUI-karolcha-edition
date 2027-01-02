@@ -345,10 +345,10 @@ static void los_world_draw_zones(void)
 static float los_world_height(float x, float y)
 {
     /* The renderer comes here too (los_mark.h), also while the copy starts again: what it finds then is wrong, never outside. */
-    u32 w = g_world.w, h = g_world.h;
+    int w = (int)g_world.w, h = (int)g_world.h;       /* signed: floats turn into these, and back, in one instruction */
     float u = (x-g_world.low[0])/LOS_WORLD_STEP, v = (y-g_world.low[1])/LOS_WORLD_STEP;
-    if (w < 2 || h < 2 || w > g_world_most/h || !(u >= 0 && v >= 0 && u < (float)(w-1) && v < (float)(h-1))) return LOS_WORLD_NONE;
-    u32 i = (u32)u, j = (u32)v;
+    if (w < 2 || h < 2 || w > 0xFFFF || h > 0xFFFF || (u32)w*(u32)h > g_world_most || !(u >= 0 && v >= 0 && u < (float)(w-1) && v < (float)(h-1))) return LOS_WORLD_NONE;
+    int i = (int)u, j = (int)v;
     const float *p = &g_world_height[j*w+i], *q = p+w;
     u -= (float)i; v -= (float)j;
     if (p[0] >= LOS_WORLD_NONE || p[1] >= LOS_WORLD_NONE || q[0] >= LOS_WORLD_NONE || q[1] >= LOS_WORLD_NONE) return LOS_WORLD_NONE;
@@ -363,12 +363,12 @@ static void los_world_direction(u32 spokes, u32 spoke, float *x, float *y)
 }
 static u32 los_world_spoke_at(u32 spokes, float x, float y)
 {
-    const u32 per = spokes/4;
+    const int per = (int)(spokes/4);
     float ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, u;
-    u32 side;
+    int side;
     if (ax >= ay) { side = x < 0; u = ax > 0 ? y/ax : 0; } else { side = y < 0 ? 3 : 2; u = x/ay; }
-    u32 i = (u32)((u+1)*((float)per*.5f));
-    return side*per+(i < per ? i : per-1);
+    int i = (int)((u+1)*((float)per*.5f));
+    return (u32)(side*per+(i < per ? i : per-1));
 }
 
 static void los_world_spoke_make(const los_world_job *job, u32 index)
@@ -376,7 +376,9 @@ static void los_world_spoke_make(const los_world_job *job, u32 index)
     los_world_spoke *s = &g_world_spoke[index];
     float dx, dy, highest = -1e30f;
     los_world_direction(job->spokes,index,&dx,&dy);
-    for (u32 i = 0; i <= LOS_WORLD_RUNG; i++) {
+    int last = (int)(job->radius/LOS_WORLD_STEP)+4;       /* no point of the circle asks for more */
+    if (last > LOS_WORLD_RUNG) last = LOS_WORLD_RUNG;
+    for (int i = 0; i <= last; i++) {
         float at = (float)i*LOS_WORLD_STEP, z = at > job->radius+2*LOS_WORLD_STEP ? LOS_WORLD_NONE : los_world_height(job->eye[0]+dx*at,job->eye[1]+dy*at);
         if (z >= LOS_WORLD_NONE) s->profile[i] = i ? s->profile[i-1] : job->eye[2];
         else {
@@ -398,10 +400,15 @@ static void los_world_spoke_make(const los_world_job *job, u32 index)
         cloud[clouds].from = along-half; cloud[clouds].to = along+half; cloud[clouds++].kind = c->kind;
     }
     const float cell = LOS_WORLD_CELL;
-    u32 n = 0, kind = 0, steps = (u32)(job->radius/cell)+1;
+    /* In values of its own: what is written to the spoke could be g_world for all the compiler knows. */
+    const u8 *zones = g_world_zone; const int wide = (int)g_world.fw; const float right = (float)wide, top = (float)(int)g_world.fh;
+    u32 n = 0, kind = 0; int steps = (int)(job->radius/cell)+1;
     float u = (job->eye[0]-g_world.low[0])/cell+dx*.5f, v = (job->eye[1]-g_world.low[1])/cell+dy*.5f;
-    for (u32 i = 0; i < steps; i++, u += dx, v += dy) {
-        u32 now = u >= 0 && v >= 0 && u < (float)g_world.fw && v < (float)g_world.fh ? g_world_zone[(u32)v*g_world.fw+(u32)u] : 0;
+    /* A spoke whose both ends are well inside stays inside. */
+    float u1 = u+dx*(float)steps, v1 = v+dy*(float)steps;
+    int inside = u > 2 && v > 2 && u1 > 2 && v1 > 2 && u < right-2 && v < top-2 && u1 < right-2 && v1 < top-2;
+    for (int i = 0; i < steps; i++, u += dx, v += dy) {
+        u32 now = inside || (u >= 0 && v >= 0 && u < right && v < top) ? zones[(int)v*wide+(int)u] : 0;
         if (clouds) { float at = ((float)i+.5f)*cell; for (u32 k = 0; k < clouds; k++) if (at > cloud[k].from && at < cloud[k].to) now = cloud[k].kind; }
         if (now == kind) continue;
         if (i && n < LOS_WORLD_ZONES-1) { s->zone[n].end = (float)i*cell; s->zone[n++].kind = kind; }
@@ -409,6 +416,14 @@ static void los_world_spoke_make(const los_world_job *job, u32 index)
     }
     s->zone[n].end = (float)steps*cell; s->zone[n++].kind = kind;
     s->zones = n;
+}
+
+/* With everything about the ray's profile known here the compiler drops the divisions: this is where the time goes. */
+static __attribute__((noinline)) float los_world_reach(const los_world_job *job, const los_world_spoke *s, float range, float distance, float z)
+{
+    /* los_fan_ground wants the heights after the eye's from `first` on, `spacing` apart. */
+    const los_fan_ray ray = {s->zone,s->zones,s->profile,LOS_WORLD_STEP,LOS_WORLD_STEP,job->kind,job->eye[2],range,job->minimum,job->relief,LOS_WORLD_RUNG};
+    return los_fan_reach(&ray,distance,z);
 }
 
 /* As los_fan_classify: 1 seen, 2 hidden, 0 cannot say. (x,y): from the eye; z: of the sight point. */
@@ -427,13 +442,11 @@ static u32 los_world_state(const los_world_job *job, float x, float y, float z)
     if (!(distance > 1) || distance > job->radius*1.001f) return 0;
     const los_world_spoke *s = &g_world_spoke[los_world_spoke_at(job->spokes,x,y)];
     if (job->relief) {
-        u32 i = (u32)(distance/LOS_WORLD_STEP);
+        int i = (int)(distance/LOS_WORLD_STEP);
         if (i > LOS_WORLD_RUNG) i = LOS_WORLD_RUNG;
         if (s->horizon[i]*distance > rise) return 2;
     }
-    /* los_fan_ground wants the heights after the eye's from `first` on, `spacing` apart. */
-    los_fan_ray ray = {s->zone,s->zones,s->profile,LOS_WORLD_STEP,LOS_WORLD_STEP,job->kind,job->eye[2],range,job->minimum,job->relief,LOS_WORLD_RUNG};
-    reach = los_fan_reach(&ray,distance,z)+LOS_ENDPOINT_TOLERANCE;
+    reach = los_world_reach(job,s,range,distance,z)+LOS_ENDPOINT_TOLERANCE;
     return squared <= reach*reach ? 1 : 2;
 }
 

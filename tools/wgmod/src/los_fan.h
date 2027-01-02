@@ -36,18 +36,19 @@ typedef struct {
     u32 steps;                                            /* heights after the first, 0: LOS_FAN_STEPS */
 } los_fan_ray;
 
-static float los_fan_ground(const los_fan_ray *r, float at)
+/* In line wherever they are used: los_world.h has rays with constants in them. */
+#define LOS_FAN_INLINE static inline __attribute__((always_inline))
+LOS_FAN_INLINE float los_fan_ground(const los_fan_ray *r, float at)
 {
     if (at < r->first) return r->profile[0]+(r->profile[1]-r->profile[0])*(at/r->first);
     float f = (at-r->first)/r->spacing;
-    u32 i = (u32)f;
-    u32 steps = r->steps ? r->steps : LOS_FAN_STEPS;
-    if (i >= steps-1) return r->profile[steps];
+    int i = (int)f, steps = (int)(r->steps ? r->steps : LOS_FAN_STEPS);
+    if ((u32)i >= (u32)(steps-1)) return r->profile[steps];
     return r->profile[i+1]+(r->profile[i+2]-r->profile[i+1])*(f-(float)i);
 }
 
 typedef struct { float length; u32 kind; } los_fan_run;
-static void los_fan_add(los_fan_run *run, u32 *n, u32 kind, float length)
+LOS_FAN_INLINE void los_fan_add(los_fan_run *run, u32 *n, u32 kind, float length)
 {
     if (*n && run[*n-1].kind == kind) { run[*n-1].length += length; return; }   /* 0xAEFFB0 */
     if (*n < LOS_FAN_RUNS) { run[*n].length = length; run[*n].kind = kind; ++*n; }
@@ -55,13 +56,10 @@ static void los_fan_add(los_fan_run *run, u32 *n, u32 kind, float length)
 
 /* What a ray to a point at `distance` on the map, whose sight point is at height z, goes through: 0xAEDCB0. kind 0 and 1 are
  * the open (types 0 and 1). tests/check-fan.py compares it with the game's own code. */
-static u32 los_fan_runs(const los_fan_ray *r, float distance, float z, los_fan_run *run)
+LOS_FAN_INLINE u32 los_fan_runs(const los_fan_ray *r, float distance, float z, los_fan_run *run)
 {
     u32 n = 0;
     float slope = (z-r->eye_z)/distance, from = 0;
-    /* Where the ray meets a zone's top the walk takes the sine of its angle for the tangent (0xAEE1C2), so a steep ray enters
-     * later than it should. Measured on the map: */
-    float squared = 1+slope*slope, rise = slope/wg_sqrt(1+slope*slope/squared);
     int split = r->relief && distance > LOS_FAN_SPLIT;
     for (u32 i = 0; i < r->zones && from < distance; i++) {
         u32 kind = r->zone[i].kind;
@@ -76,7 +74,9 @@ static u32 los_fan_runs(const los_fan_ray *r, float distance, float z, los_fan_r
             int in0 = top > z0, in1 = top > z1 || (last && end == to);     /* the endpoint's own zone always counts */
             if (in0 == in1) los_fan_add(run,&n,in0 ? kind : 0,end-from);
             else {
-                float cross = end-from;
+                /* Where the ray meets a zone's top the walk takes the sine of its angle for the tangent (0xAEE1C2), so a steep
+                 * ray enters later than it should. Measured on the map: */
+                float squared = 1+slope*slope, rise = slope/wg_sqrt(1+slope*slope/squared), cross = end-from;
                 if (rise != 0) { float x = (top-z0)/rise; if (x >= 0 && x <= cross) cross = x; }
                 los_fan_add(run,&n,in0 ? kind : 0,cross);
                 los_fan_add(run,&n,in0 ? 0 : kind,end-from-cross);
@@ -90,7 +90,7 @@ static u32 los_fan_runs(const los_fan_ray *r, float distance, float z, los_fan_r
 }
 
 /* How far the eye sees towards that point: the second half of los_ground_trace. The ground itself is not in it. */
-static float los_fan_reach(const los_fan_ray *r, float distance, float z)
+LOS_FAN_INLINE float los_fan_reach(const los_fan_ray *r, float distance, float z)
 {
     los_fan_run run[LOS_FAN_RUNS];
     u32 n = los_fan_runs(r,distance,z,run);
