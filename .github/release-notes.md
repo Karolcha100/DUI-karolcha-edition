@@ -1,17 +1,18 @@
 DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
 
-## New in v1.0-karolcha.10
-- **Smooth line of sight.** Hidden ground is now one surface with a rounded edge instead of squares. It is worked out from where you see the vehicle, not from the five places a second the game moves it to, so the edge glides along with it. One to four processor threads do the work from a copy of the map, which is made at the start of a match: in two seconds on one computer, in about half a minute on a slower one. Until then you see the grid. Smoke counts as before. There are no grid lines on it by default; SIGHT > "Grid spacing" (`[los] grid_m`) brings them back. Squads in buildings have it too: what any firing position of their block sees. It needs about 100 MB of memory.
+## New in v1.0-karolcha.11
+- **Ready-made settings for stronger and older computers.** START > "Ready-made settings": BEST is what the mod comes with, BALANCED works the line of sight out with less detail, and OLDER PC also draws it less often and less far, and shows orders of selected units only. Each setting can still be changed by itself.
 
-  <img width="760" alt="The smooth line of sight follows the mouse over fields and a river" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.10/docs/screenshots/21-smooth-los.gif" />
+  <img width="760" alt="The START tab: BEST, BALANCED and OLDER PC under Performance, the cost bar above" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.11/docs/screenshots/23-ready-made-settings.png" />
 
-  *The line of sight from the mouse pointer, with two threads.*
-- **A choice of modes**: EXACT, GRID or SMOOTH, under SIGHT > "Mode" (`[los] mode`). The page shows only the settings that work with the one you picked, and all of them change during a match. It replaces `fast`; a `dui.ini` from before keeps what it had.
-- **Drawing range** (`[los] range_m`), up to 7000 m. Nobody spots ground units past 3500 m; from there on, the smooth mode shows what a clear line would reach, for weapons and for units you move up. A white circle marks where the picture ends (`end_ring`). It replaces `full_range`.
-- **The ring "Spotting range"** has a width and a colour of its own, both under SIGHT (`[los] spots_width`, `[colors] los_spotting`).
-- **Every ring around a unit follows the vehicle you see** instead of moving in steps ahead of it: spotting and stealth rings, weapon ranges, resupply radius, the front armor cone with its turning, and the names on them.
-- **The double ring around the unit whose sight is shown** does so too. Its size and how much it grows with distance can be set under SIGHT (`[los] mark_size`, `mark_scaling`).
-- **The options page shows what settings cost.** Settings that matter for the frame rate say NONE, LOW, MEDIUM or HIGH as they are set now. A bar at the top adds them up and names the largest. After a battle it also shows how long the mod's drawing on the ground took per frame. The bar is an estimate; that time is measured.
+  *The START tab. The bar at the top estimates what your settings cost.*
+- **Two new settings for the smooth line of sight**, both under SIGHT: "Fine detail" (`[los] fine`), which takes some 40% off the work when off, and "Pictures a second" (`[los] pictures`, 15 to 100). In one battle, OLDER PC left the smooth line of sight with about a fifth of the processor work that BEST needed.
+- **Drawing on the map.** DRAW on the rail opens a toolbox: a pen, a highlighter, five colours, width and opacity for each tool, UNDO, REDO and CLEAR. **Ctrl+Z** and **Ctrl+Shift+Z** undo and redo while the tool is on. Hold the left button and draw. The drawing stays on the ground when you put the tool away, and is gone after the match. Only you see it; nothing is sent to other players. While the tool is on, the left button does not select units; right clicks still give orders. Width and opacity are under PANELS too, the five colours under COLORS (`[rail] draw`, `[draw]`, `[colors] draw_1` to `draw_5`).
+
+  <img width="713" alt="A drawing on the battlefield: a yellow circle and red lines around a bombing marker, a green arrow from a helicopter and a blue line from a tank" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.11/docs/screenshots/22-drawing.png" />
+
+  *A plan drawn with the highlighter (yellow) and the pen: where the bombs fall, and where the helicopter goes next.*
+- **Five new sounds** to pick from on the SOUNDS tab: `aaaaaa-2sec`, `afafafaf`, `alarm-low`, `alarm-medium` and `going-up`. The default sounds stay the same.
 
 Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGELOG.md).
 
@@ -22,6 +23,8 @@ Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karol
 - Order lines that stay readable from a high camera, whole with many units, and on the road on long drives; landing helicopters show a circle instead of a stray line
 - Arrows for bought units that have not arrived yet
 - Distance ruler (DIST) and line of sight layers that stay on without Alt
+- Drawing on the map with a pen and a highlighter, for your eyes only
+- Ready-made settings for stronger and older computers
 - Smooth line of sight that glides along with a moving unit, drawn as far as you like up to 7000 m
 - An options page in ten tabs, where every switch works at once, with a self-test
 - Your choice of arrow styles, colours and sounds, on tabs of their own
@@ -29,7 +32,7 @@ Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karol
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton) and one on Windows. Three of those on Linux were online: one with a player without the mod, one with a player using the original DUI (`.6`), and one of 27 minutes with a test build of `.10`. None of them went out of sync, and the replay of the second gave the same simulation at all 144 moments compared. The released `.10` has been played against bots on Windows, with every feature installed and no errors in the log. Online play on Windows is still untested.
+**Testing so far:** a handful of matches on Linux (Proton) and one on Windows. Three of those on Linux were online: one with a player without the mod, one with a player using the original DUI (`.6`), and one of 27 minutes with a test build of `.10`. None of them went out of sync, and the replay of the second gave the same simulation at all 144 moments compared. The released `.10` has been played against bots on Windows, with every feature installed and no errors in the log. What is new in `.11` has been played against bots on Linux only. Online play on Windows is still untested.
 
 [How to use it](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/GUIDE.md)
 

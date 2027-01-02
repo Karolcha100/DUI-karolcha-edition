@@ -243,6 +243,7 @@ The shipped `dui.ini` and the code's fallbacks follow the edition owner's own se
   probably from scatter; after the drop the countdown uses the game's own impact ticks.
 - **Not confirmed in a match yet:** the pause and one-shot settings, and the LoS speed-up measured in
   game. Later, `v1.0-karolcha.10` was played in one match against bots on Windows, without errors in its log.
+  Drawing and the ready-made settings of `.11` were played on Linux against the computer, without errors in the logs.
 
 **Multiplayer sync.** Two network matches have been played, each two players against two AIs. Both ended normally, with no
 out-of-sync error and no faults in `dui.log`.
@@ -252,7 +253,9 @@ out-of-sync error and no faults in `dui.log`.
   144 moments, and the replay file has both players' packets for every step.
 - A later solo match of 3:30, with the bell, the binoculars and a planned route in use, gave the same hashes as its replay at
   all 21 moments.
-- The changes add no patch site. The one game function DUI did not already call is the path finder.
+- At the time of these matches the changes added no patch site, and the one game function DUI did not already call was the path finder.
+  Added since: the movement interpolator (`0x982A30`, since `.10`) and the hand-over of key events (`0x7CB6B7`, since `.11`). Neither writes
+  to the simulation.
 - Fault injection, which now covers the squares too, found no write to the simulation. The DLL never changes the
   floating-point mode, and the hooks keep the registers their callers need.
 - `[debug] sync_log=1` writes a hash of the simulation every 10 s, so a match can be compared with its replay

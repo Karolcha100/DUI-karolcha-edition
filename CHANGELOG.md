@@ -2,8 +2,12 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
-## Next version
+## v1.0-karolcha.11
 - **Ready-made settings for stronger and older computers.** START > "Ready-made settings": BEST is what the mod comes with, BALANCED works the line of sight out with less detail, and OLDER PC also draws it less often and less far, and shows orders of selected units only. Each setting can still be changed by itself.
+
+  <img width="760" alt="The START tab: BEST, BALANCED and OLDER PC under Performance, the cost bar above" src="docs/screenshots/23-ready-made-settings.png" />
+
+  *The START tab. The bar at the top estimates what your settings cost.*
 - **Two new settings for the smooth line of sight**, both under SIGHT: "Fine detail" (`[los] fine`), which takes some 40% off the work when off, and "Pictures a second" (`[los] pictures`, 15 to 100). In one battle, OLDER PC left the smooth line of sight with about a fifth of the processor work that BEST needed.
 - **Drawing on the map.** DRAW on the rail opens a toolbox: a pen, a highlighter, five colours, width and opacity for each tool, UNDO, REDO and CLEAR. **Ctrl+Z** and **Ctrl+Shift+Z** undo and redo while the tool is on. Hold the left button and draw. The drawing stays on the ground when you put the tool away, and is gone after the match. Only you see it; nothing is sent to other players. While the tool is on, the left button does not select units; right clicks still give orders. Width and opacity are under PANELS too, the five colours under COLORS (`[rail] draw`, `[draw]`, `[colors] draw_1` to `draw_5`).
 
