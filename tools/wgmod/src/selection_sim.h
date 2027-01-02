@@ -107,9 +107,8 @@ static void sl_turret(const u32 *units, const void *id, sl_sim_rec *r)
         const u8 *ui = T+LR_T_UI;
         if (*(const int *)(ui+4) == -1 || (signed char)ui[0x14] >= 0) continue;   /* as lr_wpn_unit_note */
         lr_wpn_turret(T,&r->d);
-        u32 active = *(const u32 *)(T+0x80);
-        const u8 *w = *(const u8 *const *)(T+LR_T_WEAPONS)+active*LR_W_SIZE;
-        const u8 *holder = active < 16 && mapped_ptr(w,LR_W_SIZE) ? *(const u8 *const *)(w+0x14) : 0;
+        const u8 *w = *(const u8 *const *)(T+0x80);       /* the weapon itself, as ar_weapon_of reads it; not its number */
+        const u8 *holder = mapped_ptr(w,LR_W_SIZE) ? *(const u8 *const *)(w+0x14) : 0;
         const u8 *ammo = mapped_ptr(holder,0x10) ? *(const u8 *const *)(holder+0xC) : 0;
         r->smoke = mapped_ptr(ammo,0x110) && *(const u32 *)(ammo+0x10C) != 0;
         return;

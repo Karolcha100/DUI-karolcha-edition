@@ -1966,6 +1966,25 @@ static void facts_checks(void)
     puts("right HUD off: side, names and screen size still known");
 }
 
+/* The turret that fires next lays smoke when the weapon it has in use does, its second one here. */
+static void smoke_checks(void)
+{
+    static u8 module[0x28], turret[0x1D0], weapon[2][LR_W_SIZE], mounted[2][0x10], ammo[2][0x110];
+    static u8 *turrets[1] = {turret}, *modules[2] = {0,module};
+    u32 units[5] = {1,(u32)modules,2,0,0}; unsigned short id = 1;
+    *(u8 ***)(module+0x20) = turrets; *(u32 *)(module+0x24) = 1;
+    *(u8 **)(turret+LR_T_WEAPONS) = weapon[0]; *(u32 *)(turret+LR_T_WEAPONS+4) = 2;
+    turret[LR_T_UI+0x14] = 0x80;
+    for (u32 i = 0; i < 2; i++) { *(u8 **)(weapon[i]+0x14) = mounted[i]; *(u8 **)(mounted[i]+0xC) = ammo[i]; }
+    *(u32 *)(ammo[1]+0x10C) = 1;
+    for (u32 use = 0; use < 2; use++) {
+        sl_sim_rec r; memset(&r,0,sizeof r);
+        *(u8 **)(turret+0x80) = weapon[use]; sl_turret(units,&id,&r);
+        assert(r.d.turret == (u32)turret && r.smoke == (int)use);
+    }
+    puts("selection panel: SMOKE follows the weapon in use");
+}
+
 int main(void)
 {
     assert(sizeof(void *) == 4);
@@ -1974,7 +1993,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); live_checks(); self_test_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); facts_checks(); sync_checks();
+    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); facts_checks(); smoke_checks(); sync_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }
