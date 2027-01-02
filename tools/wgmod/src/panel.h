@@ -303,7 +303,7 @@ static float pd_text(pdraw *d, const pf_size *f, float x, float y, const char *s
 
 /* Timing and one-off logging */
 static long long g_pd_freq;
-static u32 g_pd_frames, g_pd_us_sum, g_pd_us_max, g_pd_rects_last, g_pd_us_last;
+static u32 g_pd_frames, g_pd_us_sum, g_pd_us_max;
 static float g_pd_logged[5];
 static u32 g_pd_log_count;
 
@@ -441,7 +441,6 @@ static void pd_draw_frame(void *panel, void *ctx)
     QueryPerformanceCounter(&t1);
 
     u32 us = g_pd_freq ? (u32)((double)(t1 - t0) * 1000000.0 / (double)g_pd_freq) : 0;
-    g_pd_us_last = us; g_pd_rects_last = d.rects;
     g_pd_us_sum += us; if (us > g_pd_us_max) g_pd_us_max = us;
     if (++g_pd_frames == 600) {
         sbuf b = SBUF(160);

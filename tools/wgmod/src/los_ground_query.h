@@ -221,10 +221,6 @@ static float los_ground_trace(const los_ground_context *context, const float *ey
     return range;
 }
 
-static inline float los_ground_test_from(const los_ground_context *context, const float *eye,
-                                   const float *endpoint, const float *target_offset, u8 *blocked)
-{ return los_ground_trace(context,eye,endpoint,target_offset,blocked,0); }
-
 static u32 los_ground_classify_from(const los_ground_context *ground, const float *eye,
                                     const float *endpoint, const float *offset)
 {

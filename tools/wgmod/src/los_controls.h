@@ -67,10 +67,6 @@ static void los_control_toggle(u32 control)
     } while (!__sync_bool_compare_and_swap(&g_los_controls,before,after));
 }
 
-static inline void los_toggle_stealth(void) { los_control_toggle(LOS_CONTROL_STEALTH); }
-static inline void los_toggle_optics(void) { los_control_toggle(LOS_CONTROL_OPTICS); }
-static inline void los_toggle_weapons(void) { los_control_toggle(LOS_CONTROL_WEAPONS); }
-static inline void los_toggle_front_armor(void) { los_control_toggle(LOS_CONTROL_ARMOR); }
 
 static inline void los_toggle_mesh(void) { los_control_toggle(LOS_CONTROL_MESH); }
 

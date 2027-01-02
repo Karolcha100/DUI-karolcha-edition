@@ -132,8 +132,6 @@ static int eq_push_subject(eq_queue *q, u32 kind, const char *text, const float 
     q->row[0] = e;
     return repeated ? 2 : 1;
 }
-static inline int eq_push(eq_queue *q, u32 kind, const char *text, const float *position, u32 now, u32 merge_ms)
-{ return eq_push_subject(q,kind,text,position,now,merge_ms,0); }
 static const eq_event *eq_find(const eq_queue *q, u32 revision)
 {
     for (u32 i = 0; i < q->count; i++) if (q->row[i].revision == revision) return &q->row[i];

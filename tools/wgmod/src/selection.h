@@ -13,7 +13,6 @@
 #include "selection_sim.h"
 
 #define SL_LEFT_VT      0x019FFE84u   /* TUIWargame2InGameHUDLeftCubeAction */
-#define SL_LEFT_DRAW    0x011D0A30u
 #define SL_LEFT_INPUT   0x011D0D00u
 #define SL_TAB_KEY      0x009AB920u   /* (handler, key event, byte *consumed): Tab moves the focus between types */
 #define SL_HANDLER_VT   0x01987E84u   /* TSelectionHandlerInGame */

@@ -5,6 +5,8 @@
 #include <math.h>
 typedef unsigned int u32;
 #include "../src/event_queue.h"
+static int eq_push(eq_queue *q, u32 kind, const char *text, const float *position, u32 now, u32 merge_ms)
+{ return eq_push_subject(q,kind,text,position,now,merge_ms,0); }
 int main(void)
 {
     eq_queue q = {0}; float a[3] = {1,2,3}, b[3] = {4,5,6};

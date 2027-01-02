@@ -70,6 +70,14 @@ static void *VirtualAlloc(void *p, u32 n, u32 a, u32 b) { (void)p; (void)a; (voi
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"
 #include "../src/los.h"
+/* Short names for what the tests do often. */
+static inline void los_toggle_stealth(void) { los_control_toggle(LOS_CONTROL_STEALTH); }
+static inline void los_toggle_optics(void) { los_control_toggle(LOS_CONTROL_OPTICS); }
+static inline void los_toggle_weapons(void) { los_control_toggle(LOS_CONTROL_WEAPONS); }
+static inline void los_toggle_front_armor(void) { los_control_toggle(LOS_CONTROL_ARMOR); }
+static inline float los_ground_test_from(const los_ground_context *context, const float *eye,
+                                   const float *endpoint, const float *target_offset, u8 *blocked)
+{ return los_ground_trace(context,eye,endpoint,target_offset,blocked,0); }
 extern int puts(const char *);
 extern int printf(const char *,...);
 #define CHECK(c) do { if (!(c) && !failed) { failed=__LINE__; printf("Failed line %d: %s\n",__LINE__,#c); } } while(0)

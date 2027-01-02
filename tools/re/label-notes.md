@@ -480,7 +480,7 @@ All fields below are on the damage module.
 
 The implementation keeps the vanilla label objects for projection, size, merging,
 fade, culling and clicks, replacing their status elements. The
-[HUD README](../wgmod/README.md#label-redesign-test-build) lists the patch sites.
+[HUD README](../wgmod/README.md#label-redesign) lists the patch sites.
 
 - Plate hooks draw stun stripes before child contents and add morale rings from `L+0x9C`.
 - The native feedback list drives packed glyph tiles; native aiming-icon state drives the lock-on tile.

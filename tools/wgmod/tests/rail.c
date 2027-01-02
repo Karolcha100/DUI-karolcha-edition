@@ -558,13 +558,13 @@ int main(void)
     m.open = 1; render_rail(&m,1,"roster-s100");
     render_rail(&m,1.5f,"roster-s150");
     m.los = 1;
-    los_toggle_weapons(); los_toggle_stealth(); los_toggle_front_armor();
+    los_control_toggle(LOS_CONTROL_WEAPONS); los_control_toggle(LOS_CONTROL_STEALTH); los_control_toggle(LOS_CONTROL_ARMOR);
     m.controls = los_controls_state();
     CHECK(m.controls == (LOS_CONTROL_STEALTH|LOS_CONTROL_ARMOR));
     render_rail(&m,1,"los");
-    los_toggle_optics(); CHECK(!(los_controls_state() & LOS_CONTROL_STEALTH));
+    los_control_toggle(LOS_CONTROL_OPTICS); CHECK(!(los_controls_state() & LOS_CONTROL_STEALTH));
     CHECK(los_controls_state() & LOS_CONTROL_OPTICS);
-    los_toggle_weapons(); CHECK(!(los_controls_state() & (LOS_CONTROL_STEALTH|LOS_CONTROL_OPTICS)));
+    los_control_toggle(LOS_CONTROL_WEAPONS); CHECK(!(los_controls_state() & (LOS_CONTROL_STEALTH|LOS_CONTROL_OPTICS)));
     CHECK(los_controls_state() & LOS_CONTROL_WEAPONS);
     /* Alt repurposes only the collapse button; hit IDs prevent a press from
      * becoming a roster click when Alt is released before the mouse. */
@@ -589,9 +589,9 @@ int main(void)
         float pos[3] = {100+(float)i,200,30};
         char text[EQ_TEXT]; u32 kind = i%EQ_KINDS;
         snprintf(text,sizeof text,"%s%s",eq_labels[kind],kind == EQ_DAMAGED || kind == EQ_DESTROYED ? ": LEOPARD 2A5" : "");
-        eq_push(&events,kind,text,kind == EQ_HALF || kind == EQ_QUARTER ? 0 : pos,1000+i*5000,0);
+        eq_push_subject(&events,kind,text,kind == EQ_HALF || kind == EQ_QUARTER ? 0 : pos,1000+i*5000,0,0);
     }
-    eq_push(&events,EQ_BEACON,events.row[0].text,events.row[0].position,96500,3000);
+    eq_push_subject(&events,EQ_BEACON,events.row[0].text,events.row[0].position,96500,3000,0);
     render_rail_h(&m,1,"event-log-s100",RH_EVENT0);
     render_rail_h(&m,1.5f,"event-log-s150",RH_EVENT0);
     /* Twenty long lines are more quads than the queue holds (about 39,000 already at 1.25x): nothing may be lost,
@@ -601,7 +601,7 @@ int main(void)
         float pos[3] = {100+(float)i,200,30};
         char text[EQ_TEXT];
         snprintf(text,sizeof text,"Unit suppressed: BRADLEY M2A2 ODS %u COMMAND",i);
-        eq_push(&busy,EQ_SUPPRESSED,text,pos,1000+i*5000,0);
+        eq_push_subject(&busy,EQ_SUPPRESSED,text,pos,1000+i*5000,0,0);
         busy.row[0].count = 12;
     }
     render_rail_h(&m,2,"event-log-spill",RH_NONE);
