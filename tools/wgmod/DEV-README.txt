@@ -113,7 +113,7 @@ ends in the middle. The steps and what went wrong are on the screen and in dui.l
 "Self-test"                                             a button
   To do first: click Launch Battle, if the battle has not started. Have a few
   units on the map.
-  Then, in about two minutes: selects a few of your units, opens the line of
+  Then, in a minute and a half: selects a few of your units, opens the line of
   sight and its layers, the ruler and the GROUPS tab, switches every switch off
   and on, and plays three sounds. Works in replays as well.
 
@@ -123,7 +123,7 @@ ends in the middle. The steps and what went wrong are on the screen and in dui.l
   artillery fire at the ground, send a plane. Whether their lines and markers
   show is looked at while you do it. The mod gives no orders itself, so this
   part cannot run alone.
-  Then, in about four minutes: the same as the self-test, and also all three
+  Then, in some two and a half minutes: the same as the self-test, and also all three
   modes of the line of sight, the lists on the rail, drawing with undo and redo,
   and every setting at its lowest and its highest value. The screen flickers
   while it does. What you have drawn yourself stays; only strokes you had undone
