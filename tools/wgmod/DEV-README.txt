@@ -29,6 +29,8 @@ LOG
            - every minute of a battle: frames a second, the average frame, the
              time the slowest 1% take, the longest one, and the mod's drawing
              on the ground. This does not need "Frame times on the screen"
+           - with it, what the right HUD, the selection panel and the work on the
+             game's own thread take
            - how long the unit panel, the labels, the order lines and your own
              drawing took, each every 10 to 30 seconds
            - while the smooth line of sight is open, every 10 seconds: how
