@@ -37,7 +37,7 @@ typedef struct { u32 at, n, hash; } wg_fingerprint;
 static int images_match(const wg_fingerprint *guards, u32 n) { (void)guards; (void)n; return 1; }
 enum { LOS_LOW, LOS_MEDIUM, LOS_HIGH }; static u32 g_los_precision = LOS_HIGH; static u32 g_los_pictures = 100; static u32 g_los_spots_width = 100, g_los_threads = 1, g_los_mark_size = 100, g_los_mark_scaling = 50; static int g_los_smooth, g_los_overlay = 1, g_los_several = 1, g_los_end_ring, g_los_mark_unit = 1; enum { LOS_EXACT, LOS_GRID, LOS_SMOOTH }; static u32 g_los_mode = LOS_GRID, g_los_range_m;
 static u32 g_los_overlay_cells=512, g_los_overlay_budget=3000, g_los_overlay_opacity=100, g_los_overlay_grid_metres=100;
-static u32 g_los_weapons_width = 100, g_los_armor_width = 100, g_los_optics_width = 100, g_los_stealth_width = 100, g_los_name_size = 100, g_los_name_scaling, g_orders_target_width = 100;
+static u32 g_los_weapons_width = 100, g_los_armor_width = 100, g_los_optics_width = 100, g_los_stealth_width = 100, g_los_mark_width = 100, g_los_name_size = 100, g_los_name_scaling, g_orders_target_width = 100;
 static int g_los_fast, g_los_true_colours; static u32 g_salvo_text_size = 100, g_salvo_text_scaling = 100, g_bomb_text_size = 100, g_bomb_text_scaling = 100;
 static int g_los_profile, g_los_alt_double_tap, g_rail_wide;
 static u32 g_orders_always_opacity = 100;
@@ -486,6 +486,22 @@ static void frame_checks(void)
                 for (u32 i = 0; i < 4; i++) CHECK(los_finite(c[i].position[2]) && los_close(c[i].position[2],50,200*u));
             }
             g_los_name_size = 100;
+        }
+        /* its lines as wide as asked for, on both rings, which never touch; not past the ring's middle */
+        for (u32 wide = 50; wide <= 500; wide += 150) {
+            static od_sight keep_sight; keep_sight = g_od_sight;
+            sim[0] = 1000; sim[1] = 500; sim[2] = 20; g_los_authorized_id = OWN; memset(&g_mks[0],0,sizeof g_mks[0]); los_mark_track(OWN,tick); tick += 1000; los_mark_track(OWN,tick);
+            g_los_mark_width = wide; submitted_vertices = quads_submitted = 0; od_draw_mark(batch);
+            CHECK(quads_submitted == 2*MK_SEGMENTS && submitted_vertices == 8*MK_SEGMENTS);
+            float units = los_units_per_metre(), size = (float)g_los_mark_size/100, low[2] = {1e9f,1e9f}, high[2] = {0,0};
+            for (u32 i = 0; i < submitted_vertices; i++) {
+                u32 ring = i >= submitted_vertices/2; float r = od_length(submitted[i].position[0]-1000,submitted[i].position[1]-500);
+                if (r < low[ring]) low[ring] = r;
+                if (r > high[ring]) high[ring] = r;
+            }
+            CHECK(low[0] > 0 && low[1] > high[0]);
+            for (u32 k = 0; k < 2; k++) CHECK(los_close(high[k]-low[k],2*units*OD_RING_HALF_M*size*(float)wide/100,units*.3f));
+            g_los_mark_width = 100; g_od_sight = keep_sight;
         }
         /* its size: from afar it keeps mark_scaling of its size on screen */
         g_los_mark_size = 100; g_los_mark_scaling = 0; float near = los_mark_radius(.01f,1), far = los_mark_radius(10,1); CHECK(near == 19 && far == 19);

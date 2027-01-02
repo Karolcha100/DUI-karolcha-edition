@@ -1454,6 +1454,8 @@ static void od_draw_mark(void *batch)
     else if (!shape && grounded && !los_close(base,ground,units*4)) base = ground;
     float pixel = view_pixel(&g_od_sight.lens,at[0],at[1],base), radius = los_mark_radius(pixel,units), grow = radius/(units*MK_RADIUS_M), half = units*OD_RING_HALF_M*grow;
     if (half < pixel*OD_MIN_STROKE_PX) half = pixel*OD_MIN_STROKE_PX;
+    half *= (float)g_los_mark_width/100;
+    if (half > radius/2) half = radius/2;
     u32 ink = co_argb(0xF0,CO_SIGHT_UNIT), colour[4] = {ink,ink,ink,ink};
     quads = 0;
     for (u32 ring = 0; ring < 2; ring++) {

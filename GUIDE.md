@@ -205,7 +205,7 @@ The tabs stand in a column on the left:
 | **PANELS** | Unit panel, tabs on the left, right-side rail, small changes |
 | **LABELS** | Labels over the units |
 | **SIGHT** | Line of sight |
-| **RANGES** | Rings of weapon ranges, optics, stealth and front armor, their names, and the square around targets: widths, colours, sizes |
+| **RANGES** | Rings of weapon ranges, optics, stealth and front armor, their names, the yellow ring around the unit shown and the square around targets: widths, colours, sizes |
 | **ORDERS** | Order lines, squares around targets, bought units |
 | **STRIKES** | Artillery, bombing, flight paths |
 | **ALERTS** | Enemy aircraft, bell, binoculars, banners |
@@ -265,7 +265,7 @@ Hold left Alt with a unit selected. Ground under a light wash is hidden from the
 - After the unit stops, the mesh takes a moment to reach full detail.
 - WPN shows what a weapon can reach, not whether it can fire or penetrate.
 
-**Whose sight is it?** With several units selected, a yellow double ring is around the one shown. Its size and how much it grows with distance are under *SIGHT*. The white circles are the game's own, under every selected unit.
+**Whose sight is it?** With several units selected, a yellow double ring is around the one shown. Its width, colour, size and how much it grows with distance are on the *RANGES* tab. The white circles are the game's own, under every selected unit.
 
 <img width="773" alt="Three tanks of one stack with white circles; a yellow double ring around the one whose line of sight is shown" src="docs/screenshots/20-los-unit.png" />
 
