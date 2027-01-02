@@ -28,6 +28,17 @@ static inline int same_text(const char *a, const char *b)
     return *a == *b;
 }
 
+/* Which of these lower-case words a value of dui.ini is, in whatever case the player wrote it. */
+static inline u32 word_pick(const char *value, const char *const *word, u32 n, u32 otherwise)
+{
+    for (u32 i = 0; i < n; i++) {
+        const char *a = value, *b = word[i];
+        while (*a && (*a >= 'A' && *a <= 'Z' ? *a+32 : *a) == *b) { a++; b++; }
+        if (!*a && !*b) return i;
+    }
+    return otherwise;
+}
+
 /* 16 bits for a power-of-two table of game objects: the high half of the product, which every address bit reaches (the
  * low half ignores the high ones, so objects a large power of two apart would all share a slot). */
 static inline u32 pointer_hash(const void *p) { return ((u32)(__SIZE_TYPE__)p >> 4)*2654435761u >> 16; }

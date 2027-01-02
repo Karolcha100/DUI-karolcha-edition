@@ -164,13 +164,11 @@ static void load_settings(const char *path)
     g_los_mark_unit = (int)GetPrivateProfileIntA("los", "mark_unit", 1, path) != 0;
     char mode[16];
     GetPrivateProfileStringA("los", "mode", "smooth", mode, sizeof mode, path);
-    g_los_mode = LOS_SMOOTH;
-    for (u32 i = 0; i < 3; i++) { const char *a = mode, *b = g_los_mode_ini[i]; while (*a && *a == *b) a++, b++; if (!*a && !*b) g_los_mode = i; }
+    g_los_mode = word_pick(mode,g_los_mode_ini,3,LOS_SMOOTH);
     if (!config_has("mode",path)) g_los_mode = !config_old("fast",1,path) ? LOS_EXACT : !config_old("smooth",1,path) ? LOS_GRID : LOS_SMOOTH;
     char precision[16];
     GetPrivateProfileStringA("los", "precision", "high", precision, sizeof precision, path);
-    g_los_precision = LOS_HIGH;
-    for (u32 i = 0; i < 3; i++) { const char *a = precision, *b = g_los_precision_ini[i]; while (*a && *a == *b) a++, b++; if (!*a && !*b) g_los_precision = i; }
+    g_los_precision = word_pick(precision,g_los_precision_ini,3,LOS_HIGH);
     if (!config_has("precision",path) && !config_old("fine",1,path)) g_los_precision = LOS_MEDIUM;        /* .11 */
     g_los_pictures = GetPrivateProfileIntA("los", "pictures", 100, path);
     if (g_los_pictures < 15 || g_los_pictures > 100) g_los_pictures = 100;
@@ -212,8 +210,7 @@ static void load_settings(const char *path)
     g_dev_sync = (int)GetPrivateProfileIntA("dev", "sync_code", 0, path) != 0;
     char level[16];
     GetPrivateProfileStringA("dev", "log", "small", level, sizeof level, path);
-    g_log_level = LOG_SMALL;
-    for (u32 i = 0; i < 3; i++) { const char *a = level, *b = g_log_ini[i]; while (*a && *a == *b) a++, b++; if (!*a && !*b) g_log_level = i; }
+    g_log_level = word_pick(level,g_log_ini,3,LOG_SMALL);
     g_log_mb = GetPrivateProfileIntA("dev", "log_mb", 20, path);
     if (g_log_mb > 1000) g_log_mb = 20;
     g_los_alt_double_tap = (int)GetPrivateProfileIntA("los", "alt_double_tap", 1, path) != 0;
@@ -278,7 +275,8 @@ static void load_settings(const char *path)
     char names[8];
     GetPrivateProfileStringA("objectives", "names", "blue", names, sizeof names, path);
     for (char *c = names; *c; c++) *c |= 0x20; /* BLUE = blue */
-    g_zone_names = !memcmp(names, "blue", 5) ? 0 : !memcmp(names, "red", 4) ? 1 : -1;
+    static const char *const sides[] = {"blue","red"};
+    g_zone_names = (int)word_pick(names,sides,2,~0u);
     GetPrivateProfileStringA("panel", "font", "BOMBARD_.ttf", g_panel_font, sizeof g_panel_font, path);
     GetPrivateProfileStringA("panel", "font_face", "Bombardier", g_panel_font_face, sizeof g_panel_font_face, path);
     for (u32 i = 0; i < LN_COUNT; i++) {

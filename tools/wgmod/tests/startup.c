@@ -1985,6 +1985,30 @@ static void smoke_checks(void)
     puts("selection panel: SMOKE follows the weapon in use");
 }
 
+/* Words in dui.ini, as a player may write them. */
+static const char *ini_word = "";
+u32 WINAPI GetPrivateProfileIntA(const char *section, const char *key, int fallback, const char *path)
+{ (void)section; (void)key; (void)path; return (u32)fallback; }
+u32 WINAPI GetPrivateProfileStringA(const char *section, const char *key, const char *fallback, char *out, u32 cap, const char *path)
+{
+    (void)path;
+    for (const char *w = ini_word; section && key && *w; w += strlen(w)+1) {       /* "section.key=value", ended by an empty one */
+        u32 a = (u32)strlen(section), b = (u32)strlen(key);
+        if (!strncmp(w,section,a) && w[a] == '.' && !strncmp(w+a+1,key,b) && w[a+1+b] == '=') fallback = w+a+b+2;
+    }
+    return (u32)snprintf(out,cap,"%s",fallback);
+}
+static void config_checks(void)
+{
+    ini_word = "los.mode=exact\0los.precision=low\0dev.log=full\0objectives.names=red\0";
+    load_settings("dui.ini"); assert(g_los_mode == LOS_EXACT && g_los_precision == LOS_LOW && g_log_level == LOG_FULL && g_zone_names == 1);
+    ini_word = "los.mode=EXACT\0los.precision=Medium\0dev.log=FULL\0objectives.names=Red\0";
+    load_settings("dui.ini"); assert(g_los_mode == LOS_EXACT && g_los_precision == LOS_MEDIUM && g_log_level == LOG_FULL && g_zone_names == 1);
+    ini_word = "los.mode=exactly\0los.precision=lo\0dev.log=\0objectives.names=0\0";
+    load_settings("dui.ini"); assert(g_los_mode == LOS_SMOOTH && g_los_precision == LOS_HIGH && g_log_level == LOG_SMALL && g_zone_names == -1);
+    puts("dui.ini: words in any case");
+}
+
 int main(void)
 {
     assert(sizeof(void *) == 4);
@@ -1993,7 +2017,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); live_checks(); self_test_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); facts_checks(); smoke_checks(); sync_checks();
+    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); facts_checks(); smoke_checks(); sync_checks(); config_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }
