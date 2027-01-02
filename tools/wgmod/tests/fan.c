@@ -404,6 +404,7 @@ static void world_main(void)
     los_world_step(middle); CHECK(g_world.ready); los_world_step(middle); CHECK(g_world.ready);      /* the second hook of a frame, which asks for nothing */
     for (u32 i = 0; i < 9; i++) { tick += 150; los_smooth_submit(&g,5,1,120000); if (i < 6) { los_world_step(middle); los_world_step(middle); CHECK(g_world.ready); } }
     smoke_list[0].on = 0; smoke[2] = -1;
+    g_world_lock = 99; los_world_step(middle); CHECK(g_world.ready); g_world_lock = 0;     /* the thread is at it: later, not never */
     los_world_step(middle); CHECK(!g_world.ready && g_world.low[1] > 0);
     for (calls = 0; !g_world.ready && calls < 200000; calls++) los_world_step(middle);
     g.eye[2] = land(g.eye[0],g.eye[1])+500; CHECK(los_smooth_submit(&g,5,1,120000));

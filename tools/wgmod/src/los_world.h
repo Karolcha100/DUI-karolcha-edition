@@ -209,8 +209,11 @@ static void los_world_step(const float *at)
         }
         const float *around = away && !other ? g_world_wanted : middle;
         if (!los_finite(around[0]) || !los_finite(around[1]) || g_world_zones == LOS_ZONES_ASKED) return;
+        /* The thread ends its round first. Meanwhile the copy of another match is no good, but this one's stays: without it
+         * nobody would ask for the other window any more. */
+        if (other) g_world.ready = 0;
+        if (!__sync_bool_compare_and_swap(&g_world_lock,0,GetCurrentThreadId())) return;
         g_world.ready = 0;
-        if (!__sync_bool_compare_and_swap(&g_world_lock,0,GetCurrentThreadId())) return;     /* the thread ends its round first */
         los_world_begin(*g_los_zone_map,units,around);
         g_world_wants = 0;
         __sync_lock_release(&g_world_lock);
