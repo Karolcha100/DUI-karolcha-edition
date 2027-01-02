@@ -385,18 +385,24 @@ static void los_smooth_build(const los_smooth_job *job, const float *eye, const 
     memset(g_sm_class,0,LOS_SM_SIDE*LOS_SM_SIDE);
     u32 edges = 0;
     float inner = job->world.radius > 0 ? job->world.radius*job->world.radius : 0;
-    for (int y = centre[1]-n; y < centre[1]+n; y++) for (int x = centre[0]-n; x < centre[0]+n; x++) {
-        u32 hidden = 0, inside = 0, known = 0;
-        for (int i = 0; i < 4; i++) {
-            u32 a = LOS_SM_AT(x+(i & 1),y+(i >> 1));
-            if (!g_sm_now[a].state) break;
-            float dx = (float)(x+(i & 1))*LOS_WORLD_STEP-g_sm_draw.eye[0], dy = (float)(y+(i >> 1))*LOS_WORLD_STEP-g_sm_draw.eye[1];
-            known++; hidden += g_sm_now[a].now < 0; inside += dx*dx+dy*dy < inner;
+    /* Every point is a corner of four cells, and is looked at once: known, hidden and inside the circle, counted in one number. */
+    enum { KNOWN = 1, HIDDEN = 8, INSIDE = 64 };
+    static u8 corner[2][LOS_SM_SIDE+1];
+    for (int y = centre[1]-n; y <= centre[1]+n; y++) {
+        u8 *row = corner[y & 1]; const u8 *above = corner[~y & 1];
+        float dy = (float)y*LOS_WORLD_STEP-g_sm_draw.eye[1];
+        for (int i = 0, x = centre[0]-n; i <= 2*n; i++, x++) {
+            u32 a = LOS_SM_AT(x,y);
+            float dx = (float)x*LOS_WORLD_STEP-g_sm_draw.eye[0];
+            row[i] = (u8)(!g_sm_now[a].state ? 0 : KNOWN+(g_sm_now[a].now < 0 ? HIDDEN : 0)+(dx*dx+dy*dy < inner ? INSIDE : 0));
         }
-        if (known < 4 || !hidden || !inside) continue;
-        u8 kind = hidden == 4 && inside == 4 ? 1 : 2;
-        g_sm_class[LOS_SM_AT(x,y)] = kind;
-        if (kind == 2 && edges < LOS_SM_EDGES) g_sm_edge[edges++] = (u32)(x+32768) << 16 | ((u32)(y+32768) & 0xFFFF);
+        if (y > centre[1]-n) for (int i = 0, x = centre[0]-n; i < 2*n; i++, x++) {
+            u32 four = (u32)above[i]+above[i+1]+row[i]+row[i+1];
+            if ((four & 7) < 4 || !(four & 7*HIDDEN) || four < INSIDE) continue;
+            u8 kind = four == 4*(KNOWN+HIDDEN+INSIDE) ? 1 : 2;
+            g_sm_class[LOS_SM_AT(x,y-1)] = kind;
+            if (kind == 2 && edges < LOS_SM_EDGES) g_sm_edge[edges++] = (u32)(x+32768) << 16 | ((u32)(y-1+32768) & 0xFFFF);
+        }
     }
     /* The edge and the circle at the end have their place whatever else there is. */
     u32 room = LOS_SM_QUADS > 2*edges+LOS_SM_ROUNDS ? LOS_SM_QUADS-2*edges-LOS_SM_ROUNDS : 0;
