@@ -435,6 +435,7 @@ static void words(void)
 
 static void sliders(void)
 {
+    g_dev_tab = 1;       /* with it every step can be had; without it: limits() */
     float screen[4] = {0, 0, 1920, 1080}, page[4] = {710, 300, 1210, 780};
     for (u32 i = 0; i < ST_ROWS; i++) {
         const st_row *r = &g_st_rows[i];
@@ -459,6 +460,40 @@ static void sliders(void)
     }
     CHECK(st_step_near(find("scale"), 127) == 10 && st_step_near(find("grid_m"), 0) == 0);
     g_ln_open = 0;
+    g_dev_tab = 0;
+}
+
+/* The drawing range under 3500 m and more than one thread: only with the DEV tab, and then the row is red. */
+static int red_row(const st_layout *l, u32 i, int drag, u32 step)
+{
+    fill(0, 0, W, H, 0x5B6650);
+    pdraw d = {0, 0, l->s, 0, 0}; g_pb_n = g_pb_dropped = 0;
+    st_draw(&d, l, ST_NONE, -1, 0, drag, step); flush();
+    const float *p = fb[(int)l->row[i][1]+4][(int)l->row[i][0]-1];
+    return p[0] > .45f && p[1] < .2f && p[2] < .2f;
+}
+static void save(const char *path);
+static void limits(void)
+{
+    const float screen[4] = {0, 0, 1240, 1000}, page[4] = {200, 150, 900, 850};
+    u32 range = at("los","range_m"), threads = at("los","threads"), keep[2] = {g_los_range_m, g_los_threads};
+    g_los_mode = LOS_SMOOTH; g_los_range_m = 3500; g_los_threads = 1;
+    st_layout l; CHECK(st_arrange(&l, page, screen, 1, 1, ST_SIGHT, 0) && l.row[range][2] > 0 && l.row[threads][2] > 0);
+    g_dev_tab = 0;
+    CHECK(st_apply(ST_DOWN0+(int)range) == -1 && st_slide(range, 0) == -1 && g_los_range_m == 3500);
+    CHECK(st_step_at(&l, range, l.track[range][0]) == 4 && st_step_at(&l, threads, l.track[threads][2]) == 0);
+    CHECK(st_apply(ST_UP0+(int)threads) == -1 && st_slide(threads, 3) == -1 && g_los_threads == 1);
+    CHECK(st_apply(ST_UP0+(int)range) == (int)range && g_los_range_m == 4500 && st_slide(range, 1) == (int)range && g_los_range_m == 3500);
+    CHECK(hint_is(range, 0, "needs the Developer tab") && hint_is(threads, 0, "needs the Developer tab") && !red_row(&l, range, 0, 0) && !red_row(&l, threads, 0, 0));
+    g_dev_tab = 1;
+    CHECK(st_apply(ST_DOWN0+(int)range) == (int)range && g_los_range_m == 3000 && st_slide(range, 0) == (int)range && !g_los_range_m);
+    CHECK(st_apply(ST_UP0+(int)threads) == (int)threads && g_los_threads == 2 && hint_is(range, 0, "Red") && hint_is(threads, 0, "Red"));
+    CHECK(red_row(&l, range, 0, 0) && red_row(&l, threads, 0, 0)); save("build/settings-limits.ppm");
+    CHECK(!red_row(&l, range, ST_TRACK0+(int)range, 5));       /* as it is being dragged */
+    g_dev_tab = 0; dv_limit(&g_los_range_m, &g_los_threads); CHECK(g_los_range_m == 3500 && g_los_threads == 1);
+    g_los_range_m = 7000; dv_limit(&g_los_range_m, &g_los_threads); CHECK(g_los_range_m == 7000);
+    for (u32 p = 0; p < ST_PRESETS; p++) for (u32 k = 0; k < ST_PRESET_PARTS; k++) for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == g_st_presets[k].value) CHECK(st_within(&g_st_rows[i], g_st_presets[k].set[p]) == g_st_presets[k].set[p]);
+    g_los_range_m = keep[0]; g_los_threads = keep[1];
 }
 
 static void texts(void)     /* at the page's least width: two lines hold every hint, and a row its name and mark */
@@ -627,7 +662,7 @@ int main(void)
     for (u32 k = 0; k < EQ_KINDS; k++) es_parse(&g_events_sound[k], k, eq_default_sounds[k], g_dir);
     sd_refresh();
     g_dev_tab = 1; st_remember("BOMBARD_.ttf", -1); st_note_defaults(); ln_defaults(g_ln); st_ln_load();
-    steps(); defaults(); clicks(); colors(); sounds(); sliders(); texts(); words(); bounds(); modes(); presets(); dev();
+    steps(); defaults(); clicks(); colors(); sounds(); sliders(); texts(); g_dev_tab = 1; texts(); g_dev_tab = 0; words(); bounds(); modes(); presets(); limits(); dev();
     fill(0, 0, W, H, 0x5B6650);
     u32 compass = at("minimap","compass"), los = at("los","enabled"), opacity = at("los","opacity");
     g_st_want[compass] = 0; g_st_font = 0;

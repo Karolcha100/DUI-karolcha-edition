@@ -1544,10 +1544,25 @@ static void options_page_checks(void)
         {
             u32 keep[ST_PRESET_PARTS]; for (u32 k = 0; k < ST_PRESET_PARTS; k++) keep[k] = *g_st_presets[k].value;
             saved[1][0] = 0; st_click(w,g_st.l.cell[2]); st_frame(w);
-            assert(g_st_preset == 2 && g_los_precision == LOS_MEDIUM && g_los_pictures == 30 && g_los_range_m == 2500 && !g_orders_always && saved[1][0]);
+            assert(g_st_preset == 2 && g_los_precision == LOS_MEDIUM && g_los_pictures == 30 && g_los_range_m == 3500 && g_los_threads == 1 && !g_orders_always && saved[1][0]);
             st_click(w,g_st.l.cell[0]); st_frame(w); assert(g_st_preset == 0 && g_los_precision == LOS_HIGH && g_los_pictures == 100 && g_orders_always);
             saved[1][0] = 0; st_click(w,g_st.l.cell[0]); assert(!saved[1][0]);      /* nothing to change */
             for (u32 k = 0; k < ST_PRESET_PARTS; k++) *g_st_presets[k].value = keep[k];
+            st_frame(w);
+        }
+        /* The Developer tab: what only it allows goes when it is switched off, and dui.ini gets what is in effect. */
+        {
+            u32 keep[2] = {g_los_range_m,g_los_threads}, tab = (u32)st_row_by((u32 *)&g_dev_tab);
+            g_los_range_m = 2500; g_los_threads = 4; g_dev_tab = 1; st_frame(w);
+            for (int n = 0; n < 9; n++) st_turn(w,g_st.l.body,-120);
+            st_frame(w); st_click(w,g_st.l.up[tab]);
+            assert(!g_dev_tab && g_los_range_m == 3500 && g_los_threads == 1 && !strcmp(saved[1],"threads") && !strcmp(saved[2],"1"));
+            st_frame(w); for (int n = 0; n < 9; n++) st_turn(w,g_st.l.body,-120);
+            st_frame(w); saved[1][0] = 0; st_click(w,g_st.l.up[tab]); assert(g_dev_tab && g_los_threads == 1 && !strcmp(saved[1],"threads"));
+            for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].kind != ST_SOUND) g_st_default[i] = *st_value(i);
+            g_los_threads = 3; g_st_default[tab] = 0; st_reset_tab(); assert(!g_dev_tab && g_los_threads == 1);
+            g_los_range_m = keep[0]; g_los_threads = keep[1]; g_dev_tab = 0;
+            st_frame(w); for (int n = 0; n < 9; n++) st_turn(w,g_st.l.body,120);
             st_frame(w);
         }
         /* a main switch's name on START opens its tab */
@@ -1986,9 +2001,13 @@ static void smoke_checks(void)
 }
 
 /* Words in dui.ini, as a player may write them. */
-static const char *ini_word = "";
+static const char *ini_word = ""; static int ini_range = -1, ini_threads = -1, ini_dev = -1;
 u32 WINAPI GetPrivateProfileIntA(const char *section, const char *key, int fallback, const char *path)
-{ (void)section; (void)key; (void)path; return (u32)fallback; }
+{
+    (void)path;
+    int set = !strcmp(key,"range_m") ? ini_range : !strcmp(key,"threads") ? ini_threads : !strcmp(section,"dev") && !strcmp(key,"tab") ? ini_dev : -1;
+    return (u32)(set >= 0 ? set : fallback);
+}
 u32 WINAPI GetPrivateProfileStringA(const char *section, const char *key, const char *fallback, char *out, u32 cap, const char *path)
 {
     (void)path;
@@ -2006,7 +2025,12 @@ static void config_checks(void)
     load_settings("dui.ini"); assert(g_los_mode == LOS_EXACT && g_los_precision == LOS_MEDIUM && g_log_level == LOG_FULL && g_zone_names == 1);
     ini_word = "los.mode=exactly\0los.precision=lo\0dev.log=\0objectives.names=0\0";
     load_settings("dui.ini"); assert(g_los_mode == LOS_SMOOTH && g_los_precision == LOS_HIGH && g_log_level == LOG_SMALL && g_zone_names == -1);
-    puts("dui.ini: words in any case");
+    ini_word = "los.mode=grid\0"; ini_range = 2500; ini_threads = 4;
+    load_settings("dui.ini"); assert(g_los_range_m == 3500 && g_los_threads == 1);
+    ini_range = 7000; load_settings("dui.ini"); assert(g_los_range_m == 7000 && g_los_threads == 1);
+    ini_range = 2500; ini_dev = 1; load_settings("dui.ini"); assert(g_los_range_m == 2500 && g_los_threads == 4);
+    ini_range = ini_threads = ini_dev = -1; ini_word = ""; load_settings("dui.ini"); assert(g_los_range_m == 3500 && g_los_threads == 1);
+    puts("dui.ini: words in any case; a short range and more threads only with the DEV tab");
 }
 
 /* The copy of the map for LoS holds the largest maps seen whole: 17.7 x 26.5 km, either way round (match of 2027-01-02). */

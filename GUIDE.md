@@ -91,11 +91,11 @@ SLT, OPT, WPN, FA and MESH have their own column on the rail. Click one to keep 
 Switch off *SIGHT > "Layers always on the rail"* to get the slim rail back.
 
 How hidden ground is drawn is up to you, under *SIGHT > "Mode"*:
-- **SMOOTH**: one surface with a rounded edge that glides along with the unit. *"Processor threads"* sets how many work on it. For a squad in a building it shows what any firing position of its block sees, which takes a moment longer to appear.
+- **SMOOTH**: one surface with a rounded edge that glides along with the unit. A processor thread of its own works it out. For a squad in a building it shows what any firing position of its block sees, which takes a moment longer to appear.
 - **GRID**: redrawn step by step, and checked with the game once the unit rests.
 - **EXACT**: every point asked of the game, which takes seconds.
 
-*"Drawing range"* goes up to 7000 m. Nobody spots ground units past 3500 m. Further out only SMOOTH goes on, and shows what a clear line would reach. A white circle marks the end.
+*"Drawing range"* goes from 3500 to 7000 m. Nobody spots ground units past 3500 m. Further out only SMOOTH goes on, and shows what a clear line would reach. A white circle marks the end.
 
 ## Older computers
 <img width="760" alt="The START tab: BEST, BALANCED and OLDER PC under Performance, the cost bar above" src="docs/screenshots/23-ready-made-settings.png" />
@@ -106,9 +106,9 @@ If the frame rate drops, start with *START > "Ready-made settings"*:
 |---|---|---|
 | **BEST** | Full precision, up to 100 pictures a second, drawn to 3500 m. What the mod comes with | Of all your units |
 | **BALANCED** | Medium precision, up to 60 pictures a second, drawn to 3500 m | Of all your units |
-| **OLDER PC** | Medium precision, up to 30 pictures a second, drawn to 2500 m | Of selected units only; Shift orders as straight lines |
+| **OLDER PC** | Medium precision, up to 30 pictures a second, drawn to 3500 m | Of selected units only; Shift orders as straight lines |
 
-**With OLDER PC the line of sight tool stops at 2500 m.** It shows nothing about the ground beyond that, whether hidden or in sight; the white circle marks where it ends. To see further, raise *SIGHT > "Drawing range"*, which costs more.
+All three draw hidden ground as far as anybody can spot, 3500 m. A shorter range, and more than one processor thread, can only be set while the [DEV tab](#dev-tab) is on.
 
 They set several rows at once, and you can still change each by itself:
 
@@ -220,7 +220,7 @@ Larger text, scrolling with the wheel or the bar, and sliders for numbers. A dra
 ## DEV tab
 <img width="760" alt="The DEV tab: the log's detail and size, sync, frame times and the benchmark, all off" src="docs/screenshots/25-dev-tab.png" />
 
-You do not need it to play. Switch it on with *START > "Developer tab"*. Everything in it is off at first, except for the small log. Nothing is sent anywhere. `DEV-README.txt` in the package explains every row in full.
+You do not need it to play. Switch it on with *START > "Developer tab"*. While it is on, *SIGHT* also allows a drawing range under 3500 m and up to four processor threads; such a row turns red. Switching the tab off puts them back to 3500 m and one thread. Everything in it is off at first, except for the small log. Nothing is sent anywhere. `DEV-README.txt` in the package explains every row in full.
 
 | Row | What it does |
 |---|---|
@@ -275,7 +275,7 @@ Hold left Alt with a unit selected. Ground under a light wash is hidden from the
 - Several stacks: **Tab** picks the next stack, and your next order goes to that stack alone.
 - One stack of several units: **Tab** goes to its next unit, and the whole stack stays selected. For this, keep line of sight open with a double tap of Alt, since Alt+Tab switches windows.
 
-**The ring "Spotting range"** shows how far the unit itself can spot an enemy with poor stealth, where that is less than 3500 m. Past it the picture still tells you which ground is hidden: another unit may spot for it, and its weapons may reach. Recon units with the best optics have no such ring. *SIGHT > "Drawing range"* at SPOTS ends the picture there. The width and colour of the ring are on the *RANGES* tab, with those of weapon ranges, optics, stealth and front armor, and the size of the names on them.
+**The ring "Spotting range"** shows how far the unit itself can spot an enemy with poor stealth, where that is less than 3500 m. Past it the picture still tells you which ground is hidden: another unit may spot for it, and its weapons may reach. Recon units with the best optics have no such ring. With the [DEV tab](#dev-tab) on, *SIGHT > "Drawing range"* at SPOTS ends the picture there. The width and colour of the ring are on the *RANGES* tab, with those of weapon ranges, optics, stealth and front armor, and the size of the names on them.
 
 High-flying helicopters look over most things, so they have only a few hidden patches, behind woods and towns.
 

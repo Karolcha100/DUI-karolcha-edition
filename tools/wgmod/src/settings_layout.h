@@ -82,8 +82,8 @@ static const char *const g_los_precision_names[] = {"LOW","MEDIUM","HIGH"};
 static u32 g_st_preset;
 static const char *const g_st_preset_names[] = {"BEST","BALANCED","OLDER PC","-"};
 static const struct { u32 *value; u32 set[ST_PRESETS]; } g_st_presets[] = {
-    {&g_los_mode,{LOS_SMOOTH,LOS_SMOOTH,LOS_SMOOTH}}, {&g_los_precision,{LOS_HIGH,LOS_MEDIUM,LOS_MEDIUM}}, {&g_los_pictures,{100,60,30}}, {&g_los_threads,{2,2,2}},
-    {&g_los_range_m,{3500,3500,2500}}, {&g_los_overlay_grid_metres,{0,0,0}},
+    {&g_los_mode,{LOS_SMOOTH,LOS_SMOOTH,LOS_SMOOTH}}, {&g_los_precision,{LOS_HIGH,LOS_MEDIUM,LOS_MEDIUM}}, {&g_los_pictures,{100,60,30}}, {&g_los_threads,{1,1,1}},
+    {&g_los_range_m,{3500,3500,3500}}, {&g_los_overlay_grid_metres,{0,0,0}},
     {(u32 *)&g_orders_always,{1,1,0}}, {(u32 *)&g_orders_queued_routes,{1,1,0}},
 };
 #define ST_PRESET_PARTS (sizeof g_st_presets/sizeof g_st_presets[0])
@@ -119,7 +119,7 @@ static const st_row g_st_rows[] = {
     ST_STEPS(ST_START,"SIZE AND FONT","panel","menu_scale","Size of this menu","On top of the game's HUD size. The page scrolls: mouse wheel or the bar on the right.",ST_PERCENT,g_menu_scale,0,0,0,100,200,10),
     ST_STEPS(ST_START,0,"panel","scale","Panel and rail size","The unit panel and the right-side rail, on top of the game's HUD size.",ST_PERCENT,g_panel_scale,0,0,0,75,200,5),
     ST_PICK(ST_START,0,"panel","font","Font","Bombardier is the game's font. Its file is not included; without it the built-in font is used.",g_st_font,g_st_font_names,g_st_font_ini,1),
-    ST_SWITCH(ST_START,"FOR TESTING","dev","tab","Developer tab","Adds the tab DEV: the log's size, sync and speed checks, a benchmark and the self-tests. DEV-README.txt explains each of them.",ST_LIVE,g_dev_tab,0),
+    ST_SWITCH(ST_START,"FOR TESTING","dev","tab","Developer tab","Adds the tab DEV: log, sync and speed checks, tests (DEV-README.txt). Under SIGHT it also allows a range below 3500 m and more than one thread.",ST_LIVE,g_dev_tab,0),
 
     ST_SWITCH(ST_PANELS,"UNIT PANEL","panel","redraw","Unit panel","Weapon ammo, unit tiles and firing details. Off: the game's panel.",ST_HOOKED,g_panel_redraw,0),
     ST_SWITCH(ST_PANELS,0,"panel","fire_detail","Always show firing details","Off: only while the weapon is engaged.",ST_LIVE,g_panel_detail_always,&g_panel_redraw),
@@ -152,9 +152,9 @@ static const st_row g_st_rows[] = {
 
     ST_SWITCH(ST_SIGHT,0,"los","enabled","Line of sight tool","Hold left Alt. Orders and artillery markers need it too.",ST_HOOKED,g_los_overlay,0),
     ST_MODE(ST_SIGHT,"HIDDEN GROUND","los","mode","Mode","SMOOTH: one surface whose edge glides, on threads of its own. GRID: redrawn step by step. EXACT: every point asked of the game, which takes seconds.",g_los_mode,g_los_mode_names,g_los_mode_ini,2),
-    ST_LIST(ST_SIGHT,0,"los","range_m","Drawing range","How far hidden ground is drawn. Nobody spots past 3500 m; only SMOOTH goes on from there. A ring marks how far the unit itself spots.",ST_METRES,g_los_range_m,&g_los_overlay,"SPOTS",0,8,0,2000,2500,3000,3500,4500,5500,7000),
+    ST_LIST(ST_SIGHT,0,"los","range_m","Drawing range","How far hidden ground is drawn. Nobody spots past 3500 m; only SMOOTH goes on from there. Less than 3500 m needs the Developer tab (under START).",ST_METRES,g_los_range_m,&g_los_overlay,"SPOTS",0,8,0,2000,2500,3000,3500,4500,5500,7000),
     ST_SWITCH(ST_SIGHT,0,"los","end_ring","Circle where it ends","Around everything that is drawn.",ST_LIVE,g_los_end_ring,&g_los_overlay),
-    ST_STEPS(ST_SIGHT,0,"los","threads","Processor threads","1: one does it all. 2: smoother. 3 and 4 share the work of a large circle, for processors with cores to spare.",ST_NUMBER,g_los_threads,&g_los_overlay,0,0,1,4,1),
+    ST_STEPS(ST_SIGHT,0,"los","threads","Processor threads","One thread works out the line of sight. More than one, up to 4, needs the Developer tab (under START).",ST_NUMBER,g_los_threads,&g_los_overlay,0,0,1,4,1),
     ST_PICK(ST_SIGHT,0,"los","precision","Precision","How many points are worked out. High: every 14 m, as fine as the game's ground. Medium and low: every 28 or 55 m and the rest where those differ; smaller hidden spots can be missed.",g_los_precision,g_los_precision_names,g_los_precision_ini,2),
     ST_LIST(ST_SIGHT,0,"los","pictures","Pictures a second","At most. Fewer leave more of the processor to the game, and the edge glides less smoothly.",ST_NUMBER,g_los_pictures,&g_los_overlay,0,0,5,15,30,45,60,100),
     ST_LIST(ST_SIGHT,0,"los","cells","Precision","How many points the circle is across. Lower values update faster, with coarser edges.",ST_NUMBER,g_los_overlay_cells,&g_los_overlay,0,0,6,64,128,192,256,384,512),
@@ -501,6 +501,17 @@ static int st_slides(const st_row *r) { return r->kind != ST_TOGGLE && r->kind !
 /* A sound's play button sits where others have their slider; it is clicked, not dragged. */
 static int st_plays(int hit);
 
+/* The rows that need the DEV tab for some of their values (dv_limit): whether v is one of those, and the value allowed instead. */
+static int st_limited(const st_row *r) { return r->value == &g_los_range_m || r->value == &g_los_threads; }
+static u32 st_within(const st_row *r, u32 v)
+{
+    u32 range = DV_RANGE_LEAST, threads = DV_THREADS;
+    dv_limit(r->value == &g_los_range_m ? &v : &range,r->value == &g_los_threads ? &v : &threads);
+    return v;
+}
+static int st_daring(const st_row *r, u32 v)
+{ return r->value == &g_los_range_m ? v < DV_RANGE_LEAST : r->value == &g_los_threads && v != DV_THREADS; }
+
 /* The next step from v upwards (dir 1) or downwards (-1); v itself at the end. */
 static u32 st_next(const st_row *r, u32 v, int dir)
 {
@@ -715,7 +726,9 @@ static u32 st_step_at(const st_layout *l, u32 i, float x)
 {
     const float *t = l->track[i];
     float w = st_px(l,10), n = (float)(st_steps(&g_st_rows[i])-1), at = (x-t[0]-w/2)/(t[2]-t[0]-w)*n+.5f;
-    return !(at > 0) ? 0 : at >= n ? (u32)n : (u32)at;
+    u32 k = !(at > 0) ? 0 : at >= n ? (u32)n : (u32)at;
+    const st_row *r = &g_st_rows[i];
+    return st_limited(r) ? st_step_near(r,st_within(r,st_step(r,k))) : k;       /* the knob stops there too */
 }
 /* The cell of a colour row under the mouse, the nearest one when it was dragged out. */
 static u32 st_cell_at(const st_layout *l, u32 i, float x, float y)
@@ -792,7 +805,7 @@ static int st_apply(int hit)
     if (hit < ST_DOWN0 || hit >= ST_TRACK0) return -1;
     int up = hit >= ST_UP0, i = hit-(up ? ST_UP0 : ST_DOWN0);
     const st_row *r = &g_st_rows[i];
-    u32 *value = st_value((u32)i), next = st_next(r,*value,up ? 1 : -1);
+    u32 *value = st_value((u32)i), next = st_within(r,st_next(r,*value,up ? 1 : -1));
     if (next == *value) return -1;
     *value = next;
     return i;
@@ -808,7 +821,7 @@ static int st_mode(int sub, u32 c)
 /* A slider let go at step k: the row that changed, or -1. */
 static int st_slide(u32 i, u32 k)
 {
-    u32 *value = st_value(i), next = st_step(&g_st_rows[i],k);
+    u32 *value = st_value(i), next = st_within(&g_st_rows[i],st_step(&g_st_rows[i],k));
     if (next == *value) return -1;
     *value = next;
     return (int)i;
@@ -862,6 +875,8 @@ static void st_hint(sbuf *b, int row, int unsaved)
             "FULL: as NORMAL, but frame rates every 10 seconds and no measurement stops after a number of lines. For hunting a problem."};
         sb_s(b,what[g_log_level < 3 ? g_log_level : 0]); return;
     }
+    if (g_dev_tab && r->value == &g_los_range_m) { sb_s(b,"Red: less than 3500 m, for tests only. Hidden ground further out is then not drawn. SPOTS: as far as the unit itself spots."); return; }
+    if (g_dev_tab && r->value == &g_los_threads) { sb_s(b,"Red: more than one, for tests. 2: smoother. 3 and 4 share the work of a large circle, for processors with cores to spare."); return; }
     sb_s(b,r->hint);
 }
 
@@ -1016,6 +1031,7 @@ static void st_draw_arrow(pdraw *d, const st_layout *l, int hover)
     for (int far = 0; far < 2; far++) st_draw_sample(d,&g_ln_edit,kind,r[0]+10*l->s,r[2]-14*l->s,snap(r[1]+(r[3]-r[1])*(far ? .84f : .4f)),l->s*(far ? .6f : 1.3f));
 }
 
+#define ST_DARING 0x8A231CFFu        /* behind a value only the DEV tab allows */
 static u32 st_load_ink(int level) { return level < 1 ? PL_MUTE : level == 1 ? GP_LINE_1 : level == 2 ? GP_BLOCK_30 : 0xE0503CFFu; }
 /* The line under the title: a bar for all that is switched on, what costs the most, and what a battle has shown. */
 static void st_draw_load(pdraw *d, const st_layout *l)
@@ -1080,6 +1096,7 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
             }
             if (large) pd_rect(d,q[0]-pad/4,q[1]+t,q[2],q[3]-t,PL_BTN);
             if ((int)i == row) pd_rect(d,q[0]-pad/4,q[1],q[2]+pad/4,q[3],PL_HEAD);
+            if (!there && st_daring(r,drag == ST_TRACK0+(int)i ? st_step(r,drag_step) : v)) pd_rect(d,q[0]-pad/4,q[1]+t,q[2]+pad/4,q[3]-t,ST_DARING);
             const float *up = l->up[i], *down = l->down[i];
             int slides = st_slides(r);
             int color = r->kind == ST_COLOR;
@@ -1133,8 +1150,9 @@ static void st_draw(pdraw *d, const st_layout *l, int hover, int row, int unsave
                 continue;
             }
             int choice = r->kind == ST_CHOICE;
-            st_button(d,text,down,choice ? "<" : "-",t,0,hover == ST_DOWN0+(int)i,PL_TEXT);
-            st_button(d,text,up,choice ? ">" : "+",t,0,hover == ST_UP0+(int)i,PL_TEXT);
+            int less = !st_limited(r) || st_within(r,st_next(r,v,-1)) != v, more = !st_limited(r) || st_within(r,st_next(r,v,1)) != v;
+            st_button(d,text,down,choice ? "<" : "-",t,0,less && hover == ST_DOWN0+(int)i,less ? PL_TEXT : PL_OFF);
+            st_button(d,text,up,choice ? ">" : "+",t,0,more && hover == ST_UP0+(int)i,more ? PL_TEXT : PL_OFF);
             if (!slides) {
                 float middle[4] = {down[2],q[1],up[0],q[3]};
                 st_text_c(d,small,middle,b2.b,off ? PL_OFF : PL_TEXT);

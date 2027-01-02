@@ -225,6 +225,7 @@ the rules of the game's own walk. `tests/check-fan.py` runs that walk in an emul
 `budget_us` (1000..10000), and optional `profile` (0/1). Opacity scales the white wash's
 alpha 48 and grid lines' alpha 160; strokes and detection rings retain their own colours.
 `grid_m=0` hides the grid lines while keeping the wash.
+`range_m` under 3500 and `threads` over 1 count only with `[dev] tab=1` (`dv_limit` in `src/dev_state.h`).
 The default 3000us query budget and 512-slot cap apply per cursor update; one engine call can exceed
 the budget. A garrison sample finishes its origin checks before yielding, so a hidden sample
 can also exceed that budget. `cells=256` trades stationary detail for faster refinement. Detection determines the

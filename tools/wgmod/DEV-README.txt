@@ -5,6 +5,11 @@ measuring. To get the tab: options menu > DOSTOYEVSKY UI > START >
 "Developer tab" (dui.ini: [dev] tab=1). Everything in it is off or on its
 shipped setting until you change it, and RESET THIS TAB puts it back.
 
+With the tab on, two settings under SIGHT go further than without it: "Drawing
+range" under 3500 m ([los] range_m) and "Processor threads" over 1 ([los]
+threads). Their rows are then red. Switching the tab off puts them back to
+3500 m and 1.
+
 None of it changes the battle itself, gives orders, or sends anything over the
 network or the internet. As shipped, everything that collects information is
 off, except the small log. All files it writes are beside WarGame3.exe, and stay

@@ -31,10 +31,10 @@ enum { LOS_LOW, LOS_MEDIUM, LOS_HIGH };
 static u32 g_los_precision = LOS_HIGH;
 static const char *const g_los_precision_ini[] = {"low","medium","high"};
 static u32 g_los_pictures = 100; /* [los] pictures: of the smooth sight a second, at most */
-static u32 g_los_threads = 2; /* [los] threads: how many work on it, 1..4 (los_smooth.h) */
+static u32 g_los_threads = 1; /* [los] threads: how many work on it, 1..4 (los_smooth.h); more than 1 only with the DEV tab (dv_limit) */
 static u32 g_los_mark_width = 100;   /* [los] mark_width: percent, the lines of the ring of mark_unit */
 static u32 g_los_mark_size = 70, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
-static u32 g_los_range_m = 3500; /* [los] range_m: how far hidden ground is drawn, past what the unit itself can spot; 0: that far */
+static u32 g_los_range_m = 3500; /* [los] range_m: how far hidden ground is drawn, past what the unit itself can spot; 0: that far. Under 3500 only with the DEV tab (dv_limit) */
 static u32 g_los_weapons_width = 200, g_los_armor_width = 150, g_los_optics_width = 200, g_los_stealth_width = 200;   /* [los] *_width: percent of 4 m, the lines of each layer */
 static u32 g_los_name_size = 100, g_los_name_scaling;   /* [los] name_size, name_scaling: percent, the names on those rings (los_caption_grow) */
 static u32 g_los_spots_width = 150; /* [los] spots_width: percent of 4 m, the ring at the spotting range */
@@ -172,8 +172,8 @@ static void load_settings(const char *path)
     if (!config_has("precision",path) && !config_old("fine",1,path)) g_los_precision = LOS_MEDIUM;        /* .11 */
     g_los_pictures = GetPrivateProfileIntA("los", "pictures", 100, path);
     if (g_los_pictures < 15 || g_los_pictures > 100) g_los_pictures = 100;
-    g_los_threads = GetPrivateProfileIntA("los", "threads", 2, path);
-    if (g_los_threads < 1 || g_los_threads > 4) g_los_threads = 2;
+    g_los_threads = GetPrivateProfileIntA("los", "threads", 1, path);
+    if (g_los_threads < 1 || g_los_threads > 4) g_los_threads = 1;
     g_los_mark_size = GetPrivateProfileIntA("los", "mark_size", 70, path);
     if (g_los_mark_size < 50 || g_los_mark_size > 300) g_los_mark_size = 70;
     g_los_mark_width = GetPrivateProfileIntA("los", "mark_width", 100, path);
@@ -206,6 +206,7 @@ static void load_settings(const char *path)
     g_los_profile = (int)GetPrivateProfileIntA("los", "profile", 0, path) != 0;
     g_sync_log = (int)GetPrivateProfileIntA("debug", "sync_log", 0, path) != 0;
     g_dev_tab = (int)GetPrivateProfileIntA("dev", "tab", 0, path) != 0;
+    dv_limit(&g_los_range_m,&g_los_threads);
     g_dev_frames = (int)GetPrivateProfileIntA("dev", "frames", 0, path) != 0;
     g_dev_sync = (int)GetPrivateProfileIntA("dev", "sync_code", 0, path) != 0;
     char level[16];

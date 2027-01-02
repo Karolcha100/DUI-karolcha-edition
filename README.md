@@ -57,7 +57,7 @@ Width and colour of weapon ranges, optics, stealth and front armor, with a colou
 <img width="1000" alt="Weapon ranges of an AH-1W Supercobra: one ring each for its TOW 2, its gun and its Sidearm missiles" src="docs/screenshots/53-weapon-ranges.jpg" />
 
 ### Ready-made settings for older computers
-BEST, BALANCED or OLDER PC on the first settings tab. In one battle, OLDER PC left the line of sight with about a fifth of the processor work of BEST. **With OLDER PC the line of sight tool only reaches 2500 m**, instead of 3500 m, and only selected units show their orders.
+BEST, BALANCED or OLDER PC on the first settings tab. OLDER PC works the line of sight out with fewer points and pictures, and only selected units show their orders. Hidden ground is drawn to 3500 m with all of them.
 
 <img width="760" alt="The START tab: BEST, BALANCED and OLDER PC under Performance, the cost bar above" src="docs/screenshots/23-ready-made-settings.png" />
 

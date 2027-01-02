@@ -247,6 +247,16 @@ static void st_save_value(const u32 *value)
     for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == value) { st_save((int)i); return; }
 }
 
+/* The DEV tab has been switched on or off. What only it allows goes with it, and dui.ini gets what is in effect now: an older value
+ * there would be back at the next start. */
+static void st_dev_changed(void)
+{
+    int failed = g_st.unsaved;
+    dv_limit(&g_los_range_m,&g_los_threads);
+    st_save_value(&g_los_range_m); failed |= g_st.unsaved;
+    st_save_value(&g_los_threads); g_st.unsaved |= failed;
+}
+
 /* Every setting shown on this tab back to its default, and into dui.ini. */
 static void st_reset_tab(void)
 {
@@ -266,6 +276,7 @@ static void st_reset_tab(void)
     int failed = 0;
     for (u32 i = 0; i < ST_ROWS; i++) if (reset[i]) { st_save((int)i); failed |= g_st.unsaved; }
     g_st.unsaved = failed;
+    if (reset[st_row_by((u32 *)&g_dev_tab)]) st_dev_changed();
     st_lay_out();       /* the menu's own size may be among them */
 }
 
@@ -363,7 +374,7 @@ static int st_input(const void *w, u8 *event)
     else if (st_plays(action)) st_hear((u32)(g_st_rows[action-ST_TRACK0].value-g_sd_choice));
     else {
         int row = st_apply(action);
-        if (row >= 0) { live_apply(); st_save(row); if (g_st_rows[row].value == (u32 *)&g_dev_tab) st_lay_out(); }
+        if (row >= 0) { live_apply(); st_save(row); if (g_st_rows[row].value == (u32 *)&g_dev_tab) { st_dev_changed(); st_lay_out(); } }
     }
     return ours;
 }
