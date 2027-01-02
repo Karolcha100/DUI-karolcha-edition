@@ -153,7 +153,7 @@ static void ct_look(uw_unit *w, ct_memory *m, const u8 *unit, u32 team, u32 ms)
     if (!g_ct_enemies) m->first = 0;
     if (!found) return;
     const u8 *enemy = od_object(found);
-    m->told = ms; m->reported = 1; w->known = 2;
+    m->told = ms; m->reported = 1; uw_heard(w);
     if (mapped_ptr(enemy,0x144) && g_ct_contact && g_ct_contact(unit,enemy,state == 2,more) && g_eyes_once)
         uw_remove_stack(UW_EYES,w->id);
 }
@@ -168,11 +168,11 @@ static void ct_update(const u8 *player, u32 team, u32 ms)
         u32 slot = (g_ct_turn+i)%UW_MAX;
         uw_unit *w = &set->unit[slot];
         u32 id = w->id;
-        if (!w->known || id == UW_NONE) { g_ct_memory[slot].of = UW_NONE; continue; }
+        if (!uw_used(w) || id == UW_NONE) { g_ct_memory[slot].of = UW_NONE; continue; }
         ct_memory *m = &g_ct_memory[slot];
         if (m->of != id || w->known == 1) {
             if (m->of != id || !m->first) { memset(m,0,sizeof *m); m->of = id; m->first = 1; }
-            w->known = 2;
+            uw_heard(w);
         }
         if (m->reported && ms-m->told < CT_QUIET_MS) continue;
         g_ct_turn = slot+1;

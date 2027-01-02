@@ -11,7 +11,7 @@
 #define UW_AGAIN_MS 30000u   /* a lasting attack is announced again this often */
 
 enum { UW_BELL, UW_EYES, UW_SETS };
-/* known: 0 a free slot, 1 added, 2 heard of. sim: the unit's id there when last looked for (contacts.h). stack: the first
+/* known: 0 a free slot, 1 added, 2 heard of, 3 being freed. It only changes by compare and swap: both threads free slots. sim: the unit's id there when last looked for (contacts.h). stack: the first
  * unit of the stack it was switched on with. */
 typedef struct { volatile u32 id; u32 hit, told, known, sim, stack; } uw_unit;
 typedef struct {
@@ -22,20 +22,38 @@ typedef struct {
 static uw_set g_uw[UW_SETS];
 static struct { u32 at, set; } g_uw_alert[UW_SETS];   /* uw_alert */
 
+#define UW_LEAVING 3u
+static int uw_used(const uw_unit *w) { u32 k = w->known; return k && k != UW_LEAVING; }
+/* From added to heard of. Not when it has just been freed: that slot would be in use again, with nobody in it. */
+static void uw_heard(uw_unit *w) { __sync_bool_compare_and_swap(&w->known,1u,2u); }
+
 static uw_unit *uw_find(const u32 set, u32 id)
 {
     uw_set *s = &g_uw[set];
     if (!s->count || id == UW_NONE) return 0;
-    for (u32 i = 0; i < UW_MAX; i++) if (s->unit[i].known && s->unit[i].id == id) return &s->unit[i];
+    for (u32 i = 0; i < UW_MAX; i++) if (uw_used(&s->unit[i]) && s->unit[i].id == id) return &s->unit[i];
     return 0;
 }
 
+#ifndef UW_BETWEEN
+#define UW_BETWEEN(set,id)     /* tests/selection.c: what the other thread does between finding a slot and freeing it */
+#endif
+/* Frees the slot if unit id still has it. The one thread that does counts it off. */
+static void uw_free(u32 set, uw_unit *w, u32 id)
+{
+    u32 k = w->known;
+    if (!k || k == UW_LEAVING || !__sync_bool_compare_and_swap(&w->known,k,UW_LEAVING)) return;
+    if (w->id != id) { w->known = k; return; }      /* freed and given to another unit meanwhile */
+    w->id = UW_NONE;
+    __sync_synchronize();
+    w->known = 0;
+    __sync_fetch_and_sub(&g_uw[set].count,1);
+}
 static void uw_remove(u32 set, u32 id)
 {
     uw_unit *w = uw_find(set,id);
-    if (!w) return;
-    w->id = UW_NONE; w->known = 0;
-    __sync_fetch_and_sub(&g_uw[set].count,1);
+    UW_BETWEEN(set,id);
+    if (w) uw_free(set,w,id);
 }
 
 static int uw_add(u32 set, u32 id)
@@ -45,22 +63,21 @@ static int uw_add(u32 set, u32 id)
         uw_unit *w = &g_uw[set].unit[i];
         if (w->known) continue;
         w->hit = w->told = 0; w->sim = UW_NONE; w->stack = id; w->id = id;
-        __sync_synchronize();
+        __sync_fetch_and_add(&g_uw[set].count,1);       /* first: whoever frees it takes it off again */
         w->known = 1;
-        __sync_fetch_and_add(&g_uw[set].count,1);
         return 1;
     }
     return 0;
 }
 
 /* One kind's button is gone: nobody is watched with it. */
-static void uw_clear_set(u32 set) { for (u32 i = 0; i < UW_MAX; i++) if (g_uw[set].unit[i].known) uw_remove(set,g_uw[set].unit[i].id); }
+static void uw_clear_set(u32 set) { for (u32 i = 0; i < UW_MAX; i++) uw_free(set,&g_uw[set].unit[i],g_uw[set].unit[i].id); }
 
 static void uw_clear(void)
 {
     for (u32 s = 0; s < UW_SETS; s++) {
-        for (u32 i = 0; i < UW_MAX; i++) { g_uw[s].unit[i].known = 0; g_uw[s].unit[i].id = UW_NONE; }
-        g_uw[s].count = 0; g_uw_alert[s].set = 0;
+        uw_clear_set(s);
+        g_uw_alert[s].set = 0;
     }
 }
 
@@ -86,7 +103,8 @@ static void uw_remove_stack(u32 set, u32 id)
     u32 stack = w->stack;
     for (u32 i = 0; i < UW_MAX; i++) {
         uw_unit *o = &g_uw[set].unit[i];
-        if (o->known && o->stack == stack) uw_remove(set,o->id);
+        u32 its = o->id;
+        if (uw_used(o) && o->stack == stack) uw_free(set,o,its);
     }
 }
 
@@ -106,7 +124,7 @@ static int uw_hit(u32 id, u32 now)
     if (!w) return 0;
     int news = w->known == 1 || now-w->hit > UW_QUIET_MS || now-w->told >= UW_AGAIN_MS;
     w->hit = now;
-    if (news) { w->told = now; w->known = 2; }
+    if (news) { w->told = now; uw_heard(w); }
     return news;
 }
 #endif

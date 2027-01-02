@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <pthread.h>
 
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -51,6 +52,8 @@ static u32 GetTickCount(void) { return now_ms; }
 static u32 g_panel_scale = 100;
 #define PB_SPILL(d) 0
 
+static void (*other_thread)(u32, u32);      /* unit_watch.h: what it does meanwhile */
+#define UW_BETWEEN(set,id) do { if (other_thread) { void (*f)(u32, u32) = other_thread; other_thread = 0; f(set,id); } } while (0)
 #define WG_HOST_NOGUARD   /* guards run their body once: the asm is i386 (tests/crash-log.c covers it) */
 #include "../src/fault_guard.h"
 #include "../src/panel.h"
@@ -418,8 +421,29 @@ static void supply(void)
     }
 }
 
+/* The bell and the binoculars: the game's thread drops a dead unit while the player's click frees the same slot. */
+static void both_remove(u32 set, u32 id) { uw_remove(set,id); }
+static void both_reuse(u32 set, u32 id) { uw_remove(set,id); uw_add(set,7); }
+static void *watch_remove(void *a) { for (u32 i = 0; i < 200000; i++) { uw_remove(UW_BELL,5+i%3); uw_hit(5+i%2,i); } return a; }
+static void watched(void)
+{
+    uw_clear(); uw_add(UW_BELL,5); uw_add(UW_BELL,6);
+    other_thread = both_remove; uw_remove(UW_BELL,5);
+    CHECK(g_uw[UW_BELL].count == 1 && uw_find(UW_BELL,6) && !uw_find(UW_BELL,5));
+    uw_add(UW_BELL,5); other_thread = both_reuse; uw_remove(UW_BELL,5);
+    CHECK(g_uw[UW_BELL].count == 2 && uw_find(UW_BELL,7) && !uw_find(UW_BELL,5));
+    uw_unit *w = uw_find(UW_BELL,7); uw_remove(UW_BELL,7); if (w) { uw_heard(w); CHECK(!w->known); }
+    uw_clear(); CHECK(!g_uw[UW_BELL].count);
+    pthread_t t; CHECK(!pthread_create(&t,0,watch_remove,0));
+    for (u32 i = 0; i < 200000; i++) { uw_add(UW_BELL,5+i%3); uw_remove(UW_BELL,5+(i+1)%3); }
+    pthread_join(t,0);
+    u32 used = 0; for (u32 i = 0; i < UW_MAX; i++) used += g_uw[UW_BELL].unit[i].known != 0;
+    CHECK(used == g_uw[UW_BELL].count); uw_clear(); CHECK(!g_uw[UW_BELL].count);
+}
+
 int main(void)
 {
+    watched();
     supply();
     tracking();
     airport_start();
