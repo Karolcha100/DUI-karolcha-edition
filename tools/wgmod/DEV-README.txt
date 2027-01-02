@@ -72,7 +72,8 @@ SYNC IN MULTIPLAYER
   where.
   Watch the replay right after a battle, without closing the game, and it
   also says whether the replay is the same as the battle was.
-  Not yet tried between two computers. Costs next to nothing.
+  In a match between Linux and Windows both computers had the same codes.
+  Costs next to nothing.
 
 "Sync numbers in the log"                               [debug] sync_log
   Writes the same check to dui.log as three numbers every 10 seconds of game

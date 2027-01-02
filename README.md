@@ -253,7 +253,7 @@ All the features are configurable and can be enabled/disabled at will in the gam
 What may come next is in [ROADMAP.md](ROADMAP.md).
 
 ## Stability and Disclaimer
-The original mod has received fairly thorough testing from about a dozen individuals throughout its development. What this edition adds has been played by one person in a handful of matches on Linux, and on Windows in one match and one short battle against bots. Due to the intrusive nature of how it works, it may cause bugs, crashes, corruption, etc. Your use of the mod is at your own risk. Please report bugs in this edition [here](https://github.com/Karolcha100/DUI-karolcha-edition/issues).
+The original mod has received fairly thorough testing from about a dozen individuals throughout its development. What this edition adds has been played by one person in a handful of matches on Linux, and on Windows by another in two matches and a short battle against bots. One of them was online, Linux and Windows together, and stayed in sync. Due to the intrusive nature of how it works, it may cause bugs, crashes, corruption, etc. Your use of the mod is at your own risk. Please report bugs in this edition [here](https://github.com/Karolcha100/DUI-karolcha-edition/issues).
 
 
 ## Credits

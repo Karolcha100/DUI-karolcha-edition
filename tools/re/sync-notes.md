@@ -39,3 +39,8 @@ and both bomb runs had the same forecasts to 0.01 s. The ids are out now; the co
 position, damage and suppression every 10 s of game time, compared between a match and its replay, or between two
 players' logs, by `tests/compare-sync.py`. If a match and its replay differ, watch the replay again with every feature off:
 if that differs too, the replay itself does not reproduce the match and says nothing about the mod.
+
+## Two computers, 2027-01-02
+
+A match of two players with `v1.0-karolcha.14` against two computer players, one on Linux (Proton), one on Windows 10, `[debug] sync_log=1` on
+both: all three numbers the same at all 70 moments up to 11:40 (`tests/compare-sync.py first.log second.log`).

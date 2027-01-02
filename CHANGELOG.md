@@ -31,10 +31,12 @@ A release of fixes and speed: the whole mod was gone through, line by line.
 
 `dui.log` with the detail NORMAL also says how long the right-side rail, the selection panel and the work on the game's own thread take.
 
-**How it runs on a Windows laptop** (Core i5-10300H, its built-in Intel graphics, 8 GB of memory, a 60 Hz screen). A friend tried this version there in a short battle against the computer and ran the benchmark twice. Every feature was installed, and there are no errors in the log.
+**How it runs on a Windows laptop** (Core i5-10300H, its built-in Intel graphics, 8 GB of memory, a 60 Hz screen). A friend tried this version there: a short battle against the computer with the benchmark run twice, then an online match. Every feature was installed, and there are no errors in the log.
 - With the line of sight closed the game kept its 60 frames a second. With it open in the mode **SMOOTH** there were 42 to 47, with BEST, BALANCED and OLDER PC alike. In the mode **GRID** it was 60 again.
 - So if your frame rate drops while the line of sight is open, switch *SIGHT > "Mode"* to GRID. OLDER PC renews the smooth picture more often there, but does not raise the frame rate.
 - With one thread the smooth picture was renewed 10 to 17 times a second, so it moves in visible steps. With two threads and version `.10`, a similar computer had 43 to 50.
+- **Online, Windows and Linux together:** the friend and the author played a match of almost 12 minutes on one side against two computer players, both with this version. Both had the sync check on, and their simulations were the same at all 70 moments compared.
+- In that match the laptop averaged 48 frames a second, down to 32 in the busiest minutes, with the line of sight hardly used. The mod's drawing on the ground was 0.5 to 2.7 ms of each frame, mostly order lines.
 
 ## v1.0-karolcha.13
 - **A RANGES tab** for the rings around a unit:

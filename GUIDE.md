@@ -229,7 +229,7 @@ You do not need it to play. Switch it on with *START > "Developer tab"*. While i
 | Row | What it does |
 |---|---|
 | Detail, largest size of dui.log | SMALL has the start, changes and problems. NORMAL adds frame rates and other measurements |
-| Sync code on the screen | A new code every 10 seconds of game time. Two players with the mod who both switch it on should see the same one at the same time. If the codes differ and stay different, your games have gone apart. Not yet tried between two computers |
+| Sync code on the screen | A new code every 10 seconds of game time. Two players with the mod who both switch it on should see the same one at the same time. If the codes differ and stay different, your games have gone apart. In a match between Linux and Windows the two computers agreed all the way |
 | Frame times on the screen | Frames a second, the average and the longest frame, and the mod's own drawing |
 | Graphics benchmark | 45 seconds with the mod's drawing off and on. If all results are the same, a frame limit decides; switch off vertical sync and frame limits to see more |
 | Self-test, Test everything | The mod checks itself. See [below](#if-something-is-wrong) |

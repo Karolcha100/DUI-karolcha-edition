@@ -29,10 +29,12 @@ A release of fixes and speed: the whole mod was gone through, line by line.
 
 `dui.log` with the detail NORMAL also says how long the right-side rail, the selection panel and the work on the game's own thread take.
 
-**How it runs on a Windows laptop** (Core i5-10300H, its built-in Intel graphics, 8 GB of memory, a 60 Hz screen). A friend tried this version there in a short battle against the computer and ran the benchmark twice. Every feature was installed, and there are no errors in the log.
+**How it runs on a Windows laptop** (Core i5-10300H, its built-in Intel graphics, 8 GB of memory, a 60 Hz screen). A friend tried this version there: a short battle against the computer with the benchmark run twice, then an online match. Every feature was installed, and there are no errors in the log.
 - With the line of sight closed the game kept its 60 frames a second. With it open in the mode **SMOOTH** there were 42 to 47, with BEST, BALANCED and OLDER PC alike. In the mode **GRID** it was 60 again.
 - So if your frame rate drops while the line of sight is open, switch *SIGHT > "Mode"* to GRID. OLDER PC renews the smooth picture more often there, but does not raise the frame rate.
 - With one thread the smooth picture was renewed 10 to 17 times a second, so it moves in visible steps. With two threads and version `.10`, a similar computer had 43 to 50.
+- **Online, Windows and Linux together:** the friend and the author played a match of almost 12 minutes on one side against two computer players, both with this version. Both had the sync check on, and their simulations were the same at all 70 moments compared.
+- In that match the laptop averaged 48 frames a second, down to 32 in the busiest minutes, with the line of sight hardly used. The mod's drawing on the ground was 0.5 to 2.7 ms of each frame, mostly order lines.
 
 Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGELOG.md).
 
@@ -54,7 +56,7 @@ Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karol
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton), and one match and one short battle on Windows. Three of those on Linux were online: one with a player without the mod, one with a player using the original DUI (`.6`), and one of 27 minutes with a test build of `.10`. None of them went out of sync, and the replay of the second gave the same simulation at all 144 moments compared. The released `.10` has been played against bots on Windows, with every feature installed and no errors in the log. `.14` ran in a short battle on Windows, also without errors; its new fixes and settings have otherwise been played against bots on Linux only, like what is new in `.11`, `.12` and `.13`: "Test everything" went through its 249 steps without a problem in `.12`. Comparing the sync code of two computers, and seeing it agree in a replay on the screen, is untested. Online play on Windows is still untested.
+**Testing so far:** a handful of matches on Linux (Proton), and two matches and one short battle on Windows. Four were online: one on Linux and Windows together with `.14`, with the same simulation on both computers at all 70 moments compared; one with a player without the mod, one with a player using the original DUI (`.6`), and one of 27 minutes with a test build of `.10`. None of them went out of sync, and the replay of the one with the original DUI gave the same simulation at all 144 moments compared. The released `.10` has been played against bots on Windows, with every feature installed and no errors in the log. `.14` ran on Windows too, also without errors. What is new in `.11`, `.12` and `.13` had been played against bots on Linux only: "Test everything" went through its 249 steps without a problem in `.12`. A match against other people with the mod on Windows, and seeing the sync code agree in a replay on the screen, are untested.
 
 [How to use it](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/GUIDE.md)
 
