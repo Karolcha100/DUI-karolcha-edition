@@ -224,6 +224,7 @@ static void save_shot(const char *name)
     fclose(f);
 }
 /* Both sorts of work, as with one thread. */
+static void *late_helper(void *a) { struct timespec t = {0,20000000}; nanosleep(&t,0); __sync_fetch_and_sub(&g_sm_part_left,1); return a; }
 static int los_smooth_round(void) { int again = los_smooth_see(); return los_smooth_draw() | again; }
 /* A request and rounds until it is settled; how many. */
 static u32 settle(const los_ground_context *g, float radius, u32 most)
@@ -392,6 +393,11 @@ static void world_main(void)
         printf("smooth: a garrison of 20 positions in %u ms: %.1f%% differ from all rays of all positions (%u%% visible, %u%% from its middle alone)\n",(g_sm_stat.lines+g_sm_stat.points)/1000,100.0*wrong/asked,100*seen/asked,100*alone/asked);
         CHECK(asked > 1000 && wrong*100 < asked && seen > alone);
         g.garrison.count = 0; g.eye[0] = g.eye[1] = 0; g.eye[2] = land(0,0)+500; settle(&g,120000,200);
+    }
+    /* A round left by a fault waits for the helpers before another counts them anew. */
+    {
+        pthread_t id; g_sm_part_left = 1; CHECK(!pthread_create(&id,0,late_helper,0));
+        los_smooth_see_locked(); u32 left = g_sm_part_left; pthread_join(id,0); CHECK(!left && !g_world_lock);
     }
     /* a place outside the window is the grid's; the window moves there after a second */
     g.eye[1] = 4*half; CHECK(!los_smooth_submit(&g,5,1,120000) && g_world_wants);

@@ -442,6 +442,11 @@ static void los_smooth_wake(void) { SetEvent(los_smooth_threads() > 1 ? g_sm_sig
 /* One function over all its parts: the helpers take one each, the rest is done here. */
 static void (*volatile g_sm_part_of)(u32, u32);
 static volatile u32 g_sm_part_count, g_sm_part_left;
+/* Until every helper is done. They started together and have as much to do each: a short wait. */
+static void los_smooth_together(void)
+{
+    for (u32 spins = 0; __sync_fetch_and_add(&g_sm_part_left,0); spins++) { if (spins > 2000) Sleep(0); else __asm__ volatile("pause"); }
+}
 static void los_smooth_share(void (*what)(u32, u32), u32 parts)
 {
     u32 help = parts-1;
@@ -449,8 +454,7 @@ static void los_smooth_share(void (*what)(u32, u32), u32 parts)
     __sync_synchronize();
     for (u32 i = 0; i < help; i++) SetEvent(g_sm_help_event[i]);
     what(0,parts);
-    /* They started together and have as much to do each: a short wait. */
-    for (u32 spins = 0; __sync_fetch_and_add(&g_sm_part_left,0); spins++) { if (spins > 2000) Sleep(0); else __asm__ volatile("pause"); }
+    los_smooth_together();
 }
 static u32 WINAPI los_smooth_helper(void *which)
 {
@@ -567,6 +571,7 @@ static int los_smooth_see_locked(void)
     int again = 1; u32 me = GetCurrentThreadId();
     if (!__sync_bool_compare_and_swap(&g_world_lock,0,me)) return 1;
     WG_GUARD(WF_LOS) { again = los_smooth_see(); }
+    los_smooth_together();      /* after a fault here the helpers may still be at it; the next round counts them anew */
     if (g_world_zones == LOS_ZONES_ASKED) g_world_zones = LOS_ZONES_BY_POINT;      /* it faulted */
     __sync_lock_release(&g_world_lock);
     return again;
