@@ -2029,6 +2029,37 @@ static void world_size_checks(void)
     puts("LoS map copy: whole for every map seen");
 }
 
+/* The replay writes what los_mesh_point and los_mesh_quad_indices would, whatever the order of colours. */
+static u8 replay_vertices[64*4*sizeof(los_mesh_vertex)]; static unsigned short replay_short[64*6]; static u32 replay_long[64*6], replay_kind, replay_quads;
+static los_recorded_quad replay_quad[130];
+static void THISCALL replay_allocate(void *b, los_mesh_allocation *out, u32 v, u32 n, u32 a, u32 c)
+{
+    (void)b; (void)n; (void)a; (void)c; memset(replay_vertices,0xEE,sizeof replay_vertices);
+    out->vertices = (u32)replay_vertices; out->short_indices = replay_kind; out->indices = replay_kind ? (u32)replay_short : (u32)replay_long; out->base_vertex = 7; out->handle = v/4;
+}
+static void THISCALL replay_commit(void *b, u32 n)
+{
+    (void)b; static const u32 order[6] = {0,3,1,0,2,3};
+    for (u32 i = 0; i < n; i++, replay_quads++) for (u32 k = 0; k < 6; k++) {
+        const los_recorded_quad *q = &replay_quad[replay_quads]; los_mesh_vertex v;
+        if (k < 4) { los_mesh_point(&v,q->p[k][0],q->p[k][1],q->p[k][2]+26,q->colour); assert(!memcmp(&v,replay_vertices+(i*4+k)*sizeof v,sizeof v)); }
+        assert((replay_kind ? replay_short[i*6+k] : replay_long[i*6+k]) == 7+i*4+order[k]);
+    }
+}
+static void replay_checks(void)
+{
+    static float box[3][2][3]; static u32 vtable[3], batch[1]; static const u32 colours[4] = {0x80FFFFFF,0xC07A3D9C,0xFFFFC040,0x10000000};
+    vtable[0] = (u32)replay_allocate; vtable[2] = (u32)replay_commit; batch[0] = (u32)vtable;
+    for (u32 i = 0; i < 130; i++) { for (u32 k = 0; k < 12; k++) replay_quad[i].p[k/3][k%3] = (float)(i*17+k*5); replay_quad[i].colour = colours[i < 70 ? i/20 : i%4]; }
+    g_view_eye_set = 0;
+    for (u32 way = 0; way < 4; way++) {
+        g_los_true_colours = way & 1; replay_kind = way >> 1; replay_quads = 0;
+        assert(los_record_replay(batch,replay_quad,box,130) && replay_quads == 130);
+    }
+    g_los_true_colours = 1;
+    puts("LoS replay: the same vertices and indices as one by one");
+}
+
 int main(void)
 {
     assert(sizeof(void *) == 4);
@@ -2037,7 +2068,7 @@ int main(void)
     image_checks(); patch_checks(); label_checks(); panel_damage_checks(); feature_dependency_checks(); minimap_checks();
     panel_destroy_checks(); root_input_dependency_checks(); executable_checks(); live_checks(); self_test_checks(); label_option_checks(); label_crit_kind_checks(); label_line_checks();
     panel_damage_snapshot_checks(); income_checks(); rail_editor_focus_checks(); los_root_input_checks();
-    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); facts_checks(); smoke_checks(); sync_checks(); config_checks(); world_size_checks();
+    panel_texture_dependency_checks(); options_page_checks(); selection_checks(); selection_view_checks(); selection_key_checks(); zone_name_checks(); feature_off_checks(); facts_checks(); smoke_checks(); sync_checks(); config_checks(); world_size_checks(); replay_checks();
     puts("startup: image rejection, atomic patches, rollback, feature dependencies and all panel destructor paths pass");
     return 0;
 }

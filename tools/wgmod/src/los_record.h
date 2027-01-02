@@ -85,6 +85,9 @@ static int los_record_replay(void *batch, const los_recorded_quad *quad, float (
     float camera[16];
     los_record_planes view;
     int cull = los_record_camera(camera), valid = 1;
+    los_mesh_vertex like;          /* of the last colour: thousands of quads in a row have the same */
+    u32 colour = count ? quad[0].colour : 0;
+    los_mesh_style(&like,colour);
     if (cull) los_record_view(&view,camera);
     long long start = los_profile_begin();
     u32 *vtable = (u32 *)(*(u32 *)batch);
@@ -100,9 +103,10 @@ static int los_record_replay(void *batch, const los_recorded_quad *quad, float (
             los_mesh_vertex *v = (los_mesh_vertex *)allocation.vertices;
             for (u32 i = 0; i < n; i++) {
                 const los_recorded_quad *q = &quad[at+i];
-                for (u32 k = 0; k < 4; k++) los_mesh_point(v++,q->p[k][0],q->p[k][1],q->p[k][2]+26,q->colour);
-                los_mesh_quad_indices(&allocation,i);
+                if (q->colour != colour) { colour = q->colour; los_mesh_style(&like,colour); }
+                for (u32 k = 0; k < 4; k++, v++) { *v = like; v->position[0] = q->p[k][0]; v->position[1] = q->p[k][1]; v->position[2] = q->p[k][2]+26; }
             }
+            los_mesh_indices(&allocation,n);
         }
         ((fn_los_mesh_commit)vtable[2])(batch,allocation.handle);
     }

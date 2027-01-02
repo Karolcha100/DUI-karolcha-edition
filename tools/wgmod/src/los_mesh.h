@@ -45,10 +45,10 @@ static u32 los_mesh_light(u32 argb, float light)
     return out;
 }
 
-static void los_mesh_point(los_mesh_vertex *vertex, float x, float y, float z, u32 colour)
+/* A vertex of this colour, but for its place. */
+static void los_mesh_style(los_mesh_vertex *vertex, u32 colour)
 {
     memset(vertex, 0, sizeof *vertex);
-    vertex->position[0] = x; vertex->position[1] = y; vertex->position[2] = z;
     vertex->colour = los_mesh_colour(colour);
     /* The line shader masks V outside its middle stripe and fades solid lines by
      * saturate(U / 13000). V=0 and U=0 each suppress the entire primitive, even with
@@ -61,6 +61,11 @@ static void los_mesh_point(los_mesh_vertex *vertex, float x, float y, float z, u
         vertex->u = LOS_DASH_U; vertex->width = 1;   /* the shader's style: 0 solid, 1 dashed */
     }
 }
+static void los_mesh_point(los_mesh_vertex *vertex, float x, float y, float z, u32 colour)
+{
+    los_mesh_style(vertex,colour);
+    vertex->position[0] = x; vertex->position[1] = y; vertex->position[2] = z;
+}
 
 static void los_mesh_quad_indices(const los_mesh_allocation *allocation, u32 quad)
 {
@@ -70,6 +75,17 @@ static void los_mesh_quad_indices(const los_mesh_allocation *allocation, u32 qua
         if (allocation->short_indices)
             ((unsigned short *)allocation->indices)[quad * 6 + i] = (unsigned short)index;
         else ((u32 *)allocation->indices)[quad * 6 + i] = index;
+    }
+}
+
+/* Those of quads 0 to n-1. */
+static void los_mesh_indices(const los_mesh_allocation *allocation, u32 n)
+{
+    if (!allocation->short_indices) { for (u32 i = 0; i < n; i++) los_mesh_quad_indices(allocation,i); return; }
+    unsigned short *to = (unsigned short *)allocation->indices;
+    for (u32 i = 0, at = allocation->base_vertex; i < n; i++, at += 4, to += 6) {
+        to[0] = to[3] = (unsigned short)at; to[1] = to[5] = (unsigned short)(at+3);
+        to[2] = (unsigned short)(at+1); to[4] = (unsigned short)(at+2);
     }
 }
 
