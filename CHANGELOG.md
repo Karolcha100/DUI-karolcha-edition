@@ -2,15 +2,27 @@
 
 What changed in each release of the Karolcha edition. [CHANGES.md](CHANGES.md) compares it with the original DUI.
 
-## Next version
+## v1.0-karolcha.13
 - **A RANGES tab** for the rings around a unit:
   - the **width and colour** of weapon ranges, optics, stealth, front armor and the spotting range. The first, second and third weapon have a colour each. Optics and stealth have a colour for each name: bad and poor, medium, good, exceptional
   - the **size of the names** on the rings, and how much they grow when you zoom out (`[los] name_size`, `name_scaling`)
   - the **yellow double ring** around the unit whose line of sight is shown: a width for its lines (`[los] mark_width`), with its colour, size and growth beside it
   - the width and colour of the **square around targets** (`[orders] target_width`)
-  - as it comes, everything looks as before. The ring "Spotting range", the front armor cone, the resupply radius, the yellow ring and the square moved here from SIGHT and COLORS
+  - the lines are **wider than before** as it comes: weapon ranges, optics and stealth at 200%, front armor at 150%. 100% is the old width. The colours are the ones from before. An older `dui.ini` keeps its own values, and gets these widths where it has none. The ring "Spotting range", the front armor cone, the resupply radius, the yellow ring and the square moved here from SIGHT and COLORS
+
+  <img width="802" alt="The RANGES tab: widths of the lines, and a colour for the first, second and third weapon" src="docs/screenshots/52-ranges-tab.png" />
+
+  *The RANGES tab.*
+
+  <img width="1000" alt="Weapon ranges of an AH-1W Supercobra: one ring each for its TOW 2, its gun and its Sidearm missiles" src="docs/screenshots/53-weapon-ranges.jpg" />
+
+  *Three weapons of a helicopter, as it comes.*
 - **The square around targets moves smoothly** with its target. It used to jump five times a second.
 - Fixed: the rings around a **plane** jumped instead of moving with it.
+
+  <img width="660" alt="Weapon ranges of an F-15D in flight, moving along with the plane" src="docs/screenshots/54-plane-ranges.gif" />
+
+  *Weapon ranges of a plane on the move.*
 - Fixed: with many helicopters on the move, their lines in the air flickered and broke into pieces while the camera moved.
 
 ## v1.0-karolcha.12

@@ -35,7 +35,7 @@ static u32 g_los_threads = 2; /* [los] threads: how many work on it, 1..4 (los_s
 static u32 g_los_mark_width = 100;   /* [los] mark_width: percent, the lines of the ring of mark_unit */
 static u32 g_los_mark_size = 70, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
 static u32 g_los_range_m = 3500; /* [los] range_m: how far hidden ground is drawn, past what the unit itself can spot; 0: that far */
-static u32 g_los_weapons_width = 100, g_los_armor_width = 100, g_los_optics_width = 100, g_los_stealth_width = 100;   /* [los] *_width: percent of 4 m, the lines of each layer */
+static u32 g_los_weapons_width = 200, g_los_armor_width = 150, g_los_optics_width = 200, g_los_stealth_width = 200;   /* [los] *_width: percent of 4 m, the lines of each layer */
 static u32 g_los_name_size = 100, g_los_name_scaling;   /* [los] name_size, name_scaling: percent, the names on those rings (los_caption_grow) */
 static u32 g_los_spots_width = 150; /* [los] spots_width: percent of 4 m, the ring at the spotting range */
 static int g_los_end_ring = 1;  /* [los] end_ring: a circle where the smooth picture ends */
@@ -187,14 +187,14 @@ static void load_settings(const char *path)
     if (!config_old("full_range",1,path) && !config_has("range_m",path)) g_los_range_m = 0;
     g_los_spots_width = GetPrivateProfileIntA("los", "spots_width", 150, path);
     if (g_los_spots_width < 50 || g_los_spots_width > 500) g_los_spots_width = 150;
-    g_los_weapons_width = GetPrivateProfileIntA("los", "weapons_width", 100, path);
-    if (g_los_weapons_width < 50 || g_los_weapons_width > 500) g_los_weapons_width = 100;
-    g_los_armor_width = GetPrivateProfileIntA("los", "armor_width", 100, path);
-    if (g_los_armor_width < 50 || g_los_armor_width > 500) g_los_armor_width = 100;
-    g_los_optics_width = GetPrivateProfileIntA("los", "optics_width", 100, path);
-    if (g_los_optics_width < 50 || g_los_optics_width > 500) g_los_optics_width = 100;
-    g_los_stealth_width = GetPrivateProfileIntA("los", "stealth_width", 100, path);
-    if (g_los_stealth_width < 50 || g_los_stealth_width > 500) g_los_stealth_width = 100;
+    g_los_weapons_width = GetPrivateProfileIntA("los", "weapons_width", 200, path);
+    if (g_los_weapons_width < 50 || g_los_weapons_width > 500) g_los_weapons_width = 200;
+    g_los_armor_width = GetPrivateProfileIntA("los", "armor_width", 150, path);
+    if (g_los_armor_width < 50 || g_los_armor_width > 500) g_los_armor_width = 150;
+    g_los_optics_width = GetPrivateProfileIntA("los", "optics_width", 200, path);
+    if (g_los_optics_width < 50 || g_los_optics_width > 500) g_los_optics_width = 200;
+    g_los_stealth_width = GetPrivateProfileIntA("los", "stealth_width", 200, path);
+    if (g_los_stealth_width < 50 || g_los_stealth_width > 500) g_los_stealth_width = 200;
     g_los_name_size = GetPrivateProfileIntA("los", "name_size", 100, path);
     if (g_los_name_size < 50 || g_los_name_size > 300) g_los_name_size = 100;
     g_los_name_scaling = GetPrivateProfileIntA("los", "name_scaling", 0, path);

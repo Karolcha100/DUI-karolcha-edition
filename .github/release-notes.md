@@ -1,29 +1,27 @@
 DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
 
-## New in v1.0-karolcha.12
-- **A DEV tab for testing**, off until you switch it on under START > "Developer tab" (`[dev] tab`). The package's `DEV-README.txt` says exactly what each option does and which files it writes. Nothing is sent anywhere. In it:
-  - how detailed and how large `dui.log` may get
-  - a **sync code** on the screen: two players who both have it on should see the same one at the same time. In a replay watched right after the battle, it says whether both ran the same
-  - frame times on the screen, and a **graphics benchmark** of 45 seconds: the mod's drawing off and on, and the line of sight settings one after the other
-  - the **self-test**, which used to be in the page's title bar, and **"Test everything"**: every setting, all line of sight modes and drawing. What you have to do comes first, as a list on the screen: launch the battle, have one unit of each kind your deck has, give four orders. After that it runs alone
-  - the code of an **example deck** with all of those units, to paste into the game's deck import
-  - **`dui-system.txt`**: processor, memory, graphics card, driver, screen and system, for reports. Only after a second click, with a list of what it collects
+## New in v1.0-karolcha.13
+- **A RANGES tab** for the rings around a unit:
+  - the **width and colour** of weapon ranges, optics, stealth, front armor and the spotting range. The first, second and third weapon have a colour each. Optics and stealth have a colour for each name: bad and poor, medium, good, exceptional
+  - the **size of the names** on the rings, and how much they grow when you zoom out (`[los] name_size`, `name_scaling`)
+  - the **yellow double ring** around the unit whose line of sight is shown: a width for its lines (`[los] mark_width`), with its colour, size and growth beside it
+  - the width and colour of the **square around targets** (`[orders] target_width`)
+  - the lines are **wider than before** as it comes: weapon ranges, optics and stealth at 200%, front armor at 150%. 100% is the old width. The colours are the ones from before. An older `dui.ini` keeps its own values, and gets these widths where it has none. The ring "Spotting range", the front armor cone, the resupply radius, the yellow ring and the square moved here from SIGHT and COLORS
 
-  <img width="760" alt="The DEV tab: the log's detail and size, sync, frame times and the benchmark, all off" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.12/docs/screenshots/25-dev-tab.png" />
+  <img width="802" alt="The RANGES tab: widths of the lines, and a colour for the first, second and third weapon" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.13/docs/screenshots/52-ranges-tab.png" />
 
-  *The DEV tab as it comes: everything but the small log is off.*
+  *The RANGES tab.*
 
-  <img width="760" alt="The DEV tab further down: the two tests, and the kinds of units the full one asks for" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.12/docs/screenshots/26-dev-tests.png" />
+  <img width="1000" alt="Weapon ranges of an AH-1W Supercobra: one ring each for its TOW 2, its gun and its Sidearm missiles" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.13/docs/screenshots/53-weapon-ranges.jpg" />
 
-  *The tests. During a battle, each line says what your deck has and what is on the map.*
+  *Three weapons of a helicopter, as it comes.*
+- **The square around targets moves smoothly** with its target. It used to jump five times a second.
+- Fixed: the rings around a **plane** jumped instead of moving with it.
 
-  <img width="760" alt="The START tab scrolled down to the switch Developer tab" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.12/docs/screenshots/24-developer-tab.png" />
+  <img width="660" alt="Weapon ranges of an F-15D in flight, moving along with the plane" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.13/docs/screenshots/54-plane-ranges.gif" />
 
-  *Where to switch it on: at the end of START.*
-- **Precision of the line of sight**: SIGHT > "Precision" (`[los] precision`) sets how many points are worked out: HIGH, MEDIUM or LOW. HIGH is every 14 m, as fine as the game's own ground. In a test on the developer's computer MEDIUM took about a third less work than HIGH, and LOW less than half of it; 0.4%, 0.5% and 0.8% of points differed from the exact answer. It replaces "Fine detail" (`fine`); an older `dui.ini` keeps what it had. In the modes GRID and EXACT, "Terrain detail" is now called Precision as well.
-- **`dui.log` is smaller.** As shipped it has the start, changes, faults and problems. The regular measurements are now off; DEV > "Detail of dui.log" brings them back, and NORMAL also writes frame rates every minute.
-- Fixed: Ctrl+Z with nothing left to undo, as when you hold it, lost the strokes that Ctrl+Shift+Z could have brought back.
-- Fixed: a new font or other objective names picked on the options page only counted after a restart.
+  *Weapon ranges of a plane on the move.*
+- Fixed: with many helicopters on the move, their lines in the air flickered and broke into pieces while the camera moved.
 
 Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGELOG.md).
 
@@ -40,11 +38,12 @@ Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karol
 - Smooth line of sight that glides along with a moving unit, drawn as far as you like up to 7000 m
 - An options page with tabs, where every switch works at once, and a self-test
 - Your choice of arrow styles, colours and sounds, on tabs of their own
+- Width and colour of every ring around a unit, with a colour for each weapon
 - Names and size of status tiles, violet reverse orders, choice of the tabs open at the start
 
 The full list is in [CHANGES.md](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGES.md).
 
-**Testing so far:** a handful of matches on Linux (Proton) and one on Windows. Three of those on Linux were online: one with a player without the mod, one with a player using the original DUI (`.6`), and one of 27 minutes with a test build of `.10`. None of them went out of sync, and the replay of the second gave the same simulation at all 144 moments compared. The released `.10` has been played against bots on Windows, with every feature installed and no errors in the log. What is new in `.11` and `.12` has been played against bots on Linux only: "Test everything" went through its 249 steps without a problem. Comparing the sync code of two computers, and seeing it agree in a replay on the screen, is untested. Online play on Windows is still untested.
+**Testing so far:** a handful of matches on Linux (Proton) and one on Windows. Three of those on Linux were online: one with a player without the mod, one with a player using the original DUI (`.6`), and one of 27 minutes with a test build of `.10`. None of them went out of sync, and the replay of the second gave the same simulation at all 144 moments compared. The released `.10` has been played against bots on Windows, with every feature installed and no errors in the log. What is new in `.11`, `.12` and `.13` has been played against bots on Linux only: "Test everything" went through its 249 steps without a problem in `.12`. Comparing the sync code of two computers, and seeing it agree in a replay on the screen, is untested. Online play on Windows is still untested.
 
 [How to use it](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/GUIDE.md)
 

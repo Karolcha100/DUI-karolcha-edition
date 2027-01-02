@@ -51,6 +51,11 @@ Pick the style, arrowheads and colour of every kind of order from samples. Each 
 
 <img width="800" alt="The sounds to pick from: the game's in green, those of the mod and your own in blue" src="docs/screenshots/51-sounds-grid.png" />
 
+### Rings the way you like them
+Width and colour of weapon ranges, optics, stealth and front armor, with a colour for each of a unit's weapons. The rings move along with the unit, planes included.
+
+<img width="1000" alt="Weapon ranges of an AH-1W Supercobra: one ring each for its TOW 2, its gun and its Sidearm missiles" src="docs/screenshots/53-weapon-ranges.jpg" />
+
 ### Ready-made settings for older computers
 BEST, BALANCED or OLDER PC on the first settings tab. In one battle, OLDER PC left the line of sight with about a fifth of the processor work of BEST. **With OLDER PC the line of sight tool only reaches 2500 m**, instead of 3500 m, and only selected units show their orders.
 

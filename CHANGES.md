@@ -150,7 +150,9 @@ the resupply radius and the ruler.
   itself is a brighter blue (an ally's: green), as the label colour it had is nearly black once it is shown as it is.
 - Tried in the game, on Linux.
 - Since v1.0-karolcha.13 detection rings and weapon rings have theirs too, on the tab RANGES with the widths of their lines, the
-  size of their names and the look of the square around targets. The defaults are the game's colours from before.
+  size of their names and the look of the square around targets. The defaults are the colours from before,
+  and wider lines: 200 % for weapons, optics and stealth, 150 % for front armor, where 100 % is your width.
+  Tried in the game, on Linux.
 
 **Markers readable from afar** (`[artillery] text_size`, `text_scaling`, `[aircraft] bomb_text_size`, `bomb_text_scaling`; 120 % and 50 %). The text of salvo and bombing markers had a fixed size on the ground and was
 a few pixels high from a high camera. Now it grows as the camera goes up, at 100 % scaling enough for a least size on screen, and is drawn

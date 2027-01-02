@@ -264,6 +264,9 @@ Hold left Alt with a unit selected. Ground under a light wash is hidden from the
 - Enemy units work too, once your side has identified them.
 - After the unit stops, the mesh takes a moment to reach full detail.
 - WPN shows what a weapon can reach, not whether it can fire or penetrate.
+- Widths and colours of the rings are on the *RANGES* tab. The first, second and third weapon count from the left on the unit panel.
+
+<img width="802" alt="The RANGES tab: widths of the lines, and a colour for the first, second and third weapon" src="docs/screenshots/52-ranges-tab.png" />
 
 **Whose sight is it?** With several units selected, a yellow double ring is around the one shown. Its width, colour, size and how much it grows with distance are on the *RANGES* tab. The white circles are the game's own, under every selected unit.
 
