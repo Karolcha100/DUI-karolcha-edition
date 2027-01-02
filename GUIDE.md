@@ -2,7 +2,7 @@
 
 What everything on screen means and how to use it.
 
-- **[Part 1: new in the Karolcha edition](#part-1-new-in-the-karolcha-edition)**: [targets](#squares-around-targets) · [order lines](#order-lines) · [bought units](#bought-units) · [aircraft](#aircraft) · [bell and binoculars](#bell-and-binoculars) · [banners](#banners) · [ruler](#ruler) · [drawing](#drawing-on-the-map) · [layers without Alt](#sight-and-range-layers-without-alt) · [status tiles](#status-tiles) · [start of a match](#start-of-a-match) · [arrows](#arrows) · [colours](#colours) · [sounds](#sounds) · [switching off](#switching-the-additions-off) · [options page](#options-page)
+- **[Part 1: new in the Karolcha edition](#part-1-new-in-the-karolcha-edition)**: [targets](#squares-around-targets) · [order lines](#order-lines) · [bought units](#bought-units) · [aircraft](#aircraft) · [bell and binoculars](#bell-and-binoculars) · [banners](#banners) · [ruler](#ruler) · [drawing](#drawing-on-the-map) · [layers without Alt](#sight-and-range-layers-without-alt) · [older computers](#older-computers) · [status tiles](#status-tiles) · [start of a match](#start-of-a-match) · [arrows](#arrows) · [colours](#colours) · [sounds](#sounds) · [switching off](#switching-the-additions-off) · [options page](#options-page) · [DEV tab](#dev-tab)
 - **[Part 2: everything from the original DUI](#part-2-everything-from-the-original-dui)**: [keys](#keys-and-clicks) · [line of sight](#line-of-sight) · [orders](#orders-on-the-ground) · [artillery ring](#artillery-ring) · [unit panel](#unit-panel) · [unit labels](#unit-labels) · [tabs](#unit-group-and-airport-tabs) · [right-side rail](#right-side-rail) · [event log](#event-log) · [small changes](#small-changes)
 - **[If something is wrong](#if-something-is-wrong)**
 
@@ -74,11 +74,13 @@ Enemy planes, attacks and contacts each put up a banner beside the rail, one und
 Click **DIST** on the rail, then two points on the map, or drag between them. You get metres, the same ones weapon ranges use. Click again for a new measurement, or DIST to stop. While it is on, left clicks do not select units; right clicks still give orders.
 
 ### Drawing on the map
+<img width="713" alt="A drawing on the battlefield: a yellow circle and red lines around a bombing marker, a green arrow from a helicopter and a blue line from a tank" src="docs/screenshots/22-drawing.png" />
+
 Click **DRAW** on the rail. A toolbox opens beside it:
 
 - **PEN** draws a thin line, as wide on the screen from any distance. **MARK** is a highlighter: wide, and you see the ground through it.
 - Five **colours**. Change them on the *COLORS* tab; what is already drawn changes with them.
-- **WIDTH** and **OPACITY** of the tool you have picked. Each tool keeps its own, also for the next match; strokes you have drawn stay as they are.
+- **WIDTH** and **OPACITY** of the tool you have picked. Each tool keeps its own, also for the next match; strokes you have drawn stay as they are. Both are under *PANELS* too.
 - **UNDO** (Ctrl+Z) removes the last stroke, **REDO** (Ctrl+Shift+Z) brings it back. **CLEAR** removes all of them; UNDO right after it brings them back. The shortcuts work while DRAW is on.
 
 Hold the left button on the battlefield and draw. Click DRAW again to put the tool away; the drawing stays until you clear it or the match ends. Only you see it, your teammates do not. While the tool is on, the left button does not select units; right clicks still give orders.
@@ -95,7 +97,24 @@ How hidden ground is drawn is up to you, under *SIGHT > "Mode"*:
 
 *"Drawing range"* goes up to 7000 m. Nobody spots ground units past 3500 m. Further out only SMOOTH goes on, and shows what a clear line would reach. A white circle marks the end.
 
-**If the frame rate drops**, or the computer is an older one, start with *START > "Ready-made settings"*: BEST, BALANCED or OLDER PC. For more, look at the bar at the top of the options page and at the *COST* beside the settings. A wider grid, or none, helps the most.
+## Older computers
+<img width="760" alt="The START tab: BEST, BALANCED and OLDER PC under Performance, the cost bar above" src="docs/screenshots/23-ready-made-settings.png" />
+
+If the frame rate drops, start with *START > "Ready-made settings"*:
+
+| | Line of sight | Orders |
+|---|---|---|
+| **BEST** | Full precision, up to 100 pictures a second, drawn to 3500 m. What the mod comes with | Of all your units |
+| **BALANCED** | Medium precision, up to 60 pictures a second, drawn to 3500 m | Of all your units |
+| **OLDER PC** | Medium precision, up to 30 pictures a second, drawn to 2500 m | Of selected units only; Shift orders as straight lines |
+
+They set several rows at once, and you can still change each by itself:
+
+- *SIGHT > "Precision"*: how many points are worked out. HIGH is one every 14 m, as fine as the game's own ground. MEDIUM and LOW take less work, but can miss hidden spots smaller than 28 m or 55 m. In the modes GRID and EXACT it is a number instead; lower is quicker and coarser.
+- *SIGHT > "Pictures a second"*: fewer leave more of the processor to the game, and the edge glides less smoothly. Only in the mode SMOOTH.
+- *SIGHT > "Grid spacing"*: a wider grid, or none, helps the most if you use one.
+
+The bar at the top of the options page adds up what your settings cost, and rows that matter show their own *COST*. Both are estimates. The [DEV tab](#dev-tab) measures it on your computer.
 
 ## Status tiles
 Rest the mouse on a tile beside a unit's label, or in the UNITS tab, to read its name. *LABELS > "Tile names after"* sets how long, or switches it off. *LABELS > "Tile size"* scales the tiles apart from the label.
@@ -178,7 +197,7 @@ The tabs stand in a column on the left:
 
 | Tab | What for |
 |---|---|
-| **START** | The switches of whole features, size and font. Click a switch's name for the rest of its settings |
+| **START** | [Ready-made settings](#older-computers), the switches of whole features, size and font. Click a switch's name for the rest of its settings |
 | **PANELS** | Unit panel, tabs on the left, right-side rail, small changes |
 | **LABELS** | Labels over the units |
 | **SIGHT** | Line of sight |
@@ -187,10 +206,26 @@ The tabs stand in a column on the left:
 | **ALERTS** | Enemy aircraft, bell, binoculars, banners |
 | **LOG** | Event log |
 | **ARROWS**, **COLORS**, **SOUNDS** | Your [arrows](#arrows), [colours](#colours) and [sounds](#sounds) |
+| **DEV** | [Tests and measurements](#dev-tab). Hidden until you switch it on at the end of START |
 
 A yellow dot marks a setting that differs from what the mod comes with. **RESET THIS TAB** in the title bar puts all of the tab's settings back; it asks for a second click. On *COLORS* each row has its own RESET.
 
 Larger text, scrolling with the wheel or the bar, and sliders for numbers. A dragged value counts when you let go. *START > "Size of this menu"* changes the text size.
+
+## DEV tab
+<img width="760" alt="The DEV tab: the log's detail and size, sync, frame times and the benchmark, all off" src="docs/screenshots/25-dev-tab.png" />
+
+You do not need it to play. Switch it on with *START > "Developer tab"*. Everything in it is off at first, except for the small log. Nothing is sent anywhere. `DEV-README.txt` in the package explains every row in full.
+
+| Row | What it does |
+|---|---|
+| Detail, largest size of dui.log | SMALL has the start, changes and problems. NORMAL adds frame rates and other measurements |
+| Sync code on the screen | A new code every 10 seconds of game time. Two players with the mod who both switch it on should see the same one at the same time. If the codes differ and stay different, your games have gone apart. Not yet tried between two computers |
+| Frame times on the screen | Frames a second, the average and the longest frame, and the mod's own drawing |
+| Graphics benchmark | 45 seconds with the mod's drawing off and on. If all results are the same, a frame limit decides; switch off vertical sync and frame limits to see more |
+| Self-test, Test everything | The mod checks itself. See [below](#if-something-is-wrong) |
+| Example deck with all of them | Copies the code of a deck with every kind of unit the full test wants. Import it in the armoury with Ctrl+V |
+| Write dui-system.txt | Writes down your processor, memory, graphics card, screen and system, after a second click. No names, files or addresses |
 
 # Part 2: everything from the original DUI
 
@@ -236,7 +271,7 @@ Hold left Alt with a unit selected. Ground under a light wash is hidden from the
 
 High-flying helicopters look over most things, so they have only a few hidden patches, behind woods and towns.
 
-Slow to follow? Raise *SIGHT > "Time per frame"*, which may cost frame rate, or lower "Precision".
+Slow to follow? Lower *SIGHT > "Precision"*. In the modes GRID and EXACT you can also raise "Time per frame", which may cost frame rate. More in [older computers](#older-computers).
 
 ## Orders on the ground
 Select your units to see where they are going. The current order follows the planned route. Orders queued with Shift are fainter. In the original they were straight; [this edition](#order-lines) draws their route too.
@@ -365,7 +400,14 @@ Useful settings under *LOG*:
 
 # If something is wrong
 
-**Let the mod check itself.** Switch on *START > "Developer tab"*. In a battle against bots, or while watching a replay, have a few units of yours on the map, open the tab **DEV**, click **START** beside "Self-test", and close the menu. For a minute and a half it selects units, opens the line of sight tool and switches every feature off and on. At the end it says what did not work, on the screen and in `dui.log`, and puts your settings back. "Test everything" goes further. It first lists what you have to do, units to buy and orders to give, and then runs alone; "Example deck with all of them" copies a deck code for the game's import. `DEV-README.txt` in the package explains the whole tab.
+**Let the mod check itself.** It works in a battle against bots; the self-test also works in a replay.
+
+1. Switch on *START > "Developer tab"* and have a few of your units on the map.
+2. On the tab **DEV**, click **START** beside "Self-test" or "Test everything", and close the menu.
+3. Do what the list on the screen asks. For the self-test that is only to launch the battle. The full test also wants one unit of each kind your deck has, and four orders.
+4. Once it says so, leave mouse and keyboard alone until it says FINISHED: a minute and a half, or about two and a half for everything.
+
+It says what did not work, on the screen and in `dui.log`, and puts your settings back. Opening the options stops it.
 
 **Before you report something**, set *DEV > "Detail of dui.log"* to NORMAL and play until it happens again. "Write dui-system.txt" adds what your computer is, without names or addresses; read it before you send it.
 
