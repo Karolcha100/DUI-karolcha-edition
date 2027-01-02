@@ -7,10 +7,10 @@
 
 static int g_dev_tab;           /* [dev] tab */
 /* Without the DEV tab the picture of hidden ground always reaches as far as anybody spots, and one thread works it out: a shorter one
- * hides ground that matters, more threads are for trying out. With it both can be set, and stand out in red on the page. */
+ * hides ground that matters, more threads are for trying out. 0, to the spotting range of the unit itself, is a picture of its own kind and always allowed. With it both can be set, and stand out in red on the page. */
 #define DV_RANGE_LEAST 3500u
 #define DV_THREADS     1u
-static void dv_limit(u32 *range, u32 *threads) { if (!g_dev_tab) { if (*range < DV_RANGE_LEAST) *range = DV_RANGE_LEAST; *threads = DV_THREADS; } }
+static void dv_limit(u32 *range, u32 *threads) { if (!g_dev_tab) { if (*range && *range < DV_RANGE_LEAST) *range = DV_RANGE_LEAST; *threads = DV_THREADS; } }
 
 static int g_dev_frames;        /* [dev] frames: frame times on the battle's screen */
 static int g_dev_sync;          /* [dev] sync_code: the sync code on the battle's screen */

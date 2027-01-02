@@ -61,6 +61,13 @@ The cost is about 12 MB more static memory.
   for a few seconds, mostly shown as visible when the engine hides them; the cause is not known yet. The comparison always runs, and rests the fan
   for a few seconds when they disagree too much.
 
+**One smooth surface, worked out away from the game's threads** (`src/los_world.h`, `src/los_smooth.h`, `[los] mode=smooth`, the default)
+- Heights, zones and smoke are copied from the game once a match, in slices of 1 ms: 4.4 s on a map of 17.7 x 26.5 km. Everything after that
+  asks the game nothing but the unit's place, and a few points a round to compare. In matches about 0.3% of those differed.
+- Since `.14` the copy holds the whole map (some 50 MB; about 100 MB with the rest). Before it was a window of 17.6 km, made again for the other end.
+- A circle of 3500 m takes one thread about 18 ms in a match. `[los] threads` gives it up to four, but since `.14` only with the DEV tab on, as does a
+  range under 3500 m (`dv_limit` in `src/dev_state.h`): otherwise it is one thread, and the picture reaches as far as anybody spots.
+
 ## New features
 
 **Bomb markers** (`[aircraft] bombs=1`). A red X where your own or an ally's plane will bomb, with seconds to the drop

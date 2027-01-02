@@ -34,7 +34,7 @@ static u32 g_los_pictures = 100; /* [los] pictures: of the smooth sight a second
 static u32 g_los_threads = 1; /* [los] threads: how many work on it, 1..4 (los_smooth.h); more than 1 only with the DEV tab (dv_limit) */
 static u32 g_los_mark_width = 100;   /* [los] mark_width: percent, the lines of the ring of mark_unit */
 static u32 g_los_mark_size = 70, g_los_mark_scaling = 50; /* percent: the ring of mark_unit, and how much it grows with distance */
-static u32 g_los_range_m = 3500; /* [los] range_m: how far hidden ground is drawn, past what the unit itself can spot; 0: that far. Under 3500 only with the DEV tab (dv_limit) */
+static u32 g_los_range_m = 3500; /* [los] range_m: how far hidden ground is drawn, past what the unit itself can spot; 0: that far. 1 to 3499 only with the DEV tab (dv_limit) */
 static u32 g_los_weapons_width = 200, g_los_armor_width = 150, g_los_optics_width = 200, g_los_stealth_width = 200;   /* [los] *_width: percent of 4 m, the lines of each layer */
 static u32 g_los_name_size = 100, g_los_name_scaling;   /* [los] name_size, name_scaling: percent, the names on those rings (los_caption_grow) */
 static u32 g_los_spots_width = 150; /* [los] spots_width: percent of 4 m, the ring at the spotting range */

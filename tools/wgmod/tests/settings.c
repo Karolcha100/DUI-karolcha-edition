@@ -183,7 +183,7 @@ static void steps(void)
         if (r->kind == ST_COLOR && !st_is_arrow(r)) { u32 k = (u32)(r->value-g_co); CHECK(k < CO_COUNT && !strcmp(r->key, g_co_keys[k]) && st_next(r, 1, 1) == g_co_default[k]); continue; }
         if (r->kind == ST_COLOR) { CHECK(st_next(r, 1, 1) == st_color_default(r)); continue; }      /* ARROWS: the border's */
         u32 v = r->listed ? r->list[0] : r->lo, n = 0, next;
-        while ((next = st_next(r, v, 1)) != v) { CHECK(next > v && st_next(r, next, -1) == v); v = next; if (++n > 100) break; }
+        while ((next = st_next(r, v, 1)) != v) { CHECK(st_rank(r, next) > st_rank(r, v) && st_next(r, next, -1) == v); v = next; if (++n > 100) break; }
         CHECK(n && n <= 100 && v == (r->listed ? r->list[r->listed-1] : r->hi));
     }
 }
@@ -481,15 +481,19 @@ static void limits(void)
     st_layout l; CHECK(st_arrange(&l, page, screen, 1, 1, ST_SIGHT, 0) && l.row[range][2] > 0 && l.row[threads][2] > 0);
     g_dev_tab = 0;
     CHECK(st_apply(ST_DOWN0+(int)range) == -1 && st_slide(range, 0) == -1 && g_los_range_m == 3500);
-    CHECK(st_step_at(&l, range, l.track[range][0]) == 4 && st_step_at(&l, threads, l.track[threads][2]) == 0);
+    CHECK(st_step_at(&l, range, l.track[range][0]) == 3 && st_step_at(&l, threads, l.track[threads][2]) == 0);
     CHECK(st_apply(ST_UP0+(int)threads) == -1 && st_slide(threads, 3) == -1 && g_los_threads == 1);
     CHECK(st_apply(ST_UP0+(int)range) == (int)range && g_los_range_m == 4500 && st_slide(range, 1) == (int)range && g_los_range_m == 3500);
+    /* SPOTS is the last step, after 7000 m, and there for everyone */
+    CHECK(st_slide(range, 7) == (int)range && !g_los_range_m && shows(range, "SPOTS") && st_step_near(&g_st_rows[range], 0) == 7 && !red_row(&l, range, 0, 0) && st_apply(ST_UP0+(int)range) == -1);
+    CHECK(st_apply(ST_DOWN0+(int)range) == (int)range && g_los_range_m == 7000 && st_apply(ST_UP0+(int)range) == (int)range && !g_los_range_m);
+    dv_limit(&g_los_range_m, &g_los_threads); CHECK(!g_los_range_m); g_los_range_m = 3500;
     CHECK(hint_is(range, 0, "needs the Developer tab") && hint_is(threads, 0, "needs the Developer tab") && !red_row(&l, range, 0, 0) && !red_row(&l, threads, 0, 0));
     g_dev_tab = 1;
-    CHECK(st_apply(ST_DOWN0+(int)range) == (int)range && g_los_range_m == 3000 && st_slide(range, 0) == (int)range && !g_los_range_m);
+    CHECK(st_apply(ST_DOWN0+(int)range) == (int)range && g_los_range_m == 3000 && st_slide(range, 0) == (int)range && g_los_range_m == 2000);
     CHECK(st_apply(ST_UP0+(int)threads) == (int)threads && g_los_threads == 2 && hint_is(range, 0, "Red") && hint_is(threads, 0, "Red"));
     CHECK(red_row(&l, range, 0, 0) && red_row(&l, threads, 0, 0)); save("build/settings-limits.ppm");
-    CHECK(!red_row(&l, range, ST_TRACK0+(int)range, 5));       /* as it is being dragged */
+    CHECK(!red_row(&l, range, ST_TRACK0+(int)range, 4) && !red_row(&l, range, ST_TRACK0+(int)range, 7));       /* as it is being dragged */
     g_dev_tab = 0; dv_limit(&g_los_range_m, &g_los_threads); CHECK(g_los_range_m == 3500 && g_los_threads == 1);
     g_los_range_m = 7000; dv_limit(&g_los_range_m, &g_los_threads); CHECK(g_los_range_m == 7000);
     for (u32 p = 0; p < ST_PRESETS; p++) for (u32 k = 0; k < ST_PRESET_PARTS; k++) for (u32 i = 0; i < ST_ROWS; i++) if (g_st_rows[i].value == g_st_presets[k].value) CHECK(st_within(&g_st_rows[i], g_st_presets[k].set[p]) == g_st_presets[k].set[p]);

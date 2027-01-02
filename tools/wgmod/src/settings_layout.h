@@ -152,7 +152,7 @@ static const st_row g_st_rows[] = {
 
     ST_SWITCH(ST_SIGHT,0,"los","enabled","Line of sight tool","Hold left Alt. Orders and artillery markers need it too.",ST_HOOKED,g_los_overlay,0),
     ST_MODE(ST_SIGHT,"HIDDEN GROUND","los","mode","Mode","SMOOTH: one surface whose edge glides, on threads of its own. GRID: redrawn step by step. EXACT: every point asked of the game, which takes seconds.",g_los_mode,g_los_mode_names,g_los_mode_ini,2),
-    ST_LIST(ST_SIGHT,0,"los","range_m","Drawing range","How far hidden ground is drawn. Nobody spots past 3500 m; only SMOOTH goes on from there. Less than 3500 m needs the Developer tab (under START).",ST_METRES,g_los_range_m,&g_los_overlay,"SPOTS",0,8,0,2000,2500,3000,3500,4500,5500,7000),
+    ST_LIST(ST_SIGHT,0,"los","range_m","Drawing range","How far hidden ground is drawn. Nobody spots past 3500 m; only SMOOTH goes further. SPOTS: as far as the unit spots. Less than 3500 m needs the Developer tab.",ST_METRES,g_los_range_m,&g_los_overlay,"SPOTS",0,8,2000,2500,3000,3500,4500,5500,7000,0),
     ST_SWITCH(ST_SIGHT,0,"los","end_ring","Circle where it ends","Around everything that is drawn.",ST_LIVE,g_los_end_ring,&g_los_overlay),
     ST_STEPS(ST_SIGHT,0,"los","threads","Processor threads","One thread works out the line of sight. More than one, up to 4, needs the Developer tab (under START).",ST_NUMBER,g_los_threads,&g_los_overlay,0,0,1,4,1),
     ST_PICK(ST_SIGHT,0,"los","precision","Precision","How many points are worked out. High: every 14 m, as fine as the game's ground. Medium and low: every 28 or 55 m and the rest where those differ; smaller hidden spots can be missed.",g_los_precision,g_los_precision_names,g_los_precision_ini,2),
@@ -488,11 +488,14 @@ static int st_changed(u32 i)
 static u32 st_steps(const st_row *r) { return r->kind == ST_COLOR ? CO_CELLS : r->listed ? r->listed : (r->hi-r->lo)/r->step+1; }
 static u32 st_step(const st_row *r, u32 k)
 { u32 n = st_steps(r); if (k >= n) k = n-1; return r->kind == ST_COLOR ? g_co_cells[k] : r->listed ? r->list[k] : r->lo+k*r->step; }
+/* Where v stands among the steps: a list may end with 0, for something past its largest number. */
+static u32 st_rank(const st_row *r, u32 v) { return !v && r->listed && !r->list[r->listed-1] ? ~0u : v; }
 static u32 st_step_near(const st_row *r, u32 v)
 {
     u32 best = 0, off = ~0u;
+    v = st_rank(r,v);
     for (u32 k = 0; k < st_steps(r); k++) {
-        u32 at = st_step(r,k), d = at > v ? at-v : v-at;
+        u32 at = st_rank(r,st_step(r,k)), d = at > v ? at-v : v-at;
         if (d < off) { off = d; best = k; }
     }
     return best;
@@ -510,7 +513,7 @@ static u32 st_within(const st_row *r, u32 v)
     return v;
 }
 static int st_daring(const st_row *r, u32 v)
-{ return r->value == &g_los_range_m ? v < DV_RANGE_LEAST : r->value == &g_los_threads && v != DV_THREADS; }
+{ return r->value == &g_los_range_m ? v && v < DV_RANGE_LEAST : r->value == &g_los_threads && v != DV_THREADS; }
 
 /* The next step from v upwards (dir 1) or downwards (-1); v itself at the end. */
 static u32 st_next(const st_row *r, u32 v, int dir)
@@ -519,8 +522,8 @@ static u32 st_next(const st_row *r, u32 v, int dir)
     if (r->kind == ST_COLOR) return st_color_default(r);      /* its one button puts the default back */
     if (r->kind == ST_SOUND || r->kind == ST_ARROW || r->kind == ST_CELLS || r->kind == ST_MODES || r->kind == ST_BUTTON || r->kind == ST_INFO) return v;      /* chosen in the grid */
     if (r->listed) {
-        if (dir > 0) { for (u32 i = 0; i < r->listed; i++) if (r->list[i] > v) return r->list[i]; }
-        else for (u32 i = r->listed; i-- > 0;) if (r->list[i] < v) return r->list[i];
+        if (dir > 0) { for (u32 i = 0; i < r->listed; i++) if (st_rank(r,r->list[i]) > st_rank(r,v)) return r->list[i]; }
+        else for (u32 i = r->listed; i-- > 0;) if (st_rank(r,r->list[i]) < st_rank(r,v)) return r->list[i];
         return v;
     }
     if (dir > 0) { v = (v/r->step+1)*r->step; return v < r->lo ? r->lo : v > r->hi ? r->hi : v; }

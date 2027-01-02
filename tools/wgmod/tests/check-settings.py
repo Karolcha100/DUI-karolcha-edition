@@ -78,6 +78,8 @@ for kind, section, key, rest in rows:
     else:
         steps = [int(v) for v in rest[6:]]
         assert len(steps) == int(rest[5]) <= 8, key
+    if key == 'range_m':
+        assert steps.pop() == 0     # past the largest: to the spotting range
     assert steps == sorted(set(steps)) and all(map(kept[key], steps)), key
     assert int(read[1]) in steps, f'{key}: the default is not one of the steps'
 # Every setting is on the page or knowingly left to the file.

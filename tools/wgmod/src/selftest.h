@@ -104,7 +104,10 @@ static int ts_number(u32 i)
 static u32 ts_end(u32 i, int high)
 {
     const st_row *r = &g_st_rows[i];
-    return st_slides(r) ? st_step(r,high ? st_steps(r)-1 : 0) : high ? r->hi : 0;
+    if (!st_slides(r)) return high ? r->hi : 0;
+    u32 last = st_steps(r)-1;
+    if (last && st_rank(r,0) == ~0u) last--;       /* the largest number, not the 0 after it */
+    return st_step(r,high ? last : 0);
 }
 
 static void ts_plan_full(void)

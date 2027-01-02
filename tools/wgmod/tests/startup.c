@@ -2028,6 +2028,7 @@ static void config_checks(void)
     ini_word = "los.mode=grid\0"; ini_range = 2500; ini_threads = 4;
     load_settings("dui.ini"); assert(g_los_range_m == 3500 && g_los_threads == 1);
     ini_range = 7000; load_settings("dui.ini"); assert(g_los_range_m == 7000 && g_los_threads == 1);
+    ini_range = 0; load_settings("dui.ini"); assert(!g_los_range_m);
     ini_range = 2500; ini_dev = 1; load_settings("dui.ini"); assert(g_los_range_m == 2500 && g_los_threads == 4);
     ini_range = ini_threads = ini_dev = -1; ini_word = ""; load_settings("dui.ini"); assert(g_los_range_m == 3500 && g_los_threads == 1);
     puts("dui.ini: words in any case; a short range and more threads only with the DEV tab");

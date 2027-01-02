@@ -1,27 +1,29 @@
 DUI with more for aircraft, units you keep an eye on, and measuring. Based on [fmdostoyevskiy's DUI](https://github.com/fmdostoyevskiy/dui), not an official release of it.
 
-## New in v1.0-karolcha.13
-- **A RANGES tab** for the rings around a unit:
-  - the **width and colour** of weapon ranges, optics, stealth, front armor and the spotting range. The first, second and third weapon have a colour each. Optics and stealth have a colour for each name: bad and poor, medium, good, exceptional
-  - the **size of the names** on the rings, and how much they grow when you zoom out (`[los] name_size`, `name_scaling`)
-  - the **yellow double ring** around the unit whose line of sight is shown: a width for its lines (`[los] mark_width`), with its colour, size and growth beside it
-  - the width and colour of the **square around targets** (`[orders] target_width`)
-  - the lines are **wider than before** as it comes: weapon ranges, optics and stealth at 200%, front armor at 150%. 100% is the old width. The colours are the ones from before. An older `dui.ini` keeps its own values, and gets these widths where it has none. The ring "Spotting range", the front armor cone, the resupply radius, the yellow ring and the square moved here from SIGHT and COLORS
+## New in v1.0-karolcha.14
+A release of fixes and speed: the whole mod was gone through, line by line.
 
-  <img width="802" alt="The RANGES tab: widths of the lines, and a colour for the first, second and third weapon" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.13/docs/screenshots/52-ranges-tab.png" />
+**Line of sight settings**
+- Hidden ground is now **always drawn to at least 3500 m**, as far as anybody can spot, also with OLDER PC, which used to stop at 2500 m.
+- **One processor thread** works the line of sight out, instead of two. If you had two or more, its edge may glide a little less smoothly while a unit moves.
+- A shorter range and up to four threads can still be set while the **Developer tab** is on (*START > "Developer tab"*). Such a row turns red, and switching the tab off puts both back. The same goes for `range_m` and `threads` in an older `dui.ini`.
+- **SPOTS**, the picture that ends where the unit itself stops spotting, is now the last step of *"Drawing range"*, after 7000 m. It needs no Developer tab.
 
-  *The RANGES tab.*
+**Faster**
+- The smooth line of sight takes less work to the same result: in matches, its sight lines took about 40% less time and its drawing in each frame about 20% less.
+- On long maps the copy of the map now holds all of it. Before, moving the line of sight to the other end made the copy again, and for some seconds you saw the coarse grid instead. This takes some 17 MB more memory.
 
-  <img width="1000" alt="Weapon ranges of an AH-1W Supercobra: one ring each for its TOW 2, its gun and its Sidearm missiles" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.13/docs/screenshots/53-weapon-ranges.jpg" />
+**Fixed**
+- The selection panel never showed that a unit was laying smoke.
+- The icon for handing out supply flickered.
+- The binoculars of a unit could go out at once when the unit was out of the game's list for a moment.
+- With the right-side rail off, order lines did not get wider from a high camera, arrows of bought units were blue for both sides, and allied artillery had ALLY in place of the player's name.
+- Opening the line of sight again could show the old picture for a moment, even the last match's.
+- After an error in the line of sight, its threads could hang or keep a processor busy for nothing.
+- A bell or binoculars switched off by you and by the game at the same moment could stop the others from working.
+- Words in `dui.ini` such as `mode=GRID` count in any case.
 
-  *Three weapons of a helicopter, as it comes.*
-- **The square around targets moves smoothly** with its target. It used to jump five times a second.
-- Fixed: the rings around a **plane** jumped instead of moving with it.
-
-  <img width="660" alt="Weapon ranges of an F-15D in flight, moving along with the plane" src="https://raw.githubusercontent.com/Karolcha100/DUI-karolcha-edition/v1.0-karolcha.13/docs/screenshots/54-plane-ranges.gif" />
-
-  *Weapon ranges of a plane on the move.*
-- Fixed: with many helicopters on the move, their lines in the air flickered and broke into pieces while the camera moved.
+`dui.log` with the detail NORMAL also says how long the right-side rail, the selection panel and the work on the game's own thread take.
 
 Earlier versions are in the [changelog](https://github.com/Karolcha100/DUI-karolcha-edition/blob/main/CHANGELOG.md).
 
