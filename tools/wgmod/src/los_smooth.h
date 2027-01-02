@@ -568,7 +568,8 @@ static int los_smooth_see(void)
 }
 static int los_smooth_see_locked(void)
 {
-    int again = 1; u32 me = GetCurrentThreadId();
+    int again = !WG_FEATURE_OFF(WF_LOS);       /* after a fault, once more; switched off by them, no more */
+    u32 me = GetCurrentThreadId();
     if (!__sync_bool_compare_and_swap(&g_world_lock,0,me)) return 1;
     WG_GUARD(WF_LOS) { again = los_smooth_see(); }
     los_smooth_together();      /* after a fault here the helpers may still be at it; the next round counts them anew */

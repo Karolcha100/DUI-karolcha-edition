@@ -399,6 +399,8 @@ static void world_main(void)
         pthread_t id; g_sm_part_left = 1; CHECK(!pthread_create(&id,0,late_helper,0));
         los_smooth_see_locked(); u32 left = g_sm_part_left; pthread_join(id,0); CHECK(!left && !g_world_lock);
     }
+    /* Switched off by its faults, no thread comes again at once. */
+    g_feature_off[WF_LOS] = 1; CHECK(!los_smooth_see_locked()); g_feature_off[WF_LOS] = 0;
     /* a place outside the window is the grid's; the window moves there after a second */
     g.eye[1] = 4*half; CHECK(!los_smooth_submit(&g,5,1,120000) && g_world_wants);
     los_world_step(middle); CHECK(g_world.ready); los_world_step(middle); CHECK(g_world.ready);      /* the second hook of a frame, which asks for nothing */
